@@ -1,0 +1,103 @@
+# CLAUDE_BRIEF.md
+
+이 문서는 **Claude가 이 랜딩페이지를 수정할 때 지켜야 할 조건**을 정리한 것입니다.
+수정본은 Claude가 직접 배포하지 않고, 파일을 Pickle에게 넘기면 Pickle이 검토 후 PR로 반영·배포합니다.
+
+- 최종 업데이트: 2026-12-11
+- 저장소: `dayoftraining/dayoftraining` (public, `main` 브랜치가 곧 운영 사이트)
+- 라이브: https://dayoftraining.vercel.app
+
+---
+
+## 1. 현재 구조
+
+정적 사이트 하나입니다. 빌드 도구·프레임워크·패키지 매니저가 없습니다.
+
+```
+/
+├── index.html          # 페이지 전체(HTML + 인라인 CSS + 인라인 JS). 이 파일 하나가 사이트 전부
+├── favicon.png
+└── images/             # 정적 이미지 12장
+    ├── hero.jpg                        # 첫 화면 (preload, fetchpriority=high)
+    ├── og-cover.jpg                    # OG/Twitter 공유 미리보기 (1200x630)
+    ├── logo-light.png
+    ├── program-strength.jpg  program-conditioning.jpg  program-hybrid.jpg
+    ├── facility-airbike.jpg  facility-rack.jpg  facility-shower.jpg
+    ├── facility-plate-blue.jpg  facility-plate-green.jpg
+    └── welcome-gift.jpg
+```
+
+- 외부 의존성은 Google Fonts(Noto Sans KR) 하나뿐입니다. CSS·JS 라이브러리를 새로 추가하지 마세요.
+- 이미지는 반드시 `/images/...` 같은 **정적 경로**로 참조합니다. base64 인라인이나 `blob:` URL로 넣지 마세요(페이지가 2MB 넘게 불어나 모바일에서 느려집니다).
+- 페이지 섹션 순서(앵커): `#top`(히어로) → `#lead`(간편 신청폼) → `#schedule` → `#benefit` → `#reviews` → `#flow` → `#programs` → `#facility` → `#benefit-detail` → `#location` → `#faq` → footer, 그리고 하단 고정 CTA.
+- 모바일 우선으로 만들어진 페이지입니다. 데스크톱은 같은 마크업의 확장입니다.
+
+## 2. 절대 건드리면 안 되는 것
+
+아래는 광고 성과 측정과 실제 리드 접수에 직결됩니다. **삭제·비활성화·이름 변경·조건 변경 금지.** 디자인을 갈아엎어도 이 블록들은 그대로 옮겨 와야 합니다.
+
+### 2-1. Meta Pixel
+- Pixel ID: `2167051047512925`
+- `PageView`는 **페이지당 정확히 1회**. `<head>`의 `fbq('init', ...)` + `fbq('track', 'PageView')`와 body의 `<noscript>` 이미지가 한 쌍입니다. 둘 중 하나를 지우거나 한 번 더 추가하면 중복 집계됩니다.
+- 표준 이벤트:
+  - `Lead` — 간편 신청폼 접수가 **서버 확인까지 끝난 뒤** 1회 (`eventID`로 중복 제거)
+  - `Schedule` — `booking.naver.com` 링크 클릭
+  - `Contact` — `tel:` 링크 클릭
+
+### 2-2. GA4
+- Measurement ID: `G-3KX049M051`
+- `<head>`의 `window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };` 한 곳에서 켜집니다. 이 설정 객체의 키·구조를 바꾸지 마세요.
+- 이벤트: `click_naver_booking`, `click_phone`, `generate_lead`. 모두 `<head>`의 클릭 위임 리스너와 신청 성공 콜백에서 **한 번만** 전송합니다. 같은 이벤트를 다른 곳에서 또 보내지 마세요.
+- CTA에 `data-ga-cta="hero" | "lead_alt" | ...` 속성이 붙어 있습니다. 새 CTA를 만들면 같은 방식으로 위치 값을 넣어 주세요.
+
+### 2-3. Microsoft Clarity
+- Project ID: `znn656iyqh` (위 `DOT_ANALYTICS`에서 로드)
+- 신청폼 영역(`#lead`)에 `data-clarity-mask="true"`가 있습니다. **이 속성을 제거하지 마세요.** 이름·연락처가 녹화에 남습니다.
+
+### 2-4. 리드 접수 (Apps Script 연동)
+- `index.html` 안의 `DOT_GAS` 상수(Apps Script 웹앱 주소)는 **그대로 유지**합니다. 주소를 바꾸거나 외부 파일로 빼지 마세요.
+- `submitLead()` — 폼 검증 → `DOT_GAS`로 POST → JSONP로 접수 결과 확인 → 성공했을 때만 완료 화면과 `Lead`/`generate_lead` 이벤트. 이 순서를 바꾸지 마세요.
+  - 입력 필드는 **이름(`#lead-name`) + 연락처(`#lead-phone`) 두 개만**. 시간 선택 칩, 날짜 선택, 미리보기 배너 같은 추가 입력을 다시 넣지 마세요. (예전 버전에 있던 것을 뺀 상태입니다.)
+  - `#lead-hp`(허니팟) 숨김 input, `#lead-agree`(개인정보 동의 체크), `#lead-msg`(오류 문구), `#lead-btn`(버튼), `#lead-form`/`#lead-done`(성공 시 교체) 구조를 유지하세요. 검증 정규식(`^01[0-9][0-9]{7,8}$`)과 동의 체크 조건도 유지합니다.
+  - 전화번호는 숫자만 남겨서 보냅니다. `agree: 'Y'`는 동의 체크를 통과한 경우에만.
+- `loadSpots()` — "남은 자리" 숫자(`[data-spots]`)를 서버에서 읽어 옵니다. 호출 위치와 실패 시 기본값 처리를 유지하세요.
+- 접수되면 사용자는 "자리 먼저 잡아두기"만 하고, 일정은 센터에서 전화로 확정합니다. 폼 문구를 "예약 완료"처럼 바꾸지 마세요.
+
+### 2-5. OpenGraph / Twitter 카드
+- `og:image`, `twitter:image` = `https://dayoftraining.vercel.app/images/og-cover.jpg` (**절대 URL**이어야 합니다), 1200x630, `og:image:width` / `og:image:height` / `og:image:type` 유지.
+- `twitter:card` = `summary_large_image` 유지.
+- `og:url`, `canonical` = `https://dayoftraining.vercel.app/`.
+- 이미지를 바꿀 때는 같은 파일명·같은 크기로 교체하면 메타 태그를 손대지 않아도 됩니다.
+
+## 3. 최근 변경 이력
+
+- 2026-12-11 기준 라이브 = `main` 최신.
+- PR #3 — 모바일 퍼스트 리드 수집형 랜딩으로 교체. 상단에 간편 신청폼(이름·연락처 2칸), 이미지를 `/images/` 정적 파일로 분리, 페이지 길이 대폭 축소.
+- PR #4 — OG 공유 미리보기 로고 이미지(`images/og-cover.jpg`, 1200x630) + `twitter:card` 반영.
+- 그 이전: Meta 픽셀 중복 집계 수정, GA4 CTA 이벤트 추가, Clarity 연결, 파비콘·메타 태그 정리.
+
+## 4. 작업 방식 (인수인계)
+
+1. **항상 최신 `main`의 `index.html`을 기준으로** 시작하세요. 예전에 받아 둔 사본이나 대화 중 붙여넣은 코드로 시작하면 이미 반영된 수정이 사라집니다.
+2. 결과물은 **수정된 `index.html` 전체 파일**(필요하면 새 이미지 파일)로 주세요. 부분 패치나 "이 부분만 바꾸세요" 설명만으로는 반영하지 않습니다.
+3. 새 이미지를 쓰면 `images/`에 넣을 파일명을 함께 정해 주세요(소문자·하이픈, `.jpg`는 60~100KB 수준으로 압축).
+4. `index.html`은 인라인 CSS/JS를 유지한 단일 파일로 돌려주세요. 파일을 쪼개거나 빌드 단계를 넣지 않습니다.
+5. Pickle이 받은 파일을 검토하고 PR로 올려 `main`에 머지하면 Vercel이 자동 배포합니다. Claude가 직접 배포하지 않습니다.
+6. 수정본을 넘길 때 **바꾼 것 / 그대로 둔 것(2번 항목의 추적·리드 코드)** 을 짧게 메모해 주세요. 검토 때 확인합니다.
+
+## 5. 문구·디자인 규칙
+
+- 언어는 한국어, 모바일 기준으로 읽힌 문장. 전문 용어보다 생활어.
+- 핵심 사실은 유지: 성남 모란역 2번 출구 도보 1분, 스트렝스·컨디셔닝·하이브리드 그룹 수업 8주 주기, 1회 무료 체험, 수업 50분, 평일 저녁 18:30·19:30·20:30.
+- "남은 자리 N명"은 실제 잔여석 표시가 아니라 마케팅 문구입니다(값은 서버에서 옴). 문구를 사실 확인된 잔여석처럼 단정하지 마세요.
+- 가격·혜택·마감일 같은 숫자는 임의로 바꾸지 말고, 바꿔야 하면 무엇을 왜 바꿨는지 메모에 남기세요.
+- 기존 디자인 토큰(색·타이포·버튼 클래스 `btn-main`/`btn-sub`, `breathe`/`shine` 애니메이션)을 재사용하면 톤이 유지됩니다.
+
+## 6. 하지 말 것
+
+- 추적 스크립트(Pixel/GA4/Clarity)나 `DOT_GAS`·`submitLead()`·`loadSpots()` 삭제, 주석 처리, "나중에 다시 넣기".
+- 폼에 입력 항목 추가(시간 선택 칩, 날짜, 인원 등) 또는 필수 동의 체크 제거.
+- `data-clarity-mask` 제거.
+- 폼 전송을 `mailto:`, 외부 폼 서비스, 새 백엔드로 교체.
+- 이미지를 base64/blob로 인라인하거나 외부 이미지 호스트로 옮기기.
+- 이 저장소에 개인정보·비밀값(비밀번호, API 키, Apps Script 주소를 새로 발급한 것, 회원 명단, 내부 시트 이름) 커밋.
