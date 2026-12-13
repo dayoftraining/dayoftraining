@@ -78,6 +78,7 @@
 
 ## 3. 최근 변경 이력
 
+- 2026-12-13 (PR #9) — 신청폼 제목을 `네이버 로그인 없이 1분이면 신청 끝` → **`로그인 없이 10초면 신청 끝`**으로 교체(폼 위 제목 1줄, 히어로 높이 변화 없음). 후기 `.snap`에 `align-items:flex-start`·`scroll-padding-left:20px`, 시설 `.gal`에 `scroll-padding-left:20px`를 넣어 옆으로 넘길 때 첫 카드가 20px 여백에서 스냅되도록 정리. 접수가 서버에서 확인된 경우(`done('ok')`)에만 이 방문자 화면의 `[data-spots]`를 1 줄이고(시트 B1은 대표님이 직접 수정 · 새로고침하면 시트 값으로 복귀), 늦게 도착한 `loadSpots()` 응답이 그 숫자를 되돌리지 않도록 `state.sent` 가드를 넣음. 추적·폼·`tel:` 링크는 PR #8 상태 그대로. 제출 버튼 top **930px** 유지(1,000px 이내).
 - 2026-12-13 (PR #8) — 히어로의 `전화로 1분 문의`(`hero_phone`) 버튼과 폼 아래·접수 지연 안내의 전화 강조 링크(`lead_phone`·`done_phone`)를 제거. 히어로 무입력 CTA는 `네이버 예약`(`hero_booking`, 전폭) 하나. 두 버튼이 한 줄에 있어 히어로 높이는 533px·제출 버튼 top은 930px 그대로입니다(1,000px 이내 유지). `click_phone`(tel 링크 위임)·Meta `Contact` 추적은 오시는 길·푸터의 센터 번호 표기에 그대로 살아 있습니다.
 - 2026-12-13 (PR #7) — 첫 화면 전환 개선. 히어로 압축(사진 168→148px, h1 27px, 여백 축소)으로 제출 버튼 top **1,179px → 930px**(목표 1,000px 이내), 남은 자리 패널을 한 줄 바로 압축(122→47px), 제목 1줄, '수집 내용 자세히 보기'를 버튼 아래로 이동. GA4 `cta_click`·`lead_view`·`lead_begin`·`lead_unconfirmed`와 Meta `InitiateCheckout`·`ViewContent` 추가, `<form>` 전환, fail-open을 `lead_unconfirmed`로 분리. 페이지 높이 5,894→5,674px.
 - 2026-12-11 기준 라이브 = `main` 최신.
