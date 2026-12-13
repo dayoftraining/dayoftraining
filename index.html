@@ -95,7 +95,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
     }
   }, true);
 
-  /* CTA 클릭 단계 이벤트: [data-cta] 라벨(hero_form·hero_phone·sticky_form …)을 그대로 보냅니다 */
+  /* CTA 클릭 단계 이벤트: [data-cta] 라벨(hero_form·hero_booking·sticky_form …)을 그대로 보냅니다 */
   document.addEventListener('click', function (ev) {
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-cta]') : null;
     if (!el) { return; }
@@ -148,9 +148,8 @@ details>summary::-webkit-details-marker{display:none}
 .btn{display:flex;align-items:center;justify-content:center;border-radius:12px;font-weight:900;text-align:center}
 .btn-main{height:56px;background:var(--hot);color:#fff;font-size:17px}
 .btn-sub{height:48px;border:1.5px solid #5A5A56;color:#E8E5DE;font-size:15px;font-weight:700}
-.hero-alt{display:flex;gap:8px;margin-top:8px}
-.hero-alt .btn{flex:1 1 0}
-.hero-alt .btn-sub{font-size:14.5px}
+.hero-alt{margin-top:8px}
+.hero-alt .btn{width:100%}
 .trust{margin-top:12px;padding-top:10px;border-top:1px solid #2E2E2C;display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#D9D6CF;text-align:center}
 .trust b{display:block;font-size:17px;font-weight:900;color:var(--accent);line-height:1.2}
 
@@ -383,7 +382,7 @@ details>summary::-webkit-details-marker{display:none}
     <span>성남 모란</span>
   </div>
 
-  <!-- 1. 히어로: 버튼은 3개 — 무입력(전화·네이버 예약)도 첫 화면에 -->
+  <!-- 1. 히어로: 버튼은 2개 — 주 CTA(간편 신청) + 무입력(네이버 예약) -->
   <header class="hero" id="top">
     <img class="hero-img" src="/images/hero.jpg" width="780" height="780" fetchpriority="high" alt="수업 중 환하게 웃는 회원과 땀 흘리는 회원들">
     <span class="badge rise">1회 무료 체험 · 모란역 2번 출구 1분</span>
@@ -392,7 +391,6 @@ details>summary::-webkit-details-marker{display:none}
     <div class="deal rise d2">12월 31일까지 · 신규 선착순 10명 · 최대 15만원 혜택</div>
     <a class="btn btn-main breathe shine" href="#lead" data-cta="hero_form" data-ga-cta="hero_form">간편 신청하기 · 이름·연락처만</a>
     <div class="hero-alt">
-      <a class="btn btn-sub" href="tel:050713076253" data-cta="hero_phone" data-ga-cta="hero_phone">전화로 1분 문의</a>
       <a class="btn btn-sub" href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="hero_booking" data-ga-cta="hero" target="_blank" rel="noopener">네이버 예약</a>
     </div>
     <div class="trust">
@@ -428,9 +426,9 @@ details>summary::-webkit-details-marker{display:none}
     <div id="lead-done" hidden>
       <div class="d1" id="lead-done-title">접수됐어요!</div>
       <div class="d2" id="lead-done-sub">선착순 무료체험 자리를 먼저 잡아두었어요.<br>확인 후 낮 시간대에 연락드려서 일정을 같이 정할게요.</div>
-      <div class="d3" id="lead-done-alt" hidden>접수 확인이 조금 늦어지고 있어요. 급하시면 <a href="tel:050713076253" data-cta="done_phone" data-ga-cta="done_phone">0507-1307-6253</a>으로 전화 주시거나 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="done_booking" data-ga-cta="done_booking" target="_blank" rel="noopener">네이버 예약</a>을 이용해 주세요.</div>
+      <div class="d3" id="lead-done-alt" hidden>접수 확인이 조금 늦어지고 있어요. 급하시면 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="done_booking" data-ga-cta="done_booking" target="_blank" rel="noopener">네이버 예약</a>을 이용해 주세요.</div>
     </div>
-    <p class="alt">바로 시간을 고르고 싶다면 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="lead_alt" data-ga-cta="lead_alt" target="_blank" rel="noopener">네이버 예약</a> · 전화 <a href="tel:050713076253" data-cta="lead_phone" data-ga-cta="lead_phone">0507-1307-6253</a></p>
+    <p class="alt">바로 시간을 고르고 싶다면 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="lead_alt" data-ga-cta="lead_alt" target="_blank" rel="noopener">네이버 예약</a></p>
   </section>
 
   <!-- 3. 시간표 -->
