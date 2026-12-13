@@ -222,7 +222,7 @@ details>summary::-webkit-details-marker{display:none}
 .rate{margin-top:10px;display:flex;gap:18px;align-items:baseline}
 .rate b{font-size:26px;font-weight:900;color:var(--accent);letter-spacing:-.02em}
 .rate span{font-size:12px;color:#D9D6CF;margin-left:4px}
-.snap{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:12px -20px 0;padding:0 20px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.snap{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:20px;margin:12px -20px 0;padding:0 20px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .snap::-webkit-scrollbar{display:none}
 .rv{flex:0 0 82%;scroll-snap-align:start;background:#1D1D1B;border:1px solid #2E2E2C;border-radius:14px;padding:16px}
 .rv .who{font-size:14px;font-weight:700;color:var(--accent)}
@@ -308,7 +308,7 @@ details>summary::-webkit-details-marker{display:none}
 .why3 b{display:block;color:#fff;font-size:14px;margin-bottom:2px}
 
 /* 시설 */
-.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:12px -20px 0;padding:0 20px;scrollbar-width:none}
+.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:20px;margin:12px -20px 0;padding:0 20px;scrollbar-width:none}
 .gal::-webkit-scrollbar{display:none}
 .gal img{flex:0 0 38%;height:150px;object-fit:cover;border-radius:12px;scroll-snap-align:start}
 .gal img.w{flex-basis:62%}
@@ -402,7 +402,7 @@ details>summary::-webkit-details-marker{display:none}
 
   <!-- 2. 간편 신청폼 (네이버 로그인 없이) -->
   <section class="lead" id="lead" data-clarity-mask="true">
-    <h2>네이버 로그인 없이 1분이면 신청 끝</h2>
+    <h2>로그인 없이 10초면 신청 끝</h2>
     <p class="lead-sub">이름과 연락처만 남기면 <b>선착순 무료체험 자리를 먼저 잡아두고</b>, 편한 일정은 연락드려서 같이 정해요.</p>
     <div class="spots breathe2">
       <i class="live"></i>신규 선착순 10명 · 남은 자리 <span class="n"><b data-spots>2</b>명</span>
@@ -655,8 +655,10 @@ details>summary::-webkit-details-marker{display:none}
   var state = { busy: false, sent: false };
   var $ = function (id) { return document.getElementById(id); };
 
+  var currentLeft = DEFAULT_SPOTS;
   function renderSpots(n) {
     var left = Math.max(0, Math.min(10, isNaN(n) ? DEFAULT_SPOTS : n));
+    currentLeft = left;
     var nodes = document.querySelectorAll('[data-spots]');
     for (var i = 0; i < nodes.length; i++) { nodes[i].textContent = left; }
     var dots = document.querySelector('[data-dots]');
@@ -688,7 +690,7 @@ details>summary::-webkit-details-marker{display:none}
 
   function loadSpots() {
     jsonp('spots', function (d) {
-      if (d && d.ok === true && typeof d.left === 'number' && isFinite(d.left)) { renderSpots(d.left); }
+      if (d && d.ok === true && typeof d.left === 'number' && isFinite(d.left)) { if (!state.sent) { renderSpots(d.left); } }
     });
   }
 
@@ -740,6 +742,8 @@ details>summary::-webkit-details-marker{display:none}
         try { if (typeof window.gtag === 'function') { window.gtag('event', 'lead_unconfirmed', { event_category: 'conversion', event_label: 'landing_lead_form' }); } } catch (e) {}
       }
       state.sent = true; state.busy = false;
+      /* 접수가 서버에서 확인된 경우에만, 이 방문자 화면에서 남은 자리를 1 줄여 보여줌 (시트 B1은 대표님이 직접 수정 · 새로고침하면 시트 값으로 돌아감) */
+      if (result === 'ok') { renderSpots(currentLeft - 1); }
       var formEl = $('lead-form');
       if (formEl) { formEl.hidden = true; }
       var alt = $('lead-done-alt');
