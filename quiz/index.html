@@ -80,7 +80,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       --border: rgba(255, 255, 255, 0.09);
       --text: #F7F8FA;
       --muted: #9BA3AE;
-      --lime: #D4FF38;
+      --lime: #D8C9AE;
       --lime-ink: #0E1012;
       --coral: #FF5C39;
       --sky: #4CC9F0;
@@ -178,7 +178,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
     .progress-fill {
       height: 100%;
       width: 0%;
-      background: linear-gradient(90deg, var(--lime), #9EF01A);
+      background: linear-gradient(90deg, var(--lime), #BFAF92);
       border-radius: 999px;
       transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -221,7 +221,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       padding: 7px 16px;
       border-radius: 999px;
       margin-bottom: 14px;
-      box-shadow: 0 0 18px rgba(212, 255, 56, 0.35);
+      box-shadow: 0 0 18px rgba(216, 201, 174, 0.35);
     }
 
     h1 {
@@ -364,7 +364,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
 
     .option-btn.selected {
       border-color: var(--lime);
-      background: rgba(212, 255, 56, 0.13);
+      background: rgba(216, 201, 174, 0.13);
     }
 
     .option-emoji {
@@ -415,8 +415,8 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       font-size: 12px;
       font-weight: 800;
       color: var(--lime);
-      background: rgba(212, 255, 56, 0.12);
-      border: 1px solid rgba(212, 255, 56, 0.3);
+      background: rgba(216, 201, 174, 0.12);
+      border: 1px solid rgba(216, 201, 174, 0.3);
       padding: 5px 12px;
       border-radius: 999px;
       margin-bottom: 10px;
@@ -439,7 +439,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
 
     .pick-card {
       background: var(--surface-2);
-      border: 1.5px solid rgba(212, 255, 56, 0.4);
+      border: 1.5px solid rgba(216, 201, 174, 0.4);
       border-radius: 16px;
       padding: 14px 14px 12px;
       margin-bottom: 14px;
@@ -487,6 +487,35 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       border-radius: 999px;
     }
 
+    .result-note {
+      margin: 0 0 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+      text-align: left;
+    }
+
+    .sticky-cta {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      padding: 28px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+      background: linear-gradient(180deg, rgba(17, 19, 21, 0), rgba(17, 19, 21, 0.96) 45%);
+      pointer-events: none;
+    }
+
+    .sticky-cta[hidden] { display: none !important; }
+
+    .sticky-cta .btn-primary {
+      display: block;
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      pointer-events: auto;
+    }
+
     .result-desc {
       margin: 0;
       font-size: 14px;
@@ -520,7 +549,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
 
     .lead-box {
       background: var(--surface-2);
-      border: 1px solid rgba(212, 255, 56, 0.25);
+      border: 1px solid rgba(216, 201, 174, 0.25);
       border-radius: 18px;
       padding: 16px;
       margin-bottom: 14px;
@@ -653,7 +682,7 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
     /* 푸터 */
     .foot {
       margin-top: 6px;
-      padding: 4px 4px 0;
+      padding: 4px 4px 96px;
       font-size: 11.5px;
       line-height: 1.75;
       color: #7D8590;
@@ -705,9 +734,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <section class="screen active" id="screenIntro">
         <div class="hero-illust">
           <svg width="112" height="112" viewBox="0 0 112 112" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="8" y="8" width="96" height="96" rx="28" fill="#23272D" stroke="#D4FF38" stroke-opacity="0.35" stroke-width="2"/>
-            <path d="M40 36C40 27.1634 47.1634 20 56 20C64.8366 20 72 27.1634 72 36V42H40V36Z" stroke="#D4FF38" stroke-width="7" stroke-linecap="round"/>
-            <rect x="26" y="40" width="60" height="50" rx="24" fill="#D4FF38"/>
+            <rect x="8" y="8" width="96" height="96" rx="28" fill="#23272D" stroke="#D8C9AE" stroke-opacity="0.35" stroke-width="2"/>
+            <path d="M40 36C40 27.1634 47.1634 20 56 20C64.8366 20 72 27.1634 72 36V42H40V36Z" stroke="#D8C9AE" stroke-width="7" stroke-linecap="round"/>
+            <rect x="26" y="40" width="60" height="50" rx="24" fill="#D8C9AE"/>
             <circle cx="44" cy="63" r="4.5" fill="#111315"/>
             <circle cx="68" cy="63" r="4.5" fill="#111315"/>
             <path d="M49 72C51.5 75 60.5 75 63 72" stroke="#111315" stroke-width="3.5" stroke-linecap="round"/>
@@ -754,14 +783,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             </div>
             <div class="result-free">1회 무료체험</div>
           </div>
+          <p class="result-note">연말(12/25 휴무 등)에는 일정이 달라질 수 있어요.</p>
           <p class="result-desc" id="resDesc"></p>
         </div>
 
-        <div class="reason-list" id="resReasons"></div>
-
         <div class="lead-box" data-clarity-mask="true">
           <h3>이 수업, 1회 무료로 먼저 해볼까요?</h3>
-          <p>로그인 없이 10초! 번호만 남겨주시면<br/>맞춤 수업 안내 문자를 바로 보내드려요.</p>
+          <p>이름과 연락처만 남겨주세요.<br/>확인 후 맞춤 수업 안내를 드려요.</p>
           <form id="leadForm" novalidate autocomplete="on" onsubmit="return false">
             <input class="field" id="lead-name" type="text" name="name" autocomplete="name" placeholder="이름 (예: 김모란)" maxlength="20" data-clarity-mask="true">
             <input class="field" id="lead-phone" type="tel" name="phone" autocomplete="tel" inputmode="numeric" placeholder="연락처 (예: 01012345678)" maxlength="13" data-clarity-mask="true">
@@ -783,11 +811,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           </div>
         </div>
 
+        <div class="reason-list" id="resReasons"></div>
+
         <div class="action-row">
           <button class="btn-secondary" id="retryBtn" type="button">🔄 다시 해보기</button>
           <a class="btn-secondary" href="/">🌐 메인 랜딩 보기</a>
         </div>
       </section>
+    </div>
+
+    <div class="sticky-cta" id="stickyCta" hidden>
+      <button class="btn-primary" id="stickyBtn" type="button">이 수업으로 무료체험 신청 →</button>
     </div>
 
     <footer class="foot">
@@ -859,7 +893,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         emoji: "⚖️",
         title: "땀 쭉 빼는 밸런스형",
         cls: "하이브리드 클래스",
-        desc: "근력 운동에 로잉·스키·바이크 유산소까지 반반!<br/>매일 프로그램이 달라져 지루할 틈 없이<br/>50분이 순삭되는 데이오브 대표 인기 수업이에요.",
+        desc: "근력 운동에 로잉·스키·바이크 유산소까지 반반!<br/>매일 프로그램이 달라져 지루할 틈 없이<br/>50분이 순삭되는 수업이에요.",
         reasons: [
           "근력과 심폐지구력 밸런스가 가장 좋아<br/>체력·바디라인을 동시에 잡을 수 있어요.",
           "그룹 에너지 덕분에 혼자 운동할 때보다<br/>훨씬 끝까지 즐겁게 완주하게 돼요."
@@ -886,7 +920,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         desc: "일주일에 단 한 번!<br/>코치도 회원들과 똑같이 뛰며 땀 흘리는<br/>데이오브 최고 난이도 클래스예요.<br/>제대로 불태우고 싶은 분들을 기다립니다.",
         reasons: [
           "일반 수업보다 볼륨과 강도가 높아<br/>한계까지 몰아붙이는 도파민을<br/>제대로 느낄 수 있어요!",
-          "운동을 꽤 해보셨고 금요일 밤<br/>확실한 성취감을 원하신다면 단연 1순위!"
+          "운동을 꽤 해보셨고 금요일 밤<br/>확실한 성취감을 원하신다면 잘 맞아요."
         ],
         schedule: "매주 금요일 밤 20:30"
       }
@@ -916,7 +950,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     var qOptions = $("qOptions");
     var prevBtn = $("prevBtn");
 
+    var stickyOn = false, leadInView = false;
+    function updateSticky() {
+      var s = $("stickyCta");
+      if (s) { s.hidden = !(stickyOn && !leadInView && !state.sent); }
+    }
+
     function showScreen(name) {
+      stickyOn = (name === "result");
+      updateSticky();
       [screenIntro, screenQuestion, screenResult].forEach(function (el) { el.classList.remove("active"); });
       if (name === "intro") {
         progressWrap.classList.remove("active");
@@ -1016,6 +1058,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         }
       } catch (e) {}
     }
+
+    (function () {
+      var box = document.querySelector(".lead-box");
+      if (box && "IntersectionObserver" in window) {
+        new IntersectionObserver(function (entries) {
+          leadInView = entries[0].isIntersecting;
+          updateSticky();
+        }, { threshold: 0.2 }).observe(box);
+      }
+      $("stickyBtn").addEventListener("click", function () {
+        try { if (typeof window.gtag === "function") { window.gtag("event", "quiz_cta_click", { event_category: "engagement", event_label: currentResultKey }); } } catch (e) {}
+        if (box) { box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        setTimeout(function () { var n = $("lead-name"); if (n) { try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); } } }, 450);
+      });
+    })();
 
     $("startBtn").addEventListener("click", function () {
       step = 0;
@@ -1132,6 +1189,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         }
         state.sent = true;
         state.busy = false;
+        updateSticky();
         var formEl = $("leadForm");
         if (formEl) { formEl.style.display = "none"; }
         if (result !== "ok") {
