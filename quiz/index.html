@@ -672,6 +672,21 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       color: var(--muted);
     }
 
+    .lead-box .alt {
+      margin: 10px 0 0;
+      text-align: center;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .lead-box .alt a {
+      color: var(--lime);
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
     .action-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -809,6 +824,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <b id="doneTitle">신청 완료!</b>
             <span id="doneSub">확인 후 낮 시간대에 연락드려서 일정을 같이 정할게요.</span>
           </div>
+          <p class="alt">바로 시간을 고르고 싶다면 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-ga-cta="quiz_lead_alt" target="_blank" rel="noopener">네이버 예약</a></p>
         </div>
 
         <div class="reason-list" id="resReasons"></div>
@@ -1219,6 +1235,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if (ev && ev.preventDefault) { ev.preventDefault(); }
       submitLead();
     });
+
+    /* ===== GA4: 네이버 예약 클릭 이벤트 (메인 index.html과 같은 이벤트명) ===== */
+    document.addEventListener("click", function (ev) {
+      var el = ev.target && ev.target.closest ? ev.target.closest('a[href*="booking.naver.com"]') : null;
+      if (!el) { return; }
+      try {
+        if (typeof window.gtag === "function") {
+          window.gtag("event", "click_naver_booking", {
+            event_category: "engagement",
+            event_label: (el.getAttribute("data-ga-cta") || "quiz_lead_alt") + " · " + (el.textContent || "").trim().slice(0, 80),
+            transport_type: "beacon"
+          });
+        }
+      } catch (e) {}
+    }, true);
 
     try {
       var savedRes = localStorage.getItem(LS_RESULT);
