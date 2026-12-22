@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light only">
+<script>
+  /* 첫 페인트 전에 테마를 정한다: ?theme=dark(기본) | beige | white, 그 밖의 값은 dark */
+  (function () {
+    var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<title>DAY OF [TRAINING]® · TV WOD</title>
+<link rel="icon" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light only;
+    /* 테마 색 (기본값 dark) */
+    --bg: #141413;
+    --fg: #F5F2EC;
+    --accent: #D8C9AE;
+    --rule: #2E2D2B;
+    --logo-filter: invert(1) brightness(0.96);
+    --brand-filter: none; /* 하단 브랜드 로고는 밝은 원본(#F0F0F0) 그대로 */
+  }
+  html[data-theme="beige"] {
+    --bg: #D8C9AE;
+    --fg: #1E1C1A;
+    --accent: #5C5142;
+    --rule: #C4B295;
+    --logo-filter: none;
+    --brand-filter: invert(1) brightness(0.92);
+  }
+  html[data-theme="white"] {
+    --bg: #FFFFFF;
+    --fg: #111111;
+    --accent: #666666;
+    --rule: #EAEAEA;
+    --logo-filter: none;
+    --brand-filter: invert(1) brightness(0.92);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg); color: var(--fg); overflow: hidden;
+  }
+  body {
+    font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Nanum Gothic', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  #stage { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
+
+  /* 논리 화면(768×1366 세로 규격)을 회전해 TV(1366×768 가로)에 꽉 채운다 */
+  #screen {
+    position: absolute; left: 50%; top: 50%;
+    transform-origin: 50% 50%;
+    background: var(--bg); color: var(--fg);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    padding: calc(30px * var(--k, 1)) calc(38px * var(--k, 1)) calc(190px * var(--k, 1)) calc(38px * var(--k, 1));
+    font-size: calc(46px * var(--k, 1) * var(--fit, 1));
+    font-weight: 900;
+    line-height: 1.22;
+    letter-spacing: -0.012em;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    font-kerning: normal;
+  }
+
+  #logoWrap {
+    flex: 0 0 auto; margin: 0 0 calc(18px * var(--k, 1));
+    padding: 0 0 calc(14px * var(--k, 1));
+    border-bottom: calc(2px * var(--k, 1)) solid var(--rule);
+  }
+  #logoWrap[hidden] { display: none; }
+  #logo {
+    display: block; width: 100%; height: auto;
+    max-height: calc(170px * var(--k, 1));
+    object-fit: contain; object-position: left center;
+    filter: var(--logo-filter);
+  }
+
+  #content { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
+  /* 하단 브랜드 푸터 — #screen 하단 190px safe margin(본문 영역 #content 가 이미 제외하는 높이) 안에 두므로
+     본문 길이와 무관하게 절대 겹치지 않는다 (푸터 상단 ≈ 하단 94px 지점 < 190px) */
+  #brandFooter {
+    position: absolute;
+    left: calc(38px * var(--k, 1));
+    right: calc(38px * var(--k, 1));
+    bottom: calc(56px * var(--k, 1));
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: calc(13px * var(--k, 1));
+    border-top: calc(1px * var(--k, 1)) solid var(--rule);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  #brandLogo {
+    display: block;
+    height: calc(24px * var(--k, 1));
+    width: auto;
+    filter: var(--brand-filter, none);
+  }
+  #brandFooter .branch {
+    font-size: calc(13px * var(--k, 1));
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.34em;
+    margin-right: -0.34em;
+    color: var(--accent);
+  }
+
+  .ln { display: block; }
+  .seg { display: block; }
+  .muted { color: var(--accent); }
+  .ln-p .seg.muted { font-size: 0.88em; font-weight: 800; }
+  .noteish { color: var(--accent); font-size: 0.86em; font-weight: 800; }
+
+  .ln-blank { height: 0.40em; }
+  .ln-focus { font-size: 0.80em; font-weight: 800; color: var(--accent); margin: 0 0 0.45em; }
+  .ln-title { font-size: 0.80em; font-weight: 800; line-height: 1.26; margin: 0 0 0.45em; color: var(--fg); }
+  .ln-p { margin: 0 0 0.50em; }
+  .ln-sub { margin: 0 0 0.30em; padding-left: 1.05em; font-size: 0.94em; }
+  .ln-head { margin: 0 0 0.34em; font-size: 1.0em; }
+
+  /* 번호/기호 목록 */
+  .ln-list { margin: 0 0 0.72em; }
+  .ln-list .seg { display: flex; align-items: baseline; }
+  .ln-list .mark { flex: 0 0 auto; min-width: 1.10em; margin-right: 0.06em; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .ln-list.d1 { padding-left: 1.16em; margin-bottom: 0.40em; }
+  .ln-list.d1 .mark { min-width: 1.32em; }
+  .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
+  .ln-list .mark.ghost { visibility: hidden; }
+  .ln-list .role { flex: 0 0 auto; min-width: 2.55em; font-size: 0.72em; color: var(--accent); }
+  .ln-list .seg.has-role .tx { font-size: 0.94em; }
+  .seg { text-wrap: pretty; }
+  .ln-list .tx { flex: 1 1 auto; min-width: 0; }
+
+  .ln-bul { margin: 0 0 0.42em; }
+  .ln-bul .mark { min-width: 1.05em; margin-right: 0.25em; }
+
+  .ln-note {
+    font-size: 0.58em; font-weight: 700; line-height: 1.36;
+    color: var(--accent); letter-spacing: -0.006em;
+    margin: 0.18em 0 0.12em; word-break: keep-all;
+  }
+
+  /* 안내/오류 화면 */
+  #content.center {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center;
+  }
+  #content.center .big { font-size: 1.3em; font-weight: 900; line-height: 1.2; word-break: keep-all; }
+  #content.center .sub { font-size: 0.54em; font-weight: 700; color: var(--accent); margin-top: 0.75em; line-height: 1.5; word-break: keep-all; }
+  #content.center .code {
+    font-family: ui-monospace, Menlo, Consolas, 'Courier New', monospace;
+    font-size: 0.46em; font-weight: 700; color: var(--fg);
+    margin-top: 0.8em; padding: 0.4em 0.7em; background: var(--rule); border-radius: 0.35em;
+    word-break: break-all; max-width: 100%;
+  }
+
+  #status {
+    flex: 0 0 auto; padding-top: 0.5em;
+    font-family: ui-monospace, Menlo, Consolas, 'Courier New', monospace;
+    font-size: 0.27em; font-weight: 600; color: var(--accent); letter-spacing: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #status[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <main id="screen" data-state="loading">
+    <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
+    <section id="content" aria-live="polite"></section>
+    <footer id="status" hidden></footer>
+    <footer id="brandFooter" aria-hidden="true"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async"><span class="branch">MORAN</span></footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ───── 주소 옵션 ─────
+   * rotate : -90(기본, 반시계 90도 회전) | 90 | 0(세로 미리보기) | 270(-90과 같음)
+   * theme  : dark(기본) | beige | white (그 밖의 값은 dark)
+   * date   : YYYY-MM-DD (없으면 한국시간 오늘)
+   * refresh: 자동 갱신 주기(초) — 기본 120
+   * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
+   * key    : NOTION_TV_TOKEN 을 설정한 경우의 접근 키
+   * debug  : 1 이면 화면 아래에 갱신 상태 한 줄 표시
+   */
+  var params = new URLSearchParams(location.search);
+
+  var theme = (params.get('theme') || '').trim().toLowerCase();
+  if (theme !== 'dark' && theme !== 'beige' && theme !== 'white') theme = 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+
+  var rotate = parseFloat(params.has('rotate') ? params.get('rotate') : '-90');
+  if (isNaN(rotate)) rotate = -90;
+  if (rotate === 270) rotate = -90;
+  if (rotate !== 0 && rotate !== 90 && rotate !== -90) rotate = -90;
+
+  var dateParam = (params.get('date') || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) dateParam = '';
+
+  var refreshSec = parseFloat(params.get('refresh') || '120');
+  if (!isFinite(refreshSec) || refreshSec <= 0) refreshSec = 120;
+  refreshSec = Math.max(10, refreshSec);
+
+  var showNote = params.get('note') !== '0';
+  var debug = params.get('debug') === '1';
+  var keyParam = params.get('key') || '';
+
+  var stageEl = document.getElementById('stage');
+  var screenEl = document.getElementById('screen');
+  var logoWrap = document.getElementById('logoWrap');
+  var logoEl = document.getElementById('logo');
+  var contentEl = document.getElementById('content');
+  var statusEl = document.getElementById('status');
+
+  var LOGOS = {
+    strength: '/tv/logos/strength.png',
+    hybrid: '/tv/logos/hybrid.png',
+    conditioning: '/tv/logos/conditioning.png',
+    special: '/tv/logos/special.png'
+  };
+
+  // 로고 미리 받아 두기 (첫 표시에서 깜빡임 방지)
+  Object.keys(LOGOS).forEach(function (k) { var im = new Image(); im.src = LOGOS[k]; });
+
+  /* ───── 회전·크기 맞춤 ───── */
+  function layout() {
+    var vw = window.innerWidth || document.documentElement.clientWidth || 1366;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    var w, h;
+    if (rotate === 0) {
+      // 세로 미리보기: 768×1366 비율을 화면 안에 맞춘다
+      w = Math.min(vw, vh * 768 / 1366);
+      h = w * 1366 / 768;
+    } else {
+      // 가로 TV에 세로 화면을 회전해 꽉 채운다
+      w = vh;
+      h = vw;
+    }
+    screenEl.style.width = Math.round(w) + 'px';
+    screenEl.style.height = Math.round(h) + 'px';
+    screenEl.style.transform = 'translate(-50%, -50%) rotate(' + rotate + 'deg)';
+    screenEl.style.setProperty('--k', String(Math.round((w / 768) * 10000) / 10000));
+    fitText();
+  }
+
+  // 긴 와드도 잘리지 않게 폰트를 단계적으로 줄여 내용 영역에 맞춘다
+  function fitText() {
+    screenEl.style.setProperty('--fit', '1');
+    var fit = 1;
+    var guard = 0;
+    while (contentEl.scrollHeight > contentEl.clientHeight + 1 && fit > 0.34 && guard < 40) {
+      fit = Math.round((fit - 0.03) * 100) / 100;
+      screenEl.style.setProperty('--fit', String(fit));
+      guard++;
+    }
+  }
+
+  // 폰트(Noto Sans KR)가 늦게 도착하면 다시 맞춘다
+  function refit() {
+    fitText();
+    if (document.fonts && document.fonts.load) {
+      try {
+        document.fonts.load('900 46px "Noto Sans KR"').then(function () { fitText(); }).catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  /* ───── DOM 도우미 ───── */
+  function mk(tag, cls, text) {
+    var d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (text != null) d.textContent = text;
+    return d;
+  }
+
+  // 로고가 늦게 도착하면 본문 영역이 줄어들므로 글자 크기를 다시 맞춘다 (안 하면 마지막 줄이 잘림)
+  logoEl.addEventListener('load', function () { fitText(); });
+
+  function setLogo(src) {
+    if (!src) { logoWrap.hidden = true; return; }
+    if (logoEl.getAttribute('src') !== src) logoEl.setAttribute('src', src);
+    logoWrap.hidden = false;
+  }
+
+  function logoFor(data) {
+    var ct = String((data && data.classType) || '');
+    if (/스페셜|special/i.test(ct)) return LOGOS.special;
+    if (/스트렝스|strength/i.test(ct)) return LOGOS.strength;
+    if (/하이브리드|hybrid/i.test(ct)) return LOGOS.hybrid;
+    if (/컨디셔닝|conditioning/i.test(ct)) return LOGOS.conditioning;
+    return LOGOS.special; // 종류가 없는 날(휴강 등)은 브랜드 로고
+  }
+
+  var GENERIC_TITLES = { '정규 수업': 1, '정규수업': 1, '스페셜 클래스': 1, '스페셜클래스': 1, '수업': 1 };
+
+  function segClass(text) {
+    if (/^\*/.test(text)) return ' muted';
+    if (/^※/.test(text)) return ' noteish';
+    return '';
+  }
+
+  // 동작명·괄호가 어색하게 끊기지 않도록 붙여 쓸 곳의 공백을 줄바꿈 금지 공백으로 바꾼다
+  function glue(s) {
+    var NB = '\u00a0';
+    return String(s)
+      .replace(/\([^()]{1,24}\)/g, function (m) { return m.replace(/ /g, NB); }) // 짧은 괄호는 한 덩어리
+      .replace(/ (→|↔)/g, NB + '$1')                                              // 화살표가 줄 맨 앞에 오지 않게
+      .replace(/(\d+(?:\/\d+)?(?:m|cal|min)?) (?=[A-Za-z])/g, '$1' + NB)            // 20 KB, 10m Burpee
+      .replace(/\b(KB|DB|BB|MB) (?=[A-Za-z])/g, '$1' + NB)                          // KB Plate
+      .replace(/\b(Step) (up|over)\b/gi, '$1' + NB + '$2')
+      .replace(/\b(Broad|Box) (Jump)\b/g, '$1' + NB + '$2')
+      .replace(/\b(Shuttle) (Run)\b/g, '$1' + NB + '$2')
+      // 마지막 짧은 단어가 혼자 남지 않게 (붙인 덩어리가 길어지면 그대로 둔다)
+      .replace(/([^ \t\n]+) ([^ \t\n]{1,6})$/, function (m, prev, last) {
+        return prev.length + last.length <= 13 ? prev + NB + last : m;
+      });
+  }
+
+  // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
+  function fillText(seg, text) {
+    var m = /^([A-D](?:\s*[&,\/]\s*[A-D])*\s*:)\s*(.+)$/.exec(text);
+    if (m) {
+      seg.className += ' has-role';
+      seg.appendChild(mk('span', 'role', m[1]));
+      seg.appendChild(mk('span', 'tx', glue(m[2])));
+    } else {
+      seg.appendChild(mk('span', 'tx', glue(text)));
+    }
+  }
+
+  function appendSegs(parent, segs, withFirstMark) {
+    segs.forEach(function (text, i) {
+      var seg = mk('div', 'seg' + segClass(text));
+      if (i === 0 && withFirstMark) {
+        seg.appendChild(mk('span', 'mark', withFirstMark));
+        fillText(seg, text);
+      } else if (parent.classList.contains('ln-num') && withFirstMark) {
+        seg.appendChild(mk('span', 'mark ghost', withFirstMark)); // 이어지는 줄 들여쓰기
+        fillText(seg, text);
+      } else {
+        seg.textContent = glue(text);
+      }
+      parent.appendChild(seg);
+    });
+  }
+
+  function renderLine(line) {
+    var kind = (line && line.kind) || 'paragraph';
+    var text = line && line.text != null ? String(line.text) : '';
+
+    if (kind === 'blank') return mk('div', 'ln ln-blank');
+
+    if (kind === 'note') {
+      var nt = text.trim();
+      if (!nt) return mk('div', 'ln ln-blank');
+      return mk('div', 'ln ln-note', nt);
+    }
+
+    var segs = text.replace(/\r\n?/g, '\n').split('\n');
+    while (segs.length && !segs[segs.length - 1].trim()) segs.pop();
+    if (!segs.length) return mk('div', 'ln ln-blank');
+    if (segs[0] === '' ) segs.shift();
+    if (!segs.length) return mk('div', 'ln ln-blank');
+
+    if (kind === 'paragraph' || kind === 'subline') {
+      var p = mk('div', 'ln ' + (kind === 'subline' ? 'ln-sub' : 'ln-p'));
+      appendSegs(p, segs, null);
+      return p;
+    }
+    if (kind === 'heading') {
+      var hd = mk('div', 'ln ln-head');
+      appendSegs(hd, segs, null);
+      return hd;
+    }
+
+    var depth = Math.max(0, Number(line.depth) || 0);
+    var cls = 'ln ln-list';
+    var mark = '';
+    if (kind === 'numbered') {
+      cls += ' ln-num';
+      mark = depth >= 1 ? String(line.number || 1) + ')' : String(line.number || 1) + '.';
+    } else if (kind === 'lettered') {
+      cls += ' ln-num ln-lettered';
+      mark = String(line.label || 'A') + '.';
+    } else if (kind === 'bulleted') {
+      cls += ' ln-bul';
+      mark = '•';
+    } else if (kind === 'todo') {
+      cls += ' ln-bul';
+      mark = line.checked ? '☑' : '☐';
+    } else {
+      cls += ' ln-num';
+      mark = '';
+    }
+    if (depth >= 1 && kind !== 'lettered') cls += ' d' + Math.min(depth, 2);
+    var wrap = mk('div', cls);
+    appendSegs(wrap, segs, mark);
+    return wrap;
+  }
+
+  /* ───── 날짜 표기 ───── */
+  function fmtDate(dateStr) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return dateStr || '';
+    var parts = dateStr.split('-').map(Number);
+    var dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 3)); // KST 정오 무렵
+    var wd = ['일', '월', '화', '수', '목', '금', '토'][dt.getUTCDay()];
+    return (parts[1]) + '월 ' + parts[2] + '일 (' + wd + ')';
+  }
+
+  function fmtClock(d) {
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    var t = new Date(d.getTime() + 9 * 3600 * 1000);
+    return p(t.getUTCHours()) + ':' + p(t.getUTCMinutes()) + ':' + p(t.getUTCSeconds());
+  }
+
+  /* ───── 그리기 ───── */
+  var state = { mode: 'loading', data: null, fetchedAt: 0 };
+
+  function clearContent() {
+    contentEl.className = '';
+    contentEl.textContent = '';
+  }
+
+  function centerMessage(bigText, subs, optionalCode) {
+    contentEl.className = 'center';
+    contentEl.textContent = '';
+    contentEl.appendChild(mk('div', 'big', bigText));
+    (subs || []).forEach(function (s) {
+      if (s != null && s !== '') contentEl.appendChild(mk('div', 'sub', s));
+    });
+    if (optionalCode) contentEl.appendChild(mk('div', 'code', optionalCode));
+  }
+
+  function renderWod(data) {
+    state.mode = 'wod';
+    screenEl.dataset.state = 'wod';
+    clearContent();
+
+    var lines = Array.isArray(data.lines) ? data.lines.slice() : [];
+    if (!showNote) {
+      lines = lines.filter(function (l) { return l && l.kind !== 'note'; });
+      while (lines.length && lines[lines.length - 1].kind === 'blank') lines.pop();
+      while (lines.length && lines[0].kind === 'blank') lines.shift();
+    }
+    // 로고가 이미 수업 종류를 말해 주므로 본문 첫 줄의 같은 말은 지우고, 괄호 안 부위(상체 Focus 등)만 남긴다
+    var focus = '';
+    var fi = 0;
+    while (fi < lines.length && lines[fi] && lines[fi].kind === 'blank') fi++;
+    if (lines[fi] && (lines[fi].kind === 'paragraph' || lines[fi].kind === 'heading')) {
+      var parts = String(lines[fi].text || '').split('\n');
+      var m = /^\s*(컨디셔닝|스트렝스|하이브리드)\s*(?:\((.*)\))?\s*$/.exec(parts[0]);
+      if (m && logoFor({ classType: m[1] }) === logoFor(data)) {
+        focus = (m[2] || '').trim();
+        parts.shift();
+        if (parts.join('').trim()) lines[fi] = { kind: lines[fi].kind, text: parts.join('\n') };
+        else lines.splice(fi, 1);
+        while (lines.length && lines[0].kind === 'blank') lines.shift();
+      }
+    }
+
+    var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
+    var title = String(data.title || '').trim();
+
+    setLogo(logoFor(data));
+
+    if (!hasText) {
+      // 본문 없는 날 (휴강 등): 큰 제목으로 안내
+      centerMessage(title || '등록된 와드가 없습니다', [fmtDate(data.date)]);
+      refit();
+      return;
+    }
+
+    if (title && !GENERIC_TITLES[title] && title !== data.classType) {
+      contentEl.appendChild(mk('div', 'ln ln-title', title));
+    }
+
+    if (focus) contentEl.appendChild(mk('div', 'ln ln-focus', focus));
+
+    lines.forEach(function (line) {
+      contentEl.appendChild(renderLine(line));
+    });
+    refit();
+  }
+
+  function renderNotFound(data) {
+    state.mode = 'empty';
+    screenEl.dataset.state = 'empty';
+    clearContent();
+    setLogo(null);
+    var d = (data && data.date) || dateParam || '';
+    centerMessage(fmtDate(d) || '오늘', ['이 날짜에는 등록된 와드가 없습니다.']);
+    refit();
+  }
+
+  function renderError(status, data) {
+    state.mode = 'error';
+    screenEl.dataset.state = 'error';
+    clearContent();
+    var err = (data && data.error) || '';
+    var msg = (data && data.message) || '';
+
+    if (status === 503 || err === 'missing_env') {
+      setLogo(LOGOS.special);
+      var missing = (data && data.missing_env) || 'NOTION_API_KEY';
+      centerMessage('TV 와드 설정 대기 중', [
+        'Vercel 환경변수를 등록하면 자동으로 와드가 표시됩니다.',
+        '환경변수가 반영되면 새로고침 없이 이어서 갱신됩니다.'
+      ], missing);
+      refit();
+      return;
+    }
+    if (status === 401 || err === 'unauthorized') {
+      setLogo(LOGOS.special);
+      centerMessage('접근 키가 필요합니다', ['주소 끝에 ?key=… 를 붙여 주세요.']);
+      refit();
+      return;
+    }
+    setLogo(LOGOS.special);
+    centerMessage('와드를 불러오지 못했습니다', [msg || (status ? 'HTTP ' + status : '네트워크 오류')]);
+    refit();
+  }
+
+  function renderLoading() {
+    if (state.mode === 'wod') return; // 갱신 중에는 기존 화면 유지
+    clearContent();
+  }
+
+  function updateStatus(extra) {
+    if (!debug) { statusEl.hidden = true; return; }
+    statusEl.hidden = false;
+    var bits = [];
+    var d = (state.data && state.data.date) || dateParam || '';
+    bits.push(d || '오늘');
+    if (state.data && state.data.source) bits.push('source=' + state.data.source);
+    if (state.data && state.data.classType) bits.push(state.data.classType);
+    if (state.fetchedAt) bits.push('fetch ' + fmtClock(new Date(state.fetchedAt)));
+    bits.push('refresh ' + refreshSec + 's');
+    if (extra) bits.push(extra);
+    statusEl.textContent = bits.join(' · ');
+  }
+
+  /* ───── 데이터 불러오기 ───── */
+  var timer = null;
+  var busy = false;
+
+  function schedule(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(load, ms);
+  }
+
+  function buildUrl() {
+    var q = new URLSearchParams();
+    if (dateParam) q.set('date', dateParam);
+    if (keyParam) q.set('key', keyParam);
+    var qs = q.toString();
+    return '/api/wod' + (qs ? '?' + qs : '');
+  }
+
+  function load() {
+    if (busy) return;
+    busy = true;
+    renderLoading();
+
+    fetch(buildUrl(), { headers: { Accept: 'application/json' } })
+      .then(function (res) {
+        return res.text().then(function (txt) {
+          var data = null;
+          try { data = JSON.parse(txt); } catch (e) { data = null; }
+          return { res: res, data: data };
+        });
+      })
+      .then(function (out) {
+        busy = false;
+        var res = out.res;
+        var data = out.data;
+        if (res.ok && data && data.ok) {
+          state.data = data;
+          state.fetchedAt = Date.now();
+          renderWod(data);
+          updateStatus();
+          schedule(refreshSec * 1000);
+        } else if (res.status === 404 || (data && (data.error === 'no_wod' || data.error === 'not_found'))) {
+          state.data = data;
+          state.fetchedAt = Date.now();
+          renderNotFound(data);
+          updateStatus();
+          schedule(refreshSec * 1000);
+        } else {
+          state.fetchedAt = 0;
+          // 정상 와드를 보여 주는 중이면 일시적 오류에 화면을 지우지 않고 그대로 둔다
+          if (state.mode === 'wod' && state.data) {
+            updateStatus('error ' + res.status + ' (직전 와드 유지)');
+          } else {
+            renderError(res.status, data);
+            updateStatus('error ' + res.status);
+          }
+          schedule(15000); // 설정/오류 상태에서는 15초 뒤 다시 확인
+        }
+      })
+      .catch(function (err) {
+        busy = false;
+        state.fetchedAt = 0;
+        if (state.mode === 'wod' && state.data) {
+          updateStatus('network error (직전 와드 유지)');
+        } else {
+          renderError(0, { message: String((err && err.message) || err) });
+          updateStatus('network error');
+        }
+        schedule(15000);
+      });
+  }
+
+  /* ───── 시작 ───── */
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 150); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.fetchedAt && Date.now() - state.fetchedAt > refreshSec * 1000) load();
+  });
+
+  layout();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () { layout(); }).catch(function () {});
+  }
+  load();
+})();
+</script>
+</body>
+</html>
