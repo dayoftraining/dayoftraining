@@ -971,7 +971,7 @@
     seg.appendChild(tx);
   }
 
-  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\s*:?)\s+(.+)$/i;
+  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\s*:?)(?:\s+(.*))?$/i;
 
   // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
   function fillText(seg, text) {
@@ -986,7 +986,7 @@
       var cm = CUT_LABEL_RE.exec(text);
       if (cm) {
         seg.appendChild(mk('span', 'cut-label', cm[1]));
-        appendTx(seg, cm[2]);
+        if (cm[2]) appendTx(seg, cm[2]);
       } else {
         appendTx(seg, text);
       }
