@@ -176,8 +176,7 @@
     border-radius: 999px; padding: 2px 9px;
   }
   .date-ago { font-size: 11.5px; color: var(--muted); font-weight: 700; }
-  .date-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-  .chip-btn {
+  .date-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }  .chip-btn {
     font-family: inherit; font-size: 13px; font-weight: 800;
     color: var(--accent); background: rgba(230, 213, 184, 0.08);
     border: 1px solid rgba(230, 213, 184, 0.32); border-radius: 999px;
@@ -186,6 +185,20 @@
   .chip-btn:active { transform: scale(0.97); }
   .date-pick { flex: 1; min-width: 0; }
   .date-pick input[type="date"] { padding: 10px 12px; font-size: 14px; color-scheme: dark; text-align: center; }
+
+  /* 정규 와드 | 스페셜 클래스 전환 탭 */
+  .seg-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  }
+  .seg-tab {
+    min-height: 42px; border: 0; border-radius: 12px; background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+  .seg-tab.is-on { background: var(--accent); color: var(--accent-ink); font-weight: 900; }
+  .seg-tab:active { transform: scale(0.98); }
+  .special-note { margin: 0 2px; }
+  .btn-danger { border-color: rgba(255, 138, 110, 0.45); color: var(--danger); }
 
   .meta-card {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -277,6 +290,11 @@
       </div>
       <button type="button" id="nextBtn" class="date-arrow" aria-label="다음 날" title="다음 날">›</button>
     </div>
+    <div class="seg-tabs" role="tablist" aria-label="편집 대상">
+      <button type="button" id="tabWodBtn" class="seg-tab is-on" role="tab" aria-selected="true" data-tab="wod">정규 와드</button>
+      <button type="button" id="tabSpecialBtn" class="seg-tab" role="tab" aria-selected="false" data-tab="special">스페셜 클래스</button>
+    </div>
+    <p id="specialNote" class="hint special-note" hidden>이 날짜의 스페셜 클래스만 따로 적는 탭이에요. 저장하면 /tv 아래에 ‘정규 / 스페셜’ 전환이 생겨요.</p>
     <div class="date-tools">
       <button type="button" id="todayBtn" class="chip-btn">오늘</button>
       <button type="button" id="tomorrowBtn" class="chip-btn">내일</button>
@@ -295,7 +313,7 @@
     <div id="loadingCard" class="card loading-card" hidden><span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span></div>
 
     <div id="formFields" class="form-fields" hidden>
-      <div class="card field-card">
+      <div class="card field-card" id="typeCard">
         <label class="field-label" for="typeInput">수업 종류</label>
         <input id="typeInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="예: 컨디셔닝">
         <div class="chips" id="typeChips" role="group" aria-label="수업 종류 빠른 선택">
@@ -308,25 +326,26 @@
       </div>
 
       <div class="card field-card">
-        <label class="field-label" for="titleInput">제목 / 시간</label>
+        <label class="field-label" for="titleInput" id="titleLabel">제목 / 시간</label>
         <input id="titleInput" type="text" autocomplete="off" spellcheck="false" placeholder="예: Team of 3 · 8min on / 1min off x 4">
       </div>
 
       <div class="card field-card">
         <label class="field-label" for="bodyInput">운동 본문</label>
         <textarea id="bodyInput" rows="10" spellcheck="false" placeholder="운동 본문을 입력하세요" autocapitalize="off" autocorrect="off"></textarea>
-        <p class="hint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
+        <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
       </div>
 
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
 
       <div class="actions">
         <button type="button" id="saveBtn" class="btn-primary">저장</button>
+        <button type="button" id="deleteBtn" class="btn-soft btn-danger" hidden>삭제</button>
         <button type="button" id="reloadBtn" class="btn-soft">다시 불러오기</button>
       </div>
 
       <div id="savedBox" class="saved-box" role="status" hidden>
-        <p class="saved-title">저장됨<span id="savedTime" class="saved-time"></span></p>
+        <p class="saved-title"><span id="savedLabel">저장됨</span><span id="savedTime" class="saved-time"></span></p>
         <a id="tvLink" class="tv-link" href="/tv?rotate=0" target="_blank" rel="noopener">TV에서 확인하기 →</a>
       </div>
     </div>
@@ -348,19 +367,22 @@
     editorScreen: $('editorScreen'),
     prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
     dateLabel: $('dateLabel'), dayBadge: $('dayBadge'), dayAgo: $('dayAgo'), dateInput: $('dateInput'),
+    tabWodBtn: $('tabWodBtn'), tabSpecialBtn: $('tabSpecialBtn'), specialNote: $('specialNote'),
     cellBadge: $('cellBadge'), updated: $('updated'),
     loadMsg: $('loadMsg'), loadingCard: $('loadingCard'),
-    formFields: $('formFields'),
+    formFields: $('formFields'), typeCard: $('typeCard'),
     typeInput: $('typeInput'), typeChips: $('typeChips'),
-    titleInput: $('titleInput'), bodyInput: $('bodyInput'),
-    saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), reloadBtn: $('reloadBtn'),
-    savedBox: $('savedBox'), savedTime: $('savedTime'), tvLink: $('tvLink')
+    titleLabel: $('titleLabel'), titleInput: $('titleInput'), bodyInput: $('bodyInput'), bodyHint: $('bodyHint'),
+    saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), deleteBtn: $('deleteBtn'), reloadBtn: $('reloadBtn'),
+    savedBox: $('savedBox'), savedLabel: $('savedLabel'), savedTime: $('savedTime'), tvLink: $('tvLink')
   };
 
   var state = {
     pin: '',
     date: '',
-    loaded: null,   // { date, tab, row, col, type, title, body, updatedAt }
+    tab: 'wod',     // 'wod' 정규 와드 | 'special' 스페셜 클래스
+    loaded: null,   // { date, tab, row, col, type, title, body, updatedAt } (정규)
+    special: null,  // { date, tab, row, exists, title, body, updatedAt } (스페셜)
     dirty: false,
     loading: false,
     saving: false
@@ -432,6 +454,7 @@
   function lockNow() {
     state.pin = '';
     state.loaded = null;
+    state.special = null;
     state.dirty = false;
     try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
     showLock('');
@@ -466,11 +489,54 @@
   }
 
   function markDirty() {
-    if (!state.loaded) return;
+    if (state.tab === 'special' && !state.special) return;
+    if (state.tab === 'wod' && !state.loaded) return;
     state.dirty = true;
     el.savedBox.hidden = true;
     setMsg(el.saveMsg, '');
     updateTypeChips();
+    updateDeleteBtn();
+  }
+
+  function updateDeleteBtn() {
+    if (!el.deleteBtn) return;
+    var show = state.tab === 'special' && (
+      (state.special && state.special.exists) ||
+      !!el.titleInput.value.trim() || !!el.bodyInput.value.trim()
+    );
+    el.deleteBtn.hidden = !show;
+  }
+
+  /* ── 정규 와드 | 스페셜 클래스 탭 ── */
+  function applyTabUI() {
+    var sp = state.tab === 'special';
+    el.tabWodBtn.classList.toggle('is-on', !sp);
+    el.tabWodBtn.setAttribute('aria-selected', sp ? 'false' : 'true');
+    el.tabSpecialBtn.classList.toggle('is-on', sp);
+    el.tabSpecialBtn.setAttribute('aria-selected', sp ? 'true' : 'false');
+    el.specialNote.hidden = !sp;
+    el.typeCard.hidden = sp;
+    el.titleLabel.textContent = sp ? '제목' : '제목 / 시간';
+    el.titleInput.placeholder = sp ? '예: 금요일 20:30 스페셜 클래스' : '예: Team of 3 · 8min on / 1min off x 4';
+    el.bodyHint.textContent = sp
+      ? '줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 스페셜 화면에도 그대로 보여요.'
+      : '줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.';
+    updateDeleteBtn();
+  }
+
+  function setTab(tab) {
+    if (tab !== 'wod' && tab !== 'special') tab = 'wod';
+    if (state.tab === tab) return;
+    if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) return;
+    state.tab = tab;
+    state.dirty = false;
+    applyTabUI();
+    loadCurrent();
+  }
+
+  function loadCurrent(date) {
+    var d = date || state.date;
+    return state.tab === 'special' ? loadSpecial(d) : loadDate(d);
   }
 
   function updateTypeChips() {
@@ -613,6 +679,7 @@
         el.cellBadge.textContent = d.tab + ' · ' + colLetter(d.col) + d.row;
         el.cellBadge.hidden = false;
         el.updated.textContent = '저장됨';
+        el.savedLabel.textContent = '저장됨';
         el.savedTime.textContent = ' · ' + hhmmssKst(d.updatedAt);
         el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(state.date);
         el.savedBox.hidden = false;
@@ -631,14 +698,143 @@
     });
   }
 
+  /* ── 스페셜 클래스 탭 (/api/wod-edit?kind=special · POST kind:'special') ── */
+  function loadSpecial(date) {
+    if (!isValidDate(date)) date = kstToday();
+    state.date = date;
+    state.special = null;
+    state.dirty = false;
+    state.loading = true;
+    updateDateUI();
+    el.formFields.hidden = true;
+    el.savedBox.hidden = true;
+    el.cellBadge.hidden = true;
+    el.updated.textContent = '';
+    setMsg(el.saveMsg, '');
+    setMsg(el.loadMsg, '');
+    el.loadingCard.hidden = false;
+    el.saveBtn.disabled = true;
+
+    return fetch('/api/wod-edit?date=' + encodeURIComponent(date) + '&kind=special&_=' + Date.now(), {
+      method: 'GET',
+      headers: apiHeaders(),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      state.loading = false;
+      el.loadingCard.hidden = true;
+      if (!out) return;
+      if (out.status === 200 && out.json && out.json.ok) {
+        var d = out.json;
+        state.special = d;
+        state.dirty = false;
+        el.titleInput.value = d.title == null ? '' : d.title;
+        el.bodyInput.value = d.body == null ? '' : d.body;
+        el.cellBadge.textContent = '스페셜 클래스 탭 · ' + (d.exists && d.row ? '행 ' + d.row : '새 항목');
+        el.cellBadge.hidden = false;
+        el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(date) + '&view=special';
+        el.formFields.hidden = false;
+        el.saveBtn.disabled = false;
+        updateDeleteBtn();
+        return;
+      }
+      var msg = (out.json && out.json.message) ? out.json.message : '스페셜 클래스를 불러오지 못했어요.';
+      if (out.status === 503 && out.json && out.json.missing_env) msg = '설정 대기 중이에요. (' + out.json.missing_env + ' 미설정)';
+      setMsg(el.loadMsg, msg);
+    }).catch(function () {
+      state.loading = false;
+      el.loadingCard.hidden = true;
+      setMsg(el.loadMsg, '네트워크 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
+  function applySpecialResult(d) {
+    state.special = d;
+    state.dirty = false;
+    var cleared = !d.exists || d.cleared;
+    el.titleInput.value = cleared ? '' : (d.title == null ? '' : d.title);
+    el.bodyInput.value = cleared ? '' : (d.body == null ? '' : d.body);
+    el.cellBadge.textContent = '스페셜 클래스 탭 · ' + (d.exists && d.row ? '행 ' + d.row : '새 항목');
+    el.cellBadge.hidden = false;
+    el.updated.textContent = cleared ? '삭제됨' : '저장됨';
+    el.savedLabel.textContent = cleared ? '삭제됨' : '저장됨';
+    el.savedTime.textContent = ' · ' + hhmmssKst(d.updatedAt);
+    el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(state.date) + '&view=special';
+    el.savedBox.hidden = false;
+    el.saveBtn.disabled = false;
+    setMsg(el.saveMsg, '');
+    updateDeleteBtn();
+  }
+
+  function postSpecial(title, body) {
+    if (state.saving) return;
+    state.saving = true;
+    el.saveBtn.disabled = true;
+    setMsg(el.saveMsg, '');
+    el.savedBox.hidden = true;
+
+    fetch('/api/wod-edit', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, apiHeaders()),
+      body: JSON.stringify({ kind: 'special', date: state.date, title: title, body: body }),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      state.saving = false;
+      if (!out) return;
+      if (out.status === 200 && out.json && out.json.ok) {
+        applySpecialResult(out.json);
+        return;
+      }
+      var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
+      setMsg(el.saveMsg, msg);
+      el.saveBtn.disabled = false;
+    }).catch(function () {
+      state.saving = false;
+      el.saveBtn.disabled = false;
+      setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
+  function saveSpecial() {
+    if (state.saving) return;
+    var t = el.titleInput.value.trim();
+    var b = el.bodyInput.value.trim();
+    var had = !!(state.special && state.special.exists);
+    if (!t && !b) {
+      if (!had) {
+        setMsg(el.saveMsg, '제목이나 운동 본문을 하나 이상 입력해 주세요.');
+        return;
+      }
+      if (!window.confirm('제목과 운동 본문이 모두 비어 있어요. 저장하면 이 날짜의 스페셜 클래스를 삭제할까요?')) return;
+      postSpecial('', '');
+      return;
+    }
+    postSpecial(el.titleInput.value, el.bodyInput.value);
+  }
+
+  function deleteSpecial() {
+    if (state.saving) return;
+    var had = !!(state.special && state.special.exists);
+    if (had) {
+      if (!window.confirm('이 날짜의 스페셜 클래스를 삭제할까요?')) return;
+    }
+    postSpecial('', '');
+  }
+
   function goDate(date) {
     if (!isValidDate(date)) return;
-    if (date === state.date && state.loaded) return;
+    if (date === state.date && (state.loaded || state.special)) return;
     if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) {
       el.dateInput.value = state.date;
       return;
     }
-    loadDate(date);
+    loadCurrent(date);
   }
 
   /* ── 이벤트 ── */
@@ -658,7 +854,7 @@
         state.pin = pin;
         try { sessionStorage.setItem(PIN_KEY, pin); } catch (e) {}
         showEditor();
-        loadDate(state.date || kstToday());
+        loadCurrent();
         return;
       }
       el.lockError.hidden = false;
@@ -698,11 +894,16 @@
     el.typeInput.focus();
   });
 
-  el.saveBtn.addEventListener('click', saveWod);
+  el.saveBtn.addEventListener('click', function () {
+    if (state.tab === 'special') saveSpecial(); else saveWod();
+  });
+  el.deleteBtn.addEventListener('click', deleteSpecial);
   el.reloadBtn.addEventListener('click', function () {
     if (state.dirty && !window.confirm('저장하지 않은 변경을 버리고 다시 불러올까요?')) return;
-    loadDate(state.date);
+    loadCurrent();
   });
+  el.tabWodBtn.addEventListener('click', function () { setTab('wod'); });
+  el.tabSpecialBtn.addEventListener('click', function () { setTab('special'); });
 
   window.addEventListener('beforeunload', function (ev) {
     if (state.dirty) {
@@ -717,13 +918,14 @@
     try { qDate = new URLSearchParams(location.search).get('date') || ''; } catch (e) {}
     state.date = isValidDate(qDate) ? qDate : kstToday();
     el.dateInput.value = state.date;
+    applyTabUI();
 
     var savedPin = '';
     try { savedPin = sessionStorage.getItem(PIN_KEY) || ''; } catch (e) {}
     if (savedPin) {
       state.pin = savedPin;
       showEditor();
-      loadDate(state.date);
+      loadCurrent();
     } else {
       showLock('');
     }
