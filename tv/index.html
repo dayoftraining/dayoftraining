@@ -58,6 +58,7 @@
   .noteish { color: #5a5a5a; font-size: 0.86em; font-weight: 800; }
 
   .ln-blank { height: 0.40em; }
+  .ln-focus { font-size: 0.80em; font-weight: 800; color: #5a5a5a; margin: 0 0 0.45em; }
   .ln-title { font-size: 0.80em; font-weight: 800; line-height: 1.26; margin: 0 0 0.45em; color: #111; }
   .ln-p { margin: 0 0 0.50em; }
   .ln-sub { margin: 0 0 0.30em; padding-left: 1.05em; font-size: 0.94em; }
@@ -67,9 +68,13 @@
   .ln-list { margin: 0 0 0.72em; }
   .ln-list .seg { display: flex; align-items: baseline; }
   .ln-list .mark { flex: 0 0 auto; min-width: 1.10em; margin-right: 0.06em; font-variant-numeric: tabular-nums; }
-  .ln-list.d1 { padding-left: 0.0em; }
+  .ln-list.d1 { padding-left: 1.16em; margin-bottom: 0.40em; }
   .ln-list.d1 .mark { min-width: 1.32em; }
-  .ln-list.d2 { padding-left: 1.0em; }
+  .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
+  .ln-list .mark.ghost { visibility: hidden; }
+  .ln-list .role { flex: 0 0 auto; min-width: 2.55em; font-size: 0.72em; color: #333; }
+  .ln-list .seg.has-role .tx { font-size: 0.94em; }
+  .seg { text-wrap: pretty; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
 
   .ln-bul { margin: 0 0 0.42em; }
@@ -211,6 +216,9 @@
     return d;
   }
 
+  // 로고가 늦게 도착하면 본문 영역이 줄어들므로 글자 크기를 다시 맞춘다 (안 하면 마지막 줄이 잘림)
+  logoEl.addEventListener('load', function () { fitText(); });
+
   function setLogo(src) {
     if (!src) { logoWrap.hidden = true; return; }
     if (logoEl.getAttribute('src') !== src) logoEl.setAttribute('src', src);
@@ -234,17 +242,46 @@
     return '';
   }
 
+  // 동작명·괄호가 어색하게 끊기지 않도록 붙여 쓸 곳의 공백을 줄바꿈 금지 공백으로 바꾼다
+  function glue(s) {
+    var NB = '\u00a0';
+    return String(s)
+      .replace(/\([^()]{1,24}\)/g, function (m) { return m.replace(/ /g, NB); }) // 짧은 괄호는 한 덩어리
+      .replace(/ (→|↔)/g, NB + '$1')                                              // 화살표가 줄 맨 앞에 오지 않게
+      .replace(/(\d+(?:\/\d+)?(?:m|cal|min)?) (?=[A-Za-z])/g, '$1' + NB)            // 20 KB, 10m Burpee
+      .replace(/\b(KB|DB|BB|MB) (?=[A-Za-z])/g, '$1' + NB)                          // KB Plate
+      .replace(/\b(Step) (up|over)\b/gi, '$1' + NB + '$2')
+      .replace(/\b(Broad|Box) (Jump)\b/g, '$1' + NB + '$2')
+      .replace(/\b(Shuttle) (Run)\b/g, '$1' + NB + '$2')
+      // 마지막 짧은 단어가 혼자 남지 않게 (붙인 덩어리가 길어지면 그대로 둔다)
+      .replace(/([^ \t\n]+) ([^ \t\n]{1,6})$/, function (m, prev, last) {
+        return prev.length + last.length <= 13 ? prev + NB + last : m;
+      });
+  }
+
+  // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
+  function fillText(seg, text) {
+    var m = /^([A-D](?:\s*[&,\/]\s*[A-D])*\s*:)\s*(.+)$/.exec(text);
+    if (m) {
+      seg.className += ' has-role';
+      seg.appendChild(mk('span', 'role', m[1]));
+      seg.appendChild(mk('span', 'tx', glue(m[2])));
+    } else {
+      seg.appendChild(mk('span', 'tx', glue(text)));
+    }
+  }
+
   function appendSegs(parent, segs, withFirstMark) {
     segs.forEach(function (text, i) {
       var seg = mk('div', 'seg' + segClass(text));
       if (i === 0 && withFirstMark) {
-        var mark = mk('span', 'mark', withFirstMark);
-        var tx = mk('span', 'tx', text);
-        seg.appendChild(mark);
-        seg.appendChild(tx);
+        seg.appendChild(mk('span', 'mark', withFirstMark));
+        fillText(seg, text);
+      } else if (parent.classList.contains('ln-num') && withFirstMark) {
+        seg.appendChild(mk('span', 'mark ghost', withFirstMark)); // 이어지는 줄 들여쓰기
+        fillText(seg, text);
       } else {
-        if (parent.classList.contains('ln-list') && parent.classList.contains('ln-num')) seg.appendChild(mk('span', 'tx', text));
-        else seg.textContent = text;
+        seg.textContent = glue(text);
       }
       parent.appendChild(seg);
     });
@@ -348,6 +385,22 @@
       while (lines.length && lines[lines.length - 1].kind === 'blank') lines.pop();
       while (lines.length && lines[0].kind === 'blank') lines.shift();
     }
+    // 로고가 이미 수업 종류를 말해 주므로 본문 첫 줄의 같은 말은 지우고, 괄호 안 부위(상체 Focus 등)만 남긴다
+    var focus = '';
+    var fi = 0;
+    while (fi < lines.length && lines[fi] && lines[fi].kind === 'blank') fi++;
+    if (lines[fi] && (lines[fi].kind === 'paragraph' || lines[fi].kind === 'heading')) {
+      var parts = String(lines[fi].text || '').split('\n');
+      var m = /^\s*(컨디셔닝|스트렝스|하이브리드)\s*(?:\((.*)\))?\s*$/.exec(parts[0]);
+      if (m && logoFor({ classType: m[1] }) === logoFor(data)) {
+        focus = (m[2] || '').trim();
+        parts.shift();
+        if (parts.join('').trim()) lines[fi] = { kind: lines[fi].kind, text: parts.join('\n') };
+        else lines.splice(fi, 1);
+        while (lines.length && lines[0].kind === 'blank') lines.shift();
+      }
+    }
+
     var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
     var title = String(data.title || '').trim();
 
@@ -363,6 +416,8 @@
     if (title && !GENERIC_TITLES[title] && title !== data.classType) {
       contentEl.appendChild(mk('div', 'ln ln-title', title));
     }
+
+    if (focus) contentEl.appendChild(mk('div', 'ln ln-focus', focus));
 
     lines.forEach(function (line) {
       contentEl.appendChild(renderLine(line));
