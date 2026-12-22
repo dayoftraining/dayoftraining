@@ -17,13 +17,14 @@
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root {
     color-scheme: light only;
     /* 테마 색 (기본값 dark) */
     --bg: #141413;
     --fg: #F5F2EC;
+    --muted: rgba(245, 242, 235, 0.68);
     --accent: #D8C9AE;
     --rule: #2E2D2B;
     --logo-filter: invert(1) brightness(0.96);
@@ -32,6 +33,7 @@
   html[data-theme="beige"] {
     --bg: #D8C9AE;
     --fg: #1E1C1A;
+    --muted: rgba(30, 28, 26, 0.68);
     --accent: #5C5142;
     --rule: #C4B295;
     --logo-filter: none;
@@ -40,6 +42,7 @@
   html[data-theme="white"] {
     --bg: #FFFFFF;
     --fg: #111111;
+    --muted: rgba(17, 17, 17, 0.62);
     --accent: #666666;
     --rule: #EAEAEA;
     --logo-filter: none;
@@ -157,6 +160,10 @@
   /* 번호/기호 목록 */
   .ln-list { margin: 0 0 0.72em; }
   .ln-list .seg { display: flex; align-items: baseline; }
+  /* '|' 로 나뉜 동작 줄 사이 호흡 — 연속 .seg 에 살짝 위 여백 */
+  .ln-list .seg + .seg { margin-top: 0.26em; }
+  /* A: / B&C: 역할 배지 짝 줄은 조금 더 촘촘하게 */
+  .ln-list .seg.has-role + .seg.has-role { margin-top: 0.16em; }
   /* 번호("1.")는 고정 폭 + tabular-nums — 자릿수가 달라도 번호·배지·본문 왼쪽 선이 항상 같은 x에 선다 */
   .ln-list .mark {
     flex: 0 0 1.10em; width: 1.10em; margin-right: 0.06em;
@@ -180,6 +187,15 @@
   .seg { text-wrap: pretty; }
   /* 짧은 괄호 묶음 "(2x22.5/15/10kg)" — 여기서 줄이 끊겨 "("만 남지 않게 한 덩어리로 */
   .nw { white-space: nowrap; }
+  /* 중량·스케일 괄호는 한 덩어리(.nw) 그대로 두고 크기·굵기·색을 살짝 낮춰 동작명이 먼저 읽히게 */
+  .nw.spec { font-size: 0.78em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  /* Remain Time / Cash Out / Time Cap — 앞 동작과 넉넉히 띄우고 라벨은 accent 톤으로 */
+  .ln-list .seg.cut,
+  .ln-list .seg.has-role + .seg.cut,
+  .ln-p .seg.cut,
+  .ln-sub .seg.cut,
+  .ln-head .seg.cut { margin-top: 0.52em; }
+  .cut-label { color: var(--accent); margin-right: 0.24em; white-space: nowrap; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
   .seg.has-role .tx { flex: 1 1 auto; min-width: 0; }
 
@@ -244,7 +260,7 @@
    *          화면 아래 ‹ › 또는 키보드 ← → 로 다른 날 미리보기, Home·T 또는 배지 클릭으로 오늘로
    * refresh: 자동 갱신 주기(초) — 기본 120
    * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
-   * key    : NOTION_TV_TOKEN 을 설정한 경우의 접근 키
+   * key    : WOD_ACCESS_KEY 를 설정한 경우의 접근 키
    * debug  : 1 이면 화면 아래에 갱신 상태 한 줄 표시
    */
   var params = new URLSearchParams(location.search);
@@ -389,10 +405,12 @@
   var GENERIC_TITLES = { '정규 수업': 1, '정규수업': 1, '스페셜 클래스': 1, '스페셜클래스': 1, '수업': 1 };
 
   function segClass(text) {
-    if (/^\((?:다부위|부위)/.test(text)) return ' aside';
-    if (/^\*/.test(text)) return ' muted';
-    if (/^※/.test(text)) return ' noteish';
-    return '';
+    var cls = '';
+    if (/^\((?:다부위|부위)/.test(text)) cls = ' aside';
+    else if (/^\*/.test(text)) cls = ' muted';
+    else if (/^※/.test(text)) cls = ' noteish';
+    if (/^(?:remain\s*time|cash[\s-]?out|time\s*cap)\b/i.test(text)) cls += ' cut';
+    return cls;
   }
 
   // 동작명·괄호가 어색하게 끊기지 않도록 붙여 쓸 곳의 공백을 줄바꿈 금지 공백으로 바꾼다
@@ -412,16 +430,28 @@
       });
   }
 
+  // 중량·스케일 괄호인지 판별 — kg/lb/cal 또는 숫자/숫자 스케일("20/15/10", "M:20/F:15" 등).
+  // "(8m ON / 1m OFF × 4R)" 같은 시간·라운드 형식은 제외한다.
+  function isSpecParen(part) {
+    var inner = String(part).slice(1, -1);
+    if (/(?:kg|lbs?|cal)\b/i.test(inner)) return true;
+    if (/(?:×|↔|\b(?:on|off|min|mins|sec|secs|round|rounds|rest)\b)/i.test(inner)) return false;
+    if (/\s\/\s/.test(inner)) return false;
+    return /\d\s*(?:[MFmf남여]\s*[:：]?\s*)?\/\s*(?:[MFmf남여]\s*[:：]?\s*)?\d/.test(inner);
+  }
+
   // 짧은 괄호 묶음 "(2x22.5/15/10kg)" 은 nowrap span으로 한 덩어리 — Safari가 "(" 뒤에서 줄을 끊어 괄호만 남기는 것 방지
   function appendTx(seg, text) {
     var tx = mk('span', 'tx');
     String(glue(text)).split(/(\([^()]{1,24}\))/g).forEach(function (part) {
       if (!part) return;
-      if (/^\([^()]{1,24}\)$/.test(part)) tx.appendChild(mk('span', 'nw', part));
+      if (/^\([^()]{1,24}\)$/.test(part)) tx.appendChild(mk('span', 'nw' + (isSpecParen(part) ? ' spec' : ''), part));
       else tx.appendChild(document.createTextNode(part));
     });
     seg.appendChild(tx);
   }
+
+  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?out|time\s*cap)\s*:?)\s+(.+)$/i;
 
   // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
   function fillText(seg, text) {
@@ -433,7 +463,13 @@
       seg.appendChild(role);
       appendTx(seg, m[2]);
     } else {
-      appendTx(seg, text);
+      var cm = CUT_LABEL_RE.exec(text);
+      if (cm) {
+        seg.appendChild(mk('span', 'cut-label', cm[1]));
+        appendTx(seg, cm[2]);
+      } else {
+        appendTx(seg, text);
+      }
     }
   }
 
@@ -625,7 +661,7 @@
 
     if (status === 503 || err === 'missing_env') {
       setLogo(LOGOS.special);
-      var missing = (data && data.missing_env) || 'NOTION_API_KEY';
+      var missing = (data && data.missing_env) || 'RECORDS_SCRIPT_URL';
       centerMessage('TV 와드 설정 대기 중', [
         'Vercel 환경변수를 등록하면 자동으로 와드가 표시됩니다.',
         '환경변수가 반영되면 새로고침 없이 이어서 갱신됩니다.'

@@ -982,7 +982,7 @@
   function request(method, path, query, body) {
     // ?demo=1&setup=1 이면 환경변수 미설정(503) 화면을 미리 볼 수 있다
     if (DEMO && DEMO_SETUP) {
-      var missing = path === '/api/wod' ? 'NOTION_API_KEY' : 'RECORDS_SCRIPT_URL';
+      var missing = 'RECORDS_SCRIPT_URL';
       return Promise.resolve({
         status: 503, ok: false,
         data: { ok: false, error: 'missing_env', missing_env: missing, message: 'Vercel 환경변수 ' + missing + ' 이 설정되지 않았습니다.' }
@@ -1153,7 +1153,7 @@
       } else if (out.status === 404 || d.error === 'no_wod') {
         state.wod[date] = { status: 'empty', data: d };
       } else if (out.status === 503 && (d.error === 'missing_env' || d.error === 'bad_env')) {
-        state.wod[date] = { status: 'setup', missing_env: d.missing_env || 'NOTION_API_KEY', message: d.message || '' };
+        state.wod[date] = { status: 'setup', missing_env: d.missing_env || 'RECORDS_SCRIPT_URL', message: d.message || '' };
       } else {
         state.wod[date] = { status: 'error', statusCode: out.status, message: d.message || '' };
       }

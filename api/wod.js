@@ -5,26 +5,22 @@
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
  *
- * 데이터 소스는 WOD_SOURCE 로 고른다.
- *   WOD_SOURCE=notion  (기본값) 노션 「데이오브 트레이닝 프로그램 캘린더」 DB
- *   WOD_SOURCE=sheet   구글 시트 「1-2월 통합 스케줄」 (CSV export 또는 Apps Script JSON)
+ * 데이터 소스는 구글 시트 하나다 — 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」.
+ * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
  *
- * 두 소스 모두 같은 JSON 모양으로 응답한다.
- *   { ok, source, date, classType, title, body, lines, updatedAt }
+ * 응답은 모든 경로에서 같은 JSON 모양이다.
+ *   { ok, source: 'sheet', date, classType, title, body, lines, updatedAt, meta }
  *
  * 환경변수 (값은 절대 코드에 넣지 않는다)
- *   NOTION_API_KEY          노션 내부 연동 토큰 (notion 사용 시 필수)
- *   NOTION_WOD_DB_ID        노션 DB(또는 데이터 소스) id — 비우면 기본 DB 사용
- *   NOTION_TV_TOKEN         (선택) 설정하면 ?key=... 가 맞을 때만 응답
- *   WOD_SOURCE              'notion'(기본) | 'sheet'
- *   WOD_SCRIPT_URL          (sheet, 우선) 통합 Apps Script 웹 앱 URL (…/exec) — /api/records 와 같은 배포
- *   RECORDS_SCRIPT_URL      (sheet, 대안) WOD_SCRIPT_URL 이 비어 있으면 이 값을 쓴다
- *   WOD_API_SECRET          (sheet, 선택) Apps Script 스크립트 속성 API_SECRET 값
- *   RECORDS_API_SECRET      (sheet, 대안) WOD_API_SECRET 이 비어 있으면 이 값을 쓴다
- *   GOOGLE_SHEET_JSON_URL   (sheet, 구버전) Apps Script 등 JSON 엔드포인트
- *   GOOGLE_SHEET_CSV_URL    (sheet, 구버전) 시트 CSV export URL
- *   GOOGLE_SHEET_ID         (sheet, 구버전 대안) 스프레드시트 id — CSV URL을 자동으로 만든다
- *   GOOGLE_SHEET_GID        (sheet, 선택) 탭 gid — 기본 공개 스케줄 탭
+ *   WOD_ACCESS_KEY          (선택) 설정하면 ?key=... 가 맞을 때만 응답
+ *   WOD_SCRIPT_URL          (우선) 통합 Apps Script 웹 앱 URL (…/exec) — /api/records 와 같은 배포
+ *   RECORDS_SCRIPT_URL      (대안) WOD_SCRIPT_URL 이 비어 있으면 이 값을 쓴다
+ *   WOD_API_SECRET          (선택) Apps Script 스크립트 속성 API_SECRET 값
+ *   RECORDS_API_SECRET      (대안) WOD_API_SECRET 이 비어 있으면 이 값을 쓴다
+ *   GOOGLE_SHEET_JSON_URL   (구버전) Apps Script 등 JSON 엔드포인트
+ *   GOOGLE_SHEET_CSV_URL    (구버전) 시트 CSV export URL
+ *   GOOGLE_SHEET_ID         (구버전 대안) 스프레드시트 id — CSV URL을 자동으로 만든다
+ *   GOOGLE_SHEET_GID        (구버전, 선택) 탭 gid — 기본 공개 스케줄 탭
  *
  * 비공개 운영 시트의 스케줄 탭(「12월 임시 스케줄」·「1-2월 통합 스케줄」)은
  * apps-script 웹 앱의 mode=wod 를 통해서만 읽는다. 시트 전체를 공개로 열지 않는다.
@@ -32,17 +28,7 @@
  * 외부 패키지 없음. Node 18+ 의 전역 fetch 를 쓴다.
  */
 
-const NOTION_API_BASE = 'https://api.notion.com/v1';
-// 「데이오브 트레이닝 프로그램 캘린더」 database id (데이터 소스 id 가 아님).
-// 참고: 데이터 소스 id 는 36583b0d-ad5e-81c8-be17-000bfb245502 이고, 둘 중 어느 값을
-// NOTION_WOD_DB_ID 로 넣어도 조회되도록 아래에서 두 엔드포인트를 순서대로 시도한다.
-const DEFAULT_NOTION_DB_ID = '36583b0d-ad5e-80a1-b770-ea282e45fca3';
 const DEFAULT_SHEET_GID = '101812731';
-
-const NOTION_DATE_PROP = '날짜';
-const NOTION_KIND_PROP = '종류';
-const NOTION_TITLE_PROP = '콘텐츠 이름';
-const REGULAR_TITLE = '정규 수업';
 
 const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
 
@@ -134,324 +120,6 @@ function trimBlankLines(lines) {
 
 function linesToBody(lines) {
   return lines.map((l) => (l.kind === 'blank' ? '' : l.text || '')).join('\n');
-}
-
-/* ───────────────────────── 노션 어댑터 ───────────────────────── */
-
-function richTextToString(rich) {
-  if (!Array.isArray(rich)) return '';
-  return rich
-    .map((t) => {
-      if (!t || typeof t !== 'object') return '';
-      if (typeof t.plain_text === 'string') return t.plain_text;
-      if (t.text && typeof t.text.content === 'string') return t.text.content;
-      if (t.equation && typeof t.equation.expression === 'string') return t.equation.expression;
-      return '';
-    })
-    .join('');
-}
-
-function notionBlockText(block) {
-  const type = block && block.type;
-  if (!type) return '';
-  const data = block[type] || {};
-  if (Array.isArray(data.rich_text)) return richTextToString(data.rich_text);
-  if (type === 'child_page') return data.title || '';
-  if (typeof data.url === 'string') return data.url;
-  return '';
-}
-
-function isArchiveToggle(block) {
-  return block && block.type === 'toggle' && /아카이브|archive/i.test(notionBlockText(block));
-}
-
-function notionErrorText(r) {
-  const j = r && r.json;
-  if (j && (j.code || j.message)) return [r.status, j.code, j.message].filter(Boolean).join(' ');
-  return String((r && r.status) || '') + ' ' + String((r && r.text) || '').slice(0, 160);
-}
-
-async function notionFetch(path, key, version, init) {
-  const options = Object.assign({ method: 'GET' }, init || {});
-  const headers = Object.assign(
-    {
-      Authorization: 'Bearer ' + key,
-      'Notion-Version': version,
-      Accept: 'application/json',
-    },
-    options.body ? { 'Content-Type': 'application/json' } : {}
-  );
-  options.headers = headers;
-  if (options.body && typeof options.body !== 'string') options.body = JSON.stringify(options.body);
-  let res;
-  try {
-    res = await fetchWithTimeout(NOTION_API_BASE + path, options, 7000);
-  } catch (err) {
-    throw new ApiError(502, 'notion_unreachable', '노션 API에 연결하지 못했습니다: ' + (err && err.message ? err.message : err));
-  }
-  const text = await res.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch (e) {
-    json = null;
-  }
-  return { ok: res.ok, status: res.status, json, text };
-}
-
-/**
- * 날짜가 같은 페이지들을 조회한다.
- * 1) 2022-06-28 버전의 /v1/databases/{id}/query (일반 DB id)
- * 2) 2025-09-03 버전의 /v1/data_sources/{id}/query (데이터 소스 id)
- */
-async function notionQueryByDate(id, date, key) {
-  const body = {
-    filter: { property: NOTION_DATE_PROP, date: { equals: date } },
-    page_size: 25,
-  };
-  const legacy = await notionFetch('/databases/' + encodeURIComponent(id) + '/query', key, '2022-06-28', {
-    method: 'POST',
-    body,
-  });
-  if (legacy.ok) return (legacy.json && legacy.json.results) || [];
-
-  const ds = await notionFetch('/data_sources/' + encodeURIComponent(id) + '/query', key, '2025-09-03', {
-    method: 'POST',
-    body,
-  });
-  if (ds.ok) return (ds.json && ds.json.results) || [];
-
-  // 마지막: id 가 데이터 소스 id 였다면 부모 database id 로 한 번 더.
-  try {
-    const info = await notionFetch('/data_sources/' + encodeURIComponent(id), key, '2025-09-03');
-    const parentDb = info.ok && info.json && info.json.parent && info.json.parent.database_id;
-    if (parentDb && parentDb !== id) {
-      const retry = await notionFetch('/databases/' + encodeURIComponent(parentDb) + '/query', key, '2022-06-28', {
-        method: 'POST',
-        body,
-      });
-      if (retry.ok) return (retry.json && retry.json.results) || [];
-    }
-  } catch (e) {
-    /* 아래에서 원래 오류를 보고한다 */
-  }
-
-  // 또는 id 가 database id 인데 legacy 경로가 막힌 경우: 데이터 소스 목록을 얻어 그 안으로 조회.
-  try {
-    const db = await notionFetch('/databases/' + encodeURIComponent(id), key, '2025-09-03');
-    const sources = db.ok && db.json && Array.isArray(db.json.data_sources) ? db.json.data_sources : [];
-    for (const src of sources) {
-      if (!src || !src.id) continue;
-      const retry = await notionFetch('/data_sources/' + encodeURIComponent(src.id) + '/query', key, '2025-09-03', {
-        method: 'POST',
-        body,
-      });
-      if (retry.ok) return (retry.json && retry.json.results) || [];
-    }
-  } catch (e) {
-    /* 아래에서 원래 오류를 보고한다 */
-  }
-
-  throw new ApiError(502, 'notion_error', '노션 DB 조회 실패: ' + notionErrorText(legacy) + ' / ' + notionErrorText(ds));
-}
-
-async function notionBlockChildren(blockId, key, state) {
-  const out = [];
-  let cursor = null;
-  do {
-    state.calls += 1;
-    if (state.calls > 16) break; // TV 응답이 늦어지지 않게 호출 수 상한
-    const qs = new URLSearchParams({ page_size: '100' });
-    if (cursor) qs.set('start_cursor', cursor);
-    const r = await notionFetch('/blocks/' + encodeURIComponent(blockId) + '/children?' + qs.toString(), key, '2022-06-28');
-    if (!r.ok) throw new ApiError(502, 'notion_error', '노션 본문 조회 실패: ' + notionErrorText(r));
-    const data = r.json || {};
-    (data.results || []).forEach((b) => out.push(b));
-    cursor = data.has_more ? data.next_cursor : null;
-  } while (cursor);
-  return out;
-}
-
-async function notionLoadTree(blockId, key, state, depth) {
-  const blocks = await notionBlockChildren(blockId, key, state);
-  if (depth >= 3) return blocks;
-  for (const b of blocks) {
-    if (!b.has_children) continue;
-    if (b.type === 'child_page' || b.type === 'child_database') continue;
-    if (isArchiveToggle(b)) continue;
-    b._children = await notionLoadTree(b.id, key, state, depth + 1);
-  }
-  return blocks;
-}
-
-function notionBlocksToLines(blocks, depth) {
-  const lvl = depth || 0;
-  const lines = [];
-  let num = 0;
-  const kidsOf = (b, nextLvl) => (b._children && b._children.length ? notionBlocksToLines(b._children, nextLvl) : []);
-
-  for (const b of blocks) {
-    const type = b.type || 'unsupported';
-    const text = notionBlockText(b).replace(/\r\n?/g, '\n');
-    switch (type) {
-      case 'paragraph': {
-        if (!text.trim()) {
-          lines.push({ kind: 'blank' });
-        } else {
-          lines.push({ kind: lvl > 0 ? 'subline' : 'paragraph', text, depth: lvl });
-          kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        }
-        break;
-      }
-      case 'heading_1':
-      case 'heading_2':
-      case 'heading_3': {
-        if (text.trim()) lines.push({ kind: 'heading', text, level: Number(type.slice(-1)) });
-        break;
-      }
-      case 'numbered_list_item': {
-        num += 1;
-        if (text.trim()) {
-          lines.push({ kind: 'numbered', number: num, text, depth: lvl });
-          kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        }
-        break;
-      }
-      case 'bulleted_list_item': {
-        if (text.trim()) {
-          lines.push({ kind: 'bulleted', text, depth: lvl });
-          kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        }
-        break;
-      }
-      case 'to_do': {
-        if (text.trim()) {
-          lines.push({ kind: 'todo', text, checked: !!(b[b.type] && b[b.type].checked) });
-          kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        }
-        break;
-      }
-      case 'toggle': {
-        if (isArchiveToggle(b)) break; // '아카이브' 토글과 그 안의 옛 내용은 내보내지 않는다
-        if (text.trim()) lines.push({ kind: lvl > 0 ? 'subline' : 'paragraph', text, depth: lvl });
-        kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        break;
-      }
-      case 'quote':
-      case 'callout':
-      case 'code': {
-        if (text.trim()) lines.push({ kind: 'paragraph', text });
-        kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-        break;
-      }
-      case 'divider':
-        lines.push({ kind: 'blank' });
-        break;
-      case 'column_list':
-      case 'column':
-      case 'synced_block':
-      case 'template':
-      case 'link_preview':
-        kidsOf(b, lvl).forEach((l) => lines.push(l));
-        break;
-      case 'child_page':
-      case 'child_database':
-      case 'image':
-      case 'video':
-      case 'file':
-      case 'pdf':
-      case 'bookmark':
-      case 'embed':
-      case 'table_of_contents':
-      case 'breadcrumb':
-      case 'unsupported':
-        break;
-      default: {
-        if (text.trim()) lines.push({ kind: lvl > 0 ? 'subline' : 'paragraph', text, depth: lvl });
-        else kidsOf(b, lvl + 1).forEach((l) => lines.push(l));
-      }
-    }
-  }
-  return lines;
-}
-
-function notionPropTitle(props, name) {
-  const p = props && props[name];
-  if (!p) return '';
-  if (p.type === 'title' && Array.isArray(p.title)) return richTextToString(p.title).trim();
-  if (Array.isArray(p.title)) return richTextToString(p.title).trim();
-  return '';
-}
-
-function notionPropTitleAny(props) {
-  const props2 = props || {};
-  for (const key of Object.keys(props2)) {
-    const p = props2[key];
-    if (p && p.type === 'title' && Array.isArray(p.title)) return richTextToString(p.title).trim();
-  }
-  return '';
-}
-
-function notionPropSelect(props, name) {
-  const p = props && props[name];
-  if (!p) return '';
-  if (p.type === 'select' && p.select) return p.select.name || '';
-  if (p.type === 'status' && p.status) return p.status.name || '';
-  return '';
-}
-
-function notionPropDate(props, name) {
-  const p = props && props[name];
-  if (p && p.type === 'date' && p.date) return p.date.start || '';
-  return '';
-}
-
-function pickNotionPage(results) {
-  if (!results.length) return null;
-  const regular = results.find((r) => {
-    const t = notionPropTitle(r.properties || {}, NOTION_TITLE_PROP) || notionPropTitleAny(r.properties || {});
-    return t === REGULAR_TITLE;
-  });
-  if (regular) return regular;
-  // '정규 수업' 이 없으면 가장 최근에 수정된 페이지 (스페셜 클래스·휴강 등)
-  return results.slice().sort((a, b) => String(b.last_edited_time || '').localeCompare(String(a.last_edited_time || '')))[0];
-}
-
-async function fromNotion(env, date) {
-  const key = String(env.NOTION_API_KEY || '').trim();
-  if (!key) {
-    throw new ApiError(503, 'missing_env', 'Vercel 환경변수 NOTION_API_KEY 가 설정되지 않았습니다.', {
-      missing_env: 'NOTION_API_KEY',
-      date,
-    });
-  }
-  const dbId = String(env.NOTION_WOD_DB_ID || '').trim() || DEFAULT_NOTION_DB_ID;
-  const results = await notionQueryByDate(dbId, date, key);
-  const page = pickNotionPage(results);
-  if (!page) {
-    throw new ApiError(404, 'no_wod', date + ' 에 등록된 와드가 없습니다.', { date, source: 'notion' });
-  }
-
-  const props = page.properties || {};
-  const title = notionPropTitle(props, NOTION_TITLE_PROP) || notionPropTitleAny(props);
-  const classType = notionPropSelect(props, NOTION_KIND_PROP);
-  const pageDate = notionPropDate(props, NOTION_DATE_PROP) || date;
-
-  const state = { calls: 0 };
-  const blocks = await notionLoadTree(page.id, key, state, 0);
-  const lines = trimBlankLines(notionBlocksToLines(blocks, 0));
-
-  return {
-    ok: true,
-    source: 'notion',
-    date: pageDate,
-    classType: classType || '',
-    title: title || '',
-    body: linesToBody(lines),
-    lines,
-    updatedAt: page.last_edited_time || null,
-    meta: { pageId: page.id, pageUrl: page.url || null },
-  };
 }
 
 /* ───────────────────────── 구글 시트 어댑터 ───────────────────────── */
@@ -935,7 +603,7 @@ async function fromSheet(env, date) {
     throw new ApiError(
       503,
       'missing_env',
-      'WOD_SOURCE=sheet 에는 RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 또는 GOOGLE_SHEET_CSV_URL / GOOGLE_SHEET_ID 환경변수가 필요합니다.',
+      'RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 또는 GOOGLE_SHEET_CSV_URL / GOOGLE_SHEET_ID 환경변수가 필요합니다.',
       { missing_env: 'RECORDS_SCRIPT_URL', date }
     );
   }
@@ -996,13 +664,13 @@ module.exports = async function handler(req, res) {
     const url = new URL(String((req && req.url) || '/api/wod'), 'http://localhost');
     const q = url.searchParams;
 
-    // 1) 선택적 접근 키 보호 (NOTION_TV_TOKEN 이 있을 때만)
-    const token = String(env.NOTION_TV_TOKEN || '').trim();
+    // 1) 선택적 접근 키 보호 (WOD_ACCESS_KEY 가 있을 때만)
+    const token = String(env.WOD_ACCESS_KEY || '').trim();
     if (token && !safeEqual(q.get('key') || '', token)) {
       return send(res, 401, {
         ok: false,
         error: 'unauthorized',
-        message: 'NOTION_TV_TOKEN 이 설정되어 있어 ?key=... 가 필요합니다.',
+        message: 'WOD_ACCESS_KEY 가 설정되어 있어 ?key=... 가 필요합니다.',
       });
     }
 
@@ -1013,20 +681,8 @@ module.exports = async function handler(req, res) {
       return send(res, 400, { ok: false, error: 'bad_request', message: 'date 는 YYYY-MM-DD 형식이어야 합니다.', date: date });
     }
 
-    // 3) 소스 어댑터
-    const source = String(env.WOD_SOURCE || 'notion').trim().toLowerCase();
-    let body;
-    if (source === 'sheet' || source === 'sheets' || source === 'google_sheet' || source === 'gsheet') {
-      body = await fromSheet(env, date);
-    } else if (source === 'notion') {
-      body = await fromNotion(env, date);
-    } else {
-      return send(res, 500, {
-        ok: false,
-        error: 'bad_config',
-        message: 'WOD_SOURCE 는 "notion" 또는 "sheet" 여야 합니다. (현재: ' + source + ')',
-      });
-    }
+    // 3) 구글 시트 소스 (통합 Apps Script 우선, 없으면 공개 CSV·JSON)
+    const body = await fromSheet(env, date);
 
     return send(res, 200, body, CACHE_OK);
   } catch (err) {
@@ -1035,7 +691,7 @@ module.exports = async function handler(req, res) {
         { ok: false, error: err.code, message: err.message },
         err.extra || {}
       );
-      // 없는 날짜/잘못된 날짜는 잠깐 캐시해 시트·노션 호출을 줄인다. 나머지는 캐시하지 않는다.
+      // 없는 날짜/잘못된 날짜는 잠깐 캐시해 시트 호출을 줄인다. 나머지는 캐시하지 않는다.
       const cache = err.status === 404 ? CACHE_OK : 'no-store';
       return send(res, err.status, payload, cache);
     }
@@ -1054,8 +710,6 @@ module.exports._internals = {
   entryFromJson,
   entryFromScriptJson,
   sheetSourceFromEnv,
-  notionBlocksToLines,
   normalizeClassType,
   linesToBody,
-  pickNotionPage,
 };
