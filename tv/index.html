@@ -219,6 +219,26 @@
     margin: 0.18em 0 0.12em; word-break: keep-all;
   }
 
+  /* 짧은 와드(#screen.is-short) — 글자가 적은 날은 최대 1.35배까지 키우고 블록 사이 호흡을 조금 넉넉하게.
+     남는 세로 공간(--vpad, fitText()가 계산)은 위아래 반씩 나눠 로고와 하단 푸터 사이에 균형 있게 앉힌다 */
+  #screen.is-short #content { padding-top: var(--vpad, 0px); }
+  #screen.is-short .ln-title { margin-bottom: 0.78em; }
+  #screen.is-short .ln-format { margin-bottom: 0.62em; }
+  #screen.is-short .ln-list { margin-bottom: 1.0em; }
+  #screen.is-short .ln-list.d1,
+  #screen.is-short .ln-list.d2 { margin-bottom: 0.58em; }
+  #screen.is-short .ln-list .seg + .seg { margin-top: 0.36em; }
+  #screen.is-short .ln-list .seg.has-role + .seg.has-role { margin-top: 0.24em; }
+  #screen.is-short .ln-p { margin-bottom: 0.72em; }
+  #screen.is-short .ln-sub { margin-bottom: 0.44em; }
+  #screen.is-short .ln-head { margin-bottom: 0.46em; }
+  #screen.is-short .ln-bul { margin-bottom: 0.58em; }
+  #screen.is-short .ln-list .seg.cut,
+  #screen.is-short .ln-list .seg.has-role + .seg.cut,
+  #screen.is-short .ln-p .seg.cut,
+  #screen.is-short .ln-sub .seg.cut,
+  #screen.is-short .ln-head .seg.cut { margin-top: 0.62em; }
+
   /* 안내/오류 화면 */
   #content.center {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -366,23 +386,50 @@
 
   // 긴 와드도 잘리지 않게 폰트를 단계적으로 줄여 내용 영역에 맞춘다
   function fitText() {
-    // 짧은 와드는 최대 1.14배까지 키워 멀리서도 읽히게, 긴 와드는 들어갈 때까지 줄인다
-    var fit = contentEl.className === 'center' ? 1 : 1.14;
-    screenEl.style.setProperty('--fit', String(fit));
-    var guard = 0;
-    while (contentEl.scrollHeight > contentEl.clientHeight + 1 && fit > 0.34 && guard < 40) {
-      fit = Math.round((fit - 0.03) * 100) / 100;
+    // 짧은 와드는 최대 1.35배까지 키워 멀리서도 읽히게, 긴 와드는 들어갈 때까지 줄인다
+    var center = contentEl.className === 'center';
+    screenEl.classList.remove('is-short');
+    screenEl.style.setProperty('--vpad', '0px');
+    function fitLoop() {
+      var fit = 1.35;
       screenEl.style.setProperty('--fit', String(fit));
-      guard++;
+      var guard = 0;
+      while (contentEl.scrollHeight > contentEl.clientHeight + 1 && fit > 0.34 && guard < 40) {
+        fit = Math.round((fit - 0.03) * 100) / 100;
+        screenEl.style.setProperty('--fit', String(fit));
+        guard++;
+      }
+      return fit;
+    }
+    if (center) { screenEl.style.setProperty('--fit', '1'); return; }
+    var hasBody = !!(contentEl.lastElementChild && contentEl.textContent.replace(/\s+/g, '') !== '');
+    // 기본 여백으로도 1.18배 이상 커질 수 있으면 '짧은 와드'로 보고 블록 사이 여백을 조금 더 준다
+    var short = hasBody && fitLoop() >= 1.18;
+    if (short) {
+      screenEl.classList.add('is-short');
+      fitLoop();
+      // 짧은 와드는 남는 세로 공간을 위아래 반씩 나눠 로고·하단 푸터 사이에 균형 있게 앉힌다
+      // (overflow:hidden 이면 내용이 짧을 때 scrollHeight 가 clientHeight 로 잘려 나오므로 실제 사용 높이를 잰다)
+      var lastEl = contentEl.lastElementChild;
+      var used = lastEl ? lastEl.offsetTop + lastEl.offsetHeight - contentEl.offsetTop : 0;
+      if (lastEl) used += parseFloat(getComputedStyle(lastEl).marginBottom) || 0;
+      var pad = Math.floor((contentEl.clientHeight - used) / 2);
+      if (pad > 0) {
+        screenEl.style.setProperty('--vpad', pad + 'px');
+        while (contentEl.scrollHeight > contentEl.clientHeight + 1 && pad > 0) {
+          pad = Math.max(0, pad - 4);
+          screenEl.style.setProperty('--vpad', pad + 'px');
+        }
+      }
     }
   }
 
-  // 폰트(Noto Sans KR)가 늦게 도착하면 다시 맞춘다
+  // 폰트(Noto Sans KR)가 늦게 도착하면 다시 맞춘다 (한글 유니코드 서브셋까지 반영)
   function refit() {
     fitText();
     if (document.fonts && document.fonts.load) {
       try {
-        document.fonts.load('900 46px "Noto Sans KR"').then(function () { fitText(); }).catch(function () {});
+        document.fonts.load('900 46px "Noto Sans KR"', (contentEl.textContent || 'DAY').slice(0, 120)).then(function () { fitText(); }).catch(function () {});
       } catch (e) {}
     }
   }
@@ -911,6 +958,10 @@
   layout();
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () { layout(); }).catch(function () {});
+  }
+  // 웨이트·유니코드 서브셋이 나중에 도착해 줄바꿈이 바뀔 때마다 다시 맞춘다
+  if (document.fonts && document.fonts.addEventListener) {
+    document.fonts.addEventListener('loadingdone', function () { fitText(); });
   }
   updateDateBadge();
   load();
