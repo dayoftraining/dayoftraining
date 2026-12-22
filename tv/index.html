@@ -793,7 +793,7 @@
     if (/^\((?:다부위|부위)/.test(text)) cls = ' aside';
     else if (/^\*/.test(text)) cls = ' muted';
     else if (/^※/.test(text)) cls = ' noteish';
-    if (/^(?:remain\s*time|cash[\s-]?out|time\s*cap)\b/i.test(text)) cls += ' cut';
+    if (/^(?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\b/i.test(text)) cls += ' cut';
     return cls;
   }
 
@@ -971,7 +971,7 @@
     seg.appendChild(tx);
   }
 
-  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?out|time\s*cap)\s*:?)\s+(.+)$/i;
+  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\s*:?)\s+(.+)$/i;
 
   // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
   function fillText(seg, text) {
