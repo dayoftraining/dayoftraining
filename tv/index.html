@@ -102,19 +102,39 @@
     opacity: 0.72;
     pointer-events: none;
   }
+  .foot-right { display: flex; align-items: center; gap: calc(14px * var(--k, 1)); }
+  /* 날짜 미리보기 — 평소(오늘) 화면에서는 아주 흐릿한 ‹ › 만 두고, 날짜를 넘길 때만 배지가 나타난다 */
+  .tv-nav { display: flex; gap: calc(6px * var(--k, 1)); pointer-events: auto; }
+  .nav-btn {
+    width: calc(32px * var(--k, 1)); height: calc(30px * var(--k, 1));
+    display: inline-flex; align-items: center; justify-content: center;
+    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    background: transparent; color: var(--accent);
+    font-family: inherit; font-size: calc(19px * var(--k, 1)); font-weight: 700; line-height: 1;
+    padding: 0; cursor: pointer;
+    opacity: 0.34; transition: opacity 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .nav-btn:hover, .nav-btn:focus-visible, .nav-btn:active { opacity: 0.95; border-color: var(--accent); }
+  .nav-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .date-badge {
+    pointer-events: auto; display: inline-flex; align-items: center;
+    border: calc(1px * var(--k, 1)) solid var(--accent); border-radius: 999px;
+    background: transparent; color: var(--accent);
+    font-family: inherit; font-size: calc(12.5px * var(--k, 1)); font-weight: 700; line-height: 1;
+    letter-spacing: 0.02em; padding: calc(7px * var(--k, 1)) calc(11px * var(--k, 1));
+    cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+    opacity: 0.95;
+  }
+  .date-badge b { font-weight: 900; color: var(--fg); margin-right: 0.2em; }
+  .date-badge:hover, .date-badge:focus-visible { background: rgba(216, 201, 174, 0.12); }
+  .date-badge:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .date-badge[hidden] { display: none; }
   #brandLogo {
     display: block;
     height: calc(24px * var(--k, 1));
     width: auto;
     filter: var(--brand-filter, none);
-  }
-  #brandFooter .branch {
-    font-size: calc(13px * var(--k, 1));
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: 0.34em;
-    margin-right: -0.34em;
-    color: var(--accent);
   }
 
   .ln { display: block; }
@@ -140,16 +160,18 @@
   .ln-list.d1 .mark { min-width: 1.32em; }
   .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
   .ln-list .mark.ghost { visibility: hidden; }
-  .ln-list .seg.has-role { margin-bottom: 0.10em; }
-  .ln-list .role { flex: 0 0 2.3em; }
-  .ln-list .role b {
+  /* 역할 배지(A, B&C …) — 번호 목록이든 하위 줄(subline)·문단이든 같은 배지 모양으로 */
+  .seg.has-role { display: flex; align-items: baseline; margin-bottom: 0.10em; }
+  .role { flex: 0 0 2.3em; }
+  .role b {
     display: inline-block; min-width: 2.75em; text-align: center; vertical-align: 0.09em;
     font-size: 0.68em; line-height: 1.34; border-radius: 0.28em; padding: 0 0.1em;
     background: var(--accent); color: var(--bg); letter-spacing: 0;
   }
-  .ln-list .seg.has-role .tx { font-size: 0.94em; }
+  .seg.has-role .tx { font-size: 0.94em; }
   .seg { text-wrap: pretty; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
+  .seg.has-role .tx { flex: 1 1 auto; min-width: 0; }
 
   .ln-bul { margin: 0 0 0.42em; }
   .ln-bul .mark { min-width: 1.05em; margin-right: 0.25em; }
@@ -189,7 +211,15 @@
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
     <section id="content" aria-live="polite"></section>
     <footer id="status" hidden></footer>
-    <footer id="brandFooter" aria-hidden="true"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async"><span class="branch">MORAN</span></footer>
+    <footer id="brandFooter"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async">
+      <div class="foot-right">
+        <button type="button" id="dateBadge" class="date-badge" hidden title="눌러서 오늘로"></button>
+        <div class="tv-nav" role="group" aria-label="날짜 이동">
+          <button type="button" id="navPrev" class="nav-btn" aria-label="이전 날" title="이전 날 (←)">‹</button>
+          <button type="button" id="navNext" class="nav-btn" aria-label="다음 날" title="다음 날 (→)">›</button>
+        </div>
+      </div>
+    </footer>
   </main>
 </div>
 
@@ -200,7 +230,8 @@
   /* ───── 주소 옵션 ─────
    * rotate : -90(기본, 반시계 90도 회전) | 90 | 0(세로 미리보기) | 270(-90과 같음)
    * theme  : dark(기본) | beige | white (그 밖의 값은 dark)
-   * date   : YYYY-MM-DD (없으면 한국시간 오늘)
+   * date   : YYYY-MM-DD (없으면 한국시간 오늘 — 날짜를 안 주면 자정이 지나면 자동으로 그날로 넘어간다)
+   *          화면 아래 ‹ › 또는 키보드 ← → 로 다른 날 미리보기, Home·T 또는 배지 클릭으로 오늘로
    * refresh: 자동 갱신 주기(초) — 기본 120
    * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
    * key    : NOTION_TV_TOKEN 을 설정한 경우의 접근 키
@@ -217,8 +248,30 @@
   if (rotate === 270) rotate = -90;
   if (rotate !== 0 && rotate !== 90 && rotate !== -90) rotate = -90;
 
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function kstTodayStr() {
+    return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  function shiftDateStr(dateStr, delta) {
+    var p = dateStr.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta));
+    return dt.getUTCFullYear() + '-' + pad2(dt.getUTCMonth() + 1) + '-' + pad2(dt.getUTCDate());
+  }
+
+  function dayDiffStr(fromStr, toStr) {
+    var a = fromStr.split('-').map(Number);
+    var b = toStr.split('-').map(Number);
+    return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 86400000);
+  }
+
   var dateParam = (params.get('date') || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) dateParam = '';
+
+  // viewDate = 지금 화면에 보여 줄 날짜, followToday = 날짜를 안 박고 '오늘'을 따라가는 상태(기본)
+  var viewDate = dateParam || kstTodayStr();
+  var followToday = !dateParam || dateParam === kstTodayStr();
 
   var refreshSec = parseFloat(params.get('refresh') || '120');
   if (!isFinite(refreshSec) || refreshSec <= 0) refreshSec = 120;
@@ -234,6 +287,14 @@
   var logoEl = document.getElementById('logo');
   var contentEl = document.getElementById('content');
   var statusEl = document.getElementById('status');
+  var dateBadgeEl = document.getElementById('dateBadge');
+
+  // 코치용 프로그램 제목(예: '[2번] BCL 워터폴 (8m ON / 1m OFF × 4R)', '[1-A번] …')은 회원 화면에 내보내지 않는다.
+  // 'Team of 3 · 8min on / 1min off x 4' 같은 실제 운동 형식 줄과 '크리스마스 휴강' 같은 안내는 그대로 둔다.
+  var COACH_TITLE_RE = /\[\s*\d+\s*(?:[-–]\s*[A-Za-z0-9]+)?\s*번\s*\]/;
+  function isCoachProgramTitle(t) {
+    return COACH_TITLE_RE.test(String(t || ''));
+  }
 
   var LOGOS = {
     strength: '/tv/logos/strength.png',
@@ -360,13 +421,11 @@
       var seg = mk('div', 'seg' + segClass(text));
       if (i === 0 && withFirstMark) {
         seg.appendChild(mk('span', 'mark', withFirstMark));
-        fillText(seg, text);
       } else if (parent.classList.contains('ln-num') && withFirstMark) {
         seg.appendChild(mk('span', 'mark ghost', withFirstMark)); // 이어지는 줄 들여쓰기
-        fillText(seg, text);
-      } else {
-        seg.textContent = glue(text);
       }
+      // 번호 목록이든 subline·문단이든 'A:'·'B&C:' 는 같은 역할 배지로 보여 준다 (/wod 와 동일)
+      fillText(seg, text);
       parent.appendChild(seg);
     });
   }
@@ -501,7 +560,7 @@
       return;
     }
 
-    if (title && !GENERIC_TITLES[title] && title !== data.classType) {
+    if (title && !GENERIC_TITLES[title] && title !== data.classType && !isCoachProgramTitle(title)) {
       contentEl.appendChild(mk('div', 'ln ln-title', title.replace(/\s*\|\s*/g, ' · ')));
     }
 
@@ -527,7 +586,7 @@
     screenEl.dataset.state = 'empty';
     clearContent();
     setLogo(null);
-    var d = (data && data.date) || dateParam || '';
+    var d = (data && data.date) || viewDate || '';
     centerMessage(fmtDate(d) || '오늘', ['이 날짜에는 등록된 와드가 없습니다.']);
     refit();
   }
@@ -569,7 +628,7 @@
     if (!debug) { statusEl.hidden = true; return; }
     statusEl.hidden = false;
     var bits = [];
-    var d = (state.data && state.data.date) || dateParam || '';
+    var d = (state.data && state.data.date) || viewDate || '';
     bits.push(d || '오늘');
     if (state.data && state.data.source) bits.push('source=' + state.data.source);
     if (state.data && state.data.classType) bits.push(state.data.classType);
@@ -579,29 +638,95 @@
     statusEl.textContent = bits.join(' · ');
   }
 
+  /* ───── 날짜 미리보기 (다음날 와드 미리 보기) ─────
+   * 키보드·리모컨 ← → 로 하루씩, Home·T(또는 배지 클릭)로 오늘로. 화면 아래 아주 흐릿한 ‹ › 버튼도 같은 동작.
+   * 주소의 ?date= 도 함께 맞춰 두어(오늘이면 지워서 ?rotate=0 처럼 깨끗하게) 새로고침해도 보던 날이 유지된다. */
+  function shortDate(dateStr) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return dateStr || '';
+    var p = dateStr.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2], 3));
+    var wd = ['일', '월', '화', '수', '목', '금', '토'][dt.getUTCDay()];
+    return p[1] + '/' + p[2] + ' (' + wd + ')';
+  }
+
+  function updateDateBadge() {
+    var today = kstTodayStr();
+    if (viewDate === today) {
+      dateBadgeEl.hidden = true;
+      dateBadgeEl.textContent = '';
+      dateBadgeEl.removeAttribute('aria-label');
+      return;
+    }
+    var diff = dayDiffStr(today, viewDate);
+    var rel = diff === 1 ? '내일' : diff === -1 ? '어제' : diff === 2 ? '모레' : (diff >= 0 ? 'D+' + diff : 'D' + diff);
+    dateBadgeEl.textContent = '';
+    dateBadgeEl.appendChild(mk('b', null, rel));
+    dateBadgeEl.appendChild(mk('span', null, shortDate(viewDate) + ' · 오늘로'));
+    dateBadgeEl.setAttribute('aria-label', rel + ' 와드 미리보기 · ' + shortDate(viewDate) + ' · 눌러서 오늘로');
+    dateBadgeEl.hidden = false;
+  }
+
+  function syncUrl() {
+    try {
+      var q = new URLSearchParams(location.search);
+      if (followToday || viewDate === kstTodayStr()) q.delete('date');
+      else q.set('date', viewDate);
+      var qs = q.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch (e) {}
+  }
+
+  function jumpTo(dateStr, follow) {
+    var today = kstTodayStr();
+    viewDate = follow ? today : dateStr;
+    followToday = !!follow || viewDate === today;
+    state.mode = 'loading'; // 날짜가 바뀌었으니 직전 날 화면을 그리지 않고 새로 그린다
+    syncUrl();
+    updateDateBadge();
+    clearTimeout(timer);
+    timer = null;
+    load();
+  }
+
+  function navigate(delta) {
+    jumpTo(shiftDateStr(viewDate, delta), false);
+  }
+
+  function goToday() {
+    jumpTo(kstTodayStr(), true);
+  }
+
   /* ───── 데이터 불러오기 ───── */
   var timer = null;
   var busy = false;
+  var pendingReload = false;
 
   function schedule(ms) {
     clearTimeout(timer);
     timer = setTimeout(load, ms);
   }
 
-  function buildUrl() {
+  function buildUrl(forDate) {
     var q = new URLSearchParams();
-    if (dateParam) q.set('date', dateParam);
+    q.set('date', forDate || viewDate);
     if (keyParam) q.set('key', keyParam);
     var qs = q.toString();
     return '/api/wod' + (qs ? '?' + qs : '');
   }
 
   function load() {
-    if (busy) return;
+    if (busy) { pendingReload = true; return; }
     busy = true;
+    // 날짜를 안 박은 기본 TV 는 자정이 지나면 자동으로 새 '오늘'로 넘어간다
+    if (followToday) {
+      var t = kstTodayStr();
+      if (t !== viewDate) { viewDate = t; syncUrl(); }
+    }
+    updateDateBadge();
+    var reqDate = viewDate;
     renderLoading();
 
-    fetch(buildUrl(), { headers: { Accept: 'application/json' } })
+    fetch(buildUrl(reqDate), { headers: { Accept: 'application/json' } })
       .then(function (res) {
         return res.text().then(function (txt) {
           var data = null;
@@ -611,6 +736,8 @@
       })
       .then(function (out) {
         busy = false;
+        if (pendingReload) { pendingReload = false; schedule(0); return; }
+        if (reqDate !== viewDate) { schedule(0); return; } // 그 사이 다른 날로 넘겼으면 이 응답은 버린다
         var res = out.res;
         var data = out.data;
         if (res.ok && data && data.ok) {
@@ -639,6 +766,7 @@
       })
       .catch(function (err) {
         busy = false;
+        if (pendingReload) { pendingReload = false; schedule(0); return; }
         state.fetchedAt = 0;
         if (state.mode === 'wod' && state.data) {
           updateStatus('network error (직전 와드 유지)');
@@ -657,10 +785,24 @@
     if (!document.hidden && state.fetchedAt && Date.now() - state.fetchedAt > refreshSec * 1000) load();
   });
 
+  // 날짜 미리보기 조작 — 키보드·TV 리모컨(← → 이전/다음 날, Home·T 오늘로)
+  window.addEventListener('keydown', function (ev) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
+    var key = ev.key;
+    if (key === 'ArrowRight') { ev.preventDefault(); navigate(1); }
+    else if (key === 'ArrowLeft') { ev.preventDefault(); navigate(-1); }
+    else if (key === 'Home' || key === 't' || key === 'T') { ev.preventDefault(); goToday(); }
+  });
+
+  document.getElementById('navPrev').addEventListener('click', function () { navigate(-1); });
+  document.getElementById('navNext').addEventListener('click', function () { navigate(1); });
+  dateBadgeEl.addEventListener('click', function () { goToday(); });
+
   layout();
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () { layout(); }).catch(function () {});
   }
+  updateDateBadge();
   load();
 })();
 </script>
