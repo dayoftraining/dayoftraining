@@ -2,6 +2,8 @@
 
 1월부터 회원이 폰으로 바로 여는 **와드 확인 + 기록 입력 + 내 기록/PR + 오늘의 보드** 화면입니다.
 `/tv`(센터 TV)와 같은 `/api/wod` 위에 올라가고, 기록 저장은 운영 시트의 **`회원기록`** 탭에 쌓입니다.
+와드는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`**)에서 읽습니다.
+**Apps Script 웹 앱 1번 배포**로 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다.
 
 - 화면: `https://dayoftraining.vercel.app/wod`
 - 데모 미리보기(서버·시트 없이 샘플 데이터): `https://dayoftraining.vercel.app/wod?demo=1`
@@ -9,7 +11,7 @@
 - API: `/api/records`
 
 이 페이지와 API에는 **GA4·Meta 픽셀·GTM·Clarity 등 어떤 추적 코드도 넣지 않습니다.** (`noindex`)
-기존 랜딩(`index.html`), `/quiz`, `/tv`, `api/wod.js`, `CLAUDE_BRIEF.md` 는 수정하지 않았습니다.
+기존 랜딩(`index.html`), `/quiz`, `/tv/index.html`, `CLAUDE_BRIEF.md` 는 수정하지 않았습니다. (`api/wod.js` 는 통합 Apps Script 를 읽을 수 있게 확장만 했고, 노션·CSV 경로는 그대로입니다)
 
 ---
 
@@ -43,16 +45,19 @@
 ## 데이터 흐름
 
 ```
-/wod (정적 SPA)
-   ├─ GET  /api/wod?date=…          → 기존 api/wod.js (노션/시트 와드)
-   └─ GET/POST/DELETE /api/records  → api/records.js
-                                         └─ fetch( RECORDS_SCRIPT_URL + ?secret=… )
-                                              └─ Apps Script 웹 앱 (wod/apps-script/Code.gs)
-                                                   └─ 운영 시트 「회원기록」 탭 (getActiveSpreadsheet)
+/wod (회원용 SPA)                      /tv (센터 TV)
+   ├─ GET  /api/wod?date=…  ──────────────┘
+   │        └─ api/wod.js ─(WOD_SOURCE=sheet)─┐
+   └─ GET/POST/DELETE /api/records → api/records.js ─┤
+                                                     ▼
+                          Apps Script 웹 앱 1번 배포 (wod/apps-script/Code.gs)
+                            ├─ ?mode=wod&date=…   → 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」 (읽기 전용)
+                            └─ ?mode=board/me/add/delete → 운영 시트 「회원기록」 탭 (읽기·쓰기)
 ```
 
 - `api/records.js` 는 Vercel 서버리스 함수(CJS, 외부 패키지 없음). Apps Script 를 호출하는 프록시이자 검증·집계 계층입니다.
-- Apps Script 는 **시트에 바인딩**해서 쓰고, 시트 ID 를 코드에 적지 않습니다(`SpreadsheetApp.getActiveSpreadsheet()`). 건드리는 탭은 `회원기록` 하나뿐입니다.
+- `api/wod.js` 는 `WOD_SOURCE=sheet` 일 때 `RECORDS_SCRIPT_URL`(또는 `WOD_SCRIPT_URL`)이 있으면 같은 Apps Script 의 `?mode=wod&date=…` 를 호출합니다. 없으면 예전처럼 `GOOGLE_SHEET_JSON_URL`·`GOOGLE_SHEET_CSV_URL`·`GOOGLE_SHEET_ID` 를, `WOD_SOURCE=notion` 이면 노션을 읽습니다(하위 호환).
+- Apps Script 는 **시트에 바인딩**해서 쓰고, 시트 ID 를 코드에 적지 않습니다(`SpreadsheetApp.getActiveSpreadsheet()`). 시트에서 이름으로 찾는 탭은 `회원기록`(읽기·쓰기)과 `12월 임시 스케줄`·`1-2월 통합 스케줄`(읽기 전용) 뿐이고, **`리드`·`초기 창업 지출 내역서` 같은 다른 탭은 찾지도 읽지도 않습니다.** 운영 시트 전체를 공개 링크로 열지 않습니다.
 - 공개 저장소이므로 **스프레드시트 ID·이메일·전화번호·비밀값을 코드·문서에 넣지 않습니다.**
 
 ---
@@ -68,12 +73,14 @@
 - 샘플 데이터는 넣지 않았습니다.
 - 헤더·서식이 틀어졌다면 Apps Script 편집기에서 `setupTab()` 을 실행(또는 시트 메뉴 **회원기록 → 탭·헤더 설정 점검**).
 
-### 2) Apps Script 웹 앱 배포
+### 2) Apps Script 웹 앱 배포 — 이거 하나로 `/tv` + `/wod` + `회원기록`
 
 1. 운영 시트에서 **확장 프로그램 → Apps Script** 를 엽니다. (반드시 그 시트에 바인딩된 스크립트여야 합니다)
 2. 이 저장소의 **`wod/apps-script/Code.gs`** 전체를 붙여넣고 저장합니다.
+   - 이 스크립트 하나가 **회원기록**(`회원기록` 탭)과 **와드 스케줄**(`12월 임시 스케줄`·`1-2월 통합 스케줄` 탭, 읽기 전용)을 함께 처리합니다. `/tv` 의 `/api/wod` 도 같은 배포를 씁니다.
 3. (권장) **프로젝트 설정 → 스크립트 속성 → 속성 추가**: `API_SECRET` = 길고 추측 불가능한 문자열.
    비워 두면 누구나 웹 앱 URL로 기록을 넣고 지울 수 있으니, 실제 운영 전에는 꼭 넣습니다. (이 값은 저장소에 적지 않습니다)
+   - 스케줄 탭 이름을 바꿨다면 같은 곳에 `WOD_TAB_NAMES` = `탭1,탭2` (또는 `WOD_TAB_NAME` = `탭1`)를 추가합니다. 기본값은 `12월 임시 스케줄`, `1-2월 통합 스케줄` 입니다.
 4. **배포 → 새 배포 → 유형: 웹 앱**
    - 실행 계정: **나**
    - 액세스 권한: **모든 사용자**
@@ -87,22 +94,31 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
-| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`) |
+| `WOD_SOURCE` | **필수 (1월 전환)** | `sheet` — 운영 시트 스케줄 탭을 통합 Apps Script 로 읽습니다 (기본값 `notion`) |
+| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records` 와 `/api/wod` 가 함께 씁니다 |
 | `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** |
+
+- 위 3개만 넣으면 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다.
+- `/api/wod` 만 다른 웹 앱으로 따로 두고 싶으면 `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선)을 씁니다.
+- 예전 방식(`GOOGLE_SHEET_JSON_URL`·`GOOGLE_SHEET_CSV_URL`·`GOOGLE_SHEET_ID`, 또는 `NOTION_API_KEY`)도 그대로 동작합니다. 시트 전체를 공개로 열지 않으려면 통합 Apps Script 방식을 씁니다.
 
 등록 후 **Redeploy** 하면 반영됩니다. (값은 코드·GitHub에 절대 넣지 않습니다)
 
 ### 4) 확인
 
 ```bash
-# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false }
+# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.1.0" }
 curl -s https://dayoftraining.vercel.app/api/records?mode=health
+
+# 와드 — { ok:true, source:"sheet", date, classType, title, lines, meta:{ tab, row, col } }
+curl -s "https://dayoftraining.vercel.app/api/wod?date=2027-01-04"
 
 # 보드 — 뒷 4자리·메모가 없는지 눈으로 확인
 curl -s "https://dayoftraining.vercel.app/api/records?mode=board"
 
 # 화면
 open https://dayoftraining.vercel.app/wod
+open "https://dayoftraining.vercel.app/tv?rotate=0"
 ```
 
 아직 환경변수를 넣기 전이라면 `/wod` 에서 "설정 대기" 화면이, `/wod?demo=1` 에서 전체 UI 가 보입니다.
@@ -124,6 +140,66 @@ open https://dayoftraining.vercel.app/wod
 | I | `메모` | 0~300자 (본인만 봄 — 보드에 표시 안 함) |
 | J | `기록시각` | ISO 8601 (예: `2026-12-22T01:58:10.123Z`) |
 | K | `삭제여부` | 빈칸 또는 `Y` (soft delete — 행은 지우지 않고 `Y`만 표시) |
+
+---
+
+## 와드 스케줄 (읽기 전용) — Apps Script `mode=wod` · `/api/wod`
+
+운영 시트의 스케줄 탭을 **읽기 전용**으로 읽어 `/api/wod` 로 내준다. 시트 전체를 공개로 열지 않고, 통합 Apps Script 의 `mode=wod` 를 통해서만 읽는다.
+
+### 읽는 탭
+
+| 순서 | 탭 | 이름 덮어쓰기 |
+| --- | --- | --- |
+| 1 | `12월 임시 스케줄` | 스크립트 속성 `WOD_TAB_NAME`(단일) 또는 `WOD_TAB_NAMES`(쉼표 구분) |
+| 2 | `1-2월 통합 스케줄` | 같음 — 기본값은 `WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄']` |
+
+- 앞 탭에 그 날짜가 있으면 앞 탭을 쓰고, 탭이 아직 없으면 건너뛴다. 이 두 이름 외의 탭은 `getSheetByName` 으로 찾지도 않는다 (`리드`·`초기 창업 지출 내역서` 등은 읽지 않는다).
+- 표 형태(헤더 행 + 행마다 1일)가 아니라 **3행 1세트 블록**을 읽는다.
+
+### 3행 1세트 블록 (1-2월 통합 스케줄과 같은 형식)
+
+| 행 | 내용 | 예 |
+| --- | --- | --- |
+| r | 날짜/종류 — `M/D (요일) \| 종류` (연도 없는 `M/D` 는 요청 날짜의 월·일에 맞춰 찾음) | `1/4 (월) \| 스트렝스` · `12/22 (화) \| 컨디셔닝` |
+| r+1 | 포맷 부제 → `title` (반환에는 `subtitle` 로도 같은 값) | `[2번] 3구역 집중형 (10m/1m × 3R) ⏐ 바벨 20-12회` |
+| r+2 | 본문 (+ `───` 구분선 아래 `※` 코칭노트) → `body` · `notes` | `Team of 3 ⏐ 10min ON …` |
+
+- `(-)` · `-` 처럼 종류 칸이 비어 있으면 수업 없음으로 보고 건너뛴다. 단 부제나 본문에 안내가 있으면(예: `12/25 (금) \| (-)` 아래 `크리스마스 휴강`) 휴강 항목으로 돌려준다 (`classType: ""`, `title: "크리스마스 휴강"`).
+- `12/25 (금) \| 휴강` 처럼 종류 칸에 `휴강` 을 적어도 그대로 `classType: "휴강"` 으로 돌려준다.
+- 날짜 칸이 엑셀/시트의 날짜 값(`Date`)이거나 `2027-01-04` 처럼 연도가 있으면 연도까지 맞춰 비교한다. 종류가 적혀 있지 않으면 같은 열의 열 머리글 `[스트렝스]` 등을 대체값으로 쓴다.
+- 종류 표기는 `스트렝스` · `하이브리드` · `컨디셔닝` · `스페셜 클래스` 로 맞춘다(TV 로고 매칭용).
+
+### Apps Script 요청 · 응답
+
+모든 요청은 `API_SECRET` 이 설정돼 있으면 `?secret=…` 가 일치해야 응답한다 (`unauthorized`).
+
+```http
+GET https://script.google.com/macros/s/…/exec?mode=wod&date=2027-01-04&secret=…
+```
+
+```json
+{
+  "ok": true, "mode": "wod", "date": "2027-01-04",
+  "classType": "스트렝스",
+  "title": "[2번] 3구역 집중형 (10m/1m × 3R) | 바벨 20-12회",
+  "subtitle": "[2번] 3구역 집중형 (10m/1m × 3R) | 바벨 20-12회",
+  "body": "Team of 3 | 10min ON / 1min OFF × 3R …",
+  "notes": ["※ 초·중급 2인조: …"],
+  "tab": "1-2월 통합 스케줄", "row": 7, "col": 2
+}
+```
+
+- 그 날짜가 없으면 `{ ok:false, error:"no_wod", date, holiday: true|false }` (수업 없는 `(-)` 칸만 있었으면 `holiday:true`).
+- 날짜 형식이 틀리면 `{ ok:false, error:"bad_request" }`.
+- `mode=wod_all`: 모든 스케줄 탭을 날짜순으로 — `{ ok:true, mode:"wod_all", count, tabs:[…], entries:[{ date, monthDay, classType, title, body, notes, tab, row, col }] }` (같은 날짜는 앞 탭 우선, 연도 없는 `M/D` 는 오늘 기준 가장 가까운 해).
+
+### `/api/wod` 연결 (`WOD_SOURCE=sheet`)
+
+- `RECORDS_SCRIPT_URL`(또는 `WOD_SCRIPT_URL`)이 있으면 위 `mode=wod&date=…` 를 호출한다(`RECORDS_API_SECRET` 또는 `WOD_API_SECRET` 이 있으면 `secret` 으로 전달).
+- 응답은 노션·CSV 때와 같은 모양 (`source:"sheet"`, `classType`, `title`, `body`, `lines`, `updatedAt`, `meta:{ tab, row, col }`).
+- 오류: `503 missing_env`(스크립트 URL·시트 경로 없음) · `503 bad_env`(URL 형식) · `404 no_wod`(`holiday` 포함 가능) · `400 bad_request` · `502 upstream_unreachable` `upstream_timeout` `upstream_http` `upstream_not_json` `upstream_bad_json` `upstream_unauthorized`(secret 불일치) `upstream_tab_missing` `upstream_error`.
+- `200`·`404` 응답은 `Cache-Control: s-maxage=60, stale-while-revalidate=30`, 그 외 오류는 `no-store`.
 
 ---
 
@@ -204,7 +280,7 @@ open https://dayoftraining.vercel.app/wod
 
 ### `GET ?mode=health`
 
-Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.0.0" }`
+Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.1.0" }`
 
 ### 오류 코드
 
@@ -232,7 +308,9 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 | `GET ?mode=me&name=…&last4=…` | `{ ok:true, mode:"me", name, count, records:[{…,note}] }` — 뒷4자리 제외 |
 | `POST { action:"add", … }` | `{ ok:true, record:{…} }` (LockService 로 동시성 보호, 행 추가) |
 | `POST { action:"delete", id, name, last4 }` | `{ ok:true, deleted:true, id }` · `forbidden` · `not_found` |
-| — | `unauthorized` (secret 불일치) · `tab_missing` (`회원기록` 탭 없음) · `bad_request` · `internal_error` |
+| `GET ?mode=wod&date=…` | 위 「와드 스케줄 (읽기 전용)」 참고 — `{ ok:true, mode:"wod", date, classType, title, subtitle, body, notes, tab, row, col }` |
+| `GET ?mode=wod_all` | `{ ok:true, mode:"wod_all", count, tabs, entries:[…] }` |
+| — | `unauthorized` (secret 불일치) · `tab_missing` (`회원기록` 탭 없음) · `no_wod` · `bad_request` · `internal_error` |
 
 ---
 
@@ -242,20 +320,24 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 - **회원 구분 = 이름 + 휴대폰 뒷 4자리**: 초간편 대신, 이름과 뒷 4자리를 아는 사람이면 그 회원의 기록을 조회·삭제할 수 있습니다(설계상 선택). 비밀번호·인증은 없습니다.
 - **보드에 나가는 것**: 날짜, 실명, 종목, 기록값, 단위, 수업종류, 기록시각뿐. **뒷 4자리와 메모는 API 단계에서 잘라내고**(`api/records.js` 의 `buildBoard` / `cleanRecord`), Apps Script 의 `board_` 도 내보내지 않으며, 화면도 표시하지 않습니다.
 - **삭제**는 행을 지우지 않는 soft delete(`삭제여부=Y`)입니다.
-- **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다.
+- **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다. 같은 `API_SECRET` 이 `mode=wod` · `mode=wod_all` 에도 적용됩니다.
+- **스케줄 탭은 읽기 전용**: `mode=wod`/`wod_all` 은 `12월 임시 스케줄`·`1-2월 통합 스케줄` 의 셀만 읽고, 다른 탭은 이름으로 찾지도 않습니다. 쓰기(`add`/`delete`/`setupTab`)는 `회원기록` 탭만 건드립니다.
 - 쓰기 요청은 IP당 분당 30회로 제한합니다(서버리스 인스턴스 메모리 기준의 느슨한 제한).
 
 ---
 
 ## 검증 (로컬 헤드리스 Chromium)
 
-- **API·Apps Script 67개 단언 통과** — `api/records.js` 를 `Code.gs` + 가짜 시트(모의 `SpreadsheetApp`·`LockService`·`ContentService`)와 연결해 확인:
-  - 503 `missing_env`, 입력 검증 9종, `201` 추가(앞자리 0 `0123` 보존), 시트 행 기록
-  - 보드 그룹핑·정렬(무게 내림차순, `시간` 빠른 순), **보드 응답에 뒷 4자리·메모가 없는지(API·Apps Script 양쪽)**
-  - PR 집계(최댓값, `시간` 최솟값, `h:mm:ss`, 쉼표 숫자, 해석 불가 값 제외), 잘못된 뒷 4자리 → 빈 목록
-  - 삭제: 불일치 403 · 없음 404 · 성공(soft delete `Y`) · 멱등 · `DELETE` 메서드
-  - `API_SECRET` 불일치 → 502, 일치 → 200, `secret` 쿼리 전달, 업스트림 HTML → 502
-  - `mode=health`, 405·OPTIONS·잘못된 mode, 시트에 숫자로 저장된 뒷 4자리(`123`→`0123`)·`Date` 셀 변환, 쓰기 429 속도 제한, `setupTab()`
+- **통합 하네스 77개 단언 통과** — `Code.gs` + `api/wod.js` + `api/records.js` 를 모의 `SpreadsheetApp`·`LockService`·`ContentService`·`PropertiesService` 와 가짜 시트(`회원기록`, `12월 임시 스케줄`, `1-2월 통합 스케줄` = 공개 CSV 실데이터, + 미끼 민감 탭 `리드`·`초기 창업 지출 내역서`)로 연결:
+  - `mode=wod` 3행 블록 날짜 매칭: `12/22`(12월 임시) · `1/4`(1-2월 통합, 부제·본문·`notes`) · `1/1`·`1/2`(오픈) · `12/31`
+  - `12/25` 휴강 — `(-)` + 부제 `크리스마스 휴강` → `title`, `| 휴강` 표기 → `classType:"휴강"`, `(-)`만 있는 `12/21` → `no_wod, holiday:true`, 없는 날짜 `1/10` → 404, 오늘(날짜 생략) → 12/22
+  - `mode=wod_all` 날짜순·중복 제거·앞 탭 우선, 탭 이름 없을 때 건너뛰기, 스크립트 속성 `WOD_TAB_NAME`/`WOD_TAB_NAMES` 덮어쓰기
+  - **민감 탭 조회 0건**(`getSheetByName` 로그) · 모든 `wod` 응답에 미끼 문자열 없음
+  - `API_SECRET` 불일치/없음 → `unauthorized`, 일치 → 200 (`mode=wod`·`wod_all` 모두)
+  - `/api/wod` 통합 경로: 200/404 캐시 헤더, `meta:{tab,row,col}`, secret 전달, `upstream_unauthorized`(secret 누락·불일치), `WOD_SCRIPT_URL` 우선, `bad_env`, `missing_env`, 노션·구버전 CSV 유지, `NOTION_TV_TOKEN` 게이트
+  - `/api/records` 회귀: `health`(version `1.1.0`) · `add` · `board`(뒷4자리·메모 제외) · `me`/PR · soft delete
+- **기존 회원기록 하네스 67개 단언 통과**, **`/api/wod` 기존(노션·CSV·JSON) 하네스 53개 단언 통과** — 기능 변경 없는 회귀 0
+
 - **화면 63개 단언 통과** (390×844, `?demo=1`) — 4탭 렌더, 로고 `/tv/logos/conditioning.png` 로드, 가로 오버플로 0,
   기록 입력 검증·칩·단위·저장 완료·`localStorage` 기억/지우기, 내 기록 PR 6종·히스토리 12건·삭제 후 PR 되돌아감,
   보드 실명 공개·뒷 4자리/메모 미노출·정렬·캐시 무효화, 날짜 이동·빈 상태, 실제 모드 503 설정 대기 화면·`?demo=1` 링크,
@@ -269,12 +351,13 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 - `wod/index.html` — 회원용 SPA (인라인 CSS·JS, 외부 의존성은 Google Fonts 뿐; 추적 코드 없음)
 - `api/records.js` — Vercel 서버리스 함수 (검증·집계·Apps Script 프록시, 외부 패키지 없음)
-- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 Apps Script (`doGet`/`doPost`, LockService, `API_SECRET`, soft delete, `setupTab`)
+- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`doGet`/`doPost`, `mode=wod`·`wod_all` 스케줄 읽기 전용 + 회원기록, LockService, `API_SECRET`, soft delete, `setupTab`)
+- `api/wod.js` — `/tv`·`/wod` 공용 와드 API (통합 Apps Script 우선, 노션·구글시트 CSV/JSON 하위 호환)
 - `wod/README.md` — 이 문서
 
 ## 남은 설정 / 다음 작업
 
-- [ ] Apps Script 웹 앱 배포 → Vercel `RECORDS_SCRIPT_URL` (+ `RECORDS_API_SECRET` = 스크립트 속성 `API_SECRET`) 등록
-- [ ] 실기기에서 `/wod` 확인 (인스타 인앱 브라우저 포함), `/api/records?mode=health` 로 연결 확인
+- [ ] Apps Script 1번 배포 → Vercel `WOD_SOURCE=sheet` · `RECORDS_SCRIPT_URL` · `RECORDS_API_SECRET`(= 스크립트 속성 `API_SECRET`) 등록 (자세한 절은 위 1분 배포 가이드)
+- [ ] 실기기에서 `/wod` 확인 (인스타 인앱 브라우저 포함), `/api/records?mode=health` · `/api/wod?date=…` 로 연결 확인
 - [ ] 클로드 디자인 패스: 와드 로고 플레이트 높이, 보드에서 같은 회원이 여러 기록을 남겼을 때 표시 방식(전체 나열 vs 최고 기록만), PR 카드 그리드 폭, 빈 상태 일러스트 등
 - [ ] `?demo=1` 로 시안 공유 후 본배포
