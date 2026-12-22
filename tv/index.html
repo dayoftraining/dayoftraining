@@ -73,7 +73,8 @@
     line-height: 1.22;
     letter-spacing: -0.012em;
     word-break: keep-all;
-    overflow-wrap: anywhere;
+    /* anywhere 는 단어 중간에서도 줄을 끊는다 — 단어는 통째로 두고, 한 단어가 한 줄을 넘칠 때만 마지막 수단으로 자른다 */
+    overflow-wrap: break-word;
     font-kerning: normal;
   }
 
@@ -153,7 +154,7 @@
   .ln-title {
     font-size: 0.66em; font-weight: 800; line-height: 1.28;
     margin: 0 0 0.6em; color: var(--accent);
-    word-break: keep-all; overflow-wrap: anywhere;
+    word-break: keep-all; overflow-wrap: break-word;
     text-wrap: pretty; text-wrap: balance;
     hyphens: none;
   }
@@ -422,6 +423,157 @@
         }
       }
     }
+    // 붙여 둔 동작명 덩어리가 한 줄 폭보다 넓으면 단어 경계에서 풀고, 줄이 늘어난 만큼 크기를 다시 맞춘다
+    if (relaxWideChunks()) {
+      if (relaxPasses < 6) { relaxPasses++; fitText(); return; }
+    }
+    relaxPasses = 0;
+  }
+
+  /* ───── 긴 붙임 덩어리 풀기 ─────
+   * glue()가 줄바꿈 금지 공백(NBSP)으로 묶은 덩어리가 한 줄 폭보다 넓으면,
+   * overflow-wrap: break-word 가 단어 중간을 자르게 된다. 그런 덩어리만 다시 단어 경계에서
+   * 풀어(최소 줄 수 · 가장 고른 분배) 어느 단어도 중간에서 잘리지 않게 한다. */
+  var measureProbe = null;
+  var relaxPasses = 0;
+  var NBSP_RE_SRC = '[^ \t\n\u00a0]+(?:\u00a0[^ \t\n\u00a0]+)+';
+
+  // 같은 요소의 글자 설정(폰트·크기·자간)을 그대로 물려받은 nowrap 조각을 넣어 실제 배치 폭을 잰다
+  // (canvas measureText 와 실제 줄바꿈 폭이 몇 px 어긋나 한 줄에 들어갈 수 있는 덩어리를 놓치는 것 방지)
+  function measureTextWidth(text, el) {
+    if (!measureProbe) {
+      measureProbe = document.createElement('span');
+      measureProbe.setAttribute('aria-hidden', 'true');
+      measureProbe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;';
+    }
+    if (measureProbe.parentNode !== el) el.appendChild(measureProbe);
+    measureProbe.textContent = text;
+    // #screen 이 회전(-90/90)이면 레이아웃 가로 길이가 화면 세로 길이(rect.height)로 나온다 — 반올림 없는 실수 폭
+    var rect = measureProbe.getBoundingClientRect();
+    return rotate === 0 ? rect.width : rect.height;
+  }
+
+  // 덩어리 안에서 동작명 표현(Pull up, Back Squat …)의 안쪽 경계는 되도록 자르지 않는다 (1 = 표현 내부 경계)
+  function phraseCutPenalties(words) {
+    var n = words.length;
+    var cuts = [];
+    for (var c = 0; c < n - 1; c++) cuts.push(0);
+    if (n < 2) return cuts;
+    var text = words.join(' ');
+    var starts = [], ends = [], pos = 0;
+    for (var i = 0; i < n; i++) { starts.push(pos); ends.push(pos + words[i].length); pos = ends[i] + 1; }
+    GLUE_PHRASE_RES.forEach(function (re) {
+      re.lastIndex = 0;
+      var m;
+      while ((m = re.exec(text))) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        var ms = m.index, me = m.index + m[0].length;
+        for (var b = 0; b < n - 1; b++) {
+          if (ms < ends[b] && me > starts[b + 1]) cuts[b] = 1;
+        }
+      }
+      re.lastIndex = 0;
+    });
+    return cuts;
+  }
+
+  // 한 덩어리(단어 배열)를 줄 폭에 맞게 나눈다 — ① 동작명 표현을 가로지르는 자르기 최소 → ② 줄 수 최소 → ③ 가장 고른 분배
+  function splitChunkToWidth(words, avail, el) {
+    var n = words.length;
+    if (n < 2) return [words];
+    var w = [];
+    for (var i = 0; i < n; i++) {
+      w[i] = [];
+      for (var j = i; j < n; j++) w[i][j] = measureTextWidth(words.slice(i, j + 1).join(' '), el);
+    }
+    var cuts = phraseCutPenalties(words);
+    var gCnt = new Array(n + 1), maxW = new Array(n + 1), pen = new Array(n + 1);
+    gCnt[n] = 0; maxW[n] = 0; pen[n] = 0;
+    for (var i2 = n - 1; i2 >= 0; i2--) {
+      gCnt[i2] = Infinity; maxW[i2] = Infinity; pen[i2] = Infinity;
+      for (var j2 = i2; j2 < n; j2++) {
+        if (j2 > i2 && w[i2][j2] > avail) break; // 한 단어만 남은 줄은 그대로 둔다
+        var cp = pen[j2 + 1] + (j2 < n - 1 ? cuts[j2] : 0);
+        var cg = 1 + gCnt[j2 + 1];
+        var cw = Math.max(w[i2][j2], maxW[j2 + 1]);
+        if (cp < pen[i2] || (cp === pen[i2] && (cg < gCnt[i2] || (cg === gCnt[i2] && cw < maxW[i2])))) {
+          pen[i2] = cp; gCnt[i2] = cg; maxW[i2] = cw;
+        }
+      }
+    }
+    var out = [], idx = 0;
+    while (idx < n) {
+      var end = idx;
+      for (var j3 = idx; j3 < n; j3++) {
+        if (j3 > idx && w[idx][j3] > avail) break;
+        var cp3 = pen[j3 + 1] + (j3 < n - 1 ? cuts[j3] : 0);
+        var cg3 = 1 + gCnt[j3 + 1];
+        var cw3 = Math.max(w[idx][j3], maxW[j3 + 1]);
+        if (cp3 === pen[idx] && cg3 === gCnt[idx] && cw3 <= maxW[idx] + 0.01) { end = j3; break; }
+      }
+      out.push(words.slice(idx, end + 1));
+      idx = end + 1;
+    }
+    return out;
+  }
+
+  // 요소가 놓인 한 줄의 폭 — inline 요소(.tx 안쪽 span.nw 등)는 가장 가까운 블록 조상의 content 너비를 쓴다
+  function blockWidthOf(el) {
+    var e = el;
+    while (e && e !== contentEl) {
+      if (getComputedStyle(e).display !== 'inline') {
+        var r = e.getBoundingClientRect();
+        var w = rotate === 0 ? r.width : r.height; // 소수점까지 실제 박스 폭 (clientWidth 반올림오차 제거)
+        if (w > 0) return w;
+      }
+      e = e.parentElement;
+    }
+    return contentEl ? contentEl.clientWidth : 0;
+  }
+
+  // 본문의 NBSP 덩어리 중 한 줄 폭을 넘는 것만 단어 사이를 일반 공백으로 되돌린다.
+  // nowrap 괄호(.nw)도 한 줄보다 넓으면 nowrap 을 풀어 같은 방식으로 나눈다.
+  function relaxWideChunks() {
+    if (!contentEl || !contentEl.firstChild) return false;
+    var NB = '\u00a0';
+    var re = new RegExp(NBSP_RE_SRC, 'g');
+    var changed = false;
+    var nws = contentEl.querySelectorAll('.nw');
+    for (var k = 0; k < nws.length; k++) {
+      var nw = nws[k];
+      if (getComputedStyle(nw).whiteSpace !== 'nowrap') continue;
+      var bw = blockWidthOf(nw);
+      var nwRect = nw.getBoundingClientRect();
+      var nwW = rotate === 0 ? nwRect.width : nwRect.height;
+      if (bw > 0 && nwW > bw + 0.01) { nw.style.whiteSpace = 'normal'; changed = true; }
+    }
+    var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
+    var tn;
+    while ((tn = walker.nextNode())) {
+      var val = tn.nodeValue;
+      if (!val || val.indexOf(NB) === -1) continue;
+      var el = tn.parentElement;
+      if (!el || getComputedStyle(el).whiteSpace === 'nowrap') continue; // 아직 nowrap 인 span(.nw)·cut-label 등은 그대로 둔다
+      var avail = blockWidthOf(el);
+      if (!(avail > 0)) continue;
+      re.lastIndex = 0;
+      var out = '', last = 0, m;
+      while ((m = re.exec(val))) {
+        var chunk = m[0];
+        if (measureTextWidth(chunk, el) <= avail + 0.01) continue;
+        var groups = splitChunkToWidth(chunk.split(NB), avail, el);
+        if (groups.length < 2) continue;
+        out += val.slice(last, m.index) + groups.map(function (g) { return g.join(NB); }).join(' ');
+        last = m.index + chunk.length;
+        changed = true;
+      }
+      if (last > 0) {
+        out += val.slice(last);
+        tn.nodeValue = out;
+      }
+    }
+    if (measureProbe && measureProbe.parentNode) measureProbe.parentNode.removeChild(measureProbe);
+    return changed;
   }
 
   // 폰트(Noto Sans KR)가 늦게 도착하면 다시 맞춘다 (한글 유니코드 서브셋까지 반영)
@@ -471,23 +623,157 @@
     return cls;
   }
 
+  // 여러 단어로 된 동작명·형식 표현 — 단어 사이 공백을 줄바꿈 금지 공백(NBSP)으로 묶는다.
+  // (한 줄 폭보다 긴 덩어리는 fitText()의 relaxWideChunks()가 단어 경계에서 다시 풀어 준다)
+  var GLUE_PHRASE_RES = [
+    // 맨몸·짐네스틱
+    /\bHand-Release\s+Push[\s-]?ups?\b/gi,
+    /\bHandstand\s+Push[\s-]+ups?\b/gi,
+    /\bMuscle[\s-]+ups?\b/gi,
+    /\bPull[\s-]+ups?\b/gi,
+    /\bPush[\s-]+ups?\b/gi,
+    /\bAbMat\s+Sit[\s-]+ups?\b/gi,
+    /\bSit[\s-]+ups?\b/gi,
+    /\bCross\s+V\s*-?\s*ups?\b/gi,
+    /\bAlt\.?\s+V\s*-?\s*ups?\b/gi,
+    /\bV\s*-?\s*ups?\b/gi,
+    /\bChest[\s-]+to[\s-]+Bar\b/gi,
+    /\bToes?[\s-]+to[\s-]+Bars?\b/gi,
+    /\bone\s+leg\s+T2B\b/gi,
+    /\bRing\s+Rows?\b/gi,
+    /\bRing\s+Dips?\b/gi,
+    /\bTricep\s+Dips?\b/gi,
+    /\bBanded\s+Rows?\b/gi,
+    /\bBand\s+upright\s+Rows?\b/gi,
+    /\bupright\s+Rows?\b/gi,
+    /\bPull[\s-]+Apart\b/gi,
+    /\bBroad\s+Jumps?\b/gi,
+    /\bBurpee\s+Broad\s+Jump\b/gi,
+    /\bBurpee\s+Bar\s+touch\b/gi,
+    /\bBurpee\s+Chest\s+touch\b/gi,
+    /\bBurpee\s+on\s+the\s+Plate\b/gi,
+    /\bBurpees?\s+over\s+the\s+KB\b/gi,
+    /\bBurpees?\s+Over\s+(?:Bar|Plate|DB)\b/gi,
+    /\bBurpee\s+Box\s+Jump\b/gi,
+    /\bHalf\s+Burpee\b/gi,
+    /\bSynchro\s+Burpees?\b/gi,
+    /\bBar\s+Touch\b/gi,
+    /\bChest\s+Touch\b/gi,
+    /\bShuttle\s+Run\b/gi,
+    /\b(?:Sled\s+)?Sutt?le\s+run\b/gi,
+    /\bBox\s+Jump(?:[\s-]*over)?\b/gi,
+    /\bBox\s+Step[\s-]?ups?\b/gi,
+    /\bBox\s+Step[\s-]?over\b/gi,
+    /\bStep[\s-]?ups?\b/gi,
+    /\bStep[\s-]?over\b/gi,
+    /\bJump(?:ing)?\s+Lunges?\b/gi,
+    /\bJump\s+Squats?\b/gi,
+    /\bPlate\s+in[\s-]out\s+Jump\s+Squats?\b/gi,
+    /\bSynchro\s+Air\s+Squats?\b/gi,
+    /\bAir\s+Squats?\b/gi,
+    /\bSquat\s+Hold\b/gi,
+    /\bWall\s+Balls?(?:\s+Shots?)?\b/gi,
+    /\bWall\s+Sit\b/gi,
+    /\bRope\s+Climbs?\b/gi,
+    /\bBear\s+(?:Hug|Crawl)s?\b/gi,
+    /\b(?:Double|Single)\s+Unders?\b/gi,
+    /\bFlutter\s+Kicks?\b/gi,
+    /\bHollow\s+Hold\b/gi,
+    /\bPlank\s+Hold\b/gi,
+    /\bPlank\s+Shoulder\s+Taps?\b/gi,
+    /\bWeighted\s+Plank\b/gi,
+    /\bDead\s+Hang\b/gi,
+    /\b(?:Heavy\s+)?Farmer'?s\s+Carry\b/gi,
+    /\bWalking\s+Lunges?\b/gi,
+    /\bMountain\s+Climbers?\b/gi,
+    /\bJumping\s+Jacks?\b/gi,
+    /\bTuck\s+ups?\b/gi,
+    /\bGlute\s+Bridges?\b/gi,
+    /\bMedball\s+Slams?\b/gi,
+    /\b(?:Floor\s+)?Leg\s+Raises?\b/gi,
+    /\bHigh\s+Pulls?\b/gi,
+    /\bSprint\s+Run\b/gi,
+    /\bSled\s+(?:Push|Pull)\b/gi,
+    // 바벨·덤벨·케틀벨
+    /\bBack\s+Squats?\b/gi,
+    /\bFront\s+Squats?\b/gi,
+    /\bOverhead\s+Squats?\b/gi,
+    /\bGobl[eo]t\s+Squats?\b/gi,
+    /\bSumo\s+Squats?\b/gi,
+    /\bNarrow\s+Squats?\b/gi,
+    /\bBulgarian\s+Split\s+Squats?\b/gi,
+    /\bSplit\s+Squats?\b/gi,
+    /\bRomanian\s+Deadlifts?\b/gi,
+    /\bConventional\s+Deadlifts?\b/gi,
+    /\bSumo\s+Deadl\w*\b/gi,
+    /\bClose[\s-]+Grip\s+Bench\s+Press\b/gi,
+    /\bIncline\s+Bench\s+Press\b/gi,
+    /\bIncline\s+Press\b/gi,
+    /\bBench\s+Press\b/gi,
+    /\bPush\s+Press\b/gi,
+    /\bStrict\s+Press\b/gi,
+    /\bFloor\s+Press\b/gi,
+    /\bPendlay\s+Row\b/gi,
+    /\bT\s*-?\s*bar\s+Rows?\b/gi,
+    /\b(?:DB|KB|BB)\s+Curl(?:\/Extension)?\b/gi,
+    /\bBent[\s-]+Over\s+Rows?\b/gi,
+    /\bSeesaw\s+Rows?\b/gi,
+    /\bAlt\.?\s+Gorilla\s+Rows?\b/gi,
+    /\bGorilla\s+Rows?\b/gi,
+    /\bSumo\s+Rows?\b/gi,
+    /\bHammer\s+Curls?\b/gi,
+    /\bHang\s+Snatch\b/gi,
+    /\bPower\s+Snatch\b/gi,
+    /\b(?:Hang\s+|Power\s+|Squat\s+)?Clean\s+&\s+Press(?:\s*\/\s*Jerk)?\b/gi,
+    /\b(?:Hang\s+|Power\s+|Squat\s+)?Clean\s+&\s+Jerk\b/gi,
+    /\bHang\s+Clean\b/gi,
+    /\bPower\s+Clean\b/gi,
+    /\bSquat\s+Clean\b/gi,
+    /\bZercher\s+Squats?\b/gi,
+    /\bHip\s+Thrusters?\b/gi,
+    /\bDevil\s+Press\b/gi,
+    /\bRussian\s+Swings?\b/gi,
+    /\bAmerican\s+Swings?\b/gi,
+    /\bGoblet\s+Lunges?\b/gi,
+    /\bAlt\.?\s+Reverse\s+Lunges?\b/gi,
+    /\bReverse\s+Lunges?\b/gi,
+    /\bAlternating\s+Lunges?\b/gi,
+    /\bFront\s+Lunges?\b/gi,
+    /\bOverhead\s+Lunges?\b/gi,
+    /\bSki\s+Erg\b/gi,
+    /\b(?:Echo|Assault|Air)\s+Bike\b/gi,
+    /\bDeadball\s+Over\s+Shoulder\b/gi,
+    /\bD-?ball\s+over\s+Shoulder\b/gi,
+    /\bOver\s+Shoulder\b/gi,
+    /\bDeadball\s+Ground[\s-]+to[\s-]+Shoulder\b/gi,
+    /\bDeadball\s+Squat\s+Clean\b/gi
+  ];
+
   // 동작명·괄호가 어색하게 끊기지 않도록 붙여 쓸 곳의 공백을 줄바꿈 금지 공백으로 바꾼다
   function glue(s) {
     var NB = '\u00a0';
-    return String(s)
-      .replace(/\([^()]{1,24}\)/g, function (m) { return m.replace(/ /g, NB); }) // 짧은 괄호는 한 덩어리
-      .replace(/ +(→|↔) +/g, ' $1' + NB)                                          // 넘치면 "→ 다음 동작" 이 통째로 다음 줄로
-      .replace(/(\d+(?:\/\d+)?(?:m|cal|min)?) (?=[A-Za-z])/g, '$1' + NB)            // 20 KB, 10m Burpee
-      .replace(/\b(KB|DB|BB|MB) (?=[A-Za-z])/g, '$1' + NB)                          // KB Plate
-      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')        // Team of 3
-      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')    // OFF × 4R, off x 4
-      .replace(/\b(Step) (up|over)\b/gi, '$1' + NB + '$2')
-      .replace(/\b(Broad|Box) (Jump)\b/g, '$1' + NB + '$2')
-      .replace(/\b(Shuttle) (Run)\b/g, '$1' + NB + '$2')
-      // 마지막 짧은 단어가 혼자 남지 않게 (붙인 덩어리가 길어지면 그대로 둔다)
-      .replace(/([^ \t\n]+) ([^ \t\n]{1,6})$/, function (m, prev, last) {
-        return prev.length + last.length <= 13 ? prev + NB + last : m;
-      });
+    s = String(s)
+      .replace(/\([^()]{1,24}\)/g, function (m) { return m.replace(/ /g, NB); })      // 짧은 괄호는 한 덩어리
+      .replace(/ +(→|↔) +/g, ' $1' + NB)                                             // 넘치면 "→ 다음 동작" 이 통째로 다음 줄로
+      .replace(/\b(\d+(?:\/\d+)?(?:m|cal|min|sec|s)?)\s+(?=[A-Za-z])/g, '$1' + NB)    // 20 KB, 10m Burpee, 30sec Hollow
+      .replace(/\b(KB|DB|BB|MB)\s+(?=[A-Za-z])/g, '$1' + NB)                          // KB Plate, DB Push
+      .replace(/\b(MAX|Max|Heavy)\s+(?=[A-Za-z])/g, '$1' + NB)                        // MAX Plank Hold, Heavy KB Swing
+      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')           // Team of 3
+      .replace(/\b(Part)\s+([0-9A-Z])\b/g, '$1' + NB + '$2')                          // Part 1 / Part A
+      .replace(/\b(\d+)\s+(Parts?)\b/gi, '$1' + NB + '$2')                            // 2 Parts
+      .replace(/\b(\d+\s*(?:min|mins|sec|secs|hr|hrs|h|m|s))\s+(on|off)\b/gi, '$1' + NB + '$2') // 10min ON, 50sec on
+      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')       // OFF × 4R, off x 4
+      .replace(/\b(YG|IG)\s+(\d+\s*(?:sec|secs|min|mins))\b/gi, '$1' + NB + '$2')     // YG 50sec / IG 50sec
+      .replace(/\b([Cc]al)\s+(Erg|Row|Ski|Bike|Run)\b/g, '$1' + NB + '$2')            // MAX cal Erg, cal Row
+      .replace(/\b(For)\s+(Time)\b/gi, '$1' + NB + '$2');
+    GLUE_PHRASE_RES.forEach(function (re) {
+      // 동작명 안의 하이픈(T-bar, Step-up, Hand-Release …)은 줄바꿈 금지 하이픈으로 — 하이픈 뒤에서 끊기지 않게
+      s = s.replace(re, function (m) { return m.replace(/\s*-\s*/g, '\u2011').replace(/\s+/g, NB); });
+    });
+    // 마지막 짧은 단어가 혼자 남지 않게 (붙인 덩어리가 길어지면 그대로 둔다)
+    return s.replace(/([^ \t\n]+) ([^ \t\n]{1,6})$/, function (m, prev, last) {
+      return prev.length + last.length <= 13 ? prev + NB + last : m;
+    });
   }
 
   // 중량·스케일 괄호인지 판별 — kg/lb/cal 또는 숫자/숫자 스케일("20/15/10", "M:20/F:15" 등).
@@ -559,7 +845,7 @@
   // 제목 속 시간 덩어리가 좁은 화면에서 어중간하게 끊기지 않도록 안쪽 공백을 줄바꿈 금지 공백으로 묶는다
   function glueTitle(s) {
     var NB = '\u00a0';
-    return String(s)
+    var out = String(s)
       .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
       .replace(/(\d+\s*(?:min|mins|sec|secs|hr|hrs|h|m|s))\s+(on|off)\b/gi, '$1' + NB + '$2')
       .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
@@ -569,6 +855,10 @@
         return label.replace(/\s+/g, NB) + NB + rest;
       })
       .replace(/\b(For)\s+(Time)\b/gi, '$1' + NB + '$2');
+    GLUE_PHRASE_RES.forEach(function (re) {
+      out = out.replace(re, function (m) { return m.replace(/\s*-\s*/g, '\u2011').replace(/\s+/g, NB); });
+    });
+    return out;
   }
 
   function buildTitle(title) {
