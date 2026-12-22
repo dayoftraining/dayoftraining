@@ -14,6 +14,7 @@ USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
 | `rotate` | `-90` | `-90`(또는 `270`) 반시계 90° 회전 — 세로 TV 기본. `90` 시계 방향. `0` 회전 없이 세로 미리보기(폰·PC 확인용) |
+| `theme` | `dark` | 화면 테마: `dark`(기본, 차콜 배경) · `beige` · `white`. 없는 값·오타는 `dark`로 표시 |
 | `date` | 한국시간 오늘 | `YYYY-MM-DD` 특정 날짜 미리보기 |
 | `refresh` | `120` | 자동 갱신 주기(초, 최소 10) |
 | `note` | 표시 | `0` 이면 `※` 코칭 노트(구분선 아래) 숨김 |
@@ -25,6 +26,7 @@ USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1
 - TV 설치 주소: `https://dayoftraining.vercel.app/tv`
 - 폰에서 오늘 와드 미리보기: `https://dayoftraining.vercel.app/tv?rotate=0`
 - 특정 날짜: `https://dayoftraining.vercel.app/tv?rotate=0&date=2026-12-22`
+- 테마 지정: `https://dayoftraining.vercel.app/tv?theme=beige` (또는 `white`)
 
 ## API 응답 (노션·시트 공통)
 

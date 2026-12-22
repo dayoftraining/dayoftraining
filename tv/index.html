@@ -1,34 +1,64 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light only">
+<script>
+  /* 첫 페인트 전에 테마를 정한다: ?theme=dark(기본) | beige | white, 그 밖의 값은 dark */
+  (function () {
+    var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
 <title>DAY OF [TRAINING]® · TV WOD</title>
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: light only; }
+  :root {
+    color-scheme: light only;
+    /* 테마 색 (기본값 dark) */
+    --bg: #141413;
+    --fg: #F5F2EC;
+    --accent: #D8C9AE;
+    --rule: #2E2D2B;
+    --logo-filter: invert(1) brightness(0.96);
+  }
+  html[data-theme="beige"] {
+    --bg: #D8C9AE;
+    --fg: #1E1C1A;
+    --accent: #5C5142;
+    --rule: #C4B295;
+    --logo-filter: none;
+  }
+  html[data-theme="white"] {
+    --bg: #FFFFFF;
+    --fg: #111111;
+    --accent: #666666;
+    --rule: #EAEAEA;
+    --logo-filter: none;
+  }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; height: 100%; width: 100%;
-    background: #ffffff; color: #0b0b0b; overflow: hidden;
+    background: var(--bg); color: var(--fg); overflow: hidden;
   }
   body {
     font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Nanum Gothic', sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  #stage { position: fixed; inset: 0; background: #ffffff; overflow: hidden; }
+  #stage { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
 
   /* 논리 화면(768×1366 세로 규격)을 회전해 TV(1366×768 가로)에 꽉 채운다 */
   #screen {
     position: absolute; left: 50%; top: 50%;
     transform-origin: 50% 50%;
-    background: #ffffff; color: #0b0b0b;
+    background: var(--bg); color: var(--fg);
     display: flex; flex-direction: column;
     overflow: hidden;
     padding: calc(30px * var(--k, 1)) calc(38px * var(--k, 1)) calc(190px * var(--k, 1)) calc(38px * var(--k, 1));
@@ -41,25 +71,30 @@
     font-kerning: normal;
   }
 
-  #logoWrap { flex: 0 0 auto; margin: 0 0 calc(24px * var(--k, 1)); }
+  #logoWrap {
+    flex: 0 0 auto; margin: 0 0 calc(18px * var(--k, 1));
+    padding: 0 0 calc(14px * var(--k, 1));
+    border-bottom: calc(2px * var(--k, 1)) solid var(--rule);
+  }
   #logoWrap[hidden] { display: none; }
   #logo {
     display: block; width: 100%; height: auto;
     max-height: calc(170px * var(--k, 1));
     object-fit: contain; object-position: left center;
+    filter: var(--logo-filter);
   }
 
   #content { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
   .ln { display: block; }
   .seg { display: block; }
-  .muted { color: #5a5a5a; }
+  .muted { color: var(--accent); }
   .ln-p .seg.muted { font-size: 0.88em; font-weight: 800; }
-  .noteish { color: #5a5a5a; font-size: 0.86em; font-weight: 800; }
+  .noteish { color: var(--accent); font-size: 0.86em; font-weight: 800; }
 
   .ln-blank { height: 0.40em; }
-  .ln-focus { font-size: 0.80em; font-weight: 800; color: #5a5a5a; margin: 0 0 0.45em; }
-  .ln-title { font-size: 0.80em; font-weight: 800; line-height: 1.26; margin: 0 0 0.45em; color: #111; }
+  .ln-focus { font-size: 0.80em; font-weight: 800; color: var(--accent); margin: 0 0 0.45em; }
+  .ln-title { font-size: 0.80em; font-weight: 800; line-height: 1.26; margin: 0 0 0.45em; color: var(--fg); }
   .ln-p { margin: 0 0 0.50em; }
   .ln-sub { margin: 0 0 0.30em; padding-left: 1.05em; font-size: 0.94em; }
   .ln-head { margin: 0 0 0.34em; font-size: 1.0em; }
@@ -67,12 +102,12 @@
   /* 번호/기호 목록 */
   .ln-list { margin: 0 0 0.72em; }
   .ln-list .seg { display: flex; align-items: baseline; }
-  .ln-list .mark { flex: 0 0 auto; min-width: 1.10em; margin-right: 0.06em; font-variant-numeric: tabular-nums; }
+  .ln-list .mark { flex: 0 0 auto; min-width: 1.10em; margin-right: 0.06em; font-variant-numeric: tabular-nums; color: var(--accent); }
   .ln-list.d1 { padding-left: 1.16em; margin-bottom: 0.40em; }
   .ln-list.d1 .mark { min-width: 1.32em; }
   .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
   .ln-list .mark.ghost { visibility: hidden; }
-  .ln-list .role { flex: 0 0 auto; min-width: 2.55em; font-size: 0.72em; color: #333; }
+  .ln-list .role { flex: 0 0 auto; min-width: 2.55em; font-size: 0.72em; color: var(--accent); }
   .ln-list .seg.has-role .tx { font-size: 0.94em; }
   .seg { text-wrap: pretty; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
@@ -82,7 +117,7 @@
 
   .ln-note {
     font-size: 0.58em; font-weight: 700; line-height: 1.36;
-    color: #5a5a5a; letter-spacing: -0.006em;
+    color: var(--accent); letter-spacing: -0.006em;
     margin: 0.18em 0 0.12em; word-break: keep-all;
   }
 
@@ -92,18 +127,18 @@
     text-align: center;
   }
   #content.center .big { font-size: 1.3em; font-weight: 900; line-height: 1.2; word-break: keep-all; }
-  #content.center .sub { font-size: 0.54em; font-weight: 700; color: #555; margin-top: 0.75em; line-height: 1.5; word-break: keep-all; }
+  #content.center .sub { font-size: 0.54em; font-weight: 700; color: var(--accent); margin-top: 0.75em; line-height: 1.5; word-break: keep-all; }
   #content.center .code {
     font-family: ui-monospace, Menlo, Consolas, 'Courier New', monospace;
-    font-size: 0.46em; font-weight: 700; color: #222;
-    margin-top: 0.8em; padding: 0.4em 0.7em; background: #f0f0f0; border-radius: 0.35em;
+    font-size: 0.46em; font-weight: 700; color: var(--fg);
+    margin-top: 0.8em; padding: 0.4em 0.7em; background: var(--rule); border-radius: 0.35em;
     word-break: break-all; max-width: 100%;
   }
 
   #status {
     flex: 0 0 auto; padding-top: 0.5em;
     font-family: ui-monospace, Menlo, Consolas, 'Courier New', monospace;
-    font-size: 0.27em; font-weight: 600; color: #9b9b9b; letter-spacing: 0;
+    font-size: 0.27em; font-weight: 600; color: var(--accent); letter-spacing: 0;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #status[hidden] { display: none; }
@@ -124,6 +159,7 @@
 
   /* ───── 주소 옵션 ─────
    * rotate : -90(기본, 반시계 90도 회전) | 90 | 0(세로 미리보기) | 270(-90과 같음)
+   * theme  : dark(기본) | beige | white (그 밖의 값은 dark)
    * date   : YYYY-MM-DD (없으면 한국시간 오늘)
    * refresh: 자동 갱신 주기(초) — 기본 120
    * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
@@ -131,6 +167,10 @@
    * debug  : 1 이면 화면 아래에 갱신 상태 한 줄 표시
    */
   var params = new URLSearchParams(location.search);
+
+  var theme = (params.get('theme') || '').trim().toLowerCase();
+  if (theme !== 'dark' && theme !== 'beige' && theme !== 'white') theme = 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
 
   var rotate = parseFloat(params.has('rotate') ? params.get('rotate') : '-90');
   if (isNaN(rotate)) rotate = -90;
