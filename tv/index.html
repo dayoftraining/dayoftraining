@@ -148,8 +148,19 @@
 
   .ln-blank { height: 0.40em; }
   .ln-focus { font-size: 0.80em; font-weight: 800; color: var(--accent); margin: 0 0 0.45em; }
-  .ln-title { font-size: 0.66em; font-weight: 800; line-height: 1.3; margin: 0 0 0.6em; color: var(--accent); }
+  /* 상단 제목은 '·'·'|' 로 나뉜 조각이 한 줄씩 — 줄 간격은 살짝 조이고, 좁은 화면에서 한 조각이 접히더라도
+     단어·시간 덩어리('15min on', '2min off x 2')가 어중간하게 끊기지 않게 균형 있게 접는다 */
+  .ln-title {
+    font-size: 0.66em; font-weight: 800; line-height: 1.28;
+    margin: 0 0 0.6em; color: var(--accent);
+    word-break: keep-all; overflow-wrap: anywhere;
+    text-wrap: pretty; text-wrap: balance;
+    hyphens: none;
+  }
+  .ln-title .title-line { display: block; text-wrap: pretty; text-wrap: balance; }
   .ln-format { margin-bottom: 0.45em; }
+  /* 첫 형식 줄('Team of 3 | 8min ON / 1min OFF × 4R')도 제목과 같은 균형 줄바꿈 */
+  .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; }
   .ln-p .seg.aside { font-size: 0.70em; font-weight: 800; color: var(--accent); margin-top: 0.15em; }
   .ln-p { margin: 0 0 0.50em; }
   /* 하위 줄은 번호 목록 본문 시작선(1.16em)에 맞춘다. 불릿(•) 아래 하위 줄(.under-bul)은 불릿 본문 시작선(1.30em)에 맞춘다 */
@@ -421,6 +432,8 @@
       .replace(/ +(→|↔) +/g, ' $1' + NB)                                          // 넘치면 "→ 다음 동작" 이 통째로 다음 줄로
       .replace(/(\d+(?:\/\d+)?(?:m|cal|min)?) (?=[A-Za-z])/g, '$1' + NB)            // 20 KB, 10m Burpee
       .replace(/\b(KB|DB|BB|MB) (?=[A-Za-z])/g, '$1' + NB)                          // KB Plate
+      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')        // Team of 3
+      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')    // OFF × 4R, off x 4
       .replace(/\b(Step) (up|over)\b/gi, '$1' + NB + '$2')
       .replace(/\b(Broad|Box) (Jump)\b/g, '$1' + NB + '$2')
       .replace(/\b(Shuttle) (Run)\b/g, '$1' + NB + '$2')
@@ -485,6 +498,41 @@
       fillText(seg, text);
       parent.appendChild(seg);
     });
+  }
+
+  // 상단 제목(예: '상체 Focus · Team of 3 · 10min on / 1min off x 3')은 '·'와 '|' 자리에서 조각을 나눠
+  // '상체 Focus' / 'Team of 3' / '10min on / 1min off x 3' 처럼 한 조각을 한 줄로 보여 준다. 앞뒤 구분 기호는 버린다.
+  function splitTitle(title) {
+    return String(title)
+      .split(/\s*[·|]\s*/)
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return !!s; });
+  }
+
+  // 제목 속 시간 덩어리가 좁은 화면에서 어중간하게 끊기지 않도록 안쪽 공백을 줄바꿈 금지 공백으로 묶는다
+  function glueTitle(s) {
+    var NB = '\u00a0';
+    return String(s)
+      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
+      .replace(/(\d+\s*(?:min|mins|sec|secs|hr|hrs|h|m|s))\s+(on|off)\b/gi, '$1' + NB + '$2')
+      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
+      .replace(/\b([Ee]\d+\s*M(?:OM)?)\s+(\d+\s*min)\b/g, '$1' + NB + '$2')
+      .replace(/\b([A-Z]{2,3})\s+(\d+\s*(?:sec|secs|min|mins))\b/g, '$1' + NB + '$2') // YG 50sec / IG 50sec
+      .replace(/\b(Time\s*Cap:?)\s+(.+)$/i, function (m, label, rest) {
+        return label.replace(/\s+/g, NB) + NB + rest;
+      })
+      .replace(/\b(For)\s+(Time)\b/gi, '$1' + NB + '$2');
+  }
+
+  function buildTitle(title) {
+    var parts = splitTitle(title);
+    if (!parts.length) return null;
+    var wrap = mk('div', 'ln ln-title');
+    parts.forEach(function (part, i) {
+      if (i) wrap.appendChild(document.createTextNode('\n'));
+      wrap.appendChild(mk('span', 'title-line', glueTitle(part)));
+    });
+    return wrap;
   }
 
   function renderLine(line) {
@@ -618,7 +666,8 @@
     }
 
     if (title && !GENERIC_TITLES[title] && title !== data.classType && !isCoachProgramTitle(title)) {
-      contentEl.appendChild(mk('div', 'ln ln-title', title.replace(/\s*\|\s*/g, ' · ')));
+      var titleEl = buildTitle(title);
+      if (titleEl) contentEl.appendChild(titleEl);
     }
 
     if (focus) contentEl.appendChild(mk('div', 'ln ln-focus', focus));
