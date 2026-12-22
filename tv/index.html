@@ -149,15 +149,23 @@
   .ln-format { margin-bottom: 0.45em; }
   .ln-p .seg.aside { font-size: 0.70em; font-weight: 800; color: var(--accent); margin-top: 0.15em; }
   .ln-p { margin: 0 0 0.50em; }
-  .ln-sub { margin: 0 0 0.30em; padding-left: 1.05em; font-size: 0.94em; }
+  /* 하위 줄은 번호 목록 본문 시작선(1.16em)에 맞춘다. 불릿(•) 아래 하위 줄(.under-bul)은 불릿 본문 시작선(1.30em)에 맞춘다 */
+  .ln-sub { margin: 0 0 0.30em; padding-left: 1.234em; font-size: 0.94em; }
+  .ln-sub.under-bul { padding-left: 1.383em; }
   .ln-head { margin: 0 0 0.34em; font-size: 1.0em; }
 
   /* 번호/기호 목록 */
   .ln-list { margin: 0 0 0.72em; }
   .ln-list .seg { display: flex; align-items: baseline; }
-  .ln-list .mark { flex: 0 0 auto; min-width: 1.10em; margin-right: 0.06em; font-variant-numeric: tabular-nums; color: var(--accent); }
+  /* 번호("1.")는 고정 폭 + tabular-nums — 자릿수가 달라도 번호·배지·본문 왼쪽 선이 항상 같은 x에 선다 */
+  .ln-list .mark {
+    flex: 0 0 1.10em; width: 1.10em; margin-right: 0.06em;
+    text-align: left; white-space: nowrap;
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+    color: var(--accent);
+  }
   .ln-list.d1 { padding-left: 1.16em; margin-bottom: 0.40em; }
-  .ln-list.d1 .mark { min-width: 1.32em; }
+  .ln-list.d1 .mark { flex-basis: 1.32em; width: 1.32em; }
   .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
   .ln-list .mark.ghost { visibility: hidden; }
   /* 역할 배지(A, B&C …) — 번호 목록이든 하위 줄(subline)·문단이든 같은 배지 모양으로 */
@@ -170,11 +178,13 @@
   }
   .seg.has-role .tx { font-size: 0.94em; }
   .seg { text-wrap: pretty; }
+  /* 짧은 괄호 묶음 "(2x22.5/15/10kg)" — 여기서 줄이 끊겨 "("만 남지 않게 한 덩어리로 */
+  .nw { white-space: nowrap; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
   .seg.has-role .tx { flex: 1 1 auto; min-width: 0; }
 
   .ln-bul { margin: 0 0 0.42em; }
-  .ln-bul .mark { min-width: 1.05em; margin-right: 0.25em; }
+  .ln-bul .mark { flex: 0 0 1.05em; width: 1.05em; margin-right: 0.25em; text-align: center; }
 
   .ln-note {
     font-size: 0.64em; font-weight: 700; line-height: 1.36;
@@ -402,6 +412,17 @@
       });
   }
 
+  // 짧은 괄호 묶음 "(2x22.5/15/10kg)" 은 nowrap span으로 한 덩어리 — Safari가 "(" 뒤에서 줄을 끊어 괄호만 남기는 것 방지
+  function appendTx(seg, text) {
+    var tx = mk('span', 'tx');
+    String(glue(text)).split(/(\([^()]{1,24}\))/g).forEach(function (part) {
+      if (!part) return;
+      if (/^\([^()]{1,24}\)$/.test(part)) tx.appendChild(mk('span', 'nw', part));
+      else tx.appendChild(document.createTextNode(part));
+    });
+    seg.appendChild(tx);
+  }
+
   // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
   function fillText(seg, text) {
     var m = /^([A-D](?:\s*[&,\/]\s*[A-D])*\s*:)\s*(.+)$/.exec(text);
@@ -410,9 +431,9 @@
       var role = mk('span', 'role');
       role.appendChild(mk('b', null, m[1].replace(/\s*:$/, '')));
       seg.appendChild(role);
-      seg.appendChild(mk('span', 'tx', glue(m[2])));
+      appendTx(seg, m[2]);
     } else {
-      seg.appendChild(mk('span', 'tx', glue(text)));
+      appendTx(seg, text);
     }
   }
 
@@ -568,6 +589,7 @@
 
     var inSub = false;   // "• 5R Rotate:" 아래의 번호는 하위 항목
     var inHead = true;   // 첫 목록이 나오기 전 = 팀·시간 형식 줄
+    var bulletSub = false; // 불릿(•) 아래로 이어지는 하위 줄 — 불릿 본문 시작선에 맞춘다
     lines.forEach(function (line) {
       var kind = line && line.kind;
       if (kind === 'numbered' && inSub) line = { kind: kind, number: line.number, text: line.text, depth: 1 };
@@ -575,6 +597,9 @@
       else inSub = false;
       if (kind === 'numbered' || kind === 'lettered' || kind === 'bulleted') inHead = false;
       var el = renderLine(line);
+      if (kind === 'subline' && bulletSub) el.className += ' under-bul';
+      if (kind === 'bulleted') bulletSub = true;
+      else if (kind !== 'subline' && kind !== 'blank') bulletSub = false;
       if (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || '')) el.className += ' ln-format';
       contentEl.appendChild(el);
     });
