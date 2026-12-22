@@ -2,7 +2,7 @@
 
 센터 TV(가로 1366×768 패널을 세로로 세워 둔 형태)에서 브라우저로 바로 여는 와드(WOD) 화면입니다.
 USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자동 반영됩니다.
-1월부터는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`**)을 **통합 Apps Script 웹 앱 1번 배포**로 읽습니다.
+1월부터는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`** · **`3-4월 통합 스케줄`**)을 **통합 Apps Script 웹 앱 1번 배포**로 읽습니다.
 같은 배포 하나로 `/tv` + `/wod` + `회원기록`(`/api/records`)이 함께 연결됩니다. (배포 절차: [`wod/README.md`](../wod/README.md) 1분 배포 가이드)
 
 - 화면: `https://dayoftraining.vercel.app/tv`
@@ -97,9 +97,9 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
 ### 통합 Apps Script 1번 배포 (권장)
 
 운영 시트(`데이오브 트레이닝 모란점 운영 관리`)에는 `리드`·`초기 창업 지출 내역서` 같은 민감 탭이 있어 **시트 전체를 공개 링크로 열지 않습니다.**
-대신 시트에 바인딩한 Apps Script 웹 앱(`wod/apps-script/Code.gs`)이 스케줄 탭만 읽어서 JSON 으로 내줍니다. 같은 배포가 `/wod`·`회원기록`도 함께 처리합니다.
+대신 시트에 바인딩한 Apps Script 웹 앱(`wod/apps-script/Code.gs`)이 스케줄 탭만 읽어서 JSON 으로 내줍니다. 같은 배포가 `/wod`·`회원기록`·코치 전용 `/edit`(`api/wod-edit.js`)도 함께 처리합니다.
 
-1. 운영 시트 → **확장 프로그램 → Apps Script** 에 `wod/apps-script/Code.gs` 전체를 붙여넣고 저장합니다.
+1. 운영 시트 → **확장 프로그램 → Apps Script** 에 `wod/apps-script/Code.gs` 전체를 붙여넣고 저장합니다. (프로젝트에 `리드 수집.gs` 가 함께 있으면 덮지 말고 `와드 회원기록 API.gs` 만 수정 — `wod/README.md` 경고 참고)
 2. (권장) **프로젝트 설정 → 스크립트 속성** 에 `API_SECRET` = 길고 추측 불가능한 문자열.
 3. **배포 → 새 배포 → 웹 앱** (실행 계정: 나 / 액세스 권한: 모든 사용자) → 웹 앱 URL(`…/exec`) 복사.
 4. Vercel 환경변수: `RECORDS_SCRIPT_URL=<웹 앱 URL>` · `RECORDS_API_SECRET=<API_SECRET>` → **Redeploy**.
@@ -107,15 +107,16 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
 
 자세한 절차·스케줄 탭 구조·`mode=wod` 응답 형식은 [`wod/README.md`](../wod/README.md) 에 있습니다.
 
-**읽는 탭** — 스크립트 속성 `WOD_TAB_NAME`(단일) 또는 `WOD_TAB_NAMES`(쉼표 구분)로 덮어쓸 수 있고, 기본값은 아래 두 탭입니다.
+**읽는 탭** — 스크립트 속성 `WOD_TAB_NAME`(단일) 또는 `WOD_TAB_NAMES`(쉼표 구분)로 덮어쓸 수 있고, 기본값은 아래 세 탭입니다.
 
 | 순서 | 탭 | 내용 |
 | --- | --- | --- |
 | 1 | `12월 임시 스케줄` | 12/22~12/31 스케줄을 옮겨 둔 탭 (있을 때만) |
 | 2 | `1-2월 통합 스케줄` | 1~2월 스케줄 |
+| 3 | `3-4월 통합 스케줄` | 3~4월 스케줄 (v1.3.0에서 허용 목록에 추가) |
 
 - 앞 탭에 그 날짜가 있으면 앞 탭을 씁니다. 탭이 없으면 건너뜁니다.
-- **이 두 이름 외의 탭은 찾지도 읽지도 않습니다.** (민감 탭 조회 0건은 테스트로 확인)
+- **이 세 이름 외의 탭은 찾지도 읽지도 않습니다.** (민감 탭 조회 0건은 테스트로 확인)
 - `API_SECRET` 을 설정하면 `mode=wod` 도 `?secret=…` 가 맞을 때만 응답합니다(`/api/wod` 가 `RECORDS_API_SECRET` 또는 `WOD_API_SECRET` 을 붙여 보냅니다).
 
 **시트 구조 (3행 1세트 주간 블록)**
@@ -147,4 +148,5 @@ JSON은 다음 모양을 모두 받습니다.
 - `tv/index.html` — 화면 (인라인 CSS·JS, 외부 의존성은 Google Fonts Noto Sans KR 뿐; 추적 코드 없음)
 - `tv/logos/*.png` — 스트렝스 / 하이브리드 / 컨디셔닝 / 스페셜(브랜드) 로고, `brand.png` — 하단 푸터용 `DAY OF [TRAINING]®` 워드마크(밝은 원본, `images/logo-light.png`와 동일)
 - `api/wod.js` — Vercel 서버리스 함수 (구글 시트 전용 — 통합 Apps Script 스케줄 우선, 공개 CSV/JSON 하위 호환, 외부 패키지 없음)
-- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all` + 회원기록) — [`wod/README.md`](../wod/README.md)
+- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all`·`wod_raw`·`update_wod` + 회원기록) — [`wod/README.md`](../wod/README.md)
+- `api/wod-edit.js` · `edit/index.html` — 코치 전용 와드 편집(`/edit`, PIN 보호) — [`wod/README.md`](../wod/README.md)
