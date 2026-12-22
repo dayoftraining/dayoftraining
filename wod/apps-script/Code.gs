@@ -10,27 +10,32 @@
  *      → Vercel 환경변수 RECORDS_SCRIPT_URL 에 그 URL 을 넣습니다 (WOD_SOURCE=sheet 이면 /api/wod 도 같은 URL 을 씁니다)
  *
  * 이 스크립트는 시트 ID 를 코드에 적지 않는다. getActiveSpreadsheet() 로 바인딩된 시트를 쓰고,
- * 읽고 쓰는 탭은 아래 두 종류뿐이다. (리드·지출 등 다른 탭은 이름으로 찾지도, 읽지도, 쓰지도 않는다)
- *   - TAB_NAME      '회원기록'            : 회원 기록 읽기·쓰기
- *   - WOD_TAB_NAMES '12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄' : 와드 스케줄 (3행 1세트 블록)
+ * 읽고 쓰는 탭은 아래 세 종류뿐이다. (리드·지출 등 다른 탭은 이름으로 찾지도, 읽지도, 쓰지도 않는다)
+ *   - TAB_NAME         '회원기록'            : 회원 기록 읽기·쓰기
+ *   - WOD_TAB_NAMES    '12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄' : 와드 스케줄 (3행 1세트 블록)
  *     스크립트 속성 WOD_TAB_NAME(단일) 또는 WOD_TAB_NAMES(쉼표 구분)로 덮어쓸 수 있다.
+ *   - SPECIAL_TAB_NAME '스페셜 클래스'        : 비정기 스페셜 클래스 (날짜 | 제목 | 본문 1행 1건, 읽기·쓰기)
  *
  * 요청 (api/records.js · api/wod.js · api/wod-edit.js 가 프록시)
  *   GET  ?mode=ping
  *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외. memberKey·nickname·displayName 포함
  *   GET  ?mode=me&name=…&last4=1234       → nickname(최근에 쓴 보드 닉네임) 포함
- *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용)
+ *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용) + special(있으면)
  *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 (읽기 전용)
- *   GET  ?mode=wod_raw&date=YYYY-MM-DD    → 그 날짜 스케줄 셀 원문 1건 (코치 /edit 편집용)
+ *   GET  ?mode=wod_raw&date=YYYY-MM-DD    → 그 날짜 스케줄 셀 원문 1건 (코치 /edit 편집용) + special
+ *   GET  ?mode=special_raw&date=YYYY-MM-DD → '스페셜 클래스' 탭의 그 날짜 행 원문 (없으면 exists:false)
  *   POST { action:"add", date, classType, name, last4, nickname?, exercise, value, unit, note }
  *   POST { action:"delete", id, name, last4 }   → 삭제여부 = "Y" (soft delete)
  *   POST { action:"update_wod", date, tab?, type?, title, body } → 와드 스케줄 셀 수정 (코치 /edit)
+ *   POST { action:"update_special", date, title, body } → '스페셜 클래스' 탭 그 날짜 행 저장 (둘 다 비우면 행 삭제)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *
  * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
  * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
  * 와드 편집(v1.3.0): 코치 전용 /edit 페이지가 mode=wod_raw 로 원문을 읽고 action=update_wod 로
  *   허용 탭(WOD_TAB_NAMES)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 고친다. 다른 셀·탭은 건드리지 않는다.
+ * 스페셜 클래스(v1.4.0): '스페셜 클래스' 탭(A 날짜 · B 제목 · C 본문)을 /tv·/edit 이 함께 읽고 쓴다.
+ *   mode=wod / wod_raw 응답에 special(없으면 null)을 붙이고, action=update_special 로 저장·삭제한다.
  */
 
 var TAB_NAME = '회원기록';
@@ -39,7 +44,12 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.3.0';
+var VERSION = '1.4.0';
+
+// 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
+var SPECIAL_TAB_NAME = '스페셜 클래스';
+var SPECIAL_TITLE_MAX = 240;
+var SPECIAL_BODY_MAX = 5000;
 
 // 와드 스케줄 탭 — 허용 목록. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합 → 3-4월 통합).
 var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄'];
@@ -92,7 +102,8 @@ function handle_(e, method) {
       if (mode === 'wod') return json_(wod_(params.date));
       if (mode === 'wod_all') return json_(wodAll_());
       if (mode === 'wod_raw') return json_(wodRaw_(params.date));
-      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw 중 하나여야 합니다.' });
+      if (mode === 'special_raw') return json_(specialRaw_(params.date));
+      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw, special_raw 중 하나여야 합니다.' });
     }
 
     var body = parseBody_(e);
@@ -100,7 +111,8 @@ function handle_(e, method) {
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod 중 하나여야 합니다.' });
+    if (action === 'update_special') return json_(updateSpecial_(body));
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -326,6 +338,7 @@ function wod_(dateRaw) {
         tab: tabs[t],
         row: res.hit.row,
         col: res.hit.col,
+        special: specialForDate_(date),
       };
     }
     if (res && res.holiday) sawHoliday = true;
@@ -337,6 +350,7 @@ function wod_(dateRaw) {
     mode: 'wod',
     date: date,
     holiday: sawHoliday,
+    special: specialForDate_(date),
     message: date + ' 에 해당하는 스케줄이 없습니다.',
   };
 }
@@ -385,7 +399,126 @@ function wodRaw_(dateRaw) {
   var date = validDateOrThrow_(dateRaw);
   var loc = locateWodCell_(date, '');
   if (!loc.ok) throw apiErr_('no_wod', date + ' 에 해당하는 스케줄이 없습니다.');
-  return readWodCell_(loc, date);
+  var out = readWodCell_(loc, date);
+  out.special = specialForDate_(date);
+  return out;
+}
+
+/* ───────────────────────── 스페셜 클래스 (v1.4.0) ───────────────────────── */
+
+/** '스페셜 클래스' 탭 — A 날짜 · B 제목 · C 본문. 다른 탭은 보지 않는다. */
+function specialSheet_() {
+  return activeSpreadsheetOrThrow_().getSheetByName(SPECIAL_TAB_NAME);
+}
+
+/** 그 날짜의 스페셜 클래스 1건. 없거나 내용이 비어 있으면 null. */
+function specialForDate_(date) {
+  var sh = specialSheet_();
+  if (!sh) return null;
+  var hit = findSpecialRow_(sh, date);
+  if (!hit) return null;
+  return { tab: SPECIAL_TAB_NAME, row: hit.row, title: hit.title, body: hit.body };
+}
+
+/**
+ * 그 날짜의 스페셜 클래스 행들을 위에서부터 모은다.
+ * 내용이 비어 있는 날짜만 있는 행은 제외(없는 것으로 본다).
+ */
+function findSpecialRows_(sh, date) {
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sh.getRange(2, 1, lastRow - 1, 3).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i] || [];
+    if (dateOnly_(row[0]) !== date) continue;
+    var title = cellText_(row[1]).trim();
+    var bodyText = cellText_(row[2]);
+    if (!isMeaningfulText_(title) && !isMeaningfulText_(bodyText)) continue;
+    out.push({ row: i + 2, title: title, body: bodyText });
+  }
+  return out;
+}
+
+function findSpecialRow_(sh, date) {
+  var rows = findSpecialRows_(sh, date);
+  return rows.length ? rows[0] : null;
+}
+
+/** 코치 /edit 읽기 — 그 날짜의 스페셜 클래스 원문. 없어도 오류가 아니라 exists:false. */
+function specialRaw_(dateRaw) {
+  var date = validDateOrThrow_(dateRaw);
+  var sh = specialSheet_();
+  if (!sh) throw apiErr_('tab_missing', "'" + SPECIAL_TAB_NAME + "' 탭이 없습니다.");
+  var hit = findSpecialRow_(sh, date);
+  return {
+    ok: true,
+    mode: 'special_raw',
+    date: date,
+    tab: SPECIAL_TAB_NAME,
+    exists: !!hit,
+    row: hit ? hit.row : null,
+    title: hit ? hit.title : '',
+    body: hit ? hit.body : '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * 코치 /edit 저장 — '스페셜 클래스' 탭에서 그 날짜 행만 바꾼다.
+ *   제목·본문이 있는 행이 있으면 그 행을 수정(바뀐 셀만 쓰기), 없으면 마지막 행 다음에 추가.
+ *   제목과 본문이 모두 비어 있으면 그 날짜 행을 삭제한다.
+ */
+function updateSpecial_(body) {
+  var date = validDateOrThrow_(body.date);
+  if (typeof body.title !== 'string') throw apiErr_('bad_request', '제목(title)을 문자열로 보내 주세요.');
+  if (typeof body.body !== 'string') throw apiErr_('bad_request', '운동 본문(body)을 문자열로 보내 주세요.');
+  var title = keepWodText_(body.title, SPECIAL_TITLE_MAX, '제목').replace(/\s+/g, ' ').trim();
+  var bodyText = keepWodText_(body.body, SPECIAL_BODY_MAX, '운동 본문');
+  var clear = !title && !bodyText.trim();
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = specialSheet_();
+    if (!sh) throw apiErr_('tab_missing', "'" + SPECIAL_TAB_NAME + "' 탭이 없습니다.");
+    if (clear) {
+      // 그 날짜의 행 전부 삭제 (아래에서 위로 지워 행 번호가 밀리지 않게)
+      var lastRow = sh.getLastRow();
+      var removed = 0;
+      if (lastRow >= 2) {
+        var vals = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var i = vals.length - 1; i >= 0; i--) {
+          if (dateOnly_((vals[i] || [])[0]) !== date) continue;
+          sh.deleteRow(i + 2);
+          removed++;
+        }
+      }
+      return { ok: true, date: date, tab: SPECIAL_TAB_NAME, row: null, title: '', body: '', exists: false, cleared: true, removed: removed, updatedAt: new Date().toISOString() };
+    }
+
+    var rows = findSpecialRows_(sh, date);
+    if (rows.length) {
+      // 같은 날짜 내용 행이 여러 개면 첫 행만 남기고 나머지는 정리
+      for (var d = rows.length - 1; d >= 1; d--) sh.deleteRow(rows[d].row);
+      var r = rows[0].row;
+      var dateCell = sh.getRange(r, 1);
+      var titleCell = sh.getRange(r, 2);
+      var bodyCell = sh.getRange(r, 3);
+      if (cellText_(dateCell.getValue()) !== date) writeWodText_(dateCell, date);
+      if (cellText_(titleCell.getValue()).trim() !== title) writeWodText_(titleCell, title);
+      if (cellText_(bodyCell.getValue()) !== bodyText) writeWodText_(bodyCell, bodyText);
+      return { ok: true, date: date, tab: SPECIAL_TAB_NAME, row: r, title: title, body: bodyText, exists: true, cleared: false, updatedAt: new Date().toISOString() };
+    }
+
+    var nextRow = Math.max(sh.getLastRow(), 1) + 1;
+    // 텍스트 서식(@)을 먼저 잡아 날짜·시간이 날짜/숫자로 변환되지 않게 한다
+    sh.getRange(nextRow, 1, 1, 3).setNumberFormat('@');
+    sh.getRange(nextRow, 1, 1, 3).setValues([[date, title, bodyText]]);
+    return { ok: true, date: date, tab: SPECIAL_TAB_NAME, row: nextRow, title: title, body: bodyText, exists: true, cleared: false, updatedAt: new Date().toISOString() };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**

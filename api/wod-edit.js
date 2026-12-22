@@ -4,8 +4,11 @@
  * /api/wod-edit — 코치 전용 와드 편집 API (PIN 보호 · Vercel 서버리스 함수 · CJS · 외부 패키지 없음)
  *
  * 코치 전용 페이지(/edit)가 운영 시트의 와드 스케줄을 읽고 고칠 때 쓰는 프록시다.
- *   GET  /api/wod-edit?date=YYYY-MM-DD            → Apps Script mode=wod_raw (그 날짜 셀 원문)
+ *   GET  /api/wod-edit?date=YYYY-MM-DD            → Apps Script mode=wod_raw (그 날짜 셀 원문) + special
+ *   GET  /api/wod-edit?date=YYYY-MM-DD&kind=special → Apps Script mode=special_raw (그 날짜 스페셜 클래스 1건)
  *   POST /api/wod-edit  { date, tab?, type?, title, body } → Apps Script action=update_wod
+ *   POST /api/wod-edit  { kind:'special', date, title, body } → Apps Script action=update_special
+ *        (title·body 둘 다 비우면 그 날짜 스페셜 클래스 행 삭제)
  *
  * 인증: 요청 헤더 x-coach-pin 이 Vercel 환경변수 COACH_EDIT_PIN 과 같아야 한다.
  *   양쪽을 SHA-256 으로 해시한 뒤 crypto.timingSafeEqual 로 비교한다(길이가 달라도 안전).
@@ -25,6 +28,8 @@ const ALLOWED_WOD_TABS = ['12월 임시 스케줄', '1-2월 통합 스케줄', '
 const TITLE_MAX = 240;
 const BODY_MAX = 5000;
 const TYPE_MAX = 30;
+const SPECIAL_TITLE_MAX = 240;
+const SPECIAL_BODY_MAX = 5000;
 const MAX_BODY_BYTES = 32 * 1024;
 const UPSTREAM_TIMEOUT_MS = 12000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -287,6 +292,40 @@ function pickWodResult(json, fallbackDate) {
   };
 }
 
+/** Apps Script 응답의 special({ tab, row, title, body }) → 응답용 모양(없으면 null). */
+function pickSpecial(raw) {
+  if (!isPlainObject(raw)) return null;
+  const title = cellString(raw.title).trim();
+  const body = cellString(raw.body);
+  if (!title && !body.trim()) return null;
+  return {
+    tab: cleanText(raw.tab) || '스페셜 클래스',
+    row: intOrNull(raw.row),
+    title: title,
+    body: body,
+  };
+}
+
+/** Apps Script mode=special_raw / action=update_special 응답에서 정해진 필드만 추린다. */
+function pickSpecialResult(json, fallbackDate) {
+  const src = isPlainObject(json) ? json : {};
+  const title = cellString(src.title).trim();
+  const body = cellString(src.body);
+  const cleared = src.cleared === true || src.exists === false;
+  return {
+    ok: true,
+    kind: 'special',
+    date: cleanText(src.date) || fallbackDate || '',
+    tab: cleanText(src.tab) || '스페셜 클래스',
+    exists: src.exists != null ? !!src.exists : !cleared,
+    row: intOrNull(src.row),
+    title: cleared ? '' : title,
+    body: cleared ? '' : body,
+    cleared: cleared,
+    updatedAt: cleanText(src.updatedAt),
+  };
+}
+
 function failField(field, message) {
   return { ok: false, field, message };
 }
@@ -330,6 +369,19 @@ function validateUpdate(input) {
   if (tab) data.tab = tab;
   if (type) data.type = type;
   return { ok: true, data };
+}
+
+/** 스페셜 클래스 저장입력 검증 — 제목·본문 둘 다 문자열이어야 한다(둘 다 비면 삭제). */
+function validateSpecial(input) {
+  const date = String(input.date == null ? '' : input.date).trim();
+  if (!isValidDate(date)) return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
+  if (typeof input.title !== 'string') return failField('title', '제목을 문자열로 보내 주세요.');
+  if (typeof input.body !== 'string') return failField('body', '운동 본문을 문자열로 보내 주세요.');
+  const title = cellString(input.title).replace(/\s+/g, ' ').trim();
+  if (charLen(title) > SPECIAL_TITLE_MAX) return failField('title', '제목은 ' + SPECIAL_TITLE_MAX + '자 이하로 입력해 주세요.');
+  const body = cellString(input.body);
+  if (charLen(body) > SPECIAL_BODY_MAX) return failField('body', '운동 본문은 ' + SPECIAL_BODY_MAX + '자 이하로 입력해 주세요.');
+  return { ok: true, data: { date, title, body } };
 }
 
 /* ───────────────────────── 요청 본문 ───────────────────────── */
@@ -422,15 +474,21 @@ module.exports = async function handler(req, res) {
     const url = new URL(String((req && req.url) || '/api/wod-edit'), 'http://localhost');
     const q = url.searchParams;
 
-    /* ── 읽기: 그 날짜 셀 원문 ── */
+    /* ── 읽기: 그 날짜 셀 원문 / 스페셜 클래스 ── */
     if (method === 'GET' || method === 'HEAD') {
       let date = String(q.get('date') || '').trim();
       if (!date) date = kstToday();
       if (!isValidDate(date)) {
         return send(res, 400, { ok: false, error: 'bad_request', field: 'date', message: 'date 는 YYYY-MM-DD 형식이어야 합니다.' });
       }
+      if (String(q.get('kind') || '').trim().toLowerCase() === 'special') {
+        const sp = await callUpstream(env, { method: 'GET', params: { mode: 'special_raw', date } });
+        return send(res, 200, pickSpecialResult(sp, date));
+      }
       const up = await callUpstream(env, { method: 'GET', params: { mode: 'wod_raw', date } });
-      return send(res, 200, pickWodResult(up, date));
+      const out = pickWodResult(up, date);
+      out.special = pickSpecial(up.special);
+      return send(res, 200, out);
     }
 
     /* ── 쓰기: 와드 수정 ── */
@@ -445,6 +503,17 @@ module.exports = async function handler(req, res) {
       return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
     }
 
+    const isSpecial = String(input.kind || '').trim().toLowerCase() === 'special' || String(input.action || '').trim().toLowerCase() === 'update_special';
+    if (isSpecial) {
+      const sv = validateSpecial(input);
+      if (!sv.ok) return send(res, 400, failPayload(sv.field, sv.message));
+      const spUp = await callUpstream(env, {
+        method: 'POST',
+        body: Object.assign({ action: 'update_special' }, sv.data),
+      });
+      return send(res, 200, pickSpecialResult(spUp, sv.data.date));
+    }
+
     const v = validateUpdate(input);
     if (!v.ok) return send(res, 400, failPayload(v.field, v.message));
 
@@ -452,7 +521,9 @@ module.exports = async function handler(req, res) {
       method: 'POST',
       body: Object.assign({ action: 'update_wod' }, v.data),
     });
-    return send(res, 200, pickWodResult(up, v.data.date));
+    const out = pickWodResult(up, v.data.date);
+    out.special = pickSpecial(up.special);
+    return send(res, 200, out);
   } catch (err) {
     if (err instanceof ApiError) {
       return send(res, err.status, Object.assign({ ok: false, error: err.code, message: err.message }, err.extra || {}));
@@ -467,11 +538,16 @@ module.exports._internals = {
   TITLE_MAX,
   BODY_MAX,
   TYPE_MAX,
+  SPECIAL_TITLE_MAX,
+  SPECIAL_BODY_MAX,
   kstToday,
   isValidDate,
   pinMatches,
   validateUpdate,
+  validateSpecial,
   pickWodResult,
+  pickSpecial,
+  pickSpecialResult,
   cleanText,
   cellString,
   resetFailures() {

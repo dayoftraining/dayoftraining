@@ -29,6 +29,12 @@
     --rule: #2E2D2B;
     --logo-filter: invert(1) brightness(0.96);
     --brand-filter: none; /* 하단 브랜드 로고는 밝은 원본(#F0F0F0) 그대로 */
+    /* 안내 화면(수업 시간표·프로그램 안내) 카드 색 */
+    --info-card: #1C1B1A;
+    --info-head: #2E2D2A;
+    --info-head-fg: #F5F2EC;
+    --info-day: rgba(245, 242, 235, 0.10);
+    --info-line: #322F2C;
   }
   html[data-theme="beige"] {
     --bg: #D8C9AE;
@@ -38,6 +44,11 @@
     --rule: #C4B295;
     --logo-filter: none;
     --brand-filter: invert(1) brightness(0.92);
+    --info-card: #D2C1A4;
+    --info-head: #3A342C;
+    --info-head-fg: #F5F2EC;
+    --info-day: rgba(30, 28, 26, 0.09);
+    --info-line: #BBA98B;
   }
   html[data-theme="white"] {
     --bg: #FFFFFF;
@@ -47,6 +58,11 @@
     --rule: #EAEAEA;
     --logo-filter: none;
     --brand-filter: invert(1) brightness(0.92);
+    --info-card: #FBFAF7;
+    --info-head: #1E1D1C;
+    --info-head-fg: #FFFFFF;
+    --info-day: rgba(17, 17, 17, 0.06);
+    --info-line: #E6E3DD;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -139,6 +155,123 @@
     height: calc(24px * var(--k, 1));
     width: auto;
     filter: var(--brand-filter, none);
+  }
+
+  /* 스페셜 클래스가 있는 날만 나타나는 아주 얇은 정규 / 스페셜 전환 pill */
+  .seg-toggle {
+    pointer-events: auto; display: inline-flex; align-items: center; gap: calc(1px * var(--k, 1));
+    height: calc(30px * var(--k, 1)); padding: 0 calc(4px * var(--k, 1));
+    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    background: transparent; opacity: 0.46; transition: opacity 0.15s ease;
+  }
+  .seg-toggle[hidden] { display: none; }
+  .seg-toggle:hover, .seg-toggle:focus-within { opacity: 1; }
+  .seg-toggle .seg-btn {
+    border: 0; background: transparent; color: var(--accent);
+    font-family: inherit; font-size: calc(12px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.01em; padding: calc(7px * var(--k, 1)) calc(9px * var(--k, 1)); border-radius: 999px;
+    cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  }
+  .seg-toggle .seg-btn.is-on { background: var(--accent); color: var(--bg); }
+  .seg-toggle .seg-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(1px * var(--k, 1)); }
+  .seg-toggle .seg-slash { color: var(--accent); font-size: calc(11px * var(--k, 1)); opacity: 0.55; }
+
+  /* 하단 '안내' 버튼 — ‹ › 와 같은 톤의 아주 흐릿한 버튼 */
+  .info-btn {
+    pointer-events: auto;
+    height: calc(30px * var(--k, 1)); padding: 0 calc(11px * var(--k, 1));
+    display: inline-flex; align-items: center; justify-content: center;
+    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    background: transparent; color: var(--accent);
+    font-family: inherit; font-size: calc(12.5px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.01em; cursor: pointer; white-space: nowrap;
+    opacity: 0.34; transition: opacity 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .info-btn:hover, .info-btn:focus-visible, .info-btn:active { opacity: 0.95; border-color: var(--accent); }
+  .info-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+
+  /* ── 수업 시간표 · 프로그램 안내 화면 (?mode=info) ── */
+  #info { display: none; }
+  #screen.mode-info {
+    padding: calc(34px * var(--k, 1)) calc(30px * var(--k, 1)) calc(104px * var(--k, 1)) calc(30px * var(--k, 1));
+    font-weight: 800; line-height: 1.2;
+  }
+  #screen.mode-info #logoWrap,
+  #screen.mode-info #content,
+  #screen.mode-info #status { display: none; }
+  #screen.mode-info #info {
+    display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden;
+    gap: calc(14px * var(--is, 1));
+    --is: calc(var(--k, 1) * var(--ifit, 1));
+  }
+  #screen.mode-info #dateBadge,
+  #screen.mode-info .tv-nav,
+  #screen.mode-info #specialToggle { display: none !important; }
+
+  .info-block {
+    flex: 0 0 auto;
+    background: var(--info-card); border: calc(1.5px * var(--is, 1)) solid var(--info-line);
+    border-radius: calc(16px * var(--is, 1));
+    padding: calc(18px * var(--is, 1)) calc(20px * var(--is, 1)) calc(16px * var(--is, 1));
+  }
+  .info-head {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: calc(12px * var(--is, 1));
+    padding-bottom: calc(9px * var(--is, 1)); margin-bottom: calc(10px * var(--is, 1));
+    border-bottom: calc(2px * var(--is, 1)) solid var(--info-line);
+  }
+  .info-h {
+    margin: 0; font-size: calc(42px * var(--is, 1)); font-weight: 900;
+    letter-spacing: -0.02em; line-height: 1.05; white-space: nowrap;
+  }
+  .info-brand {
+    display: block; height: calc(22px * var(--is, 1)); width: auto;
+    filter: var(--brand-filter); margin-bottom: calc(6px * var(--is, 1));
+  }
+
+  .tt { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: calc(4px * var(--is, 1)); }
+  .tt-col { display: flex; flex-direction: column; min-width: 0; }
+  .tt-class {
+    background: var(--info-head); color: var(--info-head-fg);
+    font-size: calc(13px * var(--is, 1)); font-weight: 900; text-align: center; line-height: 1.15;
+    letter-spacing: -0.01em;
+    padding: calc(7px * var(--is, 1)) calc(1px * var(--is, 1));
+    border-radius: calc(4px * var(--is, 1)) calc(4px * var(--is, 1)) 0 0; white-space: nowrap;
+  }
+  .tt-day {
+    background: var(--info-day); font-size: calc(17px * var(--is, 1)); font-weight: 800; text-align: center;
+    padding: calc(5px * var(--is, 1)) 0; margin-top: calc(3px * var(--is, 1)); line-height: 1.15;
+  }
+  .tt-times {
+    display: grid; grid-template-rows: repeat(5, auto); align-items: center; justify-items: center;
+    padding: calc(6px * var(--is, 1)) 0 calc(4px * var(--is, 1));
+    border: calc(1px * var(--is, 1)) solid var(--info-line); border-top: 0;
+    border-radius: 0 0 calc(4px * var(--is, 1)) calc(4px * var(--is, 1));
+  }
+  .tt-slot {
+    min-height: calc(27px * var(--is, 1)); display: flex; align-items: center; justify-content: center;
+    font-size: calc(18px * var(--is, 1)); font-weight: 800; line-height: 1.15; white-space: nowrap;
+  }
+  .tt-slot.tt-special { font-size: calc(11px * var(--is, 1)); font-weight: 900; color: var(--accent); letter-spacing: -0.03em; }
+  .tt-note {
+    text-align: right; font-size: calc(15px * var(--is, 1)); font-weight: 700; color: var(--muted);
+    margin-top: calc(7px * var(--is, 1)); word-break: keep-all;
+  }
+
+  .pg-item {
+    padding: calc(9px * var(--is, 1)) 0 calc(8px * var(--is, 1));
+    border-top: calc(1px * var(--is, 1)) solid var(--info-line);
+  }
+  .pg-item:first-child { border-top: 0; padding-top: calc(1px * var(--is, 1)); }
+  .pg-item:last-child { padding-bottom: calc(2px * var(--is, 1)); }
+  .pg-name {
+    font-size: calc(27px * var(--is, 1)); font-weight: 900; letter-spacing: -0.01em; line-height: 1.18;
+    word-break: keep-all;
+  }
+  .pg-en { font-size: 0.9em; font-weight: 800; letter-spacing: 0.01em; }
+  .pg-desc {
+    margin: calc(3px * var(--is, 1)) 0 0; font-size: calc(17px * var(--is, 1)); font-weight: 600;
+    line-height: 1.42; word-break: keep-all; color: var(--fg);
   }
 
   .ln { display: block; }
@@ -268,10 +401,17 @@
   <main id="screen" data-state="loading">
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
     <section id="content" aria-live="polite"></section>
+    <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
     <footer id="status" hidden></footer>
     <footer id="brandFooter"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async">
       <div class="foot-right">
         <button type="button" id="dateBadge" class="date-badge" hidden title="눌러서 오늘로"></button>
+        <div id="specialToggle" class="seg-toggle" role="group" aria-label="정규 / 스페셜 전환" hidden>
+          <button type="button" class="seg-btn is-on" data-view="regular" aria-pressed="true">정규</button>
+          <span class="seg-slash" aria-hidden="true">/</span>
+          <button type="button" class="seg-btn" data-view="special" aria-pressed="false">스페셜</button>
+        </div>
+        <button type="button" id="infoBtn" class="info-btn" aria-label="수업 시간표·프로그램 안내" title="안내 (i)">안내</button>
         <div class="tv-nav" role="group" aria-label="날짜 이동">
           <button type="button" id="navPrev" class="nav-btn" aria-label="이전 날" title="이전 날 (←)">‹</button>
           <button type="button" id="navNext" class="nav-btn" aria-label="다음 날" title="다음 날 (→)">›</button>
@@ -292,6 +432,8 @@
    *          화면 아래 ‹ › 또는 키보드 ← → 로 다른 날 미리보기, Home·T 또는 배지 클릭으로 오늘로
    * refresh: 자동 갱신 주기(초) — 기본 120
    * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
+   * view   : special 이면 그 날짜에 스페셜 클래스가 있을 때 스페셜 화면으로 시작 (키보드 s / 하단 정규·스페셜)
+   * mode   : info 이면 수업 시간표·프로그램 안내 화면으로 시작 (i / Esc / ↑ ↓ / 하단 안내 버튼)
    * key    : WOD_ACCESS_KEY 를 설정한 경우의 접근 키
    * debug  : 1 이면 화면 아래에 갱신 상태 한 줄 표시
    */
@@ -338,6 +480,8 @@
   var showNote = params.get('note') !== '0';
   var debug = params.get('debug') === '1';
   var keyParam = params.get('key') || '';
+  var specialView = params.get('view') === 'special';
+  var infoMode = params.get('mode') === 'info';
 
   var stageEl = document.getElementById('stage');
   var screenEl = document.getElementById('screen');
@@ -346,6 +490,9 @@
   var contentEl = document.getElementById('content');
   var statusEl = document.getElementById('status');
   var dateBadgeEl = document.getElementById('dateBadge');
+  var infoEl = document.getElementById('info');
+  var infoBtn = document.getElementById('infoBtn');
+  var specialToggleEl = document.getElementById('specialToggle');
 
   // 코치용 프로그램 제목(예: '[2번] BCL 워터폴 (8m ON / 1m OFF × 4R)', '[1-A번] …')은 회원 화면에 내보내지 않는다.
   // 'Team of 3 · 8min on / 1min off x 4' 같은 실제 운동 형식 줄과 '크리스마스 휴강' 같은 안내는 그대로 둔다.
@@ -382,11 +529,12 @@
     screenEl.style.height = Math.round(h) + 'px';
     screenEl.style.transform = 'translate(-50%, -50%) rotate(' + rotate + 'deg)';
     screenEl.style.setProperty('--k', String(Math.round((w / 768) * 10000) / 10000));
-    fitText();
+    if (infoMode) fitInfo(); else fitText();
   }
 
   // 긴 와드도 잘리지 않게 폰트를 단계적으로 줄여 내용 영역에 맞춘다
   function fitText() {
+    if (infoMode) { fitInfo(); return; }
     // 짧은 와드는 최대 1.35배까지 키워 멀리서도 읽히게, 긴 와드는 들어갈 때까지 줄인다
     var center = contentEl.className === 'center';
     screenEl.classList.remove('is-short');
@@ -930,6 +1078,118 @@
     return wrap;
   }
 
+  /* ───── 수업 시간표 · 프로그램 안내 (mode=info) ─────
+   * 같은 TV 로 와드와 번갈아 보여 주는 안내 화면. 실제 내용은 첨부 시간표 이미지와 같다. */
+  var TIMETABLE = [
+    { cls: '스트렝스', day: '월', slots: ['AM 개설', '예정', 'PM 18:30', '19:30', '20:30'] },
+    { cls: '컨디셔닝', day: '화', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
+    { cls: '하이브리드', day: '수', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
+    { cls: '컨디셔닝', day: '목', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
+    { cls: '스트렝스', day: '금', slots: ['10:00', '', '18:30', '19:30', '스페셜 클래스'] },
+    { cls: '하이브리드', day: '토', slots: ['10:00', '11:30'] }
+  ];
+  var TIMETABLE_NOTE = '• 수요조사 결과에 따라 변경 될 수 있습니다.';
+  var PROGRAMS = [
+    {
+      ko: '스트렝스', en: 'STRENGTH',
+      desc: [
+        '근력 및 파워 향상을 위한 고강도 웨이트 트레이닝',
+        '체계적인 중량 설정을 통해 기초 근력부터 폭발적인 파워까지 완성합니다.'
+      ]
+    },
+    {
+      ko: '컨디셔닝', en: 'CONDITIONING',
+      desc: [
+        '심폐지구력 및 대사 효율 극대화를 위한 엔진 트레이닝',
+        '지치지 않는 체력을 위해 유산소와 무산소 능력을 동시에 강화합니다.'
+      ]
+    },
+    {
+      ko: '하이브리드', en: 'HYBRID',
+      desc: [
+        '다양한 종목을 결합한 실전형 고강도 복합 트레이닝',
+        '크로스핏과 하이록스의 정수를 모아, 신체의 모든 기능을 사용하는 실전 훈련을 진행합니다.'
+      ]
+    }
+  ];
+  var infoBuilt = false;
+
+  function buildInfo() {
+    if (infoBuilt) return;
+    infoBuilt = true;
+    infoEl.textContent = '';
+
+    var ttBlock = mk('div', 'info-block');
+    var ttHead = mk('div', 'info-head');
+    ttHead.appendChild(mk('h1', 'info-h', '수업 시간표'));
+    var brand1 = mk('img', 'info-brand');
+    brand1.src = '/tv/logos/brand.png';
+    brand1.alt = '';
+    brand1.setAttribute('decoding', 'async');
+    ttHead.appendChild(brand1);
+    ttBlock.appendChild(ttHead);
+
+    var tt = mk('div', 'tt');
+    TIMETABLE.forEach(function (col) {
+      var colEl = mk('div', 'tt-col');
+      colEl.appendChild(mk('div', 'tt-class', col.cls));
+      colEl.appendChild(mk('div', 'tt-day', col.day));
+      var times = mk('div', 'tt-times');
+      for (var i = 0; i < 5; i++) {
+        var text = col.slots[i] || '';
+        var slot = mk('div', 'tt-slot' + (text === '스페셜 클래스' ? ' tt-special' : ''), text);
+        times.appendChild(slot);
+      }
+      colEl.appendChild(times);
+      tt.appendChild(colEl);
+    });
+    ttBlock.appendChild(tt);
+    ttBlock.appendChild(mk('div', 'tt-note', TIMETABLE_NOTE));
+    infoEl.appendChild(ttBlock);
+
+    var pgBlock = mk('div', 'info-block');
+    var pgHead = mk('div', 'info-head');
+    pgHead.appendChild(mk('h2', 'info-h', '프로그램 안내'));
+    var brand2 = mk('img', 'info-brand');
+    brand2.src = '/tv/logos/brand.png';
+    brand2.alt = '';
+    brand2.setAttribute('decoding', 'async');
+    pgHead.appendChild(brand2);
+    pgBlock.appendChild(pgHead);
+
+    PROGRAMS.forEach(function (pg) {
+      var item = mk('div', 'pg-item');
+      var name = mk('div', 'pg-name');
+      name.appendChild(document.createTextNode(pg.ko + ' '));
+      name.appendChild(mk('span', 'pg-en', pg.en));
+      item.appendChild(name);
+      pg.desc.forEach(function (line) { item.appendChild(mk('p', 'pg-desc', line)); });
+      pgBlock.appendChild(item);
+    });
+    infoEl.appendChild(pgBlock);
+  }
+
+  // 안내 화면 전체가 논리 화면(768×1366) 안에 꼭 들어가도록 --ifit 를 단계적으로 줄인다
+  function fitInfo() {
+    if (!infoMode) return;
+    buildInfo();
+    var scale = 1.5;
+    infoEl.style.setProperty('--ifit', String(scale));
+    var guard = 0;
+    while (infoEl.scrollHeight > infoEl.clientHeight + 1 && scale > 0.5 && guard < 60) {
+      scale = Math.round((scale - 0.02) * 100) / 100;
+      infoEl.style.setProperty('--ifit', String(scale));
+      guard++;
+    }
+  }
+
+  function renderInfo() {
+    state.mode = 'info';
+    screenEl.dataset.state = 'info';
+    buildInfo();
+    fitInfo();
+  }
+
   /* ───── 날짜 표기 ───── */
   function fmtDate(dateStr) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return dateStr || '';
@@ -963,9 +1223,10 @@
     if (optionalCode) contentEl.appendChild(mk('div', 'code', optionalCode));
   }
 
-  function renderWod(data) {
+  function renderWod(data, isSpecial) {
     state.mode = 'wod';
     screenEl.dataset.state = 'wod';
+    screenEl.dataset.view = isSpecial ? 'special' : 'regular';
     clearContent();
 
     var lines = Array.isArray(data.lines) ? data.lines.slice() : [];
@@ -1031,11 +1292,92 @@
   function renderNotFound(data) {
     state.mode = 'empty';
     screenEl.dataset.state = 'empty';
+    screenEl.dataset.view = 'regular';
     clearContent();
     setLogo(null);
     var d = (data && data.date) || viewDate || '';
     centerMessage(fmtDate(d) || '오늘', ['이 날짜에는 등록된 와드가 없습니다.']);
     refit();
+  }
+
+  /* ───── 스페셜 클래스 전환 (정규 ↔ 스페셜) · 안내 화면 전환 ───── */
+  function hasSpecial() {
+    return !!(state.data && state.data.special);
+  }
+
+  function updateSpecialToggle() {
+    var show = !infoMode && hasSpecial();
+    specialToggleEl.hidden = !show;
+    if (!show) return;
+    var btns = specialToggleEl.querySelectorAll('.seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-view') === (specialView ? 'special' : 'regular');
+      btns[i].classList.toggle('is-on', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function syncModeUI() {
+    screenEl.classList.toggle('mode-info', infoMode);
+    infoEl.hidden = !infoMode;
+    infoBtn.textContent = infoMode ? '와드' : '안내';
+    infoBtn.setAttribute('aria-label', infoMode ? '와드 화면으로 돌아가기' : '수업 시간표·프로그램 안내');
+    infoBtn.title = infoMode ? '와드 (i / Esc)' : '안내 (i)';
+  }
+
+  function renderForState() {
+    var d = state.data;
+    if (!d) return;
+    if (!d.special) specialView = false;
+    updateSpecialToggle();
+    if (specialView && d.special) {
+      var sp = d.special;
+      renderWod({
+        date: d.date,
+        classType: '스페셜 클래스',
+        title: sp.title || '',
+        body: sp.body || '',
+        lines: sp.lines || []
+      }, true);
+      return;
+    }
+    if (d.__notFound) { renderNotFound(d); return; }
+    renderWod(d, false);
+  }
+
+  function setSpecialView(on) {
+    var want = !!on && hasSpecial();
+    if (specialView === want) { updateSpecialToggle(); return; }
+    specialView = want;
+    syncUrl();
+    if (!infoMode) renderForState();
+    updateSpecialToggle();
+    updateStatus();
+  }
+
+  function setInfoMode(on) {
+    var want = !!on;
+    if (infoMode === want) return;
+    infoMode = want;
+    syncUrl();
+    syncModeUI();
+    if (infoMode) {
+      clearTimeout(timer);
+      timer = null;
+      renderInfo();
+      updateStatus();
+      return;
+    }
+    // 와드 화면으로 복귀 — 마지막으로 불러 둔 와드를 바로 다시 그리고 갱신 주기 재개
+    screenEl.dataset.state = state.data ? (state.data.__notFound ? 'empty' : 'wod') : 'loading';
+    if (state.data) {
+      renderForState();
+      updateStatus();
+      schedule(refreshSec * 1000);
+    } else {
+      state.mode = 'loading';
+      load();
+    }
   }
 
   function renderError(status, data) {
@@ -1067,6 +1409,7 @@
   }
 
   function renderLoading() {
+    if (infoMode) return; // 안내 화면 갱신 중에는 안내 화면을 유지
     if (state.mode === 'wod') return; // 갱신 중에는 기존 화면 유지
     clearContent();
   }
@@ -1079,6 +1422,7 @@
     bits.push(d || '오늘');
     if (state.data && state.data.source) bits.push('source=' + state.data.source);
     if (state.data && state.data.classType) bits.push(state.data.classType);
+    if (specialView && hasSpecial()) bits.push('special');
     if (state.fetchedAt) bits.push('fetch ' + fmtClock(new Date(state.fetchedAt)));
     bits.push('refresh ' + refreshSec + 's');
     if (extra) bits.push(extra);
@@ -1118,6 +1462,8 @@
       var q = new URLSearchParams(location.search);
       if (followToday || viewDate === kstTodayStr()) q.delete('date');
       else q.set('date', viewDate);
+      if (specialView) q.set('view', 'special'); else q.delete('view');
+      if (infoMode) q.set('mode', 'info'); else q.delete('mode');
       var qs = q.toString();
       history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
     } catch (e) {}
@@ -1190,19 +1536,21 @@
         if (res.ok && data && data.ok) {
           state.data = data;
           state.fetchedAt = Date.now();
-          renderWod(data);
-          updateStatus();
+          if (!data.special && specialView) { specialView = false; syncUrl(); }
+          if (!infoMode) { renderForState(); updateStatus(); }
           schedule(refreshSec * 1000);
         } else if (res.status === 404 || (data && (data.error === 'no_wod' || data.error === 'not_found'))) {
-          state.data = data;
+          state.data = Object.assign({ special: null }, data || {}, { __notFound: true });
           state.fetchedAt = Date.now();
-          renderNotFound(data);
-          updateStatus();
+          if (!state.data.special && specialView) { specialView = false; syncUrl(); }
+          if (!infoMode) { renderForState(); updateStatus(); }
           schedule(refreshSec * 1000);
         } else {
           state.fetchedAt = 0;
           // 정상 와드를 보여 주는 중이면 일시적 오류에 화면을 지우지 않고 그대로 둔다
-          if (state.mode === 'wod' && state.data) {
+          if (infoMode) {
+            schedule(15000);
+          } else if (state.mode === 'wod' && state.data) {
             updateStatus('error ' + res.status + ' (직전 와드 유지)');
           } else {
             renderError(res.status, data);
@@ -1215,7 +1563,9 @@
         busy = false;
         if (pendingReload) { pendingReload = false; schedule(0); return; }
         state.fetchedAt = 0;
-        if (state.mode === 'wod' && state.data) {
+        if (infoMode) {
+          schedule(15000);
+        } else if (state.mode === 'wod' && state.data) {
           updateStatus('network error (직전 와드 유지)');
         } else {
           renderError(0, { message: String((err && err.message) || err) });
@@ -1232,28 +1582,56 @@
     if (!document.hidden && state.fetchedAt && Date.now() - state.fetchedAt > refreshSec * 1000) load();
   });
 
-  // 날짜 미리보기 조작 — 키보드·TV 리모컨(← → 이전/다음 날, Home·T 오늘로)
+  // 키보드·TV 리모컨
+  //   ← → : 이전/다음 날 · Home·T : 오늘로
+  //   s : 정규 ↔ 스페셜 (스페셜 클래스가 있는 날만) · Esc : 스페셜에서 정규로
+  //   i : 안내(수업 시간표·프로그램) ↔ 와드 · ↑ : 안내 열기 · ↓ : 와드로 (안내에서 Esc·Home 도 와드로)
   window.addEventListener('keydown', function (ev) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
     var key = ev.key;
+    if (key === 'i' || key === 'I') { ev.preventDefault(); setInfoMode(!infoMode); return; }
+    if (infoMode) {
+      if (key === 'Escape' || key === 'Home' || key === 'ArrowDown' || key === 'ArrowUp' || key === 't' || key === 'T') {
+        ev.preventDefault();
+        setInfoMode(false);
+      }
+      return;
+    }
+    if (key === 's' || key === 'S') {
+      if (hasSpecial()) { ev.preventDefault(); setSpecialView(!specialView); }
+      return;
+    }
+    if (key === 'Escape') {
+      if (specialView) { ev.preventDefault(); setSpecialView(false); }
+      return;
+    }
     if (key === 'ArrowRight') { ev.preventDefault(); navigate(1); }
     else if (key === 'ArrowLeft') { ev.preventDefault(); navigate(-1); }
+    else if (key === 'ArrowUp') { ev.preventDefault(); setInfoMode(true); }
     else if (key === 'Home' || key === 't' || key === 'T') { ev.preventDefault(); goToday(); }
   });
 
   document.getElementById('navPrev').addEventListener('click', function () { navigate(-1); });
   document.getElementById('navNext').addEventListener('click', function () { navigate(1); });
   dateBadgeEl.addEventListener('click', function () { goToday(); });
+  infoBtn.addEventListener('click', function () { setInfoMode(!infoMode); });
+  specialToggleEl.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.seg-btn') : null;
+    if (!btn) return;
+    setSpecialView(btn.getAttribute('data-view') === 'special');
+  });
 
+  syncModeUI();
   layout();
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () { layout(); }).catch(function () {});
   }
   // 웨이트·유니코드 서브셋이 나중에 도착해 줄바꿈이 바뀔 때마다 다시 맞춘다
   if (document.fonts && document.fonts.addEventListener) {
-    document.fonts.addEventListener('loadingdone', function () { fitText(); });
+    document.fonts.addEventListener('loadingdone', function () { if (infoMode) fitInfo(); else fitText(); });
   }
   updateDateBadge();
+  updateSpecialToggle();
   load();
 })();
 </script>

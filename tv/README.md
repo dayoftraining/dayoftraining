@@ -20,6 +20,8 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
 | `date` | 한국시간 오늘 | `YYYY-MM-DD` 특정 날짜 미리보기 |
 | `refresh` | `120` | 자동 갱신 주기(초, 최소 10) |
 | `note` | 표시 | `0` 이면 `※` 코칭 노트(구분선 아래) 숨김 |
+| `view` | `regular` | `special` 이면 그 날짜에 스페셜 클래스가 있을 때 스페셜 화면으로 시작 (하단 `정규 / 스페셜` · 키보드 `s` · `Esc`) |
+| `mode` | — | `info` 이면 `수업 시간표 · 프로그램 안내` 화면으로 시작 (하단 `안내` · 키보드 `i` · `↑` / `↓` · `Esc` · `Home`) |
 | `key` | — | `WOD_ACCESS_KEY` 를 설정한 경우 접근 키 |
 | `debug` | 꺼짐 | `1` 이면 화면 아래에 날짜·소스·갱신시각 한 줄 표시 |
 
@@ -29,6 +31,14 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
 - 폰에서 오늘 와드 미리보기: `https://dayoftraining.vercel.app/tv?rotate=0`
 - 특정 날짜: `https://dayoftraining.vercel.app/tv?rotate=0&date=2026-12-22`
 - 테마 지정: `https://dayoftraining.vercel.app/tv?theme=beige` (또는 `white`)
+- 수업 시간표·프로그램 안내: `https://dayoftraining.vercel.app/tv?mode=info`
+- 스페셜 클래스 바로 보기: `https://dayoftraining.vercel.app/tv?rotate=0&date=2026-12-25&view=special`
+
+## 스페셜 클래스 · 안내 화면 (v1.4.0)
+
+- **정규 ↔ 스페셜**: 그 날짜에 `스페셜 클래스` 탭 행이 있을 때만 하단 푸터에 아주 작은 `정규 / 스페셜` 전환 pill 이 나타납니다(없는 날은 숨김). 클릭 또는 키보드 `s` 로 전환, `Esc` 로 정규로 돌아옵니다. 스페셜 화면은 정규 와드와 같은 렌더러(로고 `/tv/logos/special.png`, 제목·번호·배지·자동 크기 맞춤)로 그립니다.
+- **수업 시간표 · 프로그램 안내**: 하단의 아주 흐릿한 `안내` 버튼, 키보드 `i`/`I`, `↑`(리모컨 위), 또는 `?mode=info` 로 엽니다. 안내 화면에서는 버튼이 `와드` 로 바뀌고 `i` / `Esc` / `Home` / `↓` 로 와드로 돌아옵니다. 세 테마(`dark`·`beige`·`white`) 모두 지원하며 `--ifit` 로 논리 화면(768×1366) 안에 자동으로 맞춥니다. 안내 문구·시간표 내용은 `tv/index.html` 의 `TIMETABLE` · `PROGRAMS` 상수에서 고칩니다.
+- **리모컨/키보드 요약**: `←` `→` 이전/다음 날 · `Home`/`T` 오늘로 · `s` 정규↔스페셜 · `i` 안내↔와드 · `↑` 안내 열기 · `↓` 와드로 · `Esc` 정규로/와드로.
 
 ## 하단 브랜드 푸터
 
@@ -51,9 +61,12 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
     { "kind": "numbered", "number": 1, "text": "A: 250m Row | B&C: IGYG 10m Burpee Broad Jump & Shuttle Run" }
   ],
   "updatedAt": "2026-12-22T07:04:56.107Z",
-  "meta": { "tab": "12월 임시 스케줄", "row": 4, "col": 3 }
+  "meta": { "tab": "12월 임시 스케줄", "row": 4, "col": 3 },
+  "special": null
 }
 ```
+
+- `special`: 그 날짜의 `스페셜 클래스` 탭 행이 있으면 `{ tab: "스페셜 클래스", row: 2, title, body, lines }` (정규 와드와 같은 `lines` 모양), 없으면 `null`. 정규 와드가 없는 날의 404 응답에도 `special` 이 함께 옵니다.
 
 - `lines[].kind`: `paragraph` · `numbered` · `bulleted` · `lettered` · `heading` · `todo` · `subline` · `note` · `blank`
 - `numbered` 에는 `number`, 중첩 항목에는 `depth`(1 이상 → 화면에서 `1)` 처럼 표시)
@@ -148,5 +161,5 @@ JSON은 다음 모양을 모두 받습니다.
 - `tv/index.html` — 화면 (인라인 CSS·JS, 외부 의존성은 Google Fonts Noto Sans KR 뿐; 추적 코드 없음)
 - `tv/logos/*.png` — 스트렝스 / 하이브리드 / 컨디셔닝 / 스페셜(브랜드) 로고, `brand.png` — 하단 푸터용 `DAY OF [TRAINING]®` 워드마크(밝은 원본, `images/logo-light.png`와 동일)
 - `api/wod.js` — Vercel 서버리스 함수 (구글 시트 전용 — 통합 Apps Script 스케줄 우선, 공개 CSV/JSON 하위 호환, 외부 패키지 없음)
-- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all`·`wod_raw`·`update_wod` + 회원기록) — [`wod/README.md`](../wod/README.md)
+- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all`·`wod_raw`·`special_raw`·`update_wod`·`update_special` + 회원기록) — [`wod/README.md`](../wod/README.md)
 - `api/wod-edit.js` · `edit/index.html` — 코치 전용 와드 편집(`/edit`, PIN 보호) — [`wod/README.md`](../wod/README.md)

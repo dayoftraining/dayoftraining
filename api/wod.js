@@ -9,7 +9,8 @@
  * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
  *
  * 응답은 모든 경로에서 같은 JSON 모양이다.
- *   { ok, source: 'sheet', date, classType, title, body, lines, updatedAt, meta }
+ *   { ok, source: 'sheet', date, classType, title, body, lines, updatedAt, meta, special }
+ *   special = 그 날짜의 「스페셜 클래스」 탭 1건({ tab, row, title, body, lines }) 또는 null
  *
  * 환경변수 (값은 절대 코드에 넣지 않는다)
  *   WOD_ACCESS_KEY          (선택) 설정하면 ?key=... 가 맞을 때만 응답
@@ -255,6 +256,7 @@ async function fetchScriptSource(src, env, date) {
         date,
         source: 'sheet',
         holiday: !!json.holiday,
+        special: normalizeSpecial(json.special),
       });
     }
     if (code === 'unauthorized') {
@@ -542,6 +544,23 @@ function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
+/** Apps Script special({ tab, row, title, body }) → /tv 가 정규 와드와 같은 렌더러로 그릴 수 있는 모양(lines 포함). 없으면 null. */
+function normalizeSpecial(raw) {
+  if (!isPlainObject(raw)) return null;
+  const title = cellValueText(raw.title).trim();
+  const bodyRaw = cellValueText(raw.body);
+  const lines = sheetBodyToLines(bodyRaw);
+  const hasBody = lines.some((l) => l && l.kind !== 'blank' && String(l.text || '').trim());
+  if (!title && !hasBody) return null;
+  return {
+    tab: cellValueText(raw.tab).trim() || null,
+    row: typeof raw.row === 'number' ? raw.row : null,
+    title,
+    body: hasBody ? linesToBody(lines) : bodyRaw,
+    lines,
+  };
+}
+
 /** JSON 응답(Apps Script 등)에서 레코드/그리드/날짜맵 중 하나를 뽑아 해당 날짜 항목을 찾는다. */
 function entryFromJson(json, date) {
   if (json == null) return null;
@@ -617,10 +636,12 @@ async function fromSheet(env, date) {
   }
 
   let entry = null;
+  let special = null;
   const meta = {};
   if (src.kind === 'script') {
     const json = await fetchScriptSource(src, env, date);
     entry = entryFromScriptJson(json, date);
+    special = normalizeSpecial(json.special);
     if (entry) {
       if (entry.tab) meta.tab = entry.tab;
       if (entry.row) meta.row = entry.row;
@@ -635,7 +656,7 @@ async function fromSheet(env, date) {
     }
   }
   if (!entry) {
-    throw new ApiError(404, 'no_wod', date + ' 에 해당하는 시트 일정이 없습니다.', { date, source: 'sheet' });
+    throw new ApiError(404, 'no_wod', date + ' 에 해당하는 시트 일정이 없습니다.', { date, source: 'sheet', special: special });
   }
   const lines = sheetBodyToLines(entry.body);
   return {
@@ -648,6 +669,7 @@ async function fromSheet(env, date) {
     lines,
     updatedAt: entry.updatedAt || new Date().toISOString(),
     meta,
+    special,
   };
 }
 
@@ -709,6 +731,7 @@ module.exports._internals = {
   entriesFromGrid,
   entryFromJson,
   entryFromScriptJson,
+  normalizeSpecial,
   sheetSourceFromEnv,
   normalizeClassType,
   linesToBody,
