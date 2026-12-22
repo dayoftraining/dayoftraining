@@ -27,6 +27,7 @@
     --accent: #D8C9AE;
     --rule: #2E2D2B;
     --logo-filter: invert(1) brightness(0.96);
+    --brand-filter: none; /* 하단 브랜드 로고는 밝은 원본(#F0F0F0) 그대로 */
   }
   html[data-theme="beige"] {
     --bg: #D8C9AE;
@@ -34,6 +35,7 @@
     --accent: #5C5142;
     --rule: #C4B295;
     --logo-filter: none;
+    --brand-filter: invert(1) brightness(0.92);
   }
   html[data-theme="white"] {
     --bg: #FFFFFF;
@@ -41,6 +43,7 @@
     --accent: #666666;
     --rule: #EAEAEA;
     --logo-filter: none;
+    --brand-filter: invert(1) brightness(0.92);
   }
   * { box-sizing: border-box; }
   html, body {
@@ -85,6 +88,34 @@
   }
 
   #content { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
+  /* 하단 브랜드 푸터 — #screen 하단 190px safe margin(본문 영역 #content 가 이미 제외하는 높이) 안에 두므로
+     본문 길이와 무관하게 절대 겹치지 않는다 (푸터 상단 ≈ 하단 94px 지점 < 190px) */
+  #brandFooter {
+    position: absolute;
+    left: calc(38px * var(--k, 1));
+    right: calc(38px * var(--k, 1));
+    bottom: calc(56px * var(--k, 1));
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: calc(13px * var(--k, 1));
+    border-top: calc(1px * var(--k, 1)) solid var(--rule);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  #brandLogo {
+    display: block;
+    height: calc(24px * var(--k, 1));
+    width: auto;
+    filter: var(--brand-filter, none);
+  }
+  #brandFooter .branch {
+    font-size: calc(13px * var(--k, 1));
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.34em;
+    margin-right: -0.34em;
+    color: var(--accent);
+  }
 
   .ln { display: block; }
   .seg { display: block; }
@@ -150,6 +181,7 @@
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
     <section id="content" aria-live="polite"></section>
     <footer id="status" hidden></footer>
+    <footer id="brandFooter" aria-hidden="true"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async"><span class="branch">MORAN</span></footer>
   </main>
 </div>
 

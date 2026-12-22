@@ -28,6 +28,12 @@ USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1
 - 특정 날짜: `https://dayoftraining.vercel.app/tv?rotate=0&date=2026-12-22`
 - 테마 지정: `https://dayoftraining.vercel.app/tv?theme=beige` (또는 `white`)
 
+## 하단 브랜드 푸터
+
+화면 맨 아래 safe margin(하단 `56px` 기준)에 `DAY OF [TRAINING]®` 워드마크(`tv/logos/brand.png`, 높이 `24px`, `opacity: 0.72`)와 `MORAN` 표기를 얇은 구분선과 함께 은은하게 둡니다.
+본문 영역(`#content`)은 기존처럼 하단 `190px` 여백 위에서 끝나므로 `fitText()` 계산 높이에 푸터 영역이 포함되지 않고, 어떤 날짜에도 로고와 겹치지 않습니다.
+로고 색은 테마 변수 `--brand-filter`로 바뀝니다 — `dark`: 밝은 원본 그대로(`none`) / `beige`·`white`: `invert(1) brightness(0.92)`.
+
 ## API 응답 (노션·시트 공통)
 
 ```json
@@ -112,5 +118,5 @@ JSON은 다음 모양을 모두 받습니다.
 ## 파일
 
 - `tv/index.html` — 화면 (인라인 CSS·JS, 외부 의존성은 Google Fonts Noto Sans KR 뿐; 추적 코드 없음)
-- `tv/logos/*.png` — 스트렝스 / 하이브리드 / 컨디셔닝 / 스페셜(브랜드) 로고
+- `tv/logos/*.png` — 스트렝스 / 하이브리드 / 컨디셔닝 / 스페셜(브랜드) 로고, `brand.png` — 하단 푸터용 `DAY OF [TRAINING]®` 워드마크(밝은 원본, `images/logo-light.png`와 동일)
 - `api/wod.js` — Vercel 서버리스 함수 (노션·시트 어댑터, 외부 패키지 없음)
