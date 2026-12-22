@@ -14,16 +14,18 @@
  *   GET    /api/records?mode=board&date=YYYY-MM-DD
  *   GET    /api/records?mode=me&name=이름&last4=1234
  *   GET    /api/records?mode=health
- *   POST   /api/records  { action:"add", date, classType?, name, last4, exercise, value, unit, note? }
+ *   POST   /api/records  { action:"add", date, classType?, name, last4, nickname?, exercise, value, unit, note? }
  *   POST   /api/records  { action:"delete", id, name, last4 }
  *   DELETE /api/records?id=...&name=...&last4=...
  *
  * 모든 응답은 Cache-Control: no-store.
- * 보드(mode=board) 응답에는 뒷 4자리와 메모를 넣지 않는다.
+ * 보드(mode=board) 응답에는 뒷 4자리와 메모를 넣지 않는다. 대신 회원 구분용 memberKey(비가역 해시),
+ * 표시용 nickname·displayName(닉네임 || 실명)을 내려준다. 같은 이름 회원도 memberKey 로 구분한다.
  */
 
 const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간'];
 const DEFAULT_UNIT = 'kg';
+const MAX_NICKNAME_CHARS = 16;
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 12000;
@@ -65,6 +67,12 @@ function cleanText(v) {
 
 function charLen(s) {
   return Array.from(s).length;
+}
+
+/** 글자 수 기준으로 앞부분만 남긴다 (이모지 등 서로게이트도 안전). */
+function clampChars(s, max) {
+  const s2 = cleanText(s);
+  return charLen(s2) > max ? Array.from(s2).slice(0, max).join('') : s2;
 }
 
 function isPlainObject(v) {
@@ -242,11 +250,16 @@ async function callUpstream(env, opts) {
 /** 응답으로 나갈 수 있는 필드만 추린다. 뒷4자리(last4)·이름 등 민감 값은 여기서 절대 통과하지 않는다. */
 function cleanRecord(raw) {
   const r = isPlainObject(raw) ? raw : {};
+  const nickname = clampChars(r.nickname, MAX_NICKNAME_CHARS);
+  const memberKeyRaw = cleanText(r.memberKey).toLowerCase();
   return {
     id: cleanText(r.id),
     date: cleanText(r.date),
     classType: cleanText(r.classType),
     name: cleanText(r.name),
+    nickname,
+    memberKey: /^[0-9a-f]{8,64}$/.test(memberKeyRaw) ? memberKeyRaw : '',
+    displayName: cleanText(r.displayName) || nickname || cleanText(r.name),
     exercise: cleanText(r.exercise),
     value: cleanText(r.value),
     unit: cleanText(r.unit),
@@ -268,10 +281,10 @@ function compareBoardEntries(a, b) {
   const an = parseNumeric(a.value);
   const bn = parseNumeric(b.value);
   if (an != null && bn != null && an !== bn) return bn - an; // 무거울수록/많을수록 위
-  return String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.name).localeCompare(String(b.name), 'ko');
+  return String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.displayName || a.name).localeCompare(String(b.displayName || b.name), 'ko') || String(a.memberKey).localeCompare(String(b.memberKey));
 }
 
-/** 보드: 종목별 그룹. 뒷4자리·메모는 넣지 않는다. */
+/** 보드: 종목별 그룹. 뒷4자리·메모는 넣지 않는다. 같은 이름 회원은 memberKey 로 구분한다. */
 function buildBoard(rawEntries) {
   const list = (Array.isArray(rawEntries) ? rawEntries : [])
     .map(cleanRecord)
@@ -281,9 +294,13 @@ function buildBoard(rawEntries) {
   for (const r of list) {
     const key = exerciseKey(r.exercise);
     if (!map.has(key)) map.set(key, { exercise: r.exercise, entries: [] });
+    const display = r.nickname || r.displayName || r.name;
     map.get(key).entries.push({
       id: r.id,
-      name: r.name,
+      name: display,
+      displayName: display,
+      nickname: r.nickname,
+      memberKey: r.memberKey,
       value: r.value,
       unit: r.unit,
       classType: r.classType,
@@ -389,9 +406,14 @@ function validateAdd(input) {
   const classType = cleanText(input.classType);
   if (charLen(classType) > 30) return failField('classType', '수업종류는 30자 이하로 입력해 주세요.');
 
+  const nickname = cleanText(input.nickname);
+  if (charLen(nickname) > MAX_NICKNAME_CHARS) {
+    return failField('nickname', '보드 닉네임은 ' + MAX_NICKNAME_CHARS + '자 이하로 입력해 주세요.');
+  }
+
   return {
     ok: true,
-    data: { date, classType, name: idv.name, last4: idv.last4, exercise, value, unit, note },
+    data: { date, classType, name: idv.name, last4: idv.last4, nickname, exercise, value, unit, note },
   };
 }
 
@@ -531,7 +553,14 @@ module.exports = async function handler(req, res) {
         }
         const up = await callUpstream(env, { method: 'GET', params: { mode: 'me', name: v.name, last4: v.last4 } });
         const me = buildMe(up.records);
-        send(res, 200, { ok: true, name: v.name, count: me.records.length, prs: me.prs, records: me.records });
+        send(res, 200, {
+          ok: true,
+          name: v.name,
+          nickname: clampChars(up.nickname, MAX_NICKNAME_CHARS),
+          count: me.records.length,
+          prs: me.prs,
+          records: me.records,
+        });
         return;
       }
 
@@ -601,11 +630,13 @@ module.exports = async function handler(req, res) {
 /* 테스트용 내부 함수 노출 (Vercel 런타임에서는 handler 만 쓰인다) */
 module.exports._internals = {
   RECORDS_UNITS,
+  MAX_NICKNAME_CHARS,
   kstToday,
   isValidDate,
   parseNumeric,
   parseTimeSeconds,
   cleanText,
+  clampChars,
   cleanRecord,
   buildBoard,
   buildMe,

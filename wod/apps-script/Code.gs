@@ -17,21 +17,25 @@
  *
  * 요청 (api/records.js · api/wod.js 가 프록시)
  *   GET  ?mode=ping
- *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외
- *   GET  ?mode=me&name=…&last4=1234
+ *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외. memberKey·nickname·displayName 포함
+ *   GET  ?mode=me&name=…&last4=1234       → nickname(최근에 쓴 보드 닉네임) 포함
  *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용)
  *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 (읽기 전용)
- *   POST { action:"add", date, classType, name, last4, exercise, value, unit, note }
+ *   POST { action:"add", date, classType, name, last4, nickname?, exercise, value, unit, note }
  *   POST { action:"delete", id, name, last4 }   → 삭제여부 = "Y" (soft delete)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
+ *
+ * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
+ * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
  */
 
 var TAB_NAME = '회원기록';
-var HEADER = ['기록ID', '날짜', '수업종류', '이름', '뒷4자리', '종목', '기록값', '단위', '메모', '기록시각', '삭제여부'];
-var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value: 7, unit: 8, note: 9, createdAt: 10, deleted: 11 };
-var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80];
+var HEADER = ['기록ID', '날짜', '수업종류', '이름', '뒷4자리', '종목', '기록값', '단위', '메모', '기록시각', '삭제여부', '닉네임'];
+var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value: 7, unit: 8, note: 9, createdAt: 10, deleted: 11, nickname: 12 };
+var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
+var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.1.0';
+var VERSION = '1.2.0';
 
 // 와드 스케줄 탭 — 읽기 전용. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합).
 var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄'];
@@ -113,18 +117,27 @@ function ping_() {
   };
 }
 
-/** 오늘의 보드: 그 날짜의 삭제되지 않은 기록. 뒷4자리·메모는 절대 내보내지 않는다. */
+/** 오늘의 보드: 그 날짜의 삭제되지 않은 기록. 뒷4자리·메모는 절대 내보내지 않는다.
+ *  같은 이름 회원을 구분하도록 memberKey(비가역 해시)와 표시용 nickname/displayName 을 붙인다.
+ *  닉네임을 적지 않은 기록에는 그 회원이 가장 최근에 쓴 닉네임을 대신 붙여 준다. */
 function board_(dateRaw) {
   var date = validDateOrThrow_(dateRaw);
   var sh = getSheet_();
-  var entries = readRows_(sh)
-    .filter(function (r) { return !r.deleted && r.date === date; })
+  var live = readRows_(sh).filter(function (r) { return !r.deleted; });
+  var latestNick = nicknameByMember_(live);
+  var entries = live
+    .filter(function (r) { return r.date === date; })
     .map(function (r) {
+      var memberKey = memberKey_(r.name, r.last4);
+      var nick = r.nickname || (latestNick[memberKey] ? latestNick[memberKey].nickname : '');
       return {
         id: r.id,
         date: r.date,
         classType: r.classType,
         name: r.name,
+        nickname: nick,
+        displayName: nick || r.name,
+        memberKey: memberKey,
         exercise: r.exercise,
         value: r.value,
         unit: r.unit,
@@ -134,6 +147,40 @@ function board_(dateRaw) {
   return { ok: true, mode: 'board', date: date, entries: entries };
 }
 
+/** 회원(memberKey)별 가장 최근에 쓴 닉네임. */
+function nicknameByMember_(rows) {
+  var map = {};
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r.nickname) continue;
+    var mk = memberKey_(r.name, r.last4);
+    var prev = map[mk];
+    if (!prev || String(r.createdAt || '') >= String(prev.createdAt || '')) {
+      map[mk] = { nickname: r.nickname, createdAt: r.createdAt || '' };
+    }
+  }
+  return map;
+}
+
+/**
+ * 보드 표시용 회원 구분 키 — 이름 + 뒷4자리의 결정적이고 비가역적인 해시(앞 12자리 hex).
+ * 원문(뒷4자리)은 응답에 넣지 않는다. API_SECRET 이 설정돼 있으면 그 값을 키로 한 HMAC-SHA256 을 써서
+ * 보드에 실명이 보이는 회원도 뒷4자리를 무차별 대입해 역추적할 수 없게 한다.
+ */
+function memberKey_(name, last4) {
+  var src = normName_(name) + '|' + normLast4_(last4);
+  var secret = getSecret_();
+  var bytes = secret
+    ? Utilities.computeHmacSha256Signature(src, secret)
+    : Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, src, Utilities.Charset.UTF_8);
+  var hex = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    hex += (b < 16 ? '0' : '') + b.toString(16);
+  }
+  return hex.slice(0, 12);
+}
+
 /** 내 기록: 이름 + 뒷4자리가 일치하는 삭제되지 않은 기록 (뒷4자리는 응답에 넣지 않는다) */
 function me_(nameRaw, last4Raw) {
   var name = clean_required_(nameRaw, 20, '이름');
@@ -141,22 +188,30 @@ function me_(nameRaw, last4Raw) {
   if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리(숫자 4자리)가 필요합니다.');
   var sh = getSheet_();
   var wantName = normName_(name);
-  var records = readRows_(sh)
-    .filter(function (r) { return !r.deleted && normName_(r.name) === wantName && r.last4 === last4; })
-    .map(function (r) {
-      return {
-        id: r.id,
-        date: r.date,
-        classType: r.classType,
-        name: r.name,
-        exercise: r.exercise,
-        value: r.value,
-        unit: r.unit,
-        note: r.note,
-        createdAt: r.createdAt,
-      };
-    });
-  return { ok: true, mode: 'me', name: name, count: records.length, records: records };
+  var rows = readRows_(sh)
+    .filter(function (r) { return !r.deleted && normName_(r.name) === wantName && r.last4 === last4; });
+  var nickname = '';
+  var nickAt = '';
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].nickname && String(rows[i].createdAt || '') >= nickAt) {
+      nickAt = String(rows[i].createdAt || '');
+      nickname = rows[i].nickname;
+    }
+  }
+  var records = rows.map(function (r) {
+    return {
+      id: r.id,
+      date: r.date,
+      classType: r.classType,
+      name: r.name,
+      exercise: r.exercise,
+      value: r.value,
+      unit: r.unit,
+      note: r.note,
+      createdAt: r.createdAt,
+    };
+  });
+  return { ok: true, mode: 'me', name: name, nickname: nickname, count: records.length, records: records };
 }
 
 function add_(body) {
@@ -165,6 +220,7 @@ function add_(body) {
   var name = clean_required_(body.name, 20, '이름');
   var last4 = normLast4_(body.last4);
   if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리(숫자 4자리)가 필요합니다.');
+  var nickname = clean_optional_(body.nickname, MAX_NICKNAME_LEN);
   var exercise = clean_required_(body.exercise, 40, '종목');
   var value = clean_required_(body.value, 30, '기록값');
   var unit = clean_optional_(body.unit, 10);
@@ -181,7 +237,7 @@ function add_(body) {
     var nextRow = Math.max(sh.getLastRow(), 1) + 1;
     // 텍스트 서식(@)을 먼저 잡아 앞자리 0("0123")과 "12:30" 이 시간으로 바뀌지 않게 한다
     sh.getRange(nextRow, 1, 1, HEADER.length).setNumberFormat('@');
-    sh.getRange(nextRow, 1, 1, HEADER.length).setValues([[id, date, classType, name, last4, exercise, value, unit, note, createdAt, '']]);
+    sh.getRange(nextRow, 1, 1, HEADER.length).setValues([[id, date, classType, name, last4, exercise, value, unit, note, createdAt, '', nickname]]);
     return {
       ok: true,
       record: {
@@ -189,6 +245,7 @@ function add_(body) {
         date: date,
         classType: classType,
         name: name,
+        nickname: nickname,
         exercise: exercise,
         value: value,
         unit: unit,
@@ -581,10 +638,7 @@ function setupTab() {
   var sh = ss.getSheetByName(TAB_NAME);
   if (!sh) sh = ss.insertSheet(TAB_NAME);
 
-  var head = sh.getRange(1, 1, 1, HEADER.length).getValues()[0];
-  if (str_(head[0]) !== HEADER[0]) {
-    sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]);
-  }
+  ensureHeader_(sh);
   sh.getRange(1, 1, 1, HEADER.length).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
   sh.setFrozenRows(1);
 
@@ -597,11 +651,24 @@ function setupTab() {
   return { ok: true, tab: TAB_NAME, sheetId: sh.getSheetId() };
 }
 
+/**
+ * 회원기록 탭 1행 헤더를 맞춘다.
+ * 이미 있는 열(A~K)과 값은 그대로 두고, 아직 없는 새 열(닉네임 등)의 빈 머리글만 뒤에 붙인다.
+ */
 function ensureHeader_(sh) {
-  var first = str_(sh.getRange(1, 1).getValue());
-  if (first === HEADER[0]) return;
-  sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
-  sh.setFrozenRows(1);
+  var head = sh.getRange(1, 1, 1, HEADER.length).getValues()[0];
+  if (str_(head[0]) !== HEADER[0]) {
+    sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
+    sh.setFrozenRows(1);
+    return;
+  }
+  for (var i = 1; i < HEADER.length; i++) {
+    if (str_(head[i]) === HEADER[i]) continue;
+    var cell = sh.getRange(1, i + 1);
+    if (str_(cell.getValue()) !== '') continue; // 다른 머리글이 이미 있으면 건드리지 않는다
+    cell.setValue(HEADER[i]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
+    sh.setColumnWidth(i + 1, COL_WIDTHS[i] || 110);
+  }
 }
 
 /* ───────────────────────── 시트 읽기/쓰기 도우미 ───────────────────────── */
@@ -647,6 +714,7 @@ function readRows_(sh) {
       note: str_(row[COL.note - 1]),
       createdAt: isoString_(row[COL.createdAt - 1]),
       deleted: str_(row[COL.deleted - 1]).toUpperCase() === 'Y',
+      nickname: Array.from(cleanText_(row[COL.nickname - 1])).slice(0, MAX_NICKNAME_LEN).join(''), // 구버전 시트(열 없음)에서도 안전
     });
   }
   return out;

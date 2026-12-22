@@ -75,6 +75,8 @@
 
 ### 2) Apps Script 웹 앱 배포 — 이거 하나로 `/tv` + `/wod` + `회원기록`
 
+> ⚠️ 운영 시트에 바인딩된 Apps Script 프로젝트에는 랜딩·`/quiz` 리드 접수용 **`리드 수집.gs`**(배포 "리드" v5)가 함께 들어 있습니다. 이 파일과 그 배포를 덮어쓰거나 지우지 말고, **`와드 회원기록 API.gs`**(이 저장소의 `Code.gs`)만 수정한 뒤 기존 `/tv`·`/wod` 배포를 새 버전으로 올리세요.
+
 1. 운영 시트에서 **확장 프로그램 → Apps Script** 를 엽니다. (반드시 그 시트에 바인딩된 스크립트여야 합니다)
 2. 이 저장소의 **`wod/apps-script/Code.gs`** 전체를 붙여넣고 저장합니다.
    - 이 스크립트 하나가 **회원기록**(`회원기록` 탭)과 **와드 스케줄**(`12월 임시 스케줄`·`1-2월 통합 스케줄` 탭, 읽기 전용)을 함께 처리합니다. `/tv` 의 `/api/wod` 도 같은 배포를 씁니다.
@@ -107,7 +109,7 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 ### 4) 확인
 
 ```bash
-# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.1.0" }
+# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.2.0" }
 curl -s https://dayoftraining.vercel.app/api/records?mode=health
 
 # 와드 — { ok:true, source:"sheet", date, classType, title, lines, meta:{ tab, row, col } }
@@ -140,6 +142,7 @@ open "https://dayoftraining.vercel.app/tv?rotate=0"
 | I | `메모` | 0~300자 (본인만 봄 — 보드에 표시 안 함) |
 | J | `기록시각` | ISO 8601 (예: `2026-12-22T01:58:10.123Z`) |
 | K | `삭제여부` | 빈칸 또는 `Y` (soft delete — 행은 지우지 않고 `Y`만 표시) |
+| L | `닉네임` | 선택 0~16자 (보드 표시용 보드 닉네임 — 비우면 실명. v1.2.0에서 추가된 맨 뒤 열) |
 
 ---
 
@@ -210,7 +213,8 @@ GET https://script.google.com/macros/s/…/exec?mode=wod&date=2027-01-04&secret=
 
 ### `GET ?mode=board&date=YYYY-MM-DD`
 
-선택한 날짜(없으면 한국시간 오늘)의 **실명 보드**. 뒷 4자리·메모는 응답에 없습니다.
+선택한 날짜(없으면 한국시간 오늘)의 **보드**. 뒷 4자리·메모는 응답에 없습니다.
+같은 이름 회원을 구분하도록 **`memberKey`**(이름+뒷4자리의 비가역 해시 앞 12자리)와 **`nickname`**·**`displayName`**(닉네임 || 실명)을 내려줍니다. 닉네임을 비워 보낸 기록에는 그 회원이 가장 최근에 쓴 닉네임을 붙입니다. 닉네임이 있으면 `name` 자리에도 실명 대신 닉네임이 들어갑니다.
 
 ```json
 {
@@ -219,8 +223,8 @@ GET https://script.google.com/macros/s/…/exec?mode=wod&date=2027-01-04&secret=
     {
       "exercise": "Back Squat",
       "entries": [
-        { "id": "R20261222-A3F9K2", "name": "김도윤", "value": "115", "unit": "kg", "classType": "컨디셔닝", "createdAt": "2026-12-22T01:58:10.123Z" },
-        { "id": "R20261222-B7Y1Q0", "name": "박준호", "value": "90", "unit": "kg", "classType": "컨디셔닝", "createdAt": "2026-12-22T01:45:12.000Z" }
+        { "id": "R20261222-A3F9K2", "name": "데드왕 도윤", "displayName": "데드왕 도윤", "nickname": "데드왕 도윤", "memberKey": "9ce38947afb1", "value": "115", "unit": "kg", "classType": "컨디셔닝", "createdAt": "2026-12-22T01:58:10.123Z" },
+        { "id": "R20261222-B7Y1Q0", "name": "박준호", "displayName": "박준호", "nickname": "", "memberKey": "3f0a91c2d4e5", "value": "90", "unit": "kg", "classType": "컨디셔닝", "createdAt": "2026-12-22T01:45:12.000Z" }
       ]
     }
   ]
@@ -280,7 +284,7 @@ GET https://script.google.com/macros/s/…/exec?mode=wod&date=2027-01-04&secret=
 
 ### `GET ?mode=health`
 
-Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.1.0" }`
+Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.2.0" }`
 
 ### 오류 코드
 
