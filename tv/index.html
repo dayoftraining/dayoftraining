@@ -202,22 +202,25 @@
   #screen.mode-info #status { display: none; }
   #screen.mode-info #info {
     display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden;
-    gap: calc(14px * var(--is, 1));
+    gap: calc(32px * var(--is, 1));
     --is: calc(var(--k, 1) * var(--ifit, 1));
   }
   #screen.mode-info #dateBadge,
   #screen.mode-info .tv-nav,
   #screen.mode-info #specialToggle { display: none !important; }
+  /* 안내 화면에서는 상단 시간표 제목 옆 로고 한 곳만 남기고, 하단 브랜드 로고는 숨긴다 (안내 버튼만 오른쪽에) */
+  #screen.mode-info #brandLogo { display: none; }
+  #screen.mode-info #brandFooter { justify-content: flex-end; border-top-color: transparent; }
 
   .info-block {
     flex: 0 0 auto;
     background: var(--info-card); border: calc(1.5px * var(--is, 1)) solid var(--info-line);
     border-radius: calc(16px * var(--is, 1));
-    padding: calc(18px * var(--is, 1)) calc(20px * var(--is, 1)) calc(16px * var(--is, 1));
+    padding: calc(22px * var(--is, 1)) calc(16px * var(--is, 1)) calc(20px * var(--is, 1));
   }
   .info-head {
     display: flex; align-items: flex-end; justify-content: space-between; gap: calc(12px * var(--is, 1));
-    padding-bottom: calc(9px * var(--is, 1)); margin-bottom: calc(10px * var(--is, 1));
+    padding-bottom: calc(12px * var(--is, 1)); margin-bottom: calc(14px * var(--is, 1));
     border-bottom: calc(2px * var(--is, 1)) solid var(--info-line);
   }
   .info-h {
@@ -229,50 +232,73 @@
     filter: var(--brand-filter); margin-bottom: calc(6px * var(--is, 1));
   }
 
-  .tt { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: calc(4px * var(--is, 1)); }
-  .tt-col { display: flex; flex-direction: column; min-width: 0; }
+  /* 시간표: 맨 왼쪽 좁은 열(AM/PM 라벨) + 6개 요일 열. 모든 요일 열은 같은 폭이라 '월'의 시각이 '화'와 부딪히지 않는다 */
+  .tt {
+    display: grid; grid-template-columns: calc(22px * var(--is, 1)) repeat(6, minmax(0, 1fr));
+    column-gap: calc(4.5px * var(--is, 1));
+  }
+  .tt-col, .tt-gutter { display: flex; flex-direction: column; min-width: 0; }
   .tt-class {
     background: var(--info-head); color: var(--info-head-fg);
-    font-size: calc(13px * var(--is, 1)); font-weight: 900; text-align: center; line-height: 1.15;
-    letter-spacing: -0.01em;
-    padding: calc(7px * var(--is, 1)) calc(1px * var(--is, 1));
+    font-size: calc(12.5px * var(--is, 1)); font-weight: 900; text-align: center; line-height: 1;
+    letter-spacing: -0.015em;
+    height: calc(28px * var(--is, 1)); padding: 0 calc(1px * var(--is, 1));
+    display: flex; align-items: center; justify-content: center;
     border-radius: calc(4px * var(--is, 1)) calc(4px * var(--is, 1)) 0 0; white-space: nowrap;
   }
   .tt-day {
     background: var(--info-day); font-size: calc(17px * var(--is, 1)); font-weight: 800; text-align: center;
-    padding: calc(5px * var(--is, 1)) 0; margin-top: calc(3px * var(--is, 1)); line-height: 1.15;
+    height: calc(28px * var(--is, 1)); margin-top: calc(3px * var(--is, 1)); line-height: 1; padding: 0;
+    display: flex; align-items: center; justify-content: center;
   }
+  .tt-blank { background: transparent; }
   .tt-times {
-    display: grid; grid-template-rows: repeat(5, auto); align-items: center; justify-items: center;
-    padding: calc(6px * var(--is, 1)) 0 calc(4px * var(--is, 1));
+    display: grid; grid-template-rows: repeat(4, calc(27px * var(--is, 1))) calc(34px * var(--is, 1));
+    align-items: stretch; justify-items: stretch;
+    padding: 0;
     border: calc(1px * var(--is, 1)) solid var(--info-line); border-top: 0;
     border-radius: 0 0 calc(4px * var(--is, 1)) calc(4px * var(--is, 1));
   }
+  /* AM/PM 라벨 열은 요일 열과 같은 줄 높이를 쓰되 테두리만 투명 — 줄이 그대로 맞는다 */
+  .tt-gutter .tt-times { border-color: transparent; }
   .tt-slot {
-    min-height: calc(27px * var(--is, 1)); display: flex; align-items: center; justify-content: center;
+    height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center;
     font-size: calc(18px * var(--is, 1)); font-weight: 800; line-height: 1.15; white-space: nowrap;
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
   }
-  .tt-slot.tt-special { font-size: calc(11px * var(--is, 1)); font-weight: 900; color: var(--accent); letter-spacing: -0.03em; }
+  .tt-slot.tt-ampm {
+    font-size: calc(13px * var(--is, 1)); font-weight: 800; color: var(--muted);
+    letter-spacing: 0.01em; font-variant-numeric: normal; font-feature-settings: normal;
+  }
+  /* 금요일 '스페셜 클래스' — 한 줄에 뭉개지 않고 '스페셜' / '클래스' 두 줄로 또렷하게 */
+  .tt-slot.tt-special {
+    flex-direction: column; font-size: calc(14px * var(--is, 1)); font-weight: 900; color: var(--accent);
+    letter-spacing: -0.01em; line-height: 1.1; white-space: normal;
+  }
+  .tt-special .tt-sp-word { display: block; white-space: nowrap; }
   .tt-note {
     text-align: right; font-size: calc(15px * var(--is, 1)); font-weight: 700; color: var(--muted);
-    margin-top: calc(7px * var(--is, 1)); word-break: keep-all;
+    margin-top: calc(14px * var(--is, 1)); word-break: keep-all;
   }
 
   .pg-item {
-    padding: calc(9px * var(--is, 1)) 0 calc(8px * var(--is, 1));
+    padding: calc(21px * var(--is, 1)) 0 calc(20px * var(--is, 1));
     border-top: calc(1px * var(--is, 1)) solid var(--info-line);
   }
-  .pg-item:first-child { border-top: 0; padding-top: calc(1px * var(--is, 1)); }
-  .pg-item:last-child { padding-bottom: calc(2px * var(--is, 1)); }
+  .pg-item:first-child { border-top: 0; padding-top: calc(4px * var(--is, 1)); }
+  .pg-item:last-child { padding-bottom: calc(4px * var(--is, 1)); }
   .pg-name {
     font-size: calc(27px * var(--is, 1)); font-weight: 900; letter-spacing: -0.01em; line-height: 1.18;
     word-break: keep-all;
   }
   .pg-en { font-size: 0.9em; font-weight: 800; letter-spacing: 0.01em; }
+  /* 프로그램 설명은 한 문장 = 한 줄(프로그램마다 2줄). 줄 폭을 넘으면 fitDesc()가 --dfit 로 설명 글자만 살짝 줄여 맞춘다 */
   .pg-desc {
-    margin: calc(3px * var(--is, 1)) 0 0; font-size: calc(17px * var(--is, 1)); font-weight: 600;
-    line-height: 1.42; word-break: keep-all; color: var(--fg);
+    margin: calc(2px * var(--is, 1)) 0 0; font-size: calc(11.8px * var(--is, 1) * var(--dfit, 1)); font-weight: 600;
+    line-height: 1.6; word-break: keep-all; color: var(--fg); white-space: nowrap;
   }
+  .pg-desc + .pg-desc { margin-top: 0; }
+  #info.desc-wrap .pg-desc { white-space: normal; text-wrap: balance; }
 
   .ln { display: block; }
   .seg { display: block; }
@@ -1081,13 +1107,15 @@
   /* ───── 수업 시간표 · 프로그램 안내 (mode=info) ─────
    * 같은 TV 로 와드와 번갈아 보여 주는 안내 화면. 실제 내용은 첨부 시간표 이미지와 같다. */
   var TIMETABLE = [
-    { cls: '스트렝스', day: '월', slots: ['AM 개설', '예정', 'PM 18:30', '19:30', '20:30'] },
+    { cls: '스트렝스', day: '월', slots: ['개설', '예정', '18:30', '19:30', '20:30'] },
     { cls: '컨디셔닝', day: '화', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
     { cls: '하이브리드', day: '수', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
     { cls: '컨디셔닝', day: '목', slots: ['10:00', '', '18:30', '19:30', '20:30'] },
     { cls: '스트렝스', day: '금', slots: ['10:00', '', '18:30', '19:30', '스페셜 클래스'] },
     { cls: '하이브리드', day: '토', slots: ['10:00', '11:30'] }
   ];
+  // 왼쪽 라벨 열(행 1 = AM, 행 3 = PM) — 오전/오후 표시를 요일 칸 밖으로 뺐다
+  var TIMETABLE_AMPM = ['AM', '', 'PM', '', ''];
   var TIMETABLE_NOTE = '• 수요조사 결과에 따라 변경 될 수 있습니다.';
   var PROGRAMS = [
     {
@@ -1130,6 +1158,19 @@
     ttBlock.appendChild(ttHead);
 
     var tt = mk('div', 'tt');
+
+    // 왼쪽 AM/PM 라벨 열 — 요일 열과 분리된 좁은 열이라 6개 요일 칸은 모두 같은 폭을 유지한다
+    var gutter = mk('div', 'tt-gutter');
+    gutter.setAttribute('aria-hidden', 'true');
+    gutter.appendChild(mk('div', 'tt-class tt-blank'));
+    gutter.appendChild(mk('div', 'tt-day tt-blank'));
+    var gutterTimes = mk('div', 'tt-times');
+    for (var g = 0; g < 5; g++) {
+      gutterTimes.appendChild(mk('div', 'tt-slot tt-ampm', TIMETABLE_AMPM[g] || ''));
+    }
+    gutter.appendChild(gutterTimes);
+    tt.appendChild(gutter);
+
     TIMETABLE.forEach(function (col) {
       var colEl = mk('div', 'tt-col');
       colEl.appendChild(mk('div', 'tt-class', col.cls));
@@ -1137,8 +1178,14 @@
       var times = mk('div', 'tt-times');
       for (var i = 0; i < 5; i++) {
         var text = col.slots[i] || '';
-        var slot = mk('div', 'tt-slot' + (text === '스페셜 클래스' ? ' tt-special' : ''), text);
-        times.appendChild(slot);
+        if (text === '스페셜 클래스') {
+          // 한 줄에 뭉개지 않고 '스페셜' / '클래스' 두 줄로 또렷하게
+          var sp = mk('div', 'tt-slot tt-special');
+          text.split(' ').forEach(function (w) { sp.appendChild(mk('span', 'tt-sp-word', w)); });
+          times.appendChild(sp);
+        } else {
+          times.appendChild(mk('div', 'tt-slot', text));
+        }
       }
       colEl.appendChild(times);
       tt.appendChild(colEl);
@@ -1150,11 +1197,6 @@
     var pgBlock = mk('div', 'info-block');
     var pgHead = mk('div', 'info-head');
     pgHead.appendChild(mk('h2', 'info-h', '프로그램 안내'));
-    var brand2 = mk('img', 'info-brand');
-    brand2.src = '/tv/logos/brand.png';
-    brand2.alt = '';
-    brand2.setAttribute('decoding', 'async');
-    pgHead.appendChild(brand2);
     pgBlock.appendChild(pgHead);
 
     PROGRAMS.forEach(function (pg) {
@@ -1169,17 +1211,44 @@
     infoEl.appendChild(pgBlock);
   }
 
+  // 프로그램 설명은 한 문장 = 한 줄. 줄 폭을 넘는 문장이 있으면 설명 글자만 --dfit 로 살짝 줄여 맞춘다
+  // (너무 작아질 때까지 넘치면 그때는 줄바꿈을 허용하고 균형 있게 접는다)
+  function fitDesc() {
+    var descs = infoEl.querySelectorAll('.pg-desc');
+    if (!descs.length) return 1;
+    infoEl.classList.remove('desc-wrap');
+    var d = 1;
+    infoEl.style.setProperty('--dfit', '1');
+    while (d > 0.72) {
+      var over = false;
+      for (var i = 0; i < descs.length; i++) {
+        if (descs[i].scrollWidth > descs[i].clientWidth + 0.5) { over = true; break; }
+      }
+      if (!over) break;
+      d = Math.round((d - 0.01) * 100) / 100;
+      infoEl.style.setProperty('--dfit', String(d));
+    }
+    if (d <= 0.72) infoEl.classList.add('desc-wrap');
+    return d;
+  }
+
   // 안내 화면 전체가 논리 화면(768×1366) 안에 꼭 들어가도록 --ifit 를 단계적으로 줄인다
+  // (설명 글자 크기 --dfit 를 먼저 맞춘 뒤 높이를 재야 배율이 불필요하게 내려가지 않는다)
   function fitInfo() {
     if (!infoMode) return;
     buildInfo();
     var scale = 1.5;
     infoEl.style.setProperty('--ifit', String(scale));
-    var guard = 0;
-    while (infoEl.scrollHeight > infoEl.clientHeight + 1 && scale > 0.5 && guard < 60) {
-      scale = Math.round((scale - 0.02) * 100) / 100;
-      infoEl.style.setProperty('--ifit', String(scale));
-      guard++;
+    for (var pass = 0; pass < 3; pass++) {
+      var d0 = fitDesc();
+      var guard = 0;
+      while (infoEl.scrollHeight > infoEl.clientHeight + 1 && scale > 0.2 && guard < 120) {
+        scale = Math.round((scale - 0.02) * 100) / 100;
+        infoEl.style.setProperty('--ifit', String(scale));
+        guard++;
+      }
+      var d1 = fitDesc();
+      if (guard === 0 && Math.abs(d1 - d0) < 0.001) break;
     }
   }
 
