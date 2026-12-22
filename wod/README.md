@@ -2,10 +2,11 @@
 
 1월부터 회원이 폰으로 바로 여는 **와드 확인 + 기록 입력 + 내 기록/PR + 오늘의 보드** 화면입니다.
 `/tv`(센터 TV)와 같은 `/api/wod` 위에 올라가고, 기록 저장은 운영 시트의 **`회원기록`** 탭에 쌓입니다.
-와드는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`**)에서 읽습니다.
-**Apps Script 웹 앱 1번 배포**로 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다.
+와드는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`** · **`3-4월 통합 스케줄`**)에서 읽습니다.
+**Apps Script 웹 앱 1번 배포**로 `/tv` + `/wod` + `회원기록` + `/edit` 이 한 번에 연결됩니다.
 
 - 화면: `https://dayoftraining.vercel.app/wod`
+- 코치 전용 와드 편집: `https://dayoftraining.vercel.app/edit` (PIN 보호 · `api/wod-edit.js` · v1.3.0)
 - 데모 미리보기(서버·시트 없이 샘플 데이터): `https://dayoftraining.vercel.app/wod?demo=1`
 - 설정 대기 화면 미리보기: `/wod?demo=1&setup=1`
 - API: `/api/records`
@@ -50,8 +51,11 @@
    │        └─ api/wod.js (구글 시트) ────────┐
    └─ GET/POST/DELETE /api/records → api/records.js ─┤
                                                      ▼
+/edit (코치 전용 · PIN) → api/wod-edit.js ──────────┘
                           Apps Script 웹 앱 1번 배포 (wod/apps-script/Code.gs)
-                            ├─ ?mode=wod&date=…   → 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」 (읽기 전용)
+                            ├─ ?mode=wod&date=…          → 운영 시트 스케줄 탭 (읽기)
+                            ├─ ?mode=wod_raw&date=…     → 그 날짜 셀 원문 1건 (/edit 읽기)
+                            ├─ POST action=update_wod   → 스케줄 탭의 그 날짜 3행 블록만 수정 (/edit 저장)
                             └─ ?mode=board/me/add/delete → 운영 시트 「회원기록」 탭 (읽기·쓰기)
 ```
 
@@ -76,13 +80,15 @@
 ### 2) Apps Script 웹 앱 배포 — 이거 하나로 `/tv` + `/wod` + `회원기록`
 
 > ⚠️ 운영 시트에 바인딩된 Apps Script 프로젝트에는 랜딩·`/quiz` 리드 접수용 **`리드 수집.gs`**(배포 "리드" v5)가 함께 들어 있습니다. 이 파일과 그 배포를 덮어쓰거나 지우지 말고, **`와드 회원기록 API.gs`**(이 저장소의 `Code.gs`)만 수정한 뒤 기존 `/tv`·`/wod` 배포를 새 버전으로 올리세요.
+>
+> `리드 수집.gs` 의 `doPost` 라우팅 한 줄이 `action` 이 `add`·`delete` 일 때만 `dotApiPost_` 로 넘깁니다. `/edit` 저장(`update_wod`)이 동작하려면 그 조건에 `|| _b.action === 'update_wod'` 를 한 군데 추가해야 합니다(나머지는 그대로).
 
 1. 운영 시트에서 **확장 프로그램 → Apps Script** 를 엽니다. (반드시 그 시트에 바인딩된 스크립트여야 합니다)
 2. 이 저장소의 **`wod/apps-script/Code.gs`** 전체를 붙여넣고 저장합니다.
-   - 이 스크립트 하나가 **회원기록**(`회원기록` 탭)과 **와드 스케줄**(`12월 임시 스케줄`·`1-2월 통합 스케줄` 탭, 읽기 전용)을 함께 처리합니다. `/tv` 의 `/api/wod` 도 같은 배포를 씁니다.
+   - 이 스크립트 하나가 **회원기록**(`회원기록` 탭)과 **와드 스케줄**(`12월 임시 스케줄`·`1-2월 통합 스케줄`·`3-4월 통합 스케줄` 탭)을 함께 처리합니다. `/tv` 의 `/api/wod` 도 같은 배포를 씁니다.
 3. (권장) **프로젝트 설정 → 스크립트 속성 → 속성 추가**: `API_SECRET` = 길고 추측 불가능한 문자열.
    비워 두면 누구나 웹 앱 URL로 기록을 넣고 지울 수 있으니, 실제 운영 전에는 꼭 넣습니다. (이 값은 저장소에 적지 않습니다)
-   - 스케줄 탭 이름을 바꿨다면 같은 곳에 `WOD_TAB_NAMES` = `탭1,탭2` (또는 `WOD_TAB_NAME` = `탭1`)를 추가합니다. 기본값은 `12월 임시 스케줄`, `1-2월 통합 스케줄` 입니다.
+   - 스케줄 탭 이름을 바꿨다면 같은 곳에 `WOD_TAB_NAMES` = `탭1,탭2` (또는 `WOD_TAB_NAME` = `탭1`)를 추가합니다. 기본값은 `12월 임시 스케줄`, `1-2월 통합 스케줄`, `3-4월 통합 스케줄` 입니다.
 4. **배포 → 새 배포 → 유형: 웹 앱**
    - 실행 계정: **나**
    - 액세스 권한: **모든 사용자**
@@ -96,8 +102,9 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
-| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records` 와 `/api/wod` 가 함께 씁니다 |
+| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records`·`/api/wod`·`/api/wod-edit` 이 함께 씁니다 |
 | `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** |
+| `COACH_EDIT_PIN` | `/edit` 쓸 때 **필수** | 코치 전용 `/edit`·`/api/wod-edit` 의 PIN. Vercel **Sensitive** 로 등록(값은 저장소·코드에 없음) |
 
 - 위 2개만 넣으면 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다. (`WOD_SOURCE` 는 더 이상 쓰지 않습니다)
 - `/api/wod` 만 다른 웹 앱으로 따로 두고 싶으면 `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선)을 씁니다.
@@ -108,7 +115,7 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 ### 4) 확인
 
 ```bash
-# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.2.0" }
+# 연결 확인 — { ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.3.0" }
 curl -s https://dayoftraining.vercel.app/api/records?mode=health
 
 # 와드 — { ok:true, source:"sheet", date, classType, title, lines, meta:{ tab, row, col } }
@@ -154,9 +161,10 @@ open "https://dayoftraining.vercel.app/tv?rotate=0"
 | 순서 | 탭 | 이름 덮어쓰기 |
 | --- | --- | --- |
 | 1 | `12월 임시 스케줄` | 스크립트 속성 `WOD_TAB_NAME`(단일) 또는 `WOD_TAB_NAMES`(쉼표 구분) |
-| 2 | `1-2월 통합 스케줄` | 같음 — 기본값은 `WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄']` |
+| 2 | `1-2월 통합 스케줄` | 같음 — 기본값은 `WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄']` |
+| 3 | `3-4월 통합 스케줄` | 같음 (v1.3.0에서 허용 목록에 추가) |
 
-- 앞 탭에 그 날짜가 있으면 앞 탭을 쓰고, 탭이 아직 없으면 건너뛴다. 이 두 이름 외의 탭은 `getSheetByName` 으로 찾지도 않는다 (`리드`·`초기 창업 지출 내역서` 등은 읽지 않는다).
+- 앞 탭에 그 날짜가 있으면 앞 탭을 쓰고, 탭이 아직 없으면 건너뛴다. 이 세 이름 외의 탭은 `getSheetByName` 으로 찾지도 않는다 (`리드`·`초기 창업 지출 내역서` 등은 읽지도, 쓰지도 않는다).
 - 표 형태(헤더 행 + 행마다 1일)가 아니라 **3행 1세트 블록**을 읽는다.
 
 ### 3행 1세트 블록 (1-2월 통합 스케줄과 같은 형식)
@@ -283,7 +291,7 @@ GET https://script.google.com/macros/s/…/exec?mode=wod&date=2027-01-04&secret=
 
 ### `GET ?mode=health`
 
-Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.2.0" }`
+Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", rows:N, secretRequired:true|false, version:"1.3.0" }`
 
 ### 오류 코드
 
@@ -324,7 +332,8 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 - **보드에 나가는 것**: 날짜, 실명, 종목, 기록값, 단위, 수업종류, 기록시각뿐. **뒷 4자리와 메모는 API 단계에서 잘라내고**(`api/records.js` 의 `buildBoard` / `cleanRecord`), Apps Script 의 `board_` 도 내보내지 않으며, 화면도 표시하지 않습니다.
 - **삭제**는 행을 지우지 않는 soft delete(`삭제여부=Y`)입니다.
 - **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다. 같은 `API_SECRET` 이 `mode=wod` · `mode=wod_all` 에도 적용됩니다.
-- **스케줄 탭은 읽기 전용**: `mode=wod`/`wod_all` 은 `12월 임시 스케줄`·`1-2월 통합 스케줄` 의 셀만 읽고, 다른 탭은 이름으로 찾지도 않습니다. 쓰기(`add`/`delete`/`setupTab`)는 `회원기록` 탭만 건드립니다.
+- **스케줄 편집(`/edit`, v1.3.0)**: `api/wod-edit.js` 는 요청 헤더 `x-coach-pin` 을 Vercel `COACH_EDIT_PIN` 과 SHA-256 해시 후 `timingSafeEqual` 로 비교합니다(없거나 틀리면 401, 환경변수 없으면 503). `mode=wod_raw`(읽기)와 `action=update_wod`(쓰기)는 `API_SECRET` 으로 보호되고, 허용 탭(`WOD_TAB_NAMES`)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 건드립니다. 종류를 바꿀 때는 `M/D (요일)` 접두를 그대로 두고 `| 종류` 만 바꾸며, 값이 같은 셀은 쓰지 않습니다. 다른 탭·셀은 읽지도 쓰지도 않습니다. PIN 값은 응답·로그·저장소에 남기지 않고 브라우저 `sessionStorage` 에만 둡니다(탭을 닫거나 `잠금` 누르면 삭제).
+- **스케줄 탭 읽기**: `mode=wod`/`wod_all`/`wod_raw` 은 `12월 임시 스케줄`·`1-2월 통합 스케줄`·`3-4월 통합 스케줄` 의 셀만 보고, 다른 탭은 이름으로 찾지도 않습니다. 회원기록 쓰기(`add`/`delete`/`setupTab`)는 `회원기록` 탭만, 와드 쓰기(`update_wod`)는 허용 스케줄 탭의 날짜 블록만 건드립니다.
 - 쓰기 요청은 IP당 분당 30회로 제한합니다(서버리스 인스턴스 메모리 기준의 느슨한 제한).
 
 ---

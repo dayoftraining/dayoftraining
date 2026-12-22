@@ -12,21 +12,25 @@
  * 이 스크립트는 시트 ID 를 코드에 적지 않는다. getActiveSpreadsheet() 로 바인딩된 시트를 쓰고,
  * 읽고 쓰는 탭은 아래 두 종류뿐이다. (리드·지출 등 다른 탭은 이름으로 찾지도, 읽지도, 쓰지도 않는다)
  *   - TAB_NAME      '회원기록'            : 회원 기록 읽기·쓰기
- *   - WOD_TAB_NAMES '12월 임시 스케줄', '1-2월 통합 스케줄' : 와드 스케줄 읽기 전용 (3행 1세트 블록)
+ *   - WOD_TAB_NAMES '12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄' : 와드 스케줄 (3행 1세트 블록)
  *     스크립트 속성 WOD_TAB_NAME(단일) 또는 WOD_TAB_NAMES(쉼표 구분)로 덮어쓸 수 있다.
  *
- * 요청 (api/records.js · api/wod.js 가 프록시)
+ * 요청 (api/records.js · api/wod.js · api/wod-edit.js 가 프록시)
  *   GET  ?mode=ping
  *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외. memberKey·nickname·displayName 포함
  *   GET  ?mode=me&name=…&last4=1234       → nickname(최근에 쓴 보드 닉네임) 포함
  *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용)
  *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 (읽기 전용)
+ *   GET  ?mode=wod_raw&date=YYYY-MM-DD    → 그 날짜 스케줄 셀 원문 1건 (코치 /edit 편집용)
  *   POST { action:"add", date, classType, name, last4, nickname?, exercise, value, unit, note }
  *   POST { action:"delete", id, name, last4 }   → 삭제여부 = "Y" (soft delete)
+ *   POST { action:"update_wod", date, tab?, type?, title, body } → 와드 스케줄 셀 수정 (코치 /edit)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *
  * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
  * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
+ * 와드 편집(v1.3.0): 코치 전용 /edit 페이지가 mode=wod_raw 로 원문을 읽고 action=update_wod 로
+ *   허용 탭(WOD_TAB_NAMES)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 고친다. 다른 셀·탭은 건드리지 않는다.
  */
 
 var TAB_NAME = '회원기록';
@@ -35,10 +39,10 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.2.0';
+var VERSION = '1.3.0';
 
-// 와드 스케줄 탭 — 읽기 전용. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합).
-var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄'];
+// 와드 스케줄 탭 — 허용 목록. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합 → 3-4월 통합).
+var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄'];
 // 탭 열 머리글에 적힌 수업 종류 (예: '월 (MON) [스트렝스]') — 날짜 셀에 종류가 없을 때만 쓰는 대체값
 var WOD_HEADER_TYPE_RE = /\[\s*(스트렝스|하이브리드|컨디셔닝|스페셜\s*클래스|strength|hybrid|conditioning|special)\s*\]/i;
 
@@ -87,14 +91,16 @@ function handle_(e, method) {
       if (mode === 'me') return json_(me_(params.name, params.last4));
       if (mode === 'wod') return json_(wod_(params.date));
       if (mode === 'wod_all') return json_(wodAll_());
-      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all 중 하나여야 합니다.' });
+      if (mode === 'wod_raw') return json_(wodRaw_(params.date));
+      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw 중 하나여야 합니다.' });
     }
 
     var body = parseBody_(e);
     var action = String(body.action || 'add').toLowerCase();
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add 또는 delete 여야 합니다.' });
+    if (action === 'update_wod') return json_(updateWod_(body));
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -359,6 +365,194 @@ function wodAll_() {
   }
   entries.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   return { ok: true, mode: 'wod_all', count: entries.length, tabs: usedTabs, entries: entries };
+}
+
+/* ───────────────────────── 와드 편집 (코치 /edit · v1.3.0) ───────────────────────── */
+
+var WOD_TITLE_MAX = 240;
+var WOD_BODY_MAX = 5000;
+var WOD_TYPE_MAX = 30;
+var WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+/**
+ * 그 날짜의 와드 셀 원문 1건 (코치 /edit 용).
+ * 허용 탭(WOD_TAB_NAMES)만 보고, wod_ 와 같은 순서로 찾는다.
+ * 반환: { ok:true, date, tab, row, col, type, title, body, updatedAt }
+ *   row/col = 날짜·종류 셀(r)의 1기반 행·열. 제목=r+1, 본문=r+2.
+ *   title·body 는 셀 원문 그대로(트림·정규화 없음).
+ */
+function wodRaw_(dateRaw) {
+  var date = validDateOrThrow_(dateRaw);
+  var loc = locateWodCell_(date, '');
+  if (!loc.ok) throw apiErr_('no_wod', date + ' 에 해당하는 스케줄이 없습니다.');
+  return readWodCell_(loc, date);
+}
+
+/**
+ * 허용 탭에서 그 날짜의 날짜 셀(r, c)을 찾는다.
+ * tabHint 가 있으면 그 탭만 본다(허용 목록에 없으면 bad_request).
+ */
+function locateWodCell_(date, tabHint) {
+  var want = parseIsoDate_(date);
+  var ss = activeSpreadsheetOrThrow_();
+  var tabs = wodTabs_();
+
+  if (tabHint) {
+    if (tabs.indexOf(tabHint) < 0) throw apiErr_('bad_request', '허용되지 않은 스케줄 탭입니다.');
+    var hinted = ss.getSheetByName(tabHint);
+    if (!hinted) return { ok: false };
+    var hHit = findWodRawInSheet_(hinted, want);
+    if (!hHit) return { ok: false };
+    return { ok: true, tab: tabHint, sh: hinted, row: hHit.row, col: hHit.col, classType: hHit.classType };
+  }
+
+  for (var t = 0; t < tabs.length; t++) {
+    var sh = ss.getSheetByName(tabs[t]);
+    if (!sh) continue;
+    var hit = findWodRawInSheet_(sh, want);
+    if (hit) {
+      return { ok: true, tab: tabs[t], sh: sh, row: hit.row, col: hit.col, classType: hit.classType };
+    }
+  }
+  return { ok: false };
+}
+
+/** 시트 하나에서 그 날짜의 날짜 셀 위치를 찾는다 (findWodInSheet_ 와 같은 규칙). */
+function findWodRawInSheet_(sh, want) {
+  var lastRow = sh.getLastRow();
+  if (lastRow < 1) return null;
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var values = sh.getRange(1, 1, lastRow, lastCol).getValues();
+  var headerTypes = columnHeaderTypes_(values);
+
+  for (var r = 0; r < values.length; r++) {
+    var row = values[r] || [];
+    for (var c = 0; c < row.length; c++) {
+      var parsed = parseWodDateCell_(row[c]);
+      if (!parsed || !wodDateMatches_(parsed, want)) continue;
+      var classType = parsed.hasType ? normalizeWodClassType_(parsed.classTypeRaw) : (headerTypes[c] || '');
+      var next1 = values[r + 1] || [];
+      var next2 = values[r + 2] || [];
+      var title = cellText_(next1[c]);
+      var body = cellText_(next2[c]);
+      if (!classType) {
+        // '(-)' · '-' 처럼 수업 종류가 없는 칸: 아래에 안내 문구(휴강 등)가 있을 때만 편집 대상
+        if (!isMeaningfulText_(title) && !isMeaningfulText_(body)) continue;
+      }
+      return { row: r + 1, col: c + 1, classType: classType };
+    }
+  }
+  return null;
+}
+
+/** 현재 셀 값 3개(r·r+1·r+2)를 원문 그대로 읽어 응답 모양으로 돌려준다. */
+function readWodCell_(loc, date) {
+  var vals = loc.sh.getRange(loc.row, loc.col, 3, 1).getValues();
+  var dateCellRaw = vals[0] ? vals[0][0] : '';
+  var titleRaw = vals[1] ? vals[1][0] : '';
+  var bodyRaw = vals[2] ? vals[2][0] : '';
+  var parsed = parseWodDateCell_(dateCellRaw);
+  var type = '';
+  if (parsed && parsed.hasType) type = normalizeWodClassType_(parsed.classTypeRaw);
+  else if (loc.classType) type = loc.classType;
+  return {
+    ok: true,
+    date: date,
+    tab: loc.tab,
+    row: loc.row,
+    col: loc.col,
+    type: type,
+    title: cellText_(titleRaw),
+    body: cellText_(bodyRaw),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * 와드 수정 (코치 /edit). 허용 탭에서 그 날짜 블록만 바꾼다.
+ *   r   날짜/종류 셀  — type 이 주어지고 실제로 바뀔 때만. 'M/D (요일)' 접두는 그대로 보존
+ *   r+1 제목(title)   — 값이 다를 때만
+ *   r+2 본문(body)    — 값이 다를 때만
+ * 값이 같은 셀은 아예 쓰지 않으므로, 그대로 저장하면 시트는 한 글자도 바뀌지 않는다.
+ */
+function updateWod_(body) {
+  var date = validDateOrThrow_(body.date);
+  if (typeof body.title !== 'string') throw apiErr_('bad_request', '제목(title)을 문자열로 보내 주세요.');
+  if (typeof body.body !== 'string') throw apiErr_('bad_request', '운동 본문(body)을 문자열로 보내 주세요.');
+  if (body.type != null && typeof body.type !== 'string') throw apiErr_('bad_request', '수업 종류(type)는 문자열이어야 합니다.');
+
+  var title = keepWodText_(body.title, WOD_TITLE_MAX, '제목');
+  var bodyText = keepWodText_(body.body, WOD_BODY_MAX, '운동 본문');
+
+  var typeProvided = body.type != null && String(body.type).trim() !== '';
+  var newType = '';
+  if (typeProvided) {
+    var tRaw = String(body.type).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (tRaw.indexOf('|') >= 0) throw apiErr_('bad_request', "수업 종류에 '|' 는 넣을 수 없습니다.");
+    if (Array.from(tRaw).length > WOD_TYPE_MAX) throw apiErr_('bad_request', '수업 종류는 ' + WOD_TYPE_MAX + '자 이하로 입력해 주세요.');
+    newType = normalizeWodClassType_(tRaw);
+    if (!newType) throw apiErr_('bad_request', '수업 종류를 입력해 주세요.');
+  }
+
+  var tabHint = str_(body.tab);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var loc = locateWodCell_(date, tabHint);
+    if (!loc.ok) throw apiErr_('no_wod', date + ' 에 해당하는 스케줄이 없습니다.');
+    var sh = loc.sh, row = loc.row, col = loc.col;
+
+    // r) 날짜/종류 셀 — 종류가 실제로 바뀔 때만, 'M/D (요일)' 접두는 그대로
+    var dateCell = sh.getRange(row, col).getValue();
+    var parsed = parseWodDateCell_(dateCell);
+    var curType = parsed && parsed.hasType ? normalizeWodClassType_(parsed.classTypeRaw) : (loc.classType || '');
+    if (typeProvided && newType !== curType) {
+      writeWodText_(sh.getRange(row, col), rebuildWodDateCell_(dateCell, newType, parseIsoDate_(date)));
+    }
+
+    // r+1) 제목
+    var titleCell = sh.getRange(row + 1, col);
+    if (cellText_(titleCell.getValue()) !== title) writeWodText_(titleCell, title);
+
+    // r+2) 본문
+    var bodyCell = sh.getRange(row + 2, col);
+    if (cellText_(bodyCell.getValue()) !== bodyText) writeWodText_(bodyCell, bodyText);
+
+    loc.classType = curType;
+    return readWodCell_(loc, date);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 셀에 쓰기 전 값 검증 — 제어문자만 지우고 앞뒤 공백·줄바꿈은 원문 그대로 둔다. */
+function keepWodText_(v, max, label) {
+  var s = String(v == null ? '' : v).replace(/\r\n?/g, '\n');
+  s = s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+  if (Array.from(s).length > max) throw apiErr_('bad_request', label + ' 은(는) ' + max + '자 이하로 입력해 주세요.');
+  return s;
+}
+
+/** 셀을 텍스트 서식으로 두고 그대로 쓴다 (= 로 시작해도 수식이 되지 않게). */
+function writeWodText_(range, text) {
+  try {
+    if (String(range.getNumberFormat()) !== '@') range.setNumberFormat('@');
+  } catch (e) {}
+  range.setValue(text);
+}
+
+/** 날짜 셀의 'M/D (요일)' 접두는 그대로 두고 ' | 종류' 부분만 새 종류로 바꾼다. */
+function rebuildWodDateCell_(raw, newType, want) {
+  var fallbackHead = want.m + '/' + want.d + ' (' + WEEKDAY_KO[new Date(Date.UTC(want.y, want.m - 1, want.d)).getUTCDay()] + ')';
+  if (raw instanceof Date) return fallbackHead + ' | ' + newType;
+  var s = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n');
+  var nl = s.indexOf('\n');
+  var first = nl >= 0 ? s.slice(0, nl) : s;
+  var rest = nl >= 0 ? s.slice(nl) : '';
+  var idx = first.indexOf('|');
+  var head = (idx >= 0 ? first.slice(0, idx) : first).replace(/\s+$/, '');
+  if (!head) head = fallbackHead;
+  return head + ' | ' + newType + rest;
 }
 
 function wodTabs_() {

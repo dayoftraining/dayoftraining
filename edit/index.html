@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#111111">
+<meta name="color-scheme" content="dark">
+<title>코치 와드 편집 · 데이오브 트레이닝 모란점</title>
+<link rel="icon" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #111111;
+    --surface: #1A1A18;
+    --surface-2: #24231F;
+    --border: rgba(230, 213, 184, 0.16);
+    --text: #F5F2EC;
+    --muted: #A8A399;
+    --accent: #e6d5b8;
+    --accent-ink: #141311;
+    --danger: #FF8A6E;
+    --radius: 20px;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    display: flex;
+    justify-content: center;
+    padding: 14px 16px calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .shell {
+    width: 100%;
+    max-width: 480px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* 상단 바 */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 4px 2px 2px;
+  }
+  .brand { display: inline-flex; align-items: center; text-decoration: none; }
+  .brand img { display: block; height: 21px; width: auto; }
+  .top-right { display: flex; align-items: center; gap: 8px; }
+  .top-tag {
+    font-size: 11px; font-weight: 900; letter-spacing: 0.06em;
+    color: var(--accent); background: rgba(230, 213, 184, 0.1);
+    border: 1px solid rgba(230, 213, 184, 0.32);
+    padding: 5px 10px; border-radius: 999px;
+  }
+  .lock-now {
+    font-family: inherit; font-size: 12px; font-weight: 800;
+    color: var(--muted); background: transparent;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .lock-now:active { transform: scale(0.97); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+
+  /* 잠금 게이트 */
+  .lock-card { display: flex; flex-direction: column; gap: 10px; padding: 24px 18px 20px; }
+  .lock-icon { font-size: 26px; line-height: 1; }
+  .lock-title { margin: 0; font-size: 21px; font-weight: 900; letter-spacing: -0.01em; }
+  .sub { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+  .field-label {
+    display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
+    color: var(--accent); margin: 0 0 8px;
+  }
+  input[type="password"], input[type="text"], input[type="date"], textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 16px;       /* iOS 자동 확대 방지 */
+    font-weight: 700;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 14px;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input::placeholder, textarea::placeholder { color: rgba(168, 163, 153, 0.55); font-weight: 600; }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea {
+    min-height: 230px;
+    line-height: 1.55;
+    font-weight: 600;
+    resize: vertical;
+    white-space: pre-wrap;
+  }
+  #pinInput { letter-spacing: 0.14em; margin-bottom: 10px; }
+
+  .form-msg {
+    margin: 0 0 10px; padding: 11px 13px; border-radius: 12px;
+    background: rgba(255, 138, 110, 0.12); border: 1px solid rgba(255, 138, 110, 0.4);
+    color: #FFC2B3; font-size: 13px; font-weight: 700; line-height: 1.45;
+    word-break: keep-all;
+  }
+  .info-msg {
+    margin: 0 0 10px; padding: 12px 13px; border-radius: 12px;
+    background: rgba(230, 213, 184, 0.08); border: 1px solid var(--border);
+    color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1.5;
+    word-break: keep-all;
+  }
+
+  /* 버튼 */
+  .btn-primary {
+    width: 100%; min-height: 54px;
+    border: none; border-radius: 16px;
+    background: var(--accent); color: var(--accent-ink);
+    font-family: inherit; font-size: 16px; font-weight: 900;
+    cursor: pointer;
+  }
+  .btn-primary:active { transform: scale(0.99); }
+  .btn-primary:disabled { opacity: 0.55; cursor: default; }
+  .btn-soft {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; min-height: 48px; padding: 0 14px;
+    border-radius: 14px; background: transparent; border: 1px solid rgba(230, 213, 184, 0.42);
+    color: var(--accent); font-family: inherit; font-size: 14px; font-weight: 800;
+    cursor: pointer;
+  }
+  .btn-soft:active { transform: scale(0.99); }
+
+  /* 편집 화면 */
+  .screen { display: flex; flex-direction: column; gap: 12px; }
+
+  .date-nav {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 18px; padding: 8px;
+  }
+  .date-arrow {
+    flex: 0 0 46px; width: 46px; height: 46px;
+    border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer;
+  }
+  .date-arrow:active { transform: scale(0.96); }
+  .date-center { flex: 1; min-width: 0; text-align: center; }
+  .date-text { font-size: 17px; font-weight: 900; letter-spacing: -0.01em; }
+  .date-sub { margin-top: 3px; min-height: 19px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .pill {
+    display: inline-block; font-size: 11px; font-weight: 900;
+    color: var(--accent-ink); background: var(--accent);
+    border-radius: 999px; padding: 2px 9px;
+  }
+  .date-ago { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+  .date-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .chip-btn {
+    font-family: inherit; font-size: 13px; font-weight: 800;
+    color: var(--accent); background: rgba(230, 213, 184, 0.08);
+    border: 1px solid rgba(230, 213, 184, 0.32); border-radius: 999px;
+    padding: 9px 14px; cursor: pointer; white-space: nowrap;
+  }
+  .chip-btn:active { transform: scale(0.97); }
+  .date-pick { flex: 1; min-width: 0; }
+  .date-pick input[type="date"] { padding: 10px 12px; font-size: 14px; color-scheme: dark; text-align: center; }
+
+  .meta-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 11px 14px;
+  }
+  .cell-badge {
+    font-size: 12px; font-weight: 800; color: var(--accent);
+    background: rgba(230, 213, 184, 0.1); border: 1px solid rgba(230, 213, 184, 0.3);
+    border-radius: 999px; padding: 4px 11px; white-space: nowrap;
+  }
+  .cell-badge[hidden] { display: none; }
+  .updated { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+
+  .field-card { padding: 15px 16px 16px; }
+  .field-card .field-label { margin-bottom: 8px; }
+  .hint { margin: 9px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); word-break: keep-all; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .chip {
+    font-family: inherit; font-size: 12px; font-weight: 800;
+    color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 7px 12px; cursor: pointer;
+  }
+  .chip:active { transform: scale(0.97); }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .loading-card {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 28px 16px; color: var(--muted); font-size: 13.5px; font-weight: 700;
+  }
+  .spinner {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid rgba(230, 213, 184, 0.22); border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .form-fields { display: flex; flex-direction: column; gap: 12px; }
+  .actions { display: flex; flex-direction: column; gap: 8px; }
+
+  .saved-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 13px 15px; border-radius: 16px;
+    background: rgba(230, 213, 184, 0.1); border: 1px solid rgba(230, 213, 184, 0.4);
+  }
+  .saved-title { margin: 0; font-size: 13.5px; font-weight: 900; color: var(--accent); }
+  .saved-time { font-weight: 700; color: var(--text); margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .tv-link {
+    font-size: 13px; font-weight: 900; color: var(--accent-ink);
+    background: var(--accent); text-decoration: none;
+    border-radius: 999px; padding: 7px 13px; white-space: nowrap;
+  }
+  .tv-link:active { transform: scale(0.97); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="데이오브 트레이닝 모란점 홈">
+      <img src="/images/logo-light.png" alt="DAY OF [TRAINING]®" width="140" height="21">
+    </a>
+    <div class="top-right">
+      <span class="top-tag">COACH EDIT</span>
+      <button type="button" id="lockNowBtn" class="lock-now" hidden>잠금</button>
+    </div>
+  </header>
+
+  <!-- PIN 잠금 게이트 -->
+  <section id="lockScreen" class="card lock-card" aria-labelledby="lockTitle">
+    <div class="lock-icon" aria-hidden="true">🔒</div>
+    <h1 id="lockTitle" class="lock-title">코치 전용 와드 편집</h1>
+    <p class="sub">PIN 을 입력하면 오늘 와드를 불러와 고칠 수 있어요. 인증은 이 탭을 닫으면 풀립니다.</p>
+    <form id="lockForm" autocomplete="off" novalidate>
+      <label class="field-label" for="pinInput">PIN</label>
+      <input id="pinInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="PIN 입력">
+      <p id="lockError" class="form-msg" role="alert" hidden></p>
+      <button type="submit" id="lockBtn" class="btn-primary">잠금 해제</button>
+    </form>
+  </section>
+
+  <!-- 편집 화면 -->
+  <section id="editorScreen" class="screen" hidden aria-label="와드 편집">
+    <div class="date-nav">
+      <button type="button" id="prevBtn" class="date-arrow" aria-label="이전 날" title="이전 날">‹</button>
+      <div class="date-center">
+        <div id="dateLabel" class="date-text"></div>
+        <div class="date-sub"><span id="dayBadge" class="pill" hidden></span><span id="dayAgo" class="date-ago" hidden></span></div>
+      </div>
+      <button type="button" id="nextBtn" class="date-arrow" aria-label="다음 날" title="다음 날">›</button>
+    </div>
+    <div class="date-tools">
+      <button type="button" id="todayBtn" class="chip-btn">오늘</button>
+      <button type="button" id="tomorrowBtn" class="chip-btn">내일</button>
+      <label class="date-pick">
+        <span class="sr-only">날짜 직접 선택</span>
+        <input type="date" id="dateInput">
+      </label>
+    </div>
+
+    <div class="meta-card card">
+      <span id="cellBadge" class="cell-badge" hidden></span>
+      <span id="updated" class="updated"></span>
+    </div>
+
+    <div id="loadMsg" class="info-msg" role="status" hidden></div>
+    <div id="loadingCard" class="card loading-card" hidden><span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span></div>
+
+    <div id="formFields" class="form-fields" hidden>
+      <div class="card field-card">
+        <label class="field-label" for="typeInput">수업 종류</label>
+        <input id="typeInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="예: 컨디셔닝">
+        <div class="chips" id="typeChips" role="group" aria-label="수업 종류 빠른 선택">
+          <button type="button" class="chip" data-type="스트렝스">스트렝스</button>
+          <button type="button" class="chip" data-type="컨디셔닝">컨디셔닝</button>
+          <button type="button" class="chip" data-type="하이브리드">하이브리드</button>
+          <button type="button" class="chip" data-type="스페셜">스페셜</button>
+        </div>
+        <p class="hint">고치지 않으려면 그대로 두세요. 비워 두면 시트의 기존 수업 종류를 유지해요.</p>
+      </div>
+
+      <div class="card field-card">
+        <label class="field-label" for="titleInput">제목 / 시간</label>
+        <input id="titleInput" type="text" autocomplete="off" spellcheck="false" placeholder="예: Team of 3 · 8min on / 1min off x 4">
+      </div>
+
+      <div class="card field-card">
+        <label class="field-label" for="bodyInput">운동 본문</label>
+        <textarea id="bodyInput" rows="10" spellcheck="false" placeholder="운동 본문을 입력하세요" autocapitalize="off" autocorrect="off"></textarea>
+        <p class="hint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
+      </div>
+
+      <p id="saveMsg" class="form-msg" role="alert" hidden></p>
+
+      <div class="actions">
+        <button type="button" id="saveBtn" class="btn-primary">저장</button>
+        <button type="button" id="reloadBtn" class="btn-soft">다시 불러오기</button>
+      </div>
+
+      <div id="savedBox" class="saved-box" role="status" hidden>
+        <p class="saved-title">저장됨<span id="savedTime" class="saved-time"></span></p>
+        <a id="tvLink" class="tv-link" href="/tv?rotate=0" target="_blank" rel="noopener">TV에서 확인하기 →</a>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var PIN_KEY = 'dotCoachEditPin';
+  var KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  var WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {
+    lockScreen: $('lockScreen'), lockForm: $('lockForm'), pinInput: $('pinInput'),
+    lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
+    editorScreen: $('editorScreen'),
+    prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
+    dateLabel: $('dateLabel'), dayBadge: $('dayBadge'), dayAgo: $('dayAgo'), dateInput: $('dateInput'),
+    cellBadge: $('cellBadge'), updated: $('updated'),
+    loadMsg: $('loadMsg'), loadingCard: $('loadingCard'),
+    formFields: $('formFields'),
+    typeInput: $('typeInput'), typeChips: $('typeChips'),
+    titleInput: $('titleInput'), bodyInput: $('bodyInput'),
+    saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), reloadBtn: $('reloadBtn'),
+    savedBox: $('savedBox'), savedTime: $('savedTime'), tvLink: $('tvLink')
+  };
+
+  var state = {
+    pin: '',
+    date: '',
+    loaded: null,   // { date, tab, row, col, type, title, body, updatedAt }
+    dirty: false,
+    loading: false,
+    saving: false
+  };
+
+  /* ── 날짜 도우미 (한국시간 기준) ── */
+  function kstToday() {
+    return new Date(Date.now() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  }
+  function isValidDate(s) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    var p = s.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return dt.getUTCFullYear() === p[0] && dt.getUTCMonth() === p[1] - 1 && dt.getUTCDate() === p[2];
+  }
+  function addDays(date, delta) {
+    var p = date.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta));
+    return dt.toISOString().slice(0, 10);
+  }
+  function diffDays(a, b) {
+    var pa = a.split('-').map(Number), pb = b.split('-').map(Number);
+    return Math.round((Date.UTC(pa[0], pa[1] - 1, pa[2]) - Date.UTC(pb[0], pb[1] - 1, pb[2])) / 86400000);
+  }
+  function dateParts(date) {
+    var p = date.split('-').map(Number);
+    return { y: p[0], m: p[1], d: p[2], w: new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay() };
+  }
+  function dateLabelText(date) {
+    var p = dateParts(date);
+    return p.m + '월 ' + p.d + '일 (' + WEEK_KO[p.w] + ')';
+  }
+  function colLetter(c) {
+    var s = '';
+    var n = Number(c);
+    while (n > 0) {
+      var r = (n - 1) % 26;
+      s = String.fromCharCode(65 + r) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+  function hhmmssKst(iso) {
+    var t = iso ? new Date(iso).getTime() : Date.now();
+    if (!isFinite(t)) t = Date.now();
+    var k = new Date(t + KST_OFFSET_MS);
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return p(k.getUTCHours()) + ':' + p(k.getUTCMinutes()) + ':' + p(k.getUTCSeconds());
+  }
+
+  /* ── 화면 전환 ── */
+  function showLock(message) {
+    el.editorScreen.hidden = true;
+    el.lockScreen.hidden = false;
+    el.lockNowBtn.hidden = true;
+    el.pinInput.value = '';
+    el.lockError.hidden = !message;
+    el.lockError.textContent = message || '';
+    try { el.pinInput.focus(); } catch (e) {}
+  }
+
+  function showEditor() {
+    el.lockScreen.hidden = true;
+    el.editorScreen.hidden = false;
+    el.lockNowBtn.hidden = false;
+    el.lockError.hidden = true;
+  }
+
+  function lockNow() {
+    state.pin = '';
+    state.loaded = null;
+    state.dirty = false;
+    try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
+    showLock('');
+  }
+
+  function setMsg(node, text) {
+    if (!node) return;
+    node.hidden = !text;
+    node.textContent = text || '';
+  }
+
+  function updateDateUI() {
+    el.dateLabel.textContent = dateLabelText(state.date);
+    el.dateInput.value = state.date;
+    var today = kstToday();
+    var diff = diffDays(state.date, today);
+    if (diff === 0) el.dayBadge.textContent = '오늘';
+    else if (diff === 1) el.dayBadge.textContent = '내일';
+    else if (diff === -1) el.dayBadge.textContent = '어제';
+    else el.dayBadge.textContent = (diff > 0 ? 'D+' : 'D') + diff;
+    el.dayBadge.hidden = false;
+    if (diff > 0) { el.dayAgo.hidden = false; el.dayAgo.textContent = diff + '일 뒤'; }
+    else if (diff < 0) { el.dayAgo.hidden = false; el.dayAgo.textContent = Math.abs(diff) + '일 전'; }
+    else el.dayAgo.hidden = true;
+
+    try {
+      var u = new URL(location.href);
+      if (state.date === today) u.searchParams.delete('date');
+      else u.searchParams.set('date', state.date);
+      history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    } catch (e) {}
+  }
+
+  function markDirty() {
+    if (!state.loaded) return;
+    state.dirty = true;
+    el.savedBox.hidden = true;
+    setMsg(el.saveMsg, '');
+    updateTypeChips();
+  }
+
+  function updateTypeChips() {
+    var cur = el.typeInput.value.trim();
+    var btns = el.typeChips.querySelectorAll('.chip');
+    for (var i = 0; i < btns.length; i++) {
+      var t = btns[i].getAttribute('data-type');
+      btns[i].setAttribute('aria-pressed', (t === cur || (t === '스페셜' && cur === '스페셜 클래스')) ? 'true' : 'false');
+    }
+  }
+
+  /* ── API 호출 ── */
+  function apiHeaders() {
+    return { 'x-coach-pin': state.pin, 'Accept': 'application/json' };
+  }
+
+  function handleAuthFailure(res) {
+    if (res.status === 401) {
+      state.pin = '';
+      try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
+      showLock('PIN 이 올바르지 않거나 인증이 만료되었어요. 다시 입력해 주세요.');
+      return true;
+    }
+    if (res.status === 429) {
+      showLock('PIN 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.');
+      return true;
+    }
+    return false;
+  }
+
+  function parseJsonSafe(res) {
+    return res.json().catch(function () { return null; });
+  }
+
+  function verifyPin(pin) {
+    var d = kstToday();
+    return fetch('/api/wod-edit?date=' + encodeURIComponent(d) + '&_=' + Date.now(), {
+      method: 'GET',
+      headers: { 'x-coach-pin': pin, 'Accept': 'application/json' },
+      cache: 'no-store'
+    }).then(function (res) {
+      if (res.status === 200 || res.status === 404) return { ok: true, res: res };
+      return parseJsonSafe(res).then(function (j) {
+        return { ok: false, status: res.status, json: j };
+      });
+    });
+  }
+
+  function loadDate(date) {
+    if (!isValidDate(date)) date = kstToday();
+    state.date = date;
+    state.loaded = null;
+    state.dirty = false;
+    state.loading = true;
+    updateDateUI();
+    el.formFields.hidden = true;
+    el.savedBox.hidden = true;
+    el.cellBadge.hidden = true;
+    el.updated.textContent = '';
+    setMsg(el.saveMsg, '');
+    setMsg(el.loadMsg, '');
+    el.loadingCard.hidden = false;
+    el.saveBtn.disabled = true;
+
+    return fetch('/api/wod-edit?date=' + encodeURIComponent(date) + '&_=' + Date.now(), {
+      method: 'GET',
+      headers: apiHeaders(),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      state.loading = false;
+      el.loadingCard.hidden = true;
+      if (!out) return;
+      if (out.status === 200 && out.json && out.json.ok) {
+        var d = out.json;
+        state.loaded = d;
+        state.dirty = false;
+        el.typeInput.value = d.type || '';
+        el.titleInput.value = d.title == null ? '' : d.title;
+        el.bodyInput.value = d.body == null ? '' : d.body;
+        el.cellBadge.textContent = d.tab + ' · ' + colLetter(d.col) + d.row;
+        el.cellBadge.hidden = false;
+        el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(date);
+        el.formFields.hidden = false;
+        el.saveBtn.disabled = false;
+        updateTypeChips();
+        return;
+      }
+      if (out.status === 404) {
+        setMsg(el.loadMsg, dateLabelText(date) + ' 에는 등록된 와드가 없어요. 다른 날짜를 골라 주세요.');
+        return;
+      }
+      var msg = (out.json && out.json.message) ? out.json.message : '와드를 불러오지 못했어요.';
+      if (out.status === 503 && out.json && out.json.missing_env) msg = '설정 대기 중이에요. (' + out.json.missing_env + ' 미설정)';
+      setMsg(el.loadMsg, msg);
+    }).catch(function () {
+      state.loading = false;
+      el.loadingCard.hidden = true;
+      setMsg(el.loadMsg, '네트워크 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
+  function saveWod() {
+    if (!state.loaded || state.saving) return;
+    state.saving = true;
+    el.saveBtn.disabled = true;
+    setMsg(el.saveMsg, '');
+    el.savedBox.hidden = true;
+
+    var payload = {
+      date: state.date,
+      tab: state.loaded.tab,
+      title: el.titleInput.value,
+      body: el.bodyInput.value
+    };
+    var t = el.typeInput.value.trim();
+    if (t) payload.type = t;
+
+    fetch('/api/wod-edit', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, apiHeaders()),
+      body: JSON.stringify(payload),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      state.saving = false;
+      if (!out) return;
+      if (out.status === 200 && out.json && out.json.ok) {
+        var d = out.json;
+        state.loaded = d;
+        state.dirty = false;
+        el.typeInput.value = d.type || '';
+        el.titleInput.value = d.title == null ? '' : d.title;
+        el.bodyInput.value = d.body == null ? '' : d.body;
+        el.cellBadge.textContent = d.tab + ' · ' + colLetter(d.col) + d.row;
+        el.cellBadge.hidden = false;
+        el.updated.textContent = '저장됨';
+        el.savedTime.textContent = ' · ' + hhmmssKst(d.updatedAt);
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(state.date);
+        el.savedBox.hidden = false;
+        el.saveBtn.disabled = false;
+        updateTypeChips();
+        return;
+      }
+      var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
+      if (out.json && out.json.field) msg = out.json.message || msg;
+      setMsg(el.saveMsg, msg);
+      el.saveBtn.disabled = false;
+    }).catch(function () {
+      state.saving = false;
+      el.saveBtn.disabled = false;
+      setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
+  function goDate(date) {
+    if (!isValidDate(date)) return;
+    if (date === state.date && state.loaded) return;
+    if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) {
+      el.dateInput.value = state.date;
+      return;
+    }
+    loadDate(date);
+  }
+
+  /* ── 이벤트 ── */
+  el.lockForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var pin = el.pinInput.value;
+    if (!pin) {
+      el.lockError.hidden = false;
+      el.lockError.textContent = 'PIN 을 입력해 주세요.';
+      return;
+    }
+    el.lockBtn.disabled = true;
+    el.lockError.hidden = true;
+    verifyPin(pin).then(function (r) {
+      el.lockBtn.disabled = false;
+      if (r.ok) {
+        state.pin = pin;
+        try { sessionStorage.setItem(PIN_KEY, pin); } catch (e) {}
+        showEditor();
+        loadDate(state.date || kstToday());
+        return;
+      }
+      el.lockError.hidden = false;
+      if (r.status === 401) el.lockError.textContent = 'PIN 이 올바르지 않습니다. 다시 확인해 주세요.';
+      else if (r.status === 429) el.lockError.textContent = 'PIN 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.';
+      else if (r.status === 503) el.lockError.textContent = '설정 대기 중이에요. (' + ((r.json && r.json.missing_env) || '환경변수') + ' 미설정)';
+      else el.lockError.textContent = (r.json && r.json.message) || '지금은 확인할 수 없어요. 잠시 후 다시 시도해 주세요.';
+      el.pinInput.select();
+    }).catch(function () {
+      el.lockBtn.disabled = false;
+      el.lockError.hidden = false;
+      el.lockError.textContent = '네트워크 오류로 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    });
+  });
+
+  el.lockNowBtn.addEventListener('click', lockNow);
+
+  el.prevBtn.addEventListener('click', function () { goDate(addDays(state.date, -1)); });
+  el.nextBtn.addEventListener('click', function () { goDate(addDays(state.date, 1)); });
+  el.todayBtn.addEventListener('click', function () { goDate(kstToday()); });
+  el.tomorrowBtn.addEventListener('click', function () { goDate(addDays(kstToday(), 1)); });
+  el.dateInput.addEventListener('change', function () {
+    var v = el.dateInput.value;
+    if (isValidDate(v)) goDate(v); else el.dateInput.value = state.date;
+  });
+
+  el.typeInput.addEventListener('input', markDirty);
+  el.titleInput.addEventListener('input', markDirty);
+  el.bodyInput.addEventListener('input', markDirty);
+  el.typeChips.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.chip') : null;
+    if (!btn) return;
+    var t = btn.getAttribute('data-type');
+    if (!t) return;
+    el.typeInput.value = t;
+    markDirty();
+    el.typeInput.focus();
+  });
+
+  el.saveBtn.addEventListener('click', saveWod);
+  el.reloadBtn.addEventListener('click', function () {
+    if (state.dirty && !window.confirm('저장하지 않은 변경을 버리고 다시 불러올까요?')) return;
+    loadDate(state.date);
+  });
+
+  window.addEventListener('beforeunload', function (ev) {
+    if (state.dirty) {
+      ev.preventDefault();
+      ev.returnValue = '';
+    }
+  });
+
+  /* ── 시작 ── */
+  (function init() {
+    var qDate = '';
+    try { qDate = new URLSearchParams(location.search).get('date') || ''; } catch (e) {}
+    state.date = isValidDate(qDate) ? qDate : kstToday();
+    el.dateInput.value = state.date;
+
+    var savedPin = '';
+    try { savedPin = sessionStorage.getItem(PIN_KEY) || ''; } catch (e) {}
+    if (savedPin) {
+      state.pin = savedPin;
+      showEditor();
+      loadDate(state.date);
+    } else {
+      showLock('');
+    }
+  })();
+})();
+</script>
+</body>
+</html>
