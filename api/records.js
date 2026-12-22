@@ -1,0 +1,618 @@
+'use strict';
+
+/**
+ * /api/records — 회원 와드 기록 API (Vercel 서버리스 함수 · CJS · 외부 패키지 없음)
+ *
+ * 구글 시트 「회원기록」 탭과 Apps Script 웹 앱(wod/apps-script/Code.gs)을 프록시한다.
+ * 시트 ID·이메일·전화번호·비밀값은 코드에 넣지 않는다. (공개 저장소)
+ *
+ * 환경변수 (값은 코드·GitHub에 넣지 않는다)
+ *   RECORDS_SCRIPT_URL   (필수) Apps Script 웹 앱 URL (…/exec)
+ *   RECORDS_API_SECRET   (선택) Apps Script 스크립트 속성 API_SECRET 과 같은 값
+ *
+ * 엔드포인트
+ *   GET    /api/records?mode=board&date=YYYY-MM-DD
+ *   GET    /api/records?mode=me&name=이름&last4=1234
+ *   GET    /api/records?mode=health
+ *   POST   /api/records  { action:"add", date, classType?, name, last4, exercise, value, unit, note? }
+ *   POST   /api/records  { action:"delete", id, name, last4 }
+ *   DELETE /api/records?id=...&name=...&last4=...
+ *
+ * 모든 응답은 Cache-Control: no-store.
+ * 보드(mode=board) 응답에는 뒷 4자리와 메모를 넣지 않는다.
+ */
+
+const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간'];
+const DEFAULT_UNIT = 'kg';
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const UPSTREAM_TIMEOUT_MS = 12000;
+const MAX_BODY_BYTES = 8192;
+
+const RATE_LIMIT_MAX = 30; // 쓰기 요청: IP당
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+
+class ApiError extends Error {
+  constructor(status, code, message, extra) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.extra = extra || {};
+  }
+}
+
+/* ───────────────────────── 공통 유틸 ───────────────────────── */
+
+function kstToday(now) {
+  return new Date((now ? now.getTime() : Date.now()) + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function isValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** 제어문자를 지우고 한 줄로 정리한다 (길이 자르기는 하지 않는다). */
+function cleanText(v) {
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function charLen(s) {
+  return Array.from(s).length;
+}
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** "1,000" · "97.5" → 숫자, 그 외 null */
+function parseNumeric(v) {
+  const s = String(v == null ? '' : v).trim().replace(/,/g, '');
+  if (!/^[+-]?\d+(\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+/** 단위가 '시간' 일 때: "mm:ss" · "h:mm:ss" · 맨숫자(분) → 초. 실패하면 null */
+function parseTimeSeconds(v) {
+  const s = String(v == null ? '' : v).trim().replace(/,/g, '');
+  if (!s) return null;
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s) * 60; // 맨숫자는 '분'으로 본다
+  let m = /^(\d{1,2}):(\d{1,2})$/.exec(s); // mm:ss
+  if (m) {
+    const mm = Number(m[1]);
+    const ss = Number(m[2]);
+    if (ss >= 60) return null;
+    return mm * 60 + ss;
+  }
+  m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(s); // h:mm:ss
+  if (m) {
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    const ss = Number(m[3]);
+    if (mm >= 60 || ss >= 60) return null;
+    return hh * 3600 + mm * 60 + ss;
+  }
+  return null;
+}
+
+function send(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.end(JSON.stringify(body));
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || UPSTREAM_TIMEOUT_MS);
+  try {
+    return await fetch(url, Object.assign({}, options || {}, { signal: ctrl.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ───────────────────────── 설정 ───────────────────────── */
+
+function scriptUrlFromEnv(env) {
+  const raw = String(env.RECORDS_SCRIPT_URL || '').trim();
+  if (!raw) return '';
+  let u;
+  try {
+    u = new URL(raw);
+  } catch (e) {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  return raw;
+}
+
+function ensureConfigured(env) {
+  const url = scriptUrlFromEnv(env);
+  if (url === '') {
+    throw new ApiError(503, 'missing_env', 'Vercel 환경변수 RECORDS_SCRIPT_URL 이 설정되지 않았습니다.', {
+      missing_env: 'RECORDS_SCRIPT_URL',
+    });
+  }
+  if (url === null) {
+    throw new ApiError(503, 'bad_env', 'RECORDS_SCRIPT_URL 은 https:// 로 시작하는 Apps Script 웹 앱 URL 이어야 합니다.', {
+      missing_env: 'RECORDS_SCRIPT_URL',
+    });
+  }
+  return url;
+}
+
+/* ───────────────────────── Apps Script 호출 ───────────────────────── */
+
+function upstreamError(status, code, message) {
+  return new ApiError(status, code, message);
+}
+
+async function callUpstream(env, opts) {
+  const base = ensureConfigured(env);
+  const secret = String(env.RECORDS_API_SECRET || '').trim();
+  const method = opts.method === 'POST' ? 'POST' : 'GET';
+
+  const url = new URL(base);
+  if (opts.params) {
+    Object.keys(opts.params).forEach((k) => {
+      const v = opts.params[k];
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+    });
+  }
+  if (secret) url.searchParams.set('secret', secret);
+  url.searchParams.set('_t', String(Date.now())); // Apps Script 응답 캐시 방지
+
+  const init = {
+    method,
+    redirect: 'follow',
+    headers: { Accept: 'application/json' },
+  };
+  if (method === 'POST') {
+    // Apps Script 는 text/plain 본문을 e.postData.contents 로 그대로 받는다
+    init.headers['Content-Type'] = 'text/plain;charset=utf-8';
+    init.body = JSON.stringify(opts.body || {});
+  }
+
+  let res;
+  try {
+    res = await fetchWithTimeout(url.toString(), init, UPSTREAM_TIMEOUT_MS);
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    throw new ApiError(502, aborted ? 'upstream_timeout' : 'upstream_unreachable', '기록 저장소(Apps Script)에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+  }
+
+  let text = '';
+  try {
+    text = await res.text();
+  } catch (e) {
+    text = '';
+  }
+
+  if (!res.ok) {
+    throw new ApiError(502, 'upstream_http', '기록 저장소 응답 오류 ' + res.status + ' 입니다.');
+  }
+
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    throw new ApiError(
+      502,
+      'upstream_not_json',
+      'Apps Script 응답이 JSON 이 아닙니다. 웹 앱 배포 액세스 권한이 "모든 사용자"인지 확인해 주세요.'
+    );
+  }
+
+  if (!isPlainObject(json)) {
+    throw new ApiError(502, 'upstream_bad_json', 'Apps Script 응답 형식이 올바르지 않습니다.');
+  }
+
+  if (json.ok === false) {
+    const code = String(json.error || 'upstream_error');
+    const msg = cleanText(json.message || '');
+    if (code === 'bad_request') throw new ApiError(400, 'bad_request', msg || '요청 값이 올바르지 않습니다.');
+    if (code === 'forbidden') throw new ApiError(403, 'forbidden', msg || '이름 또는 뒷 4자리가 기록과 일치하지 않습니다.');
+    if (code === 'not_found') throw new ApiError(404, 'not_found', msg || '해당 기록을 찾을 수 없습니다.');
+    if (code === 'unauthorized') {
+      throw new ApiError(502, 'upstream_unauthorized', 'Vercel RECORDS_API_SECRET 과 Apps Script 스크립트 속성 API_SECRET 이 일치하지 않습니다.');
+    }
+    if (code === 'tab_missing') {
+      throw new ApiError(502, 'upstream_tab_missing', msg || '운영 시트에 "회원기록" 탭이 없습니다.');
+    }
+    throw new ApiError(502, 'upstream_error', msg || '기록 저장소가 오류를 반환했습니다.');
+  }
+
+  return json;
+}
+
+/* ───────────────────────── 레코드 정리·집계 ───────────────────────── */
+
+/** 응답으로 나갈 수 있는 필드만 추린다. 뒷4자리(last4)·이름 등 민감 값은 여기서 절대 통과하지 않는다. */
+function cleanRecord(raw) {
+  const r = isPlainObject(raw) ? raw : {};
+  return {
+    id: cleanText(r.id),
+    date: cleanText(r.date),
+    classType: cleanText(r.classType),
+    name: cleanText(r.name),
+    exercise: cleanText(r.exercise),
+    value: cleanText(r.value),
+    unit: cleanText(r.unit),
+    note: cleanText(r.note),
+    createdAt: cleanText(r.createdAt),
+  };
+}
+
+function exerciseKey(s) {
+  return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function compareBoardEntries(a, b) {
+  if (a.unit === '시간' && b.unit === '시간') {
+    const at = parseTimeSeconds(a.value);
+    const bt = parseTimeSeconds(b.value);
+    if (at != null && bt != null && at !== bt) return at - bt; // 빠를수록 위
+  }
+  const an = parseNumeric(a.value);
+  const bn = parseNumeric(b.value);
+  if (an != null && bn != null && an !== bn) return bn - an; // 무거울수록/많을수록 위
+  return String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.name).localeCompare(String(b.name), 'ko');
+}
+
+/** 보드: 종목별 그룹. 뒷4자리·메모는 넣지 않는다. */
+function buildBoard(rawEntries) {
+  const list = (Array.isArray(rawEntries) ? rawEntries : [])
+    .map(cleanRecord)
+    .filter((r) => r.name && r.exercise && r.value !== '');
+
+  const map = new Map();
+  for (const r of list) {
+    const key = exerciseKey(r.exercise);
+    if (!map.has(key)) map.set(key, { exercise: r.exercise, entries: [] });
+    map.get(key).entries.push({
+      id: r.id,
+      name: r.name,
+      value: r.value,
+      unit: r.unit,
+      classType: r.classType,
+      createdAt: r.createdAt,
+    });
+  }
+
+  const groups = Array.from(map.values());
+  groups.forEach((g) => g.entries.sort(compareBoardEntries));
+  groups.sort((a, b) => b.entries.length - a.entries.length || a.exercise.localeCompare(b.exercise, 'ko'));
+
+  return { groups, total: list.length };
+}
+
+/** 내 기록: 날짜별 히스토리 + 종목·단위별 최고기록(PR) */
+function buildMe(rawRecords) {
+  const records = (Array.isArray(rawRecords) ? rawRecords : [])
+    .map(cleanRecord)
+    .filter((r) => r.exercise && r.value !== '');
+
+  records.sort(
+    (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt))
+  );
+
+  const prMap = new Map();
+  for (const r of records) {
+    const key = exerciseKey(r.exercise) + '|' + (r.unit || '');
+    let p = prMap.get(key);
+    if (!p) {
+      p = { exercise: r.exercise, unit: r.unit, count: 0, best: null };
+      prMap.set(key, p);
+    }
+    p.count += 1;
+    const isTime = r.unit === '시간';
+    const metric = isTime ? parseTimeSeconds(r.value) : parseNumeric(r.value);
+    if (metric == null) continue;
+    if (!p.best || (isTime ? metric < p.best.metric : metric > p.best.metric)) {
+      p.best = { metric, value: r.value, date: r.date, recordId: r.id };
+    }
+  }
+
+  const prs = [];
+  prMap.forEach((p) => {
+    if (!p.best) return;
+    prs.push({
+      exercise: p.exercise,
+      unit: p.unit,
+      value: p.best.value,
+      date: p.best.date,
+      recordId: p.best.recordId,
+      count: p.count,
+    });
+  });
+  prs.sort((a, b) => String(b.date).localeCompare(String(a.date)) || a.exercise.localeCompare(b.exercise, 'ko'));
+
+  return { records, prs };
+}
+
+/* ───────────────────────── 입력 검증 ───────────────────────── */
+
+function failField(field, message) {
+  return { ok: false, field, message };
+}
+
+function failPayload(field, message) {
+  return { ok: false, error: 'bad_request', field, message };
+}
+
+function validateIdentity(src) {
+  const name = cleanText(src && src.name);
+  const digits = String((src && src.last4) == null ? '' : src.last4).replace(/[^0-9]/g, '');
+
+  if (!name) return failField('name', '이름을 입력해 주세요.');
+  if (charLen(name) > 20) return failField('name', '이름은 20자 이하로 입력해 주세요.');
+  if (!/^\d{4}$/.test(digits)) return failField('last4', '휴대폰 뒷 4자리(숫자 4자리)를 입력해 주세요.');
+  return { ok: true, name, last4: digits };
+}
+
+function validateAdd(input) {
+  const dateRaw = cleanText(input.date);
+  const date = dateRaw || kstToday();
+  if (!isValidDate(date)) return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
+
+  const idv = validateIdentity(input);
+  if (!idv.ok) return idv;
+
+  const exercise = cleanText(input.exercise);
+  if (!exercise) return failField('exercise', '종목을 입력해 주세요.');
+  if (charLen(exercise) > 40) return failField('exercise', '종목은 40자 이하로 입력해 주세요.');
+
+  const valueRaw = input.value == null ? '' : input.value;
+  const value = cleanText(valueRaw);
+  if (!value) return failField('value', '기록값을 입력해 주세요.');
+  if (charLen(value) > 30) return failField('value', '기록값은 30자 이하로 입력해 주세요.');
+
+  let unit = cleanText(input.unit);
+  if (!unit) unit = DEFAULT_UNIT;
+  if (charLen(unit) > 10) return failField('unit', '단위는 10자 이하로 입력해 주세요.');
+
+  const note = cleanText(input.note);
+  if (charLen(note) > 300) return failField('note', '메모는 300자 이하로 입력해 주세요.');
+
+  const classType = cleanText(input.classType);
+  if (charLen(classType) > 30) return failField('classType', '수업종류는 30자 이하로 입력해 주세요.');
+
+  return {
+    ok: true,
+    data: { date, classType, name: idv.name, last4: idv.last4, exercise, value, unit, note },
+  };
+}
+
+function validateDelete(input) {
+  const id = cleanText(input.id);
+  if (!id) return failField('id', '기록ID 가 필요합니다.');
+  if (charLen(id) > 40) return failField('id', '기록ID 가 올바르지 않습니다.');
+  const idv = validateIdentity(input);
+  if (!idv.ok) return idv;
+  return { ok: true, data: { id, name: idv.name, last4: idv.last4 } };
+}
+
+/* ───────────────────────── 요청 본문·속도 제한 ───────────────────────── */
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    if (req && req.body !== undefined && req.body !== null) {
+      if (typeof req.body === 'string') {
+        if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return resolve(req.body);
+      }
+      if (Buffer.isBuffer(req.body)) {
+        if (req.body.length > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return resolve(req.body.toString('utf8'));
+      }
+      try {
+        return resolve(JSON.stringify(req.body));
+      } catch (e) {
+        return reject(new ApiError(400, 'bad_request', '요청 본문을 읽을 수 없습니다.'));
+      }
+    }
+    if (!req || typeof req.on !== 'function') return resolve('');
+    let size = 0;
+    const chunks = [];
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > MAX_BODY_BYTES) {
+        done = true;
+        reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (done) return;
+      done = true;
+      reject(new ApiError(400, 'bad_request', '요청 본문을 읽지 못했습니다: ' + (err && err.message ? err.message : err)));
+    });
+  });
+}
+
+const writeBuckets = new Map();
+
+function clientIp(req) {
+  const h = req && req.headers ? req.headers : {};
+  const xff = h['x-forwarded-for'] || h['X-Forwarded-For'];
+  if (xff) return String(Array.isArray(xff) ? xff[0] : xff).split(',')[0].trim() || 'unknown';
+  const sock = req && req.socket;
+  return (sock && (sock.remoteAddress || sock.address)) || 'unknown';
+}
+
+function allowWrite(ip, now) {
+  const t = typeof now === 'number' ? now : Date.now();
+  if (writeBuckets.size > 5000) writeBuckets.clear();
+  const b = writeBuckets.get(ip);
+  if (!b || t - b.start >= RATE_LIMIT_WINDOW_MS) {
+    writeBuckets.set(ip, { start: t, count: 1 });
+    return true;
+  }
+  if (b.count >= RATE_LIMIT_MAX) return false;
+  b.count += 1;
+  return true;
+}
+
+/* ───────────────────────── 핸들러 ───────────────────────── */
+
+module.exports = async function handler(req, res) {
+  try {
+    const method = String((req && req.method) || 'GET').toUpperCase();
+    const env = process.env || {};
+    const url = new URL(String((req && req.url) || '/api/records'), 'http://localhost');
+    const q = url.searchParams;
+
+    if (method === 'OPTIONS') {
+      send(res, 204, {});
+      return;
+    }
+    if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
+      send(res, 405, { ok: false, error: 'method_not_allowed', message: 'GET, POST, DELETE 만 지원합니다.' });
+      return;
+    }
+
+    // 1) 환경변수 확인 — 없으면 모든 요청이 503 missing_env
+    ensureConfigured(env);
+
+    /* ── 읽기 ── */
+    if (method === 'GET') {
+      const mode = String(q.get('mode') || 'board').trim().toLowerCase();
+
+      if (mode === 'health') {
+        const up = await callUpstream(env, { method: 'GET', params: { mode: 'ping' } });
+        send(res, 200, {
+          ok: true,
+          upstream: true,
+          tab: cleanText(up.tab || ''),
+          rows: typeof up.rows === 'number' ? up.rows : null,
+          secretRequired: !!up.secretRequired,
+          version: cleanText(up.version || ''),
+        });
+        return;
+      }
+
+      if (mode === 'board') {
+        const date = cleanText(q.get('date') || '') || kstToday();
+        if (!isValidDate(date)) {
+          send(res, 400, { ok: false, error: 'bad_request', field: 'date', message: 'date 는 YYYY-MM-DD 형식이어야 합니다.' });
+          return;
+        }
+        const up = await callUpstream(env, { method: 'GET', params: { mode: 'board', date } });
+        const board = buildBoard(up.entries);
+        send(res, 200, { ok: true, date, count: board.total, groups: board.groups });
+        return;
+      }
+
+      if (mode === 'me') {
+        const v = validateIdentity({ name: q.get('name'), last4: q.get('last4') });
+        if (!v.ok) {
+          send(res, 400, failPayload(v.field, v.message));
+          return;
+        }
+        const up = await callUpstream(env, { method: 'GET', params: { mode: 'me', name: v.name, last4: v.last4 } });
+        const me = buildMe(up.records);
+        send(res, 200, { ok: true, name: v.name, count: me.records.length, prs: me.prs, records: me.records });
+        return;
+      }
+
+      send(res, 400, { ok: false, error: 'bad_request', field: 'mode', message: 'mode 는 board, me, health 중 하나여야 합니다.' });
+      return;
+    }
+
+    /* ── 쓰기 ── */
+    const ip = clientIp(req);
+    if (!allowWrite(ip)) {
+      send(res, 429, { ok: false, error: 'rate_limited', message: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+      return;
+    }
+
+    let input = {};
+    if (method === 'DELETE') {
+      input = { action: 'delete', id: q.get('id'), name: q.get('name'), last4: q.get('last4') };
+    } else {
+      const raw = await readBody(req);
+      try {
+        input = raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문이 JSON 이 아닙니다.' });
+        return;
+      }
+      if (!isPlainObject(input)) {
+        send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
+        return;
+      }
+    }
+
+    const action = String(input.action || 'add').trim().toLowerCase();
+
+    if (action === 'delete') {
+      const v = validateDelete(input);
+      if (!v.ok) {
+        send(res, 400, failPayload(v.field, v.message));
+        return;
+      }
+      await callUpstream(env, { method: 'POST', body: { action: 'delete', id: v.data.id, name: v.data.name, last4: v.data.last4 } });
+      send(res, 200, { ok: true, deleted: true, id: v.data.id });
+      return;
+    }
+
+    if (action === 'add') {
+      const v = validateAdd(input);
+      if (!v.ok) {
+        send(res, 400, failPayload(v.field, v.message));
+        return;
+      }
+      const up = await callUpstream(env, { method: 'POST', body: Object.assign({ action: 'add' }, v.data) });
+      send(res, 201, { ok: true, record: cleanRecord(up.record || {}) });
+      return;
+    }
+
+    send(res, 400, { ok: false, error: 'bad_request', field: 'action', message: 'action 은 add 또는 delete 여야 합니다.' });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      const payload = Object.assign({ ok: false, error: err.code, message: err.message }, err.extra || {});
+      send(res, err.status, payload);
+      return;
+    }
+    send(res, 500, { ok: false, error: 'internal_error', message: String((err && err.message) || err) });
+  }
+};
+
+/* 테스트용 내부 함수 노출 (Vercel 런타임에서는 handler 만 쓰인다) */
+module.exports._internals = {
+  RECORDS_UNITS,
+  kstToday,
+  isValidDate,
+  parseNumeric,
+  parseTimeSeconds,
+  cleanText,
+  cleanRecord,
+  buildBoard,
+  buildMe,
+  validateAdd,
+  validateDelete,
+  validateIdentity,
+  resetRateLimit() {
+    writeBuckets.clear();
+  },
+};

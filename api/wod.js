@@ -17,10 +17,17 @@
  *   NOTION_WOD_DB_ID        노션 DB(또는 데이터 소스) id — 비우면 기본 DB 사용
  *   NOTION_TV_TOKEN         (선택) 설정하면 ?key=... 가 맞을 때만 응답
  *   WOD_SOURCE              'notion'(기본) | 'sheet'
- *   GOOGLE_SHEET_JSON_URL   (sheet, 우선) Apps Script 등 JSON 엔드포인트
- *   GOOGLE_SHEET_CSV_URL    (sheet) 시트 CSV export URL
- *   GOOGLE_SHEET_ID         (sheet, 대안) 스프레드시트 id — CSV URL을 자동으로 만든다
+ *   WOD_SCRIPT_URL          (sheet, 우선) 통합 Apps Script 웹 앱 URL (…/exec) — /api/records 와 같은 배포
+ *   RECORDS_SCRIPT_URL      (sheet, 대안) WOD_SCRIPT_URL 이 비어 있으면 이 값을 쓴다
+ *   WOD_API_SECRET          (sheet, 선택) Apps Script 스크립트 속성 API_SECRET 값
+ *   RECORDS_API_SECRET      (sheet, 대안) WOD_API_SECRET 이 비어 있으면 이 값을 쓴다
+ *   GOOGLE_SHEET_JSON_URL   (sheet, 구버전) Apps Script 등 JSON 엔드포인트
+ *   GOOGLE_SHEET_CSV_URL    (sheet, 구버전) 시트 CSV export URL
+ *   GOOGLE_SHEET_ID         (sheet, 구버전 대안) 스프레드시트 id — CSV URL을 자동으로 만든다
  *   GOOGLE_SHEET_GID        (sheet, 선택) 탭 gid — 기본 공개 스케줄 탭
+ *
+ * 비공개 운영 시트의 스케줄 탭(「12월 임시 스케줄」·「1-2월 통합 스케줄」)은
+ * apps-script 웹 앱의 mode=wod 를 통해서만 읽는다. 시트 전체를 공개로 열지 않는다.
  *
  * 외부 패키지 없음. Node 18+ 의 전역 fetch 를 쓴다.
  */
@@ -494,6 +501,19 @@ function parseCsv(text) {
 }
 
 function sheetSourceFromEnv(env) {
+  // 1) 통합 Apps Script 웹 앱 (비공개 운영 시트) — WOD_SCRIPT_URL 우선, 없으면 RECORDS_SCRIPT_URL
+  const scriptUrl = String(env.WOD_SCRIPT_URL || '').trim() || String(env.RECORDS_SCRIPT_URL || '').trim();
+  if (scriptUrl) {
+    let u = null;
+    try {
+      u = new URL(scriptUrl);
+    } catch (e) {
+      u = null;
+    }
+    if (!u || u.protocol !== 'https:') return { kind: 'bad_script', url: scriptUrl };
+    return { kind: 'script', url: scriptUrl };
+  }
+  // 2) 구버전: 공개 JSON / CSV / 시트 id
   const jsonUrl = String(env.GOOGLE_SHEET_JSON_URL || '').trim();
   if (jsonUrl) return { kind: 'json', url: jsonUrl };
   const csvUrl = String(env.GOOGLE_SHEET_CSV_URL || '').trim();
@@ -505,6 +525,113 @@ function sheetSourceFromEnv(env) {
       kind: 'csv',
       url: 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id) + '/export?format=csv&gid=' + encodeURIComponent(gid),
     };
+  }
+  return null;
+}
+
+/* ───────────── Apps Script 통합 웹 앱 (mode=wod) 어댑터 ───────────── */
+
+async function fetchScriptSource(src, env, date) {
+  const secret = String(env.WOD_API_SECRET || '').trim() || String(env.RECORDS_API_SECRET || '').trim();
+  const url = new URL(src.url);
+  url.searchParams.set('mode', 'wod');
+  url.searchParams.set('date', date);
+  if (secret) url.searchParams.set('secret', secret);
+  url.searchParams.set('_t', String(Date.now())); // Apps Script 응답 캐시 방지
+
+  let res;
+  try {
+    res = await fetchWithTimeout(
+      url.toString(),
+      { redirect: 'follow', headers: { Accept: 'application/json' } },
+      12000
+    );
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    throw new ApiError(
+      502,
+      aborted ? 'upstream_timeout' : 'upstream_unreachable',
+      '스케줄 저장소(Apps Script)에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    );
+  }
+
+  let text = '';
+  try {
+    text = await res.text();
+  } catch (e) {
+    text = '';
+  }
+  if (!res.ok) {
+    throw new ApiError(502, 'upstream_http', '스케줄 저장소 응답 오류 ' + res.status + ' 입니다.');
+  }
+
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    throw new ApiError(
+      502,
+      'upstream_not_json',
+      'Apps Script 응답이 JSON 이 아닙니다. 웹 앱 배포 액세스 권한이 "모든 사용자"인지 확인해 주세요.'
+    );
+  }
+  if (!isPlainObject(json)) {
+    throw new ApiError(502, 'upstream_bad_json', 'Apps Script 응답 형식이 올바르지 않습니다.');
+  }
+
+  if (json.ok === false) {
+    const code = String(json.error || 'upstream_error');
+    const msg = String(json.message || '').slice(0, 200);
+    if (code === 'no_wod') {
+      throw new ApiError(404, 'no_wod', date + ' 에 해당하는 스케줄이 없습니다.', {
+        date,
+        source: 'sheet',
+        holiday: !!json.holiday,
+      });
+    }
+    if (code === 'unauthorized') {
+      throw new ApiError(
+        502,
+        'upstream_unauthorized',
+        'Vercel WOD_API_SECRET(또는 RECORDS_API_SECRET) 과 Apps Script 스크립트 속성 API_SECRET 이 일치하지 않습니다.'
+      );
+    }
+    if (code === 'bad_request') throw new ApiError(400, 'bad_request', msg || '요청 날짜가 올바르지 않습니다.', { date });
+    if (code === 'tab_missing') {
+      throw new ApiError(502, 'upstream_tab_missing', msg || '운영 시트의 스케줄 탭을 찾을 수 없습니다.');
+    }
+    throw new ApiError(502, 'upstream_error', msg || '스케줄 저장소가 오류를 반환했습니다.');
+  }
+  return json;
+}
+
+/** Apps Script mode=wod 응답(파싱된 항목) 또는 rows 그리드 → api/wod.js 공통 entry 모양 */
+function entryFromScriptJson(json, date) {
+  if (!isPlainObject(json)) return null;
+  const src = isPlainObject(json.entry) ? json.entry : json;
+  const hasFields = ['classType', 'title', 'subtitle', 'body'].some((k) => src[k] != null);
+  if (hasFields) {
+    const classType = normalizeClassType(src.classType);
+    const title = cellValueText(src.title != null ? src.title : src.subtitle).trim();
+    const body = cellValueText(src.body);
+    if (classType || title || body.trim()) {
+      return {
+        date,
+        classType,
+        title,
+        body,
+        updatedAt: cellValueText(src.updatedAt).trim() || null,
+        tab: cellValueText(src.tab || json.tab).trim() || null,
+        row: typeof src.row === 'number' ? src.row : null,
+        col: typeof src.col === 'number' ? src.col : null,
+      };
+    }
+  }
+  // 호환: rows / values / data 2차원 배열이 오면 기존 3행 블록 파서에 넘긴다
+  const grid = Array.isArray(json.rows) ? json.rows : Array.isArray(json.values) ? json.values : Array.isArray(json.data) ? json.data : null;
+  if (grid) {
+    const e = entriesFromGrid(grid, date);
+    if (e) return e;
   }
   return null;
 }
@@ -805,13 +932,40 @@ function entryFromJson(json, date) {
 async function fromSheet(env, date) {
   const src = sheetSourceFromEnv(env);
   if (!src) {
-    throw new ApiError(503, 'missing_env', 'WOD_SOURCE=sheet 에는 GOOGLE_SHEET_CSV_URL 또는 GOOGLE_SHEET_ID (또는 GOOGLE_SHEET_JSON_URL) 환경변수가 필요합니다.', {
-      missing_env: 'GOOGLE_SHEET_CSV_URL',
-      date,
-    });
+    throw new ApiError(
+      503,
+      'missing_env',
+      'WOD_SOURCE=sheet 에는 RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 또는 GOOGLE_SHEET_CSV_URL / GOOGLE_SHEET_ID 환경변수가 필요합니다.',
+      { missing_env: 'RECORDS_SCRIPT_URL', date }
+    );
   }
-  const payload = await fetchSheetSource(src);
-  const entry = payload.kind === 'grid' ? entriesFromGrid(payload.grid, date) : entryFromJson(payload.json, date);
+  if (src.kind === 'bad_script') {
+    throw new ApiError(
+      503,
+      'bad_env',
+      'RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 은 https:// 로 시작하는 Apps Script 웹 앱 URL 이어야 합니다.',
+      { missing_env: 'RECORDS_SCRIPT_URL', date }
+    );
+  }
+
+  let entry = null;
+  const meta = {};
+  if (src.kind === 'script') {
+    const json = await fetchScriptSource(src, env, date);
+    entry = entryFromScriptJson(json, date);
+    if (entry) {
+      if (entry.tab) meta.tab = entry.tab;
+      if (entry.row) meta.row = entry.row;
+      if (entry.col) meta.col = entry.col;
+    }
+  } else {
+    const payload = await fetchSheetSource(src);
+    entry = payload.kind === 'grid' ? entriesFromGrid(payload.grid, date) : entryFromJson(payload.json, date);
+    if (entry && entry.row) {
+      meta.row = entry.row;
+      meta.col = entry.col;
+    }
+  }
   if (!entry) {
     throw new ApiError(404, 'no_wod', date + ' 에 해당하는 시트 일정이 없습니다.', { date, source: 'sheet' });
   }
@@ -825,7 +979,7 @@ async function fromSheet(env, date) {
     body: linesToBody(lines),
     lines,
     updatedAt: entry.updatedAt || new Date().toISOString(),
-    meta: entry.row ? { row: entry.row, col: entry.col } : {},
+    meta,
   };
 }
 
@@ -898,6 +1052,8 @@ module.exports._internals = {
   sheetBodyToLines,
   entriesFromGrid,
   entryFromJson,
+  entryFromScriptJson,
+  sheetSourceFromEnv,
   notionBlocksToLines,
   normalizeClassType,
   linesToBody,

@@ -1,0 +1,793 @@
+/**
+ * 회원기록 + 와드 스케줄 통합 Apps Script — 데이오브 트레이닝 모란점 운영 시트에 바인딩해서 쓰는 웹 앱
+ *
+ * 이 웹 앱 1번 배포로 /wod·/tv 의 와드(/api/wod)와 회원기록(/api/records)이 함께 연결된다.
+ * 사용 방법은 wod/README.md, tv/README.md 참고
+ *   1) 운영 시트에서 [확장 프로그램 → Apps Script] 로 이 스크립트를 붙여넣고 저장
+ *   2) (권장) [프로젝트 설정 → 스크립트 속성] 에 API_SECRET = 임의의 긴 문자열 등록
+ *      → Vercel 환경변수 RECORDS_API_SECRET(과 WOD_API_SECRET) 에 같은 값을 넣으면 외부인이 못 씁니다
+ *   3) [배포 → 새 배포 → 웹 앱] 실행 계정: 나 / 액세스 권한: 모든 사용자 → 배포 후 웹 앱 URL 복사
+ *      → Vercel 환경변수 RECORDS_SCRIPT_URL 에 그 URL 을 넣습니다 (WOD_SOURCE=sheet 이면 /api/wod 도 같은 URL 을 씁니다)
+ *
+ * 이 스크립트는 시트 ID 를 코드에 적지 않는다. getActiveSpreadsheet() 로 바인딩된 시트를 쓰고,
+ * 읽고 쓰는 탭은 아래 두 종류뿐이다. (리드·지출 등 다른 탭은 이름으로 찾지도, 읽지도, 쓰지도 않는다)
+ *   - TAB_NAME      '회원기록'            : 회원 기록 읽기·쓰기
+ *   - WOD_TAB_NAMES '12월 임시 스케줄', '1-2월 통합 스케줄' : 와드 스케줄 읽기 전용 (3행 1세트 블록)
+ *     스크립트 속성 WOD_TAB_NAME(단일) 또는 WOD_TAB_NAMES(쉼표 구분)로 덮어쓸 수 있다.
+ *
+ * 요청 (api/records.js · api/wod.js 가 프록시)
+ *   GET  ?mode=ping
+ *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외
+ *   GET  ?mode=me&name=…&last4=1234
+ *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용)
+ *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 (읽기 전용)
+ *   POST { action:"add", date, classType, name, last4, exercise, value, unit, note }
+ *   POST { action:"delete", id, name, last4 }   → 삭제여부 = "Y" (soft delete)
+ *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
+ */
+
+var TAB_NAME = '회원기록';
+var HEADER = ['기록ID', '날짜', '수업종류', '이름', '뒷4자리', '종목', '기록값', '단위', '메모', '기록시각', '삭제여부'];
+var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value: 7, unit: 8, note: 9, createdAt: 10, deleted: 11 };
+var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80];
+var TIME_ZONE = 'Asia/Seoul';
+var VERSION = '1.1.0';
+
+// 와드 스케줄 탭 — 읽기 전용. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합).
+var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄'];
+// 탭 열 머리글에 적힌 수업 종류 (예: '월 (MON) [스트렝스]') — 날짜 셀에 종류가 없을 때만 쓰는 대체값
+var WOD_HEADER_TYPE_RE = /\[\s*(스트렝스|하이브리드|컨디셔닝|스페셜\s*클래스|strength|hybrid|conditioning|special)\s*\]/i;
+
+/* ───────────────────────── 진입점 ───────────────────────── */
+
+function doGet(e) {
+  return handle_(e, 'GET');
+}
+
+function doPost(e) {
+  return handle_(e, 'POST');
+}
+
+/** 시트 메뉴: 회원기록 탭/서식 점검 · 연결 확인 */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('회원기록')
+      .addItem('탭·헤더 설정 점검', 'setupTab')
+      .addItem('연결 확인 (ping)', 'showPing')
+      .addToUi();
+  } catch (err) {
+    // UI 가 없는 환경(트리거 등)에서는 무시
+  }
+}
+
+function showPing() {
+  var res = ping_();
+  SpreadsheetApp.getUi().alert('회원기록 연결 확인\n\n' + JSON.stringify(res, null, 2));
+}
+
+/* ───────────────────────── 요청 처리 ───────────────────────── */
+
+function handle_(e, method) {
+  try {
+    var params = (e && e.parameter) || {};
+    var secret = getSecret_();
+    if (secret && !safeEqual_(String(params.secret || ''), secret)) {
+      return json_({ ok: false, error: 'unauthorized', message: 'secret 이 일치하지 않습니다.' });
+    }
+
+    if (method === 'GET') {
+      var mode = String(params.mode || 'board').toLowerCase();
+      if (mode === 'ping') return json_(ping_());
+      if (mode === 'board') return json_(board_(params.date));
+      if (mode === 'me') return json_(me_(params.name, params.last4));
+      if (mode === 'wod') return json_(wod_(params.date));
+      if (mode === 'wod_all') return json_(wodAll_());
+      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all 중 하나여야 합니다.' });
+    }
+
+    var body = parseBody_(e);
+    var action = String(body.action || 'add').toLowerCase();
+    if (action === 'add') return json_(add_(body));
+    if (action === 'delete') return json_(remove_(body));
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add 또는 delete 여야 합니다.' });
+  } catch (err) {
+    if (err && err.__api) {
+      return json_({ ok: false, error: err.code, message: err.message });
+    }
+    return json_({ ok: false, error: 'internal_error', message: String((err && err.message) || err) });
+  }
+}
+
+/* ───────────────────────── 동작 ───────────────────────── */
+
+function ping_() {
+  var sh = getSheet_();
+  var rows = readRows_(sh).filter(function (r) { return !r.deleted; });
+  return {
+    ok: true,
+    tab: TAB_NAME,
+    rows: rows.length,
+    secretRequired: !!getSecret_(),
+    version: VERSION,
+  };
+}
+
+/** 오늘의 보드: 그 날짜의 삭제되지 않은 기록. 뒷4자리·메모는 절대 내보내지 않는다. */
+function board_(dateRaw) {
+  var date = validDateOrThrow_(dateRaw);
+  var sh = getSheet_();
+  var entries = readRows_(sh)
+    .filter(function (r) { return !r.deleted && r.date === date; })
+    .map(function (r) {
+      return {
+        id: r.id,
+        date: r.date,
+        classType: r.classType,
+        name: r.name,
+        exercise: r.exercise,
+        value: r.value,
+        unit: r.unit,
+        createdAt: r.createdAt,
+      };
+    });
+  return { ok: true, mode: 'board', date: date, entries: entries };
+}
+
+/** 내 기록: 이름 + 뒷4자리가 일치하는 삭제되지 않은 기록 (뒷4자리는 응답에 넣지 않는다) */
+function me_(nameRaw, last4Raw) {
+  var name = clean_required_(nameRaw, 20, '이름');
+  var last4 = normLast4_(last4Raw);
+  if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리(숫자 4자리)가 필요합니다.');
+  var sh = getSheet_();
+  var wantName = normName_(name);
+  var records = readRows_(sh)
+    .filter(function (r) { return !r.deleted && normName_(r.name) === wantName && r.last4 === last4; })
+    .map(function (r) {
+      return {
+        id: r.id,
+        date: r.date,
+        classType: r.classType,
+        name: r.name,
+        exercise: r.exercise,
+        value: r.value,
+        unit: r.unit,
+        note: r.note,
+        createdAt: r.createdAt,
+      };
+    });
+  return { ok: true, mode: 'me', name: name, count: records.length, records: records };
+}
+
+function add_(body) {
+  var date = validDateOrThrow_(body.date || kstToday_());
+  var classType = clean_optional_(body.classType, 30);
+  var name = clean_required_(body.name, 20, '이름');
+  var last4 = normLast4_(body.last4);
+  if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리(숫자 4자리)가 필요합니다.');
+  var exercise = clean_required_(body.exercise, 40, '종목');
+  var value = clean_required_(body.value, 30, '기록값');
+  var unit = clean_optional_(body.unit, 10);
+  var note = clean_optional_(body.note, 300);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = getSheet_();
+    ensureHeader_(sh);
+    var now = new Date();
+    var id = newId_(sh, now);
+    var createdAt = now.toISOString();
+    var nextRow = Math.max(sh.getLastRow(), 1) + 1;
+    // 텍스트 서식(@)을 먼저 잡아 앞자리 0("0123")과 "12:30" 이 시간으로 바뀌지 않게 한다
+    sh.getRange(nextRow, 1, 1, HEADER.length).setNumberFormat('@');
+    sh.getRange(nextRow, 1, 1, HEADER.length).setValues([[id, date, classType, name, last4, exercise, value, unit, note, createdAt, '']]);
+    return {
+      ok: true,
+      record: {
+        id: id,
+        date: date,
+        classType: classType,
+        name: name,
+        exercise: exercise,
+        value: value,
+        unit: unit,
+        note: note,
+        createdAt: createdAt,
+      },
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function remove_(body) {
+  var id = str_(body.id);
+  if (!id) throw apiErr_('bad_request', '기록ID 가 필요합니다.');
+  var name = clean_required_(body.name, 20, '이름');
+  var last4 = normLast4_(body.last4);
+  if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리가 필요합니다.');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = getSheet_();
+    var rows = readRows_(sh);
+    var hit = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].id === id) { hit = rows[i]; break; }
+    }
+    if (!hit) throw apiErr_('not_found', '해당 기록을 찾을 수 없습니다.');
+    if (normName_(hit.name) !== normName_(name) || hit.last4 !== last4) {
+      throw apiErr_('forbidden', '이름 또는 뒷 4자리가 기록과 일치하지 않습니다.');
+    }
+    if (hit.deleted) return { ok: true, deleted: true, id: id }; // 이미 삭제됨
+    sh.getRange(hit.rowNumber, COL.deleted).setValue('Y');
+    return { ok: true, deleted: true, id: id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ───────────────────────── 와드 스케줄 (읽기 전용) ───────────────────────── */
+
+/**
+ * 그 날짜의 와드 1건.
+ * 스케줄 탭의 3행 1세트 블록에서 찾는다:
+ *   r   행: 날짜/종류  예) '1/4 (월) | 스트렝스' · '12/25 (금) | 휴강'
+ *   r+1 행: 포맷 부제  → title / subtitle
+ *   r+2 행: 본문 (+ ─── 구분선 아래 ※ 코칭노트)  → body / notes
+ * WOD_TAB_NAMES 에 적힌 탭만 본다. 다른 탭은 이름으로 찾지 않는다.
+ */
+function wod_(dateRaw) {
+  var date = validDateOrThrow_(dateRaw);
+  var want = parseIsoDate_(date);
+  var ss = activeSpreadsheetOrThrow_();
+  var tabs = wodTabs_();
+  var sawHoliday = false;
+
+  for (var t = 0; t < tabs.length; t++) {
+    var sh = ss.getSheetByName(tabs[t]);
+    if (!sh) continue; // 아직 없는 탭은 건너뛴다
+    var res = findWodInSheet_(sh, want);
+    if (res && res.hit) {
+      return {
+        ok: true,
+        mode: 'wod',
+        date: date,
+        classType: res.hit.classType,
+        title: res.hit.title,
+        subtitle: res.hit.title,
+        body: res.hit.body,
+        notes: res.hit.notes,
+        tab: tabs[t],
+        row: res.hit.row,
+        col: res.hit.col,
+      };
+    }
+    if (res && res.holiday) sawHoliday = true;
+  }
+
+  return {
+    ok: false,
+    error: 'no_wod',
+    mode: 'wod',
+    date: date,
+    holiday: sawHoliday,
+    message: date + ' 에 해당하는 스케줄이 없습니다.',
+  };
+}
+
+/** 스케줄 탭 전체를 날짜순으로 돌려준다 (읽기 전용 · 날짜 중복이면 앞 탭 우선). */
+function wodAll_() {
+  var ss = activeSpreadsheetOrThrow_();
+  var tabs = wodTabs_();
+  var anchor = parseIsoDate_(kstToday_());
+  var seen = {};
+  var entries = [];
+  var usedTabs = [];
+
+  for (var t = 0; t < tabs.length; t++) {
+    var sh = ss.getSheetByName(tabs[t]);
+    if (!sh) continue;
+    usedTabs.push(tabs[t]);
+    var list = allWodInSheet_(sh, anchor);
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (seen[e.date]) continue;
+      seen[e.date] = true;
+      e.tab = tabs[t];
+      entries.push(e);
+    }
+  }
+  entries.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  return { ok: true, mode: 'wod_all', count: entries.length, tabs: usedTabs, entries: entries };
+}
+
+function wodTabs_() {
+  var single = getScriptProp_('WOD_TAB_NAME');
+  if (single) return [single];
+  var multi = getScriptProp_('WOD_TAB_NAMES');
+  if (multi) {
+    var parts = multi.split(',');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var name = String(parts[i]).trim();
+      if (name) out.push(name);
+    }
+    if (out.length) return out;
+  }
+  return WOD_TAB_NAMES.slice();
+}
+
+function activeSpreadsheetOrThrow_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw apiErr_('tab_missing', '이 스크립트가 운영 시트에 바인딩되어 있는지 확인해 주세요.');
+  return ss;
+}
+
+/**
+ * 시트 하나에서 그 날짜의 3행 블록을 찾는다.
+ * 반환: { hit: {row,col,classType,title,body,notes} | null, holiday: boolean }
+ */
+function findWodInSheet_(sh, want) {
+  var lastRow = sh.getLastRow();
+  if (lastRow < 1) return { hit: null, holiday: false };
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var values = sh.getRange(1, 1, lastRow, lastCol).getValues();
+  var headerTypes = columnHeaderTypes_(values);
+  var holiday = false;
+
+  for (var r = 0; r < values.length; r++) {
+    var row = values[r] || [];
+    for (var c = 0; c < row.length; c++) {
+      var parsed = parseWodDateCell_(row[c]);
+      if (!parsed || !wodDateMatches_(parsed, want)) continue;
+
+      var classType = '';
+      if (parsed.hasType) {
+        classType = normalizeWodClassType_(parsed.classTypeRaw);
+      } else {
+        classType = headerTypes[c] || '';
+      }
+
+      var next1 = values[r + 1] || [];
+      var next2 = values[r + 2] || [];
+      var title = cellText_(next1[c]).trim();
+      var bodyRaw = cellText_(next2[c]);
+
+      if (!classType) {
+        // '(-)' · '-' = 수업 없는 칸. 아래 부제에 안내(예: '크리스마스 휴강')가 적혀 있을 때만 휴강 항목으로 준다.
+        holiday = true;
+        if (isMeaningfulText_(title) || isMeaningfulText_(bodyRaw)) {
+          return {
+            hit: makeWodHit_(r, c, '', isMeaningfulText_(title) ? title : '', isMeaningfulText_(bodyRaw) ? bodyRaw : ''),
+            holiday: true,
+          };
+        }
+        continue;
+      }
+
+      return { hit: makeWodHit_(r, c, classType, title, bodyRaw), holiday: false };
+    }
+  }
+  return { hit: null, holiday: holiday };
+}
+
+/** 스케줄 탭 전체 목록 (wod_all 용). 연도가 없는 'M/D' 날짜는 오늘 기준 가장 가까운 해로 맞춘다. */
+function allWodInSheet_(sh, anchor) {
+  var lastRow = sh.getLastRow();
+  if (lastRow < 1) return [];
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var values = sh.getRange(1, 1, lastRow, lastCol).getValues();
+  var headerTypes = columnHeaderTypes_(values);
+  var out = [];
+  var seen = {};
+
+  for (var r = 0; r < values.length; r++) {
+    var row = values[r] || [];
+    for (var c = 0; c < row.length; c++) {
+      var parsed = parseWodDateCell_(row[c]);
+      if (!parsed) continue;
+      var classType = parsed.hasType ? normalizeWodClassType_(parsed.classTypeRaw) : (headerTypes[c] || '');
+      if (!classType) continue;
+      var next1 = values[r + 1] || [];
+      var next2 = values[r + 2] || [];
+      var title = cellText_(next1[c]).trim();
+      var bodyRaw = cellText_(next2[c]);
+      if (!isMeaningfulText_(title) && !isMeaningfulText_(bodyRaw)) continue;
+      var y = parsed.y != null ? parsed.y : nearestYear_(parsed.m, parsed.d, anchor);
+      var iso = y + '-' + ('0' + parsed.m).slice(-2) + '-' + ('0' + parsed.d).slice(-2);
+      if (seen[iso]) continue;
+      seen[iso] = true;
+      var hit = makeWodHit_(r, c, classType, isMeaningfulText_(title) ? title : '', isMeaningfulText_(bodyRaw) ? bodyRaw : '');
+      hit.date = iso;
+      hit.monthDay = parsed.m + '/' + parsed.d;
+      out.push(hit);
+    }
+  }
+  return out;
+}
+
+function makeWodHit_(r, c, classType, title, bodyRaw) {
+  return {
+    row: r + 1,
+    col: c + 1,
+    classType: classType,
+    title: title,
+    body: bodyRaw,
+    notes: extractWodNotes_(bodyRaw),
+  };
+}
+
+/** 본문에서 ※ 코칭노트 줄만 추려낸다 (본문에는 그대로 남아 있다). */
+function extractWodNotes_(bodyText) {
+  var raw = cellText_(bodyText).replace(/\r\n?/g, '\n');
+  var lines = raw.split('\n');
+  var notes = [];
+  for (var i = 0; i < lines.length; i++) {
+    var t = String(lines[i]).trim();
+    if (/^※/.test(t)) notes.push(t);
+  }
+  return notes;
+}
+
+/** 열 머리글의 [수업 종류] 를 읽는다 (예: '월 (MON) [스트렝스]' → '스트렝스'). 없으면 null. */
+function columnHeaderTypes_(values) {
+  var out = [];
+  var maxScan = Math.min(values.length, 15);
+  for (var c = 0; c < (values[0] || []).length; c++) {
+    var found = null;
+    for (var r = 0; r < maxScan; r++) {
+      var cell = (values[r] || [])[c];
+      if (cell instanceof Date || cell == null) continue;
+      var s = String(cell).replace(/\r\n?/g, '\n');
+      var first = s.split('\n')[0];
+      var m = WOD_HEADER_TYPE_RE.exec(first);
+      if (m) {
+        found = normalizeWodClassType_(m[1]);
+        break;
+      }
+    }
+    out.push(found);
+  }
+  return out;
+}
+
+/** '1/4 (월) | 스트렝스' · '2027-01-04 | 스트렝스' · '2027. 1. 4.' · '1월 4일' · Date 셀 → { y, m, d, hasType, classTypeRaw } */
+function parseWodDateCell_(raw) {
+  if (raw == null || raw === '') return null;
+  if (raw instanceof Date) {
+    var ds = Utilities.formatDate(raw, tz_(), 'yyyy-MM-dd').split('-');
+    return { y: Number(ds[0]), m: Number(ds[1]), d: Number(ds[2]), hasType: false, classTypeRaw: '' };
+  }
+  var text = String(raw).replace(/\r\n?/g, '\n');
+  var parts = text.split('\n');
+  var first = '';
+  for (var i = 0; i < parts.length; i++) {
+    if (String(parts[i]).trim()) { first = String(parts[i]).trim(); break; }
+  }
+  if (!first) return null;
+  var m;
+  // 2027-01-04 · 2027.1.4 · 2027/1/4
+  if ((m = /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})([\s\S]*)$/.exec(first))) {
+    return wodDateWithTail_(+m[1], +m[2], +m[3], m[4]);
+  }
+  // 2027년 1월 4일
+  if ((m = /^(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?([\s\S]*)$/.exec(first))) {
+    return wodDateWithTail_(+m[1], +m[2], +m[3], m[4]);
+  }
+  // 1/4/2027 (M/D/YYYY)
+  if ((m = /^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})([\s\S]*)$/.exec(first))) {
+    return wodDateWithTail_(+m[3], +m[1], +m[2], m[4]);
+  }
+  // 1/4 (월) | 스트렝스 · 1.4 · 1월 4일 · 12/25 (-)
+  if ((m = /^(\d{1,2})\s*(\/|\.|월)\s*(\d{1,2})\s*(?:일)?\s*(?:\(([^)]*)\))?\s*(?:\|\s*(.*))?$/.exec(first))) {
+    var paren = m[4] != null ? String(m[4]).trim() : '';
+    var tail = m[5] != null ? String(m[5]).trim() : '';
+    var hasType = false;
+    var typeRaw = '';
+    if (m[5] != null) {
+      hasType = true;
+      typeRaw = tail;
+    } else if (/^[-\u2013\u2014]+$/.test(paren) || /^\(\s*-\s*\)$/.test(paren)) {
+      hasType = true; // '(-)' · '-' 만 있는 칸 = 수업 없음 표시
+      typeRaw = '-';
+    }
+    return { y: null, m: +m[1], d: +m[3], hasType: hasType, classTypeRaw: typeRaw };
+  }
+  // 구글 시트 serial 숫자 (1899-12-30 기준)
+  if (/^\d{5}(\.\d+)?$/.test(first)) {
+    var dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(parseFloat(first)) * 86400000);
+    return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), hasType: false, classTypeRaw: '' };
+  }
+  return null;
+}
+
+function wodDateWithTail_(y, m, d, rest) {
+  var s = String(rest == null ? '' : rest).trim();
+  var hasType = false;
+  var typeRaw = '';
+  var idx = s.indexOf('|');
+  if (idx >= 0) {
+    hasType = true;
+    typeRaw = s.slice(idx + 1).trim();
+  } else if (/^\(\s*-?\s*\)$/.test(s) || /^[-\u2013\u2014]+$/.test(s)) {
+    hasType = true;
+    typeRaw = '-';
+  }
+  return { y: y, m: m, d: d, hasType: hasType, classTypeRaw: typeRaw };
+}
+
+function normalizeWodClassType_(raw) {
+  var s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  if (/^[-\u2013\u2014]+$/.test(s) || /^\(\s*-?\s*\)$/.test(s)) return '';
+  if (/스페셜|special/i.test(s)) return '스페셜 클래스';
+  if (/스트렝스|strength/i.test(s)) return '스트렝스';
+  if (/하이브리드|hybrid/i.test(s)) return '하이브리드';
+  if (/컨디셔닝|conditioning/i.test(s)) return '컨디셔닝';
+  return s; // '휴강' 등은 그대로
+}
+
+function wodDateMatches_(parsed, want) {
+  if (!parsed) return false;
+  if (parsed.m !== want.m || parsed.d !== want.d) return false;
+  if (parsed.y != null && parsed.y !== want.y) return false;
+  return true;
+}
+
+function parseIsoDate_(iso) {
+  var p = String(iso).split('-');
+  return { y: Number(p[0]), m: Number(p[1]), d: Number(p[2]) };
+}
+
+function nearestYear_(m, d, anchor) {
+  var best = anchor.y;
+  var bestDiff = Infinity;
+  for (var dy = -1; dy <= 1; dy++) {
+    var y = anchor.y + dy;
+    var diff = Math.abs(Date.UTC(y, m - 1, d) - Date.UTC(anchor.y, anchor.m - 1, anchor.d));
+    if (diff < bestDiff) { bestDiff = diff; best = y; }
+  }
+  return best;
+}
+
+function cellText_(v) {
+  if (v == null) return '';
+  if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  return String(v);
+}
+
+/** '-', '(-)', 빈칸 같은 '없음' 표시가 아닌 실제 내용인지 */
+function isMeaningfulText_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return false;
+  if (/^[-\u2013\u2014]+$/.test(s)) return false;
+  if (/^\(\s*-?\s*\)$/.test(s)) return false;
+  return true;
+}
+
+/* ───────────────────────── 시트 설정 ───────────────────────── */
+
+/**
+ * [회원기록 → 탭·헤더 설정 점검] 또는 에디터에서 직접 실행.
+ * 회원기록 탭이 없으면 만들고, 헤더·고정행·텍스트 서식·열 너비를 맞춘다.
+ * 다른 탭은 건드리지 않는다.
+ */
+function setupTab() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('스프레드시트에 바인딩된 스크립트에서 실행해 주세요.');
+  var sh = ss.getSheetByName(TAB_NAME);
+  if (!sh) sh = ss.insertSheet(TAB_NAME);
+
+  var head = sh.getRange(1, 1, 1, HEADER.length).getValues()[0];
+  if (str_(head[0]) !== HEADER[0]) {
+    sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]);
+  }
+  sh.getRange(1, 1, 1, HEADER.length).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
+  sh.setFrozenRows(1);
+
+  var maxRows = Math.max(sh.getMaxRows() - 1, 1);
+  sh.getRange(2, 1, maxRows, HEADER.length).setNumberFormat('@');
+
+  for (var i = 0; i < COL_WIDTHS.length; i++) {
+    sh.setColumnWidth(i + 1, COL_WIDTHS[i]);
+  }
+  return { ok: true, tab: TAB_NAME, sheetId: sh.getSheetId() };
+}
+
+function ensureHeader_(sh) {
+  var first = str_(sh.getRange(1, 1).getValue());
+  if (first === HEADER[0]) return;
+  sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#EEE9DB');
+  sh.setFrozenRows(1);
+}
+
+/* ───────────────────────── 시트 읽기/쓰기 도우미 ───────────────────────── */
+
+function getSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw apiErr_('tab_missing', '이 스크립트가 운영 시트에 바인딩되어 있는지 확인해 주세요.');
+  var sh = ss.getSheetByName(TAB_NAME);
+  if (!sh) throw apiErr_('tab_missing', "'" + TAB_NAME + "' 탭이 없습니다. [회원기록 → 탭·헤더 설정 점검] 을 실행해 주세요.");
+  return sh;
+}
+
+function tz_() {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    return (ss && ss.getSpreadsheetTimeZone()) || TIME_ZONE;
+  } catch (e) {
+    return TIME_ZONE;
+  }
+}
+
+function readRows_(sh) {
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sh.getRange(2, 1, lastRow - 1, HEADER.length).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var id = str_(row[COL.id - 1]);
+    var date = dateOnly_(row[COL.date - 1]);
+    var name = str_(row[COL.name - 1]);
+    if (!id && !date && !name) continue; // 빈 줄 건너뜀
+    out.push({
+      rowNumber: i + 2,
+      id: id,
+      date: date,
+      classType: str_(row[COL.classType - 1]),
+      name: name,
+      last4: normLast4_(row[COL.last4 - 1]),
+      exercise: str_(row[COL.exercise - 1]),
+      value: str_(row[COL.value - 1]),
+      unit: str_(row[COL.unit - 1]),
+      note: str_(row[COL.note - 1]),
+      createdAt: isoString_(row[COL.createdAt - 1]),
+      deleted: str_(row[COL.deleted - 1]).toUpperCase() === 'Y',
+    });
+  }
+  return out;
+}
+
+function newId_(sh, now) {
+  var stamp = Utilities.formatDate(now, tz_(), 'yyyyMMdd');
+  var lastRow = sh.getLastRow();
+  var existing = {};
+  if (lastRow >= 2) {
+    var ids = sh.getRange(2, COL.id, lastRow - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) existing[str_(ids[i][0])] = true;
+  }
+  for (var attempt = 0; attempt < 20; attempt++) {
+    var rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+    if (rand.length < 6) rand = (rand + '000000').slice(0, 6);
+    var id = 'R' + stamp + '-' + rand;
+    if (!existing[id]) return id;
+  }
+  return 'R' + stamp + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+}
+
+/* ───────────────────────── 값 정리·검증 ───────────────────────── */
+
+function apiErr_(code, message) {
+  var err = new Error(message);
+  err.__api = true;
+  err.code = code;
+  return err;
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function getSecret_() {
+  return getScriptProp_('API_SECRET');
+}
+
+function getScriptProp_(key) {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty(key) || '').trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function safeEqual_(a, b) {
+  a = String(a == null ? '' : a);
+  b = String(b == null ? '' : b);
+  if (!a.length || a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function str_(v) {
+  if (v == null) return '';
+  if (v instanceof Date) return v.toISOString();
+  return String(v).trim();
+}
+
+function cleanText_(v) {
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function clean_required_(v, max, label) {
+  var s = cleanText_(v);
+  if (!s) throw apiErr_('bad_request', label + ' 을(를) 입력해 주세요.');
+  if (Array.from(s).length > max) throw apiErr_('bad_request', label + ' 은(는) ' + max + '자 이하로 입력해 주세요.');
+  return s;
+}
+
+function clean_optional_(v, max) {
+  var s = cleanText_(v);
+  if (Array.from(s).length > max) throw apiErr_('bad_request', '입력값이 너무 깁니다. (' + max + '자 이하)');
+  return s;
+}
+
+function normName_(v) {
+  return cleanText_(v).replace(/\s+/g, ' ');
+}
+
+/** 숫자 4자리. 시트가 숫자로 바꿔 앞자리 0 이 날아간 경우("0123"→123)를 복원한다. */
+function normLast4_(v) {
+  var d = str_(v).replace(/[^0-9]/g, '');
+  if (d.length > 0 && d.length < 4) d = ('0000' + d).slice(-4);
+  return /^\d{4}$/.test(d) ? d : '';
+}
+
+function kstToday_() {
+  return Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd');
+}
+
+function validDateOrThrow_(raw) {
+  var s = str_(raw);
+  if (!s) s = kstToday_();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw apiErr_('bad_request', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
+  var p = s.split('-');
+  var y = Number(p[0]);
+  var m = Number(p[1]);
+  var d = Number(p[2]);
+  var dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    throw apiErr_('bad_request', '존재하지 않는 날짜입니다.');
+  }
+  return s;
+}
+
+function dateOnly_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  var s = str_(v);
+  var m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  if (m) return m[1];
+  // 2026. 12. 22. 처럼 읽히는 경우
+  m = /^(\d{4})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})/.exec(s);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  return s;
+}
+
+function isoString_(v) {
+  if (v instanceof Date) return v.toISOString();
+  return str_(v);
+}
+
+function parseBody_(e) {
+  var text = '';
+  if (e && e.postData && typeof e.postData.contents === 'string') text = e.postData.contents;
+  if (!text) return {};
+  var obj;
+  try {
+    obj = JSON.parse(text);
+  } catch (err) {
+    throw apiErr_('bad_request', '요청 본문이 JSON 이 아닙니다.');
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw apiErr_('bad_request', '요청 본문은 JSON 객체여야 합니다.');
+  }
+  return obj;
+}

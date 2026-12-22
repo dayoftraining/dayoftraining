@@ -1,7 +1,9 @@
 # /tv — 센터 TV 와드 실시간 화면
 
 센터 TV(가로 1366×768 패널을 세로로 세워 둔 형태)에서 브라우저로 바로 여는 와드(WOD) 화면입니다.
-USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1~2분 안에 자동 반영됩니다.
+USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자동 반영됩니다.
+1월부터는 운영 시트의 스케줄 탭(**`12월 임시 스케줄`** · **`1-2월 통합 스케줄`**)을 **통합 Apps Script 웹 앱 1번 배포**로 읽습니다.
+같은 배포 하나로 `/tv` + `/wod` + `회원기록`(`/api/records`)이 함께 연결됩니다. (배포 절차: [`wod/README.md`](../wod/README.md) 1분 배포 가이드)
 
 - 화면: `https://dayoftraining.vercel.app/tv`
 - API: `GET https://dayoftraining.vercel.app/api/wod?date=YYYY-MM-DD`
@@ -59,20 +61,37 @@ USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1
 - 오류: `{ ok:false, error, message, missing_env? }`
   - `503 missing_env` — 환경변수 없음 (화면에 "설정 대기" 안내)
   - `401 unauthorized` — `NOTION_TV_TOKEN` 불일치
-  - `404 no_wod` — 그 날짜에 등록된 와드 없음 (화면에 "등록된 와드 없음")
+  - `404 no_wod` — 그 날짜에 등록된 와드 없음 (화면에 "등록된 와드 없음"). `(-)` 같은 수업 없음 칸만 있었으면 `holiday:true`
+  - `502 upstream_*` — Apps Script 응답 오류 (`upstream_unreachable` `upstream_timeout` `upstream_http` `upstream_not_json` `upstream_bad_json` `upstream_unauthorized`(secret 불일치) `upstream_tab_missing` `upstream_error`)
+- 시트(통합 Apps Script) 응답에는 `meta: { tab: "1-2월 통합 스케줄", row: 7, col: 2 }` 가 붙습니다 (읽은 탭·행·열).
+- 휴강일: `classType` 이 `""` 또는 `"휴강"`, `title` 이 `"크리스마스 휴강"` 처럼 오면 본문 없이 큰 제목으로 안내하고 로고는 브랜드 로고를 씁니다.
 
 ## Vercel 환경변수
+
+### 1월 통합 구성 (권장 — 3개만)
+
+| 이름 | 필수 | 설명 |
+| --- | --- | --- |
+| `WOD_SOURCE` | **필수** | `sheet` — 운영 시트 스케줄 탭을 통합 Apps Script 로 읽습니다 |
+| `RECORDS_SCRIPT_URL` | **필수** | Apps Script 웹 앱 URL (`…/exec`). `/api/wod` 와 `/api/records` 가 함께 씁니다 |
+| `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** |
+
+- `/api/wod` 만 다른 웹 앱으로 따로 둘 때: `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선).
+- `WOD_SOURCE=sheet` 이고 `RECORDS_SCRIPT_URL`·`WOD_SCRIPT_URL` 이 없으면 구버전 `GOOGLE_SHEET_*` 경로를 씁니다(하위 호환).
+
+### 나머지 환경변수
 
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
 | `NOTION_API_KEY` | 노션 사용 시 | 노션 Internal Integration Token. 코드·GitHub에 절대 넣지 않습니다 |
 | `NOTION_WOD_DB_ID` | 선택 | 노션 캘린더 DB id (기본값 내장). 데이터 소스 id 를 넣어도 조회됩니다 |
 | `NOTION_TV_TOKEN` | 선택 | 설정하면 `/tv` 주소에 `?key=...` 가 있어야 API가 응답 |
-| `WOD_SOURCE` | 선택 | `notion`(기본, 12월 테스트) 또는 `sheet`(1월 전환) |
-| `GOOGLE_SHEET_JSON_URL` | 시트(선택) | Apps Script 등 JSON 엔드포인트 (시트 어댑터에서 최우선) |
-| `GOOGLE_SHEET_CSV_URL` | 시트(선택) | 시트 CSV export URL |
-| `GOOGLE_SHEET_ID` | 시트(대안) | 스프레드시트 id — 아래 기본 gid 탭의 CSV URL 을 자동 생성 |
-| `GOOGLE_SHEET_GID` | 시트(선택) | 탭 gid (기본 내장값 = 1·2월 통합 스케줄 탭) |
+| `WOD_SCRIPT_URL` | 선택 | `/api/wod` 전용 Apps Script 웹 앱 URL (`RECORDS_SCRIPT_URL` 보다 우선) |
+| `WOD_API_SECRET` | 선택 | `/api/wod` 전용 시크릿 (`RECORDS_API_SECRET` 보다 우선) |
+| `GOOGLE_SHEET_JSON_URL` | 구버전 시트 | Apps Script 등 JSON 엔드포인트 |
+| `GOOGLE_SHEET_CSV_URL` | 구버전 시트 | 시트 CSV export URL |
+| `GOOGLE_SHEET_ID` | 구버전 시트 | 스프레드시트 id — 아래 기본 gid 탭의 CSV URL 을 자동 생성 |
+| `GOOGLE_SHEET_GID` | 구버전 시트 | 탭 gid (기본 내장값 = 1·2월 통합 스케줄 탭) |
 
 > Vercel 프로젝트 → Settings → Environment Variables 에서 Production(과 필요 시 Preview)에 등록한 뒤 재배포하면 반영됩니다.
 
@@ -85,25 +104,43 @@ USB로 이미지를 옮기지 않고, 노션 또는 구글 시트를 고치면 1
 - 본문은 `paragraph`, `numbered_list_item`(중첩 포함), `bulleted_list_item`, `to_do`, `heading`, `callout` 등을 줄 단위로 읽고, `아카이브` 토글과 그 안의 내용은 내보내지 않습니다.
 - 노션 연동(내부 연동)이 위 DB/페이지에 접근할 수 있어야 합니다 (페이지 `…` → Connections).
 
-### 1월 전환: 구글 시트
+### 1월 전환: 통합 Apps Script 1번 배포 (권장)
 
-1. 시트를 "링크가 있는 모든 사용자 · 뷰어"로 공유하거나, Apps Script JSON URL을 준비합니다.
-2. Vercel 환경변수에 아래 중 하나를 넣습니다.
-   - `GOOGLE_SHEET_JSON_URL` (있으면 우선) — 아래 JSON 모양 중 아무거나 허용
-   - `GOOGLE_SHEET_CSV_URL` — 예: `https://docs.google.com/spreadsheets/d/<ID>/export?format=csv&gid=<GID>`
-   - 또는 `GOOGLE_SHEET_ID`(+ 선택 `GOOGLE_SHEET_GID`) — 공개 CSV export URL을 자동 생성
-3. `WOD_SOURCE=sheet` 로 바꾸고 재배포합니다.
+운영 시트(`데이오브 트레이닝 모란점 운영 관리`)에는 `리드`·`초기 창업 지출 내역서` 같은 민감 탭이 있어 **시트 전체를 공개 링크로 열지 않습니다.**
+대신 시트에 바인딩한 Apps Script 웹 앱(`wod/apps-script/Code.gs`)이 스케줄 탭만 읽어서 JSON 으로 내줍니다. 같은 배포가 `/wod`·`회원기록`도 함께 처리합니다.
 
-**시트 구조 (기본 파서: 3행 1세트 주간 블록)**
+1. 운영 시트 → **확장 프로그램 → Apps Script** 에 `wod/apps-script/Code.gs` 전체를 붙여넣고 저장합니다.
+2. (권장) **프로젝트 설정 → 스크립트 속성** 에 `API_SECRET` = 길고 추측 불가능한 문자열.
+3. **배포 → 새 배포 → 웹 앱** (실행 계정: 나 / 액세스 권한: 모든 사용자) → 웹 앱 URL(`…/exec`) 복사.
+4. Vercel 환경변수: `WOD_SOURCE=sheet` · `RECORDS_SCRIPT_URL=<웹 앱 URL>` · `RECORDS_API_SECRET=<API_SECRET>` → **Redeploy**.
+5. 확인: `curl -s "https://dayoftraining.vercel.app/api/wod?date=2027-01-04"` → `{ ok:true, source:"sheet", classType:"스트렝스", … }`
+
+자세한 절차·스케줄 탭 구조·`mode=wod` 응답 형식은 [`wod/README.md`](../wod/README.md) 에 있습니다.
+
+**읽는 탭** — 스크립트 속성 `WOD_TAB_NAME`(단일) 또는 `WOD_TAB_NAMES`(쉼표 구분)로 덮어쓸 수 있고, 기본값은 아래 두 탭입니다.
+
+| 순서 | 탭 | 내용 |
+| --- | --- | --- |
+| 1 | `12월 임시 스케줄` | 12/22~12/31 노션 와드를 옮겨 둔 탭 (있을 때만) |
+| 2 | `1-2월 통합 스케줄` | 1~2월 스케줄 |
+
+- 앞 탭에 그 날짜가 있으면 앞 탭을 씁니다. 탭이 없으면 건너뜁니다.
+- **이 두 이름 외의 탭은 찾지도 읽지도 않습니다.** (민감 탭 조회 0건은 테스트로 확인)
+- `API_SECRET` 을 설정하면 `mode=wod` 도 `?secret=…` 가 맞을 때만 응답합니다(`/api/wod` 가 `RECORDS_API_SECRET` 또는 `WOD_API_SECRET` 을 붙여 보냅니다).
+
+**시트 구조 (3행 1세트 주간 블록)**
 
 - A열 = 주차/주기, B~G열 = 월~토
-- 날짜/종류 행: `1/4 (월) | 스트렝스` (파이프 뒤 = 수업 종류, `(-)`·`-` 는 수업 없음으로 건너뜀)
+- 날짜/종류 행: `1/4 (월) | 스트렝스` · `12/22 (화) | 컨디셔닝` (파이프 뒤 = 수업 종류, `(-)`·`-` 는 수업 없음으로 건너뜀)
 - 바로 아래 행 = 부제/포맷 → API `title` (화면에서는 로고 아래 작은 제목으로 표시)
 - 그 아래 행 = 본문 → API `body`/`lines`
 - 본문의 `─────────────` 구분선 아래 `※` 코칭 노트는 `note` 줄로 분리 → TV에서는 작게 표시, `?note=0` 이면 숨김
 - 날짜는 `M/D` 만 적혀 있어도 요청한 날짜(`YYYY-MM-DD`)의 월·일에 맞춰 찾습니다 (연도는 요청 날짜 기준).
+- 휴강: `12/25 (금) | (-)` 아래 부제에 `크리스마스 휴강` 처럼 안내가 있으면 `title` 로 돌려주고, `12/25 (금) | 휴강` 처럼 적으면 `classType:"휴강"` 으로 돌려줍니다. 본문이 없으면 TV는 큰 제목으로 안내합니다.
 
-**표 형태(헤더 행 + 행마다 1일)나 JSON(Apps Script)도 지원**
+**구버전 호환 — 공개 시트 CSV/JSON · 노션**
+
+- 통합 Apps Script 대신 예전처럼 `GOOGLE_SHEET_JSON_URL` · `GOOGLE_SHEET_CSV_URL` · `GOOGLE_SHEET_ID`(+`GOOGLE_SHEET_GID`) 공개 경로나 `WOD_SOURCE=notion` 도 그대로 동작합니다. (이 경우에만 시트를 "링크가 있는 모든 사용자 · 뷰어"로 공유해야 합니다 — 민감 탭 주의)
 
 JSON은 다음 모양을 모두 받습니다.
 
@@ -119,4 +156,5 @@ JSON은 다음 모양을 모두 받습니다.
 
 - `tv/index.html` — 화면 (인라인 CSS·JS, 외부 의존성은 Google Fonts Noto Sans KR 뿐; 추적 코드 없음)
 - `tv/logos/*.png` — 스트렝스 / 하이브리드 / 컨디셔닝 / 스페셜(브랜드) 로고, `brand.png` — 하단 푸터용 `DAY OF [TRAINING]®` 워드마크(밝은 원본, `images/logo-light.png`와 동일)
-- `api/wod.js` — Vercel 서버리스 함수 (노션·시트 어댑터, 외부 패키지 없음)
+- `api/wod.js` — Vercel 서버리스 함수 (통합 Apps Script 스케줄 우선, 노션·구글시트 CSV/JSON 어댑터, 외부 패키지 없음)
+- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all` + 회원기록) — [`wod/README.md`](../wod/README.md)
