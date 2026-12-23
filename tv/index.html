@@ -6,9 +6,12 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light only">
 <script>
-  /* 첫 페인트 전에 테마를 정한다: ?theme=dark(기본) | beige | white, 그 밖의 값은 dark */
+  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | beige | white 가 먼저, 없으면 저장값(localStorage), 그것도 없으면 dark */
   (function () {
     var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    if (t !== 'dark' && t !== 'beige' && t !== 'white') {
+      try { t = (localStorage.getItem('dot_tv_theme') || '').trim().toLowerCase(); } catch (e) { t = ''; }
+    }
     if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
     document.documentElement.setAttribute('data-theme', t);
   })();
@@ -155,6 +158,18 @@
     height: calc(24px * var(--k, 1));
     width: auto;
     filter: var(--brand-filter, none);
+  }
+  /* 브랜드 로고를 누르면 테마가 바뀐다 (와드 하단 로고 · 안내 상단 로고 모두) */
+  #brandLogo, .info-brand {
+    cursor: pointer; pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+  }
+  #brandLogo:active, .info-brand:active { opacity: 0.55; transform: scale(0.96); }
+  #brandLogo:focus-visible, .info-brand:focus-visible {
+    outline: calc(2px * var(--k, 1)) solid var(--accent);
+    outline-offset: calc(3px * var(--k, 1));
+    border-radius: calc(4px * var(--k, 1));
   }
 
   /* 스페셜 클래스가 있는 날만 나타나는 아주 얇은 정규 / 스페셜 전환 pill */
@@ -420,6 +435,18 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #status[hidden] { display: none; }
+
+  /* 로고를 눌러 테마를 바꿀 때 잠깐 떴다 사라지는 작은 알림 */
+  #themeToast {
+    position: absolute; left: 50%; bottom: calc(18px * var(--k, 1));
+    transform: translateX(-50%);
+    padding: calc(8px * var(--k, 1)) calc(16px * var(--k, 1)); border-radius: 999px;
+    background: var(--fg); color: var(--bg);
+    font-size: calc(14px * var(--k, 1)); font-weight: 800; line-height: 1; letter-spacing: 0.01em;
+    white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s ease;
+  }
+  #themeToast.show { opacity: 0.9; }
 </style>
 </head>
 <body>
@@ -429,7 +456,7 @@
     <section id="content" aria-live="polite"></section>
     <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
     <footer id="status" hidden></footer>
-    <footer id="brandFooter"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async">
+    <footer id="brandFooter"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async" role="button" tabindex="0" aria-label="테마 변경" title="테마 변경">
       <div class="foot-right">
         <button type="button" id="dateBadge" class="date-badge" hidden title="눌러서 오늘로"></button>
         <div id="specialToggle" class="seg-toggle" role="group" aria-label="정규 / 스페셜 전환" hidden>
@@ -444,6 +471,7 @@
         </div>
       </div>
     </footer>
+    <div id="themeToast" role="status" aria-live="polite"></div>
   </main>
 </div>
 
@@ -465,8 +493,13 @@
    */
   var params = new URLSearchParams(location.search);
 
+  // 테마 우선순위: 주소의 ?theme= → 저장값(localStorage) → dark
   var theme = (params.get('theme') || '').trim().toLowerCase();
-  if (theme !== 'dark' && theme !== 'beige' && theme !== 'white') theme = 'dark';
+  if (!isTheme(theme)) theme = '';
+  if (!theme) {
+    try { theme = (localStorage.getItem('dot_tv_theme') || '').trim().toLowerCase(); } catch (e) { theme = ''; }
+  }
+  if (!isTheme(theme)) theme = 'dark';
   document.documentElement.setAttribute('data-theme', theme);
 
   var rotate = parseFloat(params.has('rotate') ? params.get('rotate') : '-90');
@@ -519,6 +552,65 @@
   var infoEl = document.getElementById('info');
   var infoBtn = document.getElementById('infoBtn');
   var specialToggleEl = document.getElementById('specialToggle');
+  var brandLogoEl = document.getElementById('brandLogo');
+  var themeToastEl = document.getElementById('themeToast');
+
+  /* ───── 테마 전환 (브랜드 로고 클릭/탭) ─────
+   * 로고를 누를 때마다 dark → beige → white → dark 순으로 바꾸고,
+   * 고른 테마를 localStorage(dot_tv_theme)와 주소의 ?theme= 에 함께 남긴다. */
+  var THEME_KEY = 'dot_tv_theme';
+  var THEMES = ['dark', 'beige', 'white'];
+  var THEME_LABELS = { dark: '다크', beige: '베이지', white: '화이트' };
+  var themeToastTimer = null;
+
+  function isTheme(v) { return v === 'dark' || v === 'beige' || v === 'white'; }
+
+  function showThemeToast(label) {
+    if (!themeToastEl) return;
+    themeToastEl.textContent = label;
+    themeToastEl.classList.add('show');
+    clearTimeout(themeToastTimer);
+    themeToastTimer = setTimeout(function () { themeToastEl.classList.remove('show'); }, 900);
+  }
+
+  function applyTheme(next) {
+    if (!isTheme(next)) next = 'dark';
+    theme = next;
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    try {
+      var q = new URLSearchParams(location.search);
+      q.set('theme', theme);
+      var qs = q.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch (e) {}
+    if (infoMode) fitInfo(); else fitText();
+    showThemeToast(THEME_LABELS[theme] || theme);
+  }
+
+  function cycleTheme() {
+    var i = THEMES.indexOf(theme);
+    applyTheme(THEMES[(i + 1) % THEMES.length]);
+  }
+
+  function bindThemeLogo(el) {
+    if (!el) return;
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', '테마 변경');
+    el.title = '테마 변경';
+    el.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      cycleTheme();
+    });
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+        ev.preventDefault();
+        if (!ev.repeat) cycleTheme();
+      }
+    });
+  }
+  bindThemeLogo(brandLogoEl);
 
   // 코치용 프로그램 제목(예: '[2번] BCL 워터폴 (8m ON / 1m OFF × 4R)', '[1-A번] …')은 회원 화면에 내보내지 않는다.
   // 'Team of 3 · 8min on / 1min off x 4' 같은 실제 운동 형식 줄과 '크리스마스 휴강' 같은 안내는 그대로 둔다.
@@ -1154,6 +1246,7 @@
     brand1.src = '/tv/logos/brand.png';
     brand1.alt = '';
     brand1.setAttribute('decoding', 'async');
+    bindThemeLogo(brand1);
     ttHead.appendChild(brand1);
     ttBlock.appendChild(ttHead);
 
