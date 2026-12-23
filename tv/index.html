@@ -210,25 +210,54 @@
   #timerBar[hidden] { display: none; }
   .timer-main { display: flex; align-items: center; gap: calc(14px * var(--k, 1)); }
   .timer-seg {
-    flex: 0 0 auto; display: inline-flex; align-items: center; gap: calc(2px * var(--k, 1));
+    flex: 0 0 auto; display: grid; grid-template-columns: auto auto; align-items: center; gap: calc(2px * var(--k, 1));
     padding: calc(3px * var(--k, 1));
-    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: calc(18px * var(--k, 1));
   }
   .timer-seg-btn {
     border: 0; background: transparent; color: var(--accent);
     font-family: inherit; font-size: calc(15px * var(--k, 1)); font-weight: 800; line-height: 1;
-    letter-spacing: 0.01em; padding: calc(8px * var(--k, 1)) calc(12px * var(--k, 1));
-    border-radius: 999px; cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+    letter-spacing: 0.01em; padding: calc(8px * var(--k, 1)) calc(11px * var(--k, 1));
+    border-radius: calc(15px * var(--k, 1)); cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
   }
   .timer-seg-btn.is-on { background: var(--accent); color: var(--bg); }
   .timer-seg-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .timer-readout {
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: calc(3px * var(--k, 1)); overflow: hidden;
+  }
+  .timer-readout-row {
+    display: flex; align-items: center; justify-content: center; gap: calc(10px * var(--k, 1));
+    min-width: 0; max-width: 100%;
+  }
+  .timer-phase {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    height: calc(38px * var(--k, 1)); padding: 0 calc(13px * var(--k, 1));
+    border: calc(1.5px * var(--k, 1)) solid var(--accent); border-radius: 999px;
+    background: transparent; color: var(--accent);
+    font-size: calc(19px * var(--k, 1)); font-weight: 900; line-height: 1; letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .timer-phase[hidden] { display: none; }
+  .timer-phase.is-work { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .timer-phase.is-rest { background: transparent; border-color: var(--info-line); color: var(--muted); }
   .timer-display {
-    flex: 1 1 auto; min-width: 0; text-align: center;
+    flex: 0 0 auto; text-align: center;
     font-size: calc(58px * var(--k, 1)); font-weight: 900; line-height: 1;
     letter-spacing: 0.01em; color: var(--fg);
     font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
     white-space: nowrap;
   }
+  .timer-sub {
+    max-width: 100%; font-size: calc(13px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.01em; color: var(--muted); white-space: nowrap;
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+  }
+  .timer-sub[hidden] { display: none; }
+  /* 타바타 운동/휴식 단계 — 띠 테두리와 큰 숫자 색으로 멀리서도 구분된다 */
+  #timerBar.phase-work { border-color: var(--accent); }
+  #timerBar.phase-work .timer-display { color: var(--accent); }
+  #timerBar.phase-rest .timer-display { color: var(--muted); }
   .timer-display.is-done { color: var(--accent); animation: timerDone 0.6s ease-in-out 4; }
   @keyframes timerDone { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
   .timer-actions { flex: 0 0 auto; display: flex; align-items: center; gap: calc(8px * var(--k, 1)); }
@@ -246,6 +275,13 @@
   .timer-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
   .timer-presets { display: flex; align-items: center; flex-wrap: nowrap; gap: calc(6px * var(--k, 1)); }
   .timer-presets[hidden] { display: none; }
+  .timer-group { display: flex; align-items: center; flex-wrap: nowrap; gap: calc(5px * var(--k, 1)); min-width: 0; }
+  .timer-group[hidden] { display: none !important; }
+  .timer-val {
+    flex: 0 0 auto; min-width: calc(38px * var(--k, 1)); text-align: center;
+    font-size: calc(14px * var(--k, 1)); font-weight: 900; line-height: 1; color: var(--fg);
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; white-space: nowrap;
+  }
   .timer-presets-label {
     flex: 0 0 auto; margin-right: calc(2px * var(--k, 1));
     font-size: calc(13px * var(--k, 1)); font-weight: 800; color: var(--accent); letter-spacing: 0.01em;
@@ -525,23 +561,67 @@
         <div id="timerMode" class="timer-seg" role="group" aria-label="타이머 방식">
           <button type="button" class="timer-seg-btn is-on" data-tmode="up" aria-pressed="true">스톱워치</button>
           <button type="button" class="timer-seg-btn" data-tmode="down" aria-pressed="false">카운트다운</button>
+          <button type="button" class="timer-seg-btn" data-tmode="emom" aria-pressed="false">EMOM</button>
+          <button type="button" class="timer-seg-btn" data-tmode="tabata" aria-pressed="false">타바타</button>
         </div>
-        <div id="timerDisplay" class="timer-display" role="timer" aria-live="off">00:00</div>
+        <div class="timer-readout">
+          <div class="timer-readout-row">
+            <span id="timerPhase" class="timer-phase" hidden></span>
+            <div id="timerDisplay" class="timer-display" role="timer" aria-live="off">00:00</div>
+          </div>
+          <div id="timerSub" class="timer-sub" hidden></div>
+        </div>
         <div class="timer-actions">
           <button type="button" id="timerRun" class="timer-btn timer-btn-primary" aria-label="타이머 시작">시작</button>
           <button type="button" id="timerReset" class="timer-btn" aria-label="타이머 리셋">리셋</button>
         </div>
       </div>
       <div id="timerPresets" class="timer-presets" hidden>
-        <span class="timer-presets-label">빠른 설정</span>
-        <button type="button" class="timer-preset" data-min="1">1분</button>
-        <button type="button" class="timer-preset" data-min="5">5분</button>
-        <button type="button" class="timer-preset is-on" data-min="10">10분</button>
-        <button type="button" class="timer-preset" data-min="15">15분</button>
-        <button type="button" class="timer-preset" data-min="20">20분</button>
-        <span class="timer-presets-gap" aria-hidden="true"></span>
-        <button type="button" class="timer-preset" data-delta="-1" aria-label="1분 줄이기">−1분</button>
-        <button type="button" class="timer-preset" data-delta="1" aria-label="1분 늘리기">+1분</button>
+        <span class="timer-group" data-for="down">
+          <span class="timer-presets-label">빠른 설정</span>
+          <button type="button" class="timer-preset" data-min="1">1분</button>
+          <button type="button" class="timer-preset" data-min="5">5분</button>
+          <button type="button" class="timer-preset is-on" data-min="10">10분</button>
+          <button type="button" class="timer-preset" data-min="15">15분</button>
+          <button type="button" class="timer-preset" data-min="20">20분</button>
+          <span class="timer-presets-gap" aria-hidden="true"></span>
+          <button type="button" class="timer-preset" data-delta="-1" aria-label="1분 줄이기">−1분</button>
+          <button type="button" class="timer-preset" data-delta="1" aria-label="1분 늘리기">+1분</button>
+        </span>
+        <span class="timer-group" data-for="emom" hidden>
+          <span class="timer-presets-label">간격</span>
+          <button type="button" class="timer-preset" data-emom-int="60">1분</button>
+          <button type="button" class="timer-preset" data-emom-int="90">1분30</button>
+          <button type="button" class="timer-preset" data-emom-int="120">2분</button>
+          <button type="button" class="timer-preset" data-emom-int="180">3분</button>
+          <span class="timer-presets-gap" aria-hidden="true"></span>
+          <span class="timer-presets-label">라운드</span>
+          <button type="button" class="timer-preset" data-emom-round="6">6</button>
+          <button type="button" class="timer-preset" data-emom-round="8">8</button>
+          <button type="button" class="timer-preset is-on" data-emom-round="10">10</button>
+          <button type="button" class="timer-preset" data-emom-round="12">12</button>
+          <button type="button" class="timer-preset" data-emom-round="15">15</button>
+          <span class="timer-presets-gap" aria-hidden="true"></span>
+          <button type="button" class="timer-preset" data-emom-round-delta="-1" aria-label="라운드 1개 줄이기">−1</button>
+          <span id="emomRoundsVal" class="timer-val" aria-live="off">10R</span>
+          <button type="button" class="timer-preset" data-emom-round-delta="1" aria-label="라운드 1개 늘리기">+1</button>
+        </span>
+        <span class="timer-group" data-for="tabata" hidden>
+          <span class="timer-presets-label">운동</span>
+          <button type="button" class="timer-preset" data-tabata-work-delta="-5" aria-label="운동 5초 줄이기">−5초</button>
+          <span id="tabataWorkVal" class="timer-val" aria-live="off">20초</span>
+          <button type="button" class="timer-preset" data-tabata-work-delta="5" aria-label="운동 5초 늘리기">+5초</button>
+          <span class="timer-presets-gap" aria-hidden="true"></span>
+          <span class="timer-presets-label">휴식</span>
+          <button type="button" class="timer-preset" data-tabata-rest-delta="-5" aria-label="휴식 5초 줄이기">−5초</button>
+          <span id="tabataRestVal" class="timer-val" aria-live="off">10초</span>
+          <button type="button" class="timer-preset" data-tabata-rest-delta="5" aria-label="휴식 5초 늘리기">+5초</button>
+          <span class="timer-presets-gap" aria-hidden="true"></span>
+          <span class="timer-presets-label">라운드</span>
+          <button type="button" class="timer-preset" data-tabata-round-delta="-1" aria-label="라운드 1개 줄이기">−1</button>
+          <span id="tabataRoundsVal" class="timer-val" aria-live="off">8R</span>
+          <button type="button" class="timer-preset" data-tabata-round-delta="1" aria-label="라운드 1개 늘리기">+1</button>
+        </span>
       </div>
     </section>
     <footer id="status" hidden></footer>
@@ -652,6 +732,12 @@
   var timerRunEl = document.getElementById('timerRun');
   var timerResetEl = document.getElementById('timerReset');
   var timerPresetsEl = document.getElementById('timerPresets');
+  var timerPhaseEl = document.getElementById('timerPhase');
+  var timerSubEl = document.getElementById('timerSub');
+  var emomRoundsValEl = document.getElementById('emomRoundsVal');
+  var tabataWorkValEl = document.getElementById('tabataWorkVal');
+  var tabataRestValEl = document.getElementById('tabataRestVal');
+  var tabataRoundsValEl = document.getElementById('tabataRoundsVal');
 
   /* ───── 테마 전환 (브랜드 로고 클릭/탭) ─────
    * 로고를 누를 때마다 dark → white → dark 순으로 바꾸고,
@@ -1835,19 +1921,30 @@
       });
   }
 
-  /* ───── 간단 타이머 (스톱워치 · 카운트다운) ─────
+  /* ───── 간단 타이머 (스톱워치 · 카운트다운 · EMOM · 타바타) ─────
    * 기본은 접힘 — 푸터의 '타이머' 버튼 또는 키보드 c 로 펼친다.
    * 펼치면 #content 와 #status 사이 자기 자리를 차지하는 띠로 들어가므로 와드 글자를 가리지 않고,
    * 높이가 줄어든 만큼 fitText()가 와드 글자 크기를 다시 맞춘다. */
   var timerOpen = false;
-  var timerMode = 'up';          // 'up' 스톱워치 | 'down' 카운트다운
+  var timerMode = 'up';          // 'up' 스톱워치 | 'down' 카운트다운 | 'emom' EMOM | 'tabata' 타바타
   var timerRunning = false;
   var timerElapsedMs = 0;        // 지금까지 달린 시간(일시정지 포함 누적)
   var timerStartAt = 0;          // 마지막 시작 시각 (performance.now)
   var timerDownTotalMs = 10 * 60000; // 카운트다운 기본 10:00
+  var timerEmomMs = 60 * 1000;       // EMOM 간격 기본 1분
+  var timerEmomRounds = 10;          // EMOM 라운드 기본 10
+  var timerTabataWorkMs = 20 * 1000; // 타바타 운동 기본 20초
+  var timerTabataRestMs = 10 * 1000; // 타바타 휴식 기본 10초
+  var timerTabataRounds = 8;         // 타바타 라운드 기본 8
   var timerTickId = null;
   var timerShownText = '';
+  var timerMetaShown = '';
+  var timerDone = false;         // 카운트다운·EMOM·타바타가 끝에 닿은 상태
+  var timerCueRound = 0;         // 마지막으로 알린 EMOM/타바타 라운드
+  var timerCuePhase = '';        // 마지막으로 알린 타바타 단계 ('work' | 'rest')
+  var timerCueTickKey = '';      // 마지막으로 울린 3·2·1 카운트 키
   var audioCtx = null;
+  var EMOM_INTERVALS = [60, 90, 120, 180];
 
   function timerNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
 
@@ -1866,13 +1963,94 @@
     return Math.max(0, timerDownTotalMs - timerElapsedNow());
   }
 
+  function timerTotalMs() {
+    if (timerMode === 'down') return timerDownTotalMs;
+    if (timerMode === 'emom') return timerEmomMs * timerEmomRounds;
+    if (timerMode === 'tabata') return (timerTabataWorkMs + timerTabataRestMs) * timerTabataRounds;
+    return 0;
+  }
+
+  // EMOM: 진행 시간 → 현재 라운드와 그 간격의 남은 시간
+  function emomState(elapsed) {
+    var total = timerEmomMs * timerEmomRounds;
+    var e = Math.max(0, Math.min(elapsed, total));
+    var done = e >= total;
+    var idx = done ? timerEmomRounds - 1 : Math.min(timerEmomRounds - 1, Math.floor(e / timerEmomMs));
+    var inRound = e - idx * timerEmomMs;
+    return {
+      round: idx + 1, rounds: timerEmomRounds,
+      remMs: done ? 0 : timerEmomMs - inRound,
+      totalRemMs: Math.max(0, total - e), done: done
+    };
+  }
+
+  // 타바타: 진행 시간 → 현재 라운드·단계(운동/휴식)와 그 단계의 남은 시간
+  function tabataState(elapsed) {
+    var roundLen = timerTabataWorkMs + timerTabataRestMs;
+    var total = roundLen * timerTabataRounds;
+    var e = Math.max(0, Math.min(elapsed, total));
+    var done = e >= total;
+    var idx = done ? timerTabataRounds - 1 : Math.min(timerTabataRounds - 1, Math.floor(e / roundLen));
+    var within = e - idx * roundLen;
+    var work = !done && within < timerTabataWorkMs;
+    return {
+      round: idx + 1, rounds: timerTabataRounds,
+      phase: work ? 'work' : 'rest',
+      remMs: done ? 0 : (work ? timerTabataWorkMs - within : roundLen - within),
+      totalRemMs: Math.max(0, total - e), done: done
+    };
+  }
+
   function updateTimerDisplay(force) {
-    var text = timerMode === 'down'
-      ? fmtTimer(Math.ceil(timerRemainingMs() / 1000))
-      : fmtTimer(Math.floor(timerElapsedNow() / 1000));
+    var text, phaseText = '', phaseKind = '', subText = '', barPhase = '';
+    if (timerMode === 'up') {
+      text = fmtTimer(Math.floor(timerElapsedNow() / 1000));
+    } else if (timerMode === 'down') {
+      text = fmtTimer(Math.ceil(timerRemainingMs() / 1000));
+    } else if (timerMode === 'emom') {
+      var es = emomState(timerElapsedNow());
+      text = fmtTimer(Math.ceil(es.remMs / 1000));
+      if (es.done) {
+        phaseText = '완료'; phaseKind = 'is-work';
+        subText = es.rounds + '/' + es.rounds + ' 라운드 완료';
+      } else {
+        phaseText = 'R ' + es.round + '/' + es.rounds;
+        subText = '총 남은 ' + fmtTimer(Math.ceil(es.totalRemMs / 1000));
+      }
+    } else { // tabata
+      var ts = tabataState(timerElapsedNow());
+      text = fmtTimer(Math.ceil(ts.remMs / 1000));
+      if (ts.done) {
+        phaseText = '완료'; phaseKind = 'is-work';
+        subText = ts.rounds + '/' + ts.rounds + ' 라운드 완료';
+      } else {
+        phaseText = ts.phase === 'work' ? '운동' : '휴식';
+        phaseKind = ts.phase === 'work' ? 'is-work' : 'is-rest';
+        barPhase = ts.phase;
+        subText = '라운드 ' + ts.round + '/' + ts.rounds + ' · 총 남은 ' + fmtTimer(Math.ceil(ts.totalRemMs / 1000));
+      }
+    }
     if (force || text !== timerShownText) {
       timerShownText = text;
       timerDisplayEl.textContent = text;
+    }
+    var sig = phaseText + '|' + phaseKind + '|' + subText + '|' + barPhase;
+    if (force || sig !== timerMetaShown) {
+      timerMetaShown = sig;
+      if (phaseText) {
+        timerPhaseEl.textContent = phaseText;
+        timerPhaseEl.hidden = false;
+        timerPhaseEl.classList.toggle('is-work', phaseKind === 'is-work');
+        timerPhaseEl.classList.toggle('is-rest', phaseKind === 'is-rest');
+      } else {
+        timerPhaseEl.hidden = true;
+        timerPhaseEl.textContent = '';
+        timerPhaseEl.classList.remove('is-work', 'is-rest');
+      }
+      if (subText) { timerSubEl.textContent = subText; timerSubEl.hidden = false; }
+      else { timerSubEl.textContent = ''; timerSubEl.hidden = true; }
+      timerBarEl.classList.toggle('phase-work', barPhase === 'work');
+      timerBarEl.classList.toggle('phase-rest', barPhase === 'rest');
     }
   }
 
@@ -1889,34 +2067,97 @@
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    timerPresetsEl.hidden = timerMode !== 'down';
+    var hasConfig = timerMode === 'down' || timerMode === 'emom' || timerMode === 'tabata';
+    timerPresetsEl.hidden = !hasConfig;
+    var groups = timerPresetsEl.querySelectorAll('.timer-group');
+    for (var g = 0; g < groups.length; g++) {
+      groups[g].hidden = groups[g].getAttribute('data-for') !== timerMode;
+    }
     var presets = timerPresetsEl.querySelectorAll('.timer-preset[data-min]');
     for (var j = 0; j < presets.length; j++) {
       var mins = parseInt(presets[j].getAttribute('data-min'), 10);
       presets[j].classList.toggle('is-on', timerMode === 'down' && mins * 60000 === timerDownTotalMs);
     }
+    var ints = timerPresetsEl.querySelectorAll('.timer-preset[data-emom-int]');
+    for (var a = 0; a < ints.length; a++) {
+      ints[a].classList.toggle('is-on', timerMode === 'emom' && parseInt(ints[a].getAttribute('data-emom-int'), 10) * 1000 === timerEmomMs);
+    }
+    var erounds = timerPresetsEl.querySelectorAll('.timer-preset[data-emom-round]');
+    for (var b = 0; b < erounds.length; b++) {
+      erounds[b].classList.toggle('is-on', timerMode === 'emom' && parseInt(erounds[b].getAttribute('data-emom-round'), 10) === timerEmomRounds);
+    }
+    if (emomRoundsValEl) emomRoundsValEl.textContent = timerEmomRounds + 'R';
+    if (tabataWorkValEl) tabataWorkValEl.textContent = Math.round(timerTabataWorkMs / 1000) + '초';
+    if (tabataRestValEl) tabataRestValEl.textContent = Math.round(timerTabataRestMs / 1000) + '초';
+    if (tabataRoundsValEl) tabataRoundsValEl.textContent = timerTabataRounds + 'R';
   }
 
   function stopTimerTick() {
     if (timerTickId !== null) { clearInterval(timerTickId); timerTickId = null; }
   }
 
+  function finishTimer() {
+    if (timerMode !== 'up') timerElapsedMs = timerTotalMs();
+    timerRunning = false;
+    timerDone = true;
+    stopTimerTick();
+    updateTimerDisplay(true);
+    updateTimerRunButton();
+    flashTimerDone();
+    playTimerChime();
+  }
+
   function startTimerTick() {
     stopTimerTick();
     timerTickId = setInterval(function () {
       if (!timerRunning) return;
-      if (timerMode === 'down' && timerRemainingMs() <= 0) {
-        timerElapsedMs = timerDownTotalMs;
-        timerRunning = false;
-        stopTimerTick();
-        updateTimerDisplay(true);
-        updateTimerRunButton();
-        flashTimerDone();
-        playTimerChime();
-        return;
-      }
+      if (timerMode === 'up') { updateTimerDisplay(); return; }
+      var elapsed = timerElapsedNow();
+      if (elapsed >= timerTotalMs()) { finishTimer(); return; }
+      if (timerMode === 'emom') handleEmomCues(elapsed);
+      else if (timerMode === 'tabata') handleTabataCues(elapsed);
       updateTimerDisplay();
     }, 100);
+  }
+
+  function resetTimerCues() {
+    timerCueRound = 0;
+    timerCuePhase = '';
+    timerCueTickKey = '';
+  }
+
+  // EMOM — 각 간격 마지막 3·2·1초에 낮은 짧은 톤, 새 라운드 경계에 높은 두 번 삐
+  function handleEmomCues(elapsed) {
+    var st = emomState(elapsed);
+    if (st.done) return;
+    if (st.round !== timerCueRound) {
+      timerCueRound = st.round;
+      timerCueTickKey = '';
+      playCueHigh();
+    }
+    var remSec = Math.ceil(st.remMs / 1000);
+    if (remSec >= 1 && remSec <= 3) {
+      var key = 'e' + st.round + '-' + remSec;
+      if (key !== timerCueTickKey) { timerCueTickKey = key; playCueTick(); }
+    }
+  }
+
+  // 타바타 — 운동 시작(라운드 시작)에 높은 두 번 삐, 휴식 전환에 낮은 한 번 삐,
+  // 각 단계(운동·휴식) 마지막 3·2·1초에 낮은 짧은 톤
+  function handleTabataCues(elapsed) {
+    var st = tabataState(elapsed);
+    if (st.done) return;
+    if (st.round !== timerCueRound || st.phase !== timerCuePhase) {
+      timerCueRound = st.round;
+      timerCuePhase = st.phase;
+      timerCueTickKey = '';
+      if (st.phase === 'work') playCueHigh(); else playCueLow();
+    }
+    var remSec = Math.ceil(st.remMs / 1000);
+    if (remSec >= 1 && remSec <= 3) {
+      var key = 't' + st.round + '-' + st.phase + '-' + remSec;
+      if (key !== timerCueTickKey) { timerCueTickKey = key; playCueTick(); }
+    }
   }
 
   function ensureAudio() {
@@ -1931,6 +2172,32 @@
       return audioCtx;
     } catch (e) { return null; }
   }
+
+  function cueTone(freq, offsetSec, durSec, peak, type) {
+    try {
+      var ctx = ensureAudio();
+      if (!ctx) return;
+      var t = ctx.currentTime + 0.02 + offsetSec;
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + durSec + 0.02);
+    } catch (e) {}
+  }
+
+  // 3 · 2 · 1 카운트 — 짧고 낮은 톤
+  function playCueTick() { cueTone(523.25, 0, 0.07, 0.22, 'triangle'); }
+  // EMOM 새 라운드 · 타바타 운동 시작 — 높고 또렷한 두 번 삐
+  function playCueHigh() { cueTone(1318.51, 0, 0.09, 0.4, 'sine'); cueTone(1318.51, 0.14, 0.09, 0.4, 'sine'); }
+  // 타바타 휴식 전환 — 낮고 짧은 한 번 삐
+  function playCueLow() { cueTone(392, 0, 0.18, 0.34, 'triangle'); }
 
   function playTimerChime() {
     try {
@@ -1971,19 +2238,45 @@
   function timerToggleRun() {
     if (timerRunning) { timerStop(); return; }
     ensureAudio();
-    if (timerMode === 'down' && timerRemainingMs() <= 0) timerElapsedMs = 0; // 00:00 에서 다시 시작
+    // 끝에 닿은 상태에서 다시 시작하면 처음부터
+    if (timerMode !== 'up' && timerElapsedNow() >= timerTotalMs()) {
+      timerElapsedMs = 0;
+      timerDone = false;
+      resetTimerCues();
+    }
     timerStartAt = timerNow();
     timerRunning = true;
+    timerDone = false;
     timerDisplayEl.classList.remove('is-done');
     updateTimerRunButton();
     startTimerTick();
     updateTimerDisplay(true);
+    if (timerMode === 'emom' || timerMode === 'tabata') {
+      // 시작(또는 재개) 직후 첫 틱을 기다리지 않고 첫 라운드 알림을 바로 판정한다
+      var el = timerElapsedNow();
+      if (timerMode === 'emom') handleEmomCues(el); else handleTabataCues(el);
+      updateTimerDisplay(true);
+    }
   }
 
   function timerReset() {
     timerRunning = false;
     stopTimerTick();
     timerElapsedMs = 0;
+    timerDone = false;
+    resetTimerCues();
+    timerDisplayEl.classList.remove('is-done');
+    updateTimerRunButton();
+    updateTimerModeUI();
+    updateTimerDisplay(true);
+  }
+
+  function timerStopAndReset() {
+    timerRunning = false;
+    stopTimerTick();
+    timerElapsedMs = 0;
+    timerDone = false;
+    resetTimerCues();
     timerDisplayEl.classList.remove('is-done');
     updateTimerRunButton();
     updateTimerModeUI();
@@ -1991,30 +2284,62 @@
   }
 
   function timerSetMode(next) {
-    if (next !== 'up' && next !== 'down') return;
+    if (next !== 'up' && next !== 'down' && next !== 'emom' && next !== 'tabata') return;
     if (timerMode === next) return;
     timerMode = next;
-    timerRunning = false;
-    stopTimerTick();
-    timerElapsedMs = 0;
-    timerDisplayEl.classList.remove('is-done');
-    updateTimerRunButton();
-    updateTimerModeUI();
-    updateTimerDisplay(true);
-    if (!infoMode) fitText(); // 프리셋 줄이 접히고 펴지면서 높이가 바뀐다
+    timerStopAndReset();
+    if (!infoMode) fitText(); // 설정 줄이 접히고 펴지면서 높이가 바뀐다
   }
 
   function setCountdownMinutes(min) {
     min = Math.max(1, Math.min(60, Math.round(Number(min) || 10)));
     timerDownTotalMs = min * 60000;
     timerMode = 'down';
-    timerRunning = false;
-    stopTimerTick();
-    timerElapsedMs = 0;
-    timerDisplayEl.classList.remove('is-done');
-    updateTimerRunButton();
-    updateTimerModeUI();
-    updateTimerDisplay(true);
+    timerStopAndReset();
+  }
+
+  function setEmomInterval(sec) {
+    sec = Math.round(Number(sec));
+    if (EMOM_INTERVALS.indexOf(sec) === -1) return;
+    timerEmomMs = sec * 1000;
+    timerMode = 'emom';
+    timerStopAndReset();
+  }
+
+  function setEmomRounds(rounds) {
+    rounds = Number(rounds);
+    if (!isFinite(rounds)) rounds = 10;
+    rounds = Math.max(1, Math.min(99, Math.round(rounds)));
+    timerEmomRounds = rounds;
+    timerMode = 'emom';
+    timerStopAndReset();
+  }
+
+  function setTabataWork(sec) {
+    sec = Number(sec);
+    if (!isFinite(sec)) sec = 20;
+    sec = Math.max(5, Math.min(120, Math.round(sec / 5) * 5));
+    timerTabataWorkMs = sec * 1000;
+    timerMode = 'tabata';
+    timerStopAndReset();
+  }
+
+  function setTabataRest(sec) {
+    sec = Number(sec);
+    if (!isFinite(sec)) sec = 10;
+    sec = Math.max(5, Math.min(120, Math.round(sec / 5) * 5));
+    timerTabataRestMs = sec * 1000;
+    timerMode = 'tabata';
+    timerStopAndReset();
+  }
+
+  function setTabataRounds(rounds) {
+    rounds = Number(rounds);
+    if (!isFinite(rounds)) rounds = 8;
+    rounds = Math.max(1, Math.min(30, Math.round(rounds)));
+    timerTabataRounds = rounds;
+    timerMode = 'tabata';
+    timerStopAndReset();
   }
 
   function setTimerOpen(open) {
@@ -2029,7 +2354,7 @@
     if (timerOpen) {
       updateTimerModeUI();
       updateTimerDisplay(true);
-      // 열기 직후 스페이스가 토글 버튼을 다시 누르지 않도록 포컘을 내려 둔다
+      // 열기 직후 스페이스가 토글 버튼을 다시 누르지 않도록 포커스를 내려 둔다
       if (document.activeElement === timerBtn) timerBtn.blur();
     }
     if (!infoMode) fitText();
@@ -2049,7 +2374,19 @@
     var m = b.getAttribute('data-min');
     if (m != null) { setCountdownMinutes(parseInt(m, 10)); return; }
     var d = b.getAttribute('data-delta');
-    if (d != null) setCountdownMinutes(Math.round(timerDownTotalMs / 60000) + parseInt(d, 10));
+    if (d != null) { setCountdownMinutes(Math.round(timerDownTotalMs / 60000) + parseInt(d, 10)); return; }
+    var ei = b.getAttribute('data-emom-int');
+    if (ei != null) { setEmomInterval(parseInt(ei, 10)); return; }
+    var er = b.getAttribute('data-emom-round');
+    if (er != null) { setEmomRounds(parseInt(er, 10)); return; }
+    var erd = b.getAttribute('data-emom-round-delta');
+    if (erd != null) { setEmomRounds(timerEmomRounds + parseInt(erd, 10)); return; }
+    var twd = b.getAttribute('data-tabata-work-delta');
+    if (twd != null) { setTabataWork(timerTabataWorkMs / 1000 + parseInt(twd, 10)); return; }
+    var trd = b.getAttribute('data-tabata-rest-delta');
+    if (trd != null) { setTabataRest(timerTabataRestMs / 1000 + parseInt(trd, 10)); return; }
+    var tard = b.getAttribute('data-tabata-round-delta');
+    if (tard != null) { setTabataRounds(timerTabataRounds + parseInt(tard, 10)); return; }
   });
 
   /* ───── 시작 ───── */
