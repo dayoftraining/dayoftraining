@@ -6,13 +6,17 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light only">
 <script>
-  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | beige | white 가 먼저, 없으면 저장값(localStorage), 그것도 없으면 dark */
+  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | white 가 먼저(그 밖의 값은 dark),
+     주소에 없으면 저장값(localStorage), 그것도 없거나 dark·white 가 아니면 dark */
   (function () {
-    var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
-    if (t !== 'dark' && t !== 'beige' && t !== 'white') {
+    var raw = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    var t;
+    if (raw) {
+      t = (raw === 'dark' || raw === 'white') ? raw : 'dark';
+    } else {
       try { t = (localStorage.getItem('dot_tv_theme') || '').trim().toLowerCase(); } catch (e) { t = ''; }
+      if (t !== 'dark' && t !== 'white') t = 'dark';
     }
-    if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
@@ -38,20 +42,6 @@
     --info-head-fg: #F5F2EC;
     --info-day: rgba(245, 242, 235, 0.10);
     --info-line: #322F2C;
-  }
-  html[data-theme="beige"] {
-    --bg: #D8C9AE;
-    --fg: #1E1C1A;
-    --muted: rgba(30, 28, 26, 0.68);
-    --accent: #5C5142;
-    --rule: #C4B295;
-    --logo-filter: none;
-    --brand-filter: invert(1) brightness(0.92);
-    --info-card: #D2C1A4;
-    --info-head: #3A342C;
-    --info-head-fg: #F5F2EC;
-    --info-day: rgba(30, 28, 26, 0.09);
-    --info-line: #BBA98B;
   }
   html[data-theme="white"] {
     --bg: #FFFFFF;
@@ -206,6 +196,77 @@
   .info-btn:hover, .info-btn:focus-visible, .info-btn:active { opacity: 0.95; border-color: var(--accent); }
   .info-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
 
+  /* ── 간단 타이머 — 기본은 접힘(푸터의 '타이머' 버튼 · 키보드 c).
+     펼치면 #content 아래 자기 자리를 차지하는 띠로 들어가 와드를 밀어내기만 하고 절대 겹치지 않는다 ── */
+  #timerBar {
+    flex: 0 0 auto;
+    margin-top: calc(12px * var(--k, 1));
+    padding: calc(14px * var(--k, 1)) calc(16px * var(--k, 1));
+    display: flex; flex-direction: column; gap: calc(10px * var(--k, 1));
+    background: var(--info-card);
+    border: calc(1.5px * var(--k, 1)) solid var(--info-line);
+    border-radius: calc(16px * var(--k, 1));
+  }
+  #timerBar[hidden] { display: none; }
+  .timer-main { display: flex; align-items: center; gap: calc(14px * var(--k, 1)); }
+  .timer-seg {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: calc(2px * var(--k, 1));
+    padding: calc(3px * var(--k, 1));
+    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+  }
+  .timer-seg-btn {
+    border: 0; background: transparent; color: var(--accent);
+    font-family: inherit; font-size: calc(15px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.01em; padding: calc(8px * var(--k, 1)) calc(12px * var(--k, 1));
+    border-radius: 999px; cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  }
+  .timer-seg-btn.is-on { background: var(--accent); color: var(--bg); }
+  .timer-seg-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .timer-display {
+    flex: 1 1 auto; min-width: 0; text-align: center;
+    font-size: calc(58px * var(--k, 1)); font-weight: 900; line-height: 1;
+    letter-spacing: 0.01em; color: var(--fg);
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+    white-space: nowrap;
+  }
+  .timer-display.is-done { color: var(--accent); animation: timerDone 0.6s ease-in-out 4; }
+  @keyframes timerDone { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+  .timer-actions { flex: 0 0 auto; display: flex; align-items: center; gap: calc(8px * var(--k, 1)); }
+  .timer-btn {
+    height: calc(42px * var(--k, 1)); padding: 0 calc(16px * var(--k, 1));
+    display: inline-flex; align-items: center; justify-content: center;
+    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+    background: transparent; color: var(--fg);
+    font-family: inherit; font-size: calc(16px * var(--k, 1)); font-weight: 800; line-height: 1;
+    cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  }
+  .timer-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .timer-btn:hover, .timer-btn:focus-visible { border-color: var(--accent); }
+  .timer-btn:active { opacity: 0.8; }
+  .timer-btn:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .timer-presets { display: flex; align-items: center; flex-wrap: nowrap; gap: calc(6px * var(--k, 1)); }
+  .timer-presets[hidden] { display: none; }
+  .timer-presets-label {
+    flex: 0 0 auto; margin-right: calc(2px * var(--k, 1));
+    font-size: calc(13px * var(--k, 1)); font-weight: 800; color: var(--accent); letter-spacing: 0.01em;
+  }
+  .timer-preset {
+    flex: 0 0 auto; height: calc(32px * var(--k, 1)); padding: 0 calc(11px * var(--k, 1));
+    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+    background: transparent; color: var(--fg);
+    font-family: inherit; font-size: calc(13.5px * var(--k, 1)); font-weight: 800; line-height: 1;
+    cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  }
+  .timer-preset.is-on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .timer-preset:hover, .timer-preset:focus-visible { border-color: var(--accent); }
+  .timer-preset:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  .timer-presets-gap { flex: 0 0 calc(8px * var(--k, 1)); }
+  .timer-foot.is-open, .timer-foot.is-running { opacity: 0.95; border-color: var(--accent); }
+  .timer-foot.is-running::before {
+    content: ''; width: calc(6px * var(--k, 1)); height: calc(6px * var(--k, 1)); border-radius: 50%;
+    background: var(--accent); margin-right: calc(5px * var(--k, 1)); flex: 0 0 auto;
+  }
+
   /* ── 수업 시간표 · 프로그램 안내 화면 (?mode=info) ── */
   #info { display: none; }
   #screen.mode-info {
@@ -221,8 +282,12 @@
     --is: calc(var(--k, 1) * var(--ifit, 1));
   }
   #screen.mode-info #dateBadge,
-  #screen.mode-info .tv-nav,
   #screen.mode-info #specialToggle { display: none !important; }
+  /* 와드↔안내 버튼이 두 화면에서 같은 자리에 있도록 날짜 이동 버튼은 숨겨도 자리는 남긴다 */
+  #screen.mode-info .tv-nav { visibility: hidden; pointer-events: none; }
+  /* 타이머는 와드 화면 전용 — 안내 화면에서는 버튼과 띠를 모두 숨긴다 */
+  #screen.mode-info #timerBtn,
+  #screen.mode-info #timerBar { display: none !important; }
   /* 안내 화면에서는 상단 시간표 제목 옆 로고 한 곳만 남기고, 하단 브랜드 로고는 숨긴다 (안내 버튼만 오른쪽에) */
   #screen.mode-info #brandLogo { display: none; }
   #screen.mode-info #brandFooter { justify-content: flex-end; border-top-color: transparent; }
@@ -455,6 +520,30 @@
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
     <section id="content" aria-live="polite"></section>
     <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
+    <section id="timerBar" hidden aria-label="타이머">
+      <div class="timer-main">
+        <div id="timerMode" class="timer-seg" role="group" aria-label="타이머 방식">
+          <button type="button" class="timer-seg-btn is-on" data-tmode="up" aria-pressed="true">스톱워치</button>
+          <button type="button" class="timer-seg-btn" data-tmode="down" aria-pressed="false">카운트다운</button>
+        </div>
+        <div id="timerDisplay" class="timer-display" role="timer" aria-live="off">00:00</div>
+        <div class="timer-actions">
+          <button type="button" id="timerRun" class="timer-btn timer-btn-primary" aria-label="타이머 시작">시작</button>
+          <button type="button" id="timerReset" class="timer-btn" aria-label="타이머 리셋">리셋</button>
+        </div>
+      </div>
+      <div id="timerPresets" class="timer-presets" hidden>
+        <span class="timer-presets-label">빠른 설정</span>
+        <button type="button" class="timer-preset" data-min="1">1분</button>
+        <button type="button" class="timer-preset" data-min="5">5분</button>
+        <button type="button" class="timer-preset is-on" data-min="10">10분</button>
+        <button type="button" class="timer-preset" data-min="15">15분</button>
+        <button type="button" class="timer-preset" data-min="20">20분</button>
+        <span class="timer-presets-gap" aria-hidden="true"></span>
+        <button type="button" class="timer-preset" data-delta="-1" aria-label="1분 줄이기">−1분</button>
+        <button type="button" class="timer-preset" data-delta="1" aria-label="1분 늘리기">+1분</button>
+      </div>
+    </section>
     <footer id="status" hidden></footer>
     <footer id="brandFooter"><img id="brandLogo" src="/tv/logos/brand.png" alt="" decoding="async" role="button" tabindex="0" aria-label="테마 변경" title="테마 변경">
       <div class="foot-right">
@@ -464,6 +553,7 @@
           <span class="seg-slash" aria-hidden="true">/</span>
           <button type="button" class="seg-btn" data-view="special" aria-pressed="false">스페셜</button>
         </div>
+        <button type="button" id="timerBtn" class="info-btn timer-foot" aria-label="타이머 열기" aria-expanded="false" title="타이머 (c)">타이머</button>
         <button type="button" id="infoBtn" class="info-btn" aria-label="수업 시간표·프로그램 안내" title="안내 (i)">안내</button>
         <div class="tv-nav" role="group" aria-label="날짜 이동">
           <button type="button" id="navPrev" class="nav-btn" aria-label="이전 날" title="이전 날 (←)">‹</button>
@@ -481,7 +571,7 @@
 
   /* ───── 주소 옵션 ─────
    * rotate : -90(기본, 반시계 90도 회전) | 90 | 0(세로 미리보기) | 270(-90과 같음)
-   * theme  : dark(기본) | beige | white (그 밖의 값은 dark)
+   * theme  : dark(기본) | white (그 밖의 값은 dark)
    * date   : YYYY-MM-DD (없으면 한국시간 오늘 — 날짜를 안 주면 자정이 지나면 자동으로 그날로 넘어간다)
    *          화면 아래 ‹ › 또는 키보드 ← → 로 다른 날 미리보기, Home·T 또는 배지 클릭으로 오늘로
    * refresh: 자동 갱신 주기(초) — 기본 120
@@ -493,13 +583,14 @@
    */
   var params = new URLSearchParams(location.search);
 
-  // 테마 우선순위: 주소의 ?theme= → 저장값(localStorage) → dark
+  // 테마 우선순위: 주소의 ?theme= (dark·white 외 값은 dark) → 저장값(localStorage) → dark
   var theme = (params.get('theme') || '').trim().toLowerCase();
-  if (!isTheme(theme)) theme = '';
-  if (!theme) {
+  if (theme) {
+    if (!isTheme(theme)) theme = 'dark';
+  } else {
     try { theme = (localStorage.getItem('dot_tv_theme') || '').trim().toLowerCase(); } catch (e) { theme = ''; }
+    if (!isTheme(theme)) theme = 'dark';
   }
-  if (!isTheme(theme)) theme = 'dark';
   document.documentElement.setAttribute('data-theme', theme);
 
   var rotate = parseFloat(params.has('rotate') ? params.get('rotate') : '-90');
@@ -554,16 +645,23 @@
   var specialToggleEl = document.getElementById('specialToggle');
   var brandLogoEl = document.getElementById('brandLogo');
   var themeToastEl = document.getElementById('themeToast');
+  var timerBarEl = document.getElementById('timerBar');
+  var timerBtn = document.getElementById('timerBtn');
+  var timerModeEl = document.getElementById('timerMode');
+  var timerDisplayEl = document.getElementById('timerDisplay');
+  var timerRunEl = document.getElementById('timerRun');
+  var timerResetEl = document.getElementById('timerReset');
+  var timerPresetsEl = document.getElementById('timerPresets');
 
   /* ───── 테마 전환 (브랜드 로고 클릭/탭) ─────
-   * 로고를 누를 때마다 dark → beige → white → dark 순으로 바꾸고,
+   * 로고를 누를 때마다 dark → white → dark 순으로 바꾸고,
    * 고른 테마를 localStorage(dot_tv_theme)와 주소의 ?theme= 에 함께 남긴다. */
   var THEME_KEY = 'dot_tv_theme';
-  var THEMES = ['dark', 'beige', 'white'];
-  var THEME_LABELS = { dark: '다크', beige: '베이지', white: '화이트' };
+  var THEMES = ['dark', 'white'];
+  var THEME_LABELS = { dark: '다크', white: '화이트' };
   var themeToastTimer = null;
 
-  function isTheme(v) { return v === 'dark' || v === 'beige' || v === 'white'; }
+  function isTheme(v) { return v === 'dark' || v === 'white'; }
 
   function showThemeToast(label) {
     if (!themeToastEl) return;
@@ -1737,6 +1835,223 @@
       });
   }
 
+  /* ───── 간단 타이머 (스톱워치 · 카운트다운) ─────
+   * 기본은 접힘 — 푸터의 '타이머' 버튼 또는 키보드 c 로 펼친다.
+   * 펼치면 #content 와 #status 사이 자기 자리를 차지하는 띠로 들어가므로 와드 글자를 가리지 않고,
+   * 높이가 줄어든 만큼 fitText()가 와드 글자 크기를 다시 맞춘다. */
+  var timerOpen = false;
+  var timerMode = 'up';          // 'up' 스톱워치 | 'down' 카운트다운
+  var timerRunning = false;
+  var timerElapsedMs = 0;        // 지금까지 달린 시간(일시정지 포함 누적)
+  var timerStartAt = 0;          // 마지막 시작 시각 (performance.now)
+  var timerDownTotalMs = 10 * 60000; // 카운트다운 기본 10:00
+  var timerTickId = null;
+  var timerShownText = '';
+  var audioCtx = null;
+
+  function timerNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+
+  function fmtTimer(sec) {
+    if (!(sec > 0)) sec = 0;
+    sec = Math.floor(sec);
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function timerElapsedNow() {
+    return timerElapsedMs + (timerRunning ? Math.max(0, timerNow() - timerStartAt) : 0);
+  }
+
+  function timerRemainingMs() {
+    return Math.max(0, timerDownTotalMs - timerElapsedNow());
+  }
+
+  function updateTimerDisplay(force) {
+    var text = timerMode === 'down'
+      ? fmtTimer(Math.ceil(timerRemainingMs() / 1000))
+      : fmtTimer(Math.floor(timerElapsedNow() / 1000));
+    if (force || text !== timerShownText) {
+      timerShownText = text;
+      timerDisplayEl.textContent = text;
+    }
+  }
+
+  function updateTimerRunButton() {
+    timerRunEl.textContent = timerRunning ? '일시정지' : '시작';
+    timerRunEl.setAttribute('aria-label', timerRunning ? '타이머 일시정지' : '타이머 시작');
+    timerBtn.classList.toggle('is-running', timerRunning);
+  }
+
+  function updateTimerModeUI() {
+    var btns = timerModeEl.querySelectorAll('.timer-seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-tmode') === timerMode;
+      btns[i].classList.toggle('is-on', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    timerPresetsEl.hidden = timerMode !== 'down';
+    var presets = timerPresetsEl.querySelectorAll('.timer-preset[data-min]');
+    for (var j = 0; j < presets.length; j++) {
+      var mins = parseInt(presets[j].getAttribute('data-min'), 10);
+      presets[j].classList.toggle('is-on', timerMode === 'down' && mins * 60000 === timerDownTotalMs);
+    }
+  }
+
+  function stopTimerTick() {
+    if (timerTickId !== null) { clearInterval(timerTickId); timerTickId = null; }
+  }
+
+  function startTimerTick() {
+    stopTimerTick();
+    timerTickId = setInterval(function () {
+      if (!timerRunning) return;
+      if (timerMode === 'down' && timerRemainingMs() <= 0) {
+        timerElapsedMs = timerDownTotalMs;
+        timerRunning = false;
+        stopTimerTick();
+        updateTimerDisplay(true);
+        updateTimerRunButton();
+        flashTimerDone();
+        playTimerChime();
+        return;
+      }
+      updateTimerDisplay();
+    }, 100);
+  }
+
+  function ensureAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended' && audioCtx.resume) {
+        var p = audioCtx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
+      return audioCtx;
+    } catch (e) { return null; }
+  }
+
+  function playTimerChime() {
+    try {
+      var ctx = ensureAudio();
+      if (!ctx) return;
+      var t0 = ctx.currentTime + 0.03;
+      [0, 0.2, 0.4].forEach(function (off, i) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(i === 2 ? 1174.66 : 880, t0 + off);
+        gain.gain.setValueAtTime(0.0001, t0 + off);
+        gain.gain.exponentialRampToValueAtTime(0.42, t0 + off + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0 + off);
+        osc.stop(t0 + off + 0.18);
+      });
+    } catch (e) {}
+  }
+
+  function flashTimerDone() {
+    timerDisplayEl.classList.remove('is-done');
+    void timerDisplayEl.offsetWidth; // 애니메이션 다시 시작
+    timerDisplayEl.classList.add('is-done');
+  }
+
+  function timerStop() {
+    if (!timerRunning) return;
+    timerElapsedMs = timerElapsedNow();
+    timerRunning = false;
+    stopTimerTick();
+    updateTimerRunButton();
+    updateTimerDisplay(true);
+  }
+
+  function timerToggleRun() {
+    if (timerRunning) { timerStop(); return; }
+    ensureAudio();
+    if (timerMode === 'down' && timerRemainingMs() <= 0) timerElapsedMs = 0; // 00:00 에서 다시 시작
+    timerStartAt = timerNow();
+    timerRunning = true;
+    timerDisplayEl.classList.remove('is-done');
+    updateTimerRunButton();
+    startTimerTick();
+    updateTimerDisplay(true);
+  }
+
+  function timerReset() {
+    timerRunning = false;
+    stopTimerTick();
+    timerElapsedMs = 0;
+    timerDisplayEl.classList.remove('is-done');
+    updateTimerRunButton();
+    updateTimerModeUI();
+    updateTimerDisplay(true);
+  }
+
+  function timerSetMode(next) {
+    if (next !== 'up' && next !== 'down') return;
+    if (timerMode === next) return;
+    timerMode = next;
+    timerRunning = false;
+    stopTimerTick();
+    timerElapsedMs = 0;
+    timerDisplayEl.classList.remove('is-done');
+    updateTimerRunButton();
+    updateTimerModeUI();
+    updateTimerDisplay(true);
+    if (!infoMode) fitText(); // 프리셋 줄이 접히고 펴지면서 높이가 바뀐다
+  }
+
+  function setCountdownMinutes(min) {
+    min = Math.max(1, Math.min(60, Math.round(Number(min) || 10)));
+    timerDownTotalMs = min * 60000;
+    timerMode = 'down';
+    timerRunning = false;
+    stopTimerTick();
+    timerElapsedMs = 0;
+    timerDisplayEl.classList.remove('is-done');
+    updateTimerRunButton();
+    updateTimerModeUI();
+    updateTimerDisplay(true);
+  }
+
+  function setTimerOpen(open) {
+    var want = !!open;
+    if (timerOpen === want) return;
+    timerOpen = want;
+    timerBarEl.hidden = !timerOpen;
+    timerBtn.classList.toggle('is-open', timerOpen);
+    timerBtn.setAttribute('aria-expanded', timerOpen ? 'true' : 'false');
+    timerBtn.setAttribute('aria-label', timerOpen ? '타이머 닫기' : '타이머 열기');
+    timerBtn.title = timerOpen ? '타이머 닫기 (c)' : '타이머 (c)';
+    if (timerOpen) {
+      updateTimerModeUI();
+      updateTimerDisplay(true);
+      // 열기 직후 스페이스가 토글 버튼을 다시 누르지 않도록 포컘을 내려 둔다
+      if (document.activeElement === timerBtn) timerBtn.blur();
+    }
+    if (!infoMode) fitText();
+  }
+
+  timerBtn.addEventListener('click', function () { setTimerOpen(!timerOpen); });
+  timerRunEl.addEventListener('click', function () { timerToggleRun(); });
+  timerResetEl.addEventListener('click', function () { timerReset(); });
+  timerModeEl.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('.timer-seg-btn') : null;
+    if (b) timerSetMode(b.getAttribute('data-tmode'));
+  });
+  timerPresetsEl.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('.timer-preset') : null;
+    if (!b) return;
+    ensureAudio();
+    var m = b.getAttribute('data-min');
+    if (m != null) { setCountdownMinutes(parseInt(m, 10)); return; }
+    var d = b.getAttribute('data-delta');
+    if (d != null) setCountdownMinutes(Math.round(timerDownTotalMs / 60000) + parseInt(d, 10));
+  });
+
   /* ───── 시작 ───── */
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', function () { setTimeout(layout, 150); });
@@ -1748,6 +2063,7 @@
   //   ← → : 이전/다음 날 · Home·T : 오늘로
   //   s : 정규 ↔ 스페셜 (스페셜 클래스가 있는 날만) · Esc : 스페셜에서 정규로
   //   i : 안내(수업 시간표·프로그램) ↔ 와드 · ↑ : 안내 열기 · ↓ : 와드로 (안내에서 Esc·Home 도 와드로)
+  //   c : 타이머 띠 열기/닫기 · (타이머가 열려 있을 때) Space : 시작/일시정지 · r : 리셋
   window.addEventListener('keydown', function (ev) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
     var key = ev.key;
@@ -1758,6 +2074,13 @@
         setInfoMode(false);
       }
       return;
+    }
+    if (key === 'c' || key === 'C') { ev.preventDefault(); setTimerOpen(!timerOpen); return; }
+    if (timerOpen) {
+      var tgt = ev.target;
+      var onControl = !!(tgt && tgt.closest && tgt.closest('button, a, input, textarea, select, [contenteditable="true"]'));
+      if ((key === ' ' || key === 'Spacebar') && !onControl) { ev.preventDefault(); timerToggleRun(); return; }
+      if (key === 'r' || key === 'R') { ev.preventDefault(); timerReset(); return; }
     }
     if (key === 's' || key === 'S') {
       if (hasSpecial()) { ev.preventDefault(); setSpecialView(!specialView); }
