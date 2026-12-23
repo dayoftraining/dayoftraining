@@ -1,11 +1,22 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#111111">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
+<script>
+  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | beige | white 가 먼저, 없으면 저장값(localStorage), 그것도 없으면 dark */
+  (function () {
+    var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    if (t !== 'dark' && t !== 'beige' && t !== 'white') {
+      try { t = (localStorage.getItem('dot_edit_theme') || '').trim().toLowerCase(); } catch (e) { t = ''; }
+    }
+    if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
 <title>코치 와드 편집 · 데이오브 트레이닝 모란점</title>
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,6 +24,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root {
+    color-scheme: dark;
+    /* 테마 색 (기본값 dark) — 로고를 눌러 dark → beige → white 순으로 바뀐다 */
     --bg: #111111;
     --surface: #1A1A18;
     --surface-2: #24231F;
@@ -22,7 +35,82 @@
     --accent: #e6d5b8;
     --accent-ink: #141311;
     --danger: #FF8A6E;
+    --danger-bg: rgba(255, 138, 110, 0.12);
+    --danger-border: rgba(255, 138, 110, 0.40);
+    --danger-fg: #FFC2B3;
+    --accent-08: rgba(230, 213, 184, 0.08);
+    --accent-10: rgba(230, 213, 184, 0.10);
+    --accent-22: rgba(230, 213, 184, 0.22);
+    --accent-30: rgba(230, 213, 184, 0.30);
+    --accent-32: rgba(230, 213, 184, 0.32);
+    --accent-35: rgba(230, 213, 184, 0.35);
+    --accent-40: rgba(230, 213, 184, 0.40);
+    --accent-42: rgba(230, 213, 184, 0.42);
+    --accent-45: rgba(230, 213, 184, 0.45);
+    --placeholder: rgba(168, 163, 153, 0.55);
+    --toast-bg: #F5F2EC;
+    --toast-fg: #111111;
+    --brand-filter: none;
+    --logo-filter: invert(1) brightness(0.96);
     --radius: 20px;
+  }
+  html[data-theme="beige"] {
+    color-scheme: light;
+    --bg: #D8C9AE;
+    --surface: #D2C1A4;
+    --surface-2: #C8B596;
+    --border: rgba(30, 28, 26, 0.12);
+    --text: #1E1C1A;
+    --muted: rgba(30, 28, 26, 0.66);
+    --accent: #5C5142;
+    --accent-ink: #F5F2EC;
+    --danger: #C2411F;
+    --danger-bg: rgba(194, 65, 31, 0.12);
+    --danger-border: rgba(194, 65, 31, 0.40);
+    --danger-fg: #8E2C12;
+    --accent-08: rgba(92, 81, 66, 0.08);
+    --accent-10: rgba(92, 81, 66, 0.10);
+    --accent-22: rgba(92, 81, 66, 0.22);
+    --accent-30: rgba(92, 81, 66, 0.30);
+    --accent-32: rgba(92, 81, 66, 0.32);
+    --accent-35: rgba(92, 81, 66, 0.35);
+    --accent-40: rgba(92, 81, 66, 0.40);
+    --accent-42: rgba(92, 81, 66, 0.42);
+    --accent-45: rgba(92, 81, 66, 0.45);
+    --placeholder: rgba(30, 28, 26, 0.45);
+    --toast-bg: #1E1C1A;
+    --toast-fg: #F5F2EC;
+    --brand-filter: invert(1) brightness(0.92);
+    --logo-filter: none;
+  }
+  html[data-theme="white"] {
+    color-scheme: light;
+    --bg: #FFFFFF;
+    --surface: #FBFAF7;
+    --surface-2: #F2EFE9;
+    --border: rgba(17, 17, 17, 0.10);
+    --text: #111111;
+    --muted: rgba(17, 17, 17, 0.60);
+    --accent: #666666;
+    --accent-ink: #FFFFFF;
+    --danger: #C2411F;
+    --danger-bg: rgba(194, 65, 31, 0.08);
+    --danger-border: rgba(194, 65, 31, 0.36);
+    --danger-fg: #9A2E12;
+    --accent-08: rgba(17, 17, 17, 0.05);
+    --accent-10: rgba(17, 17, 17, 0.06);
+    --accent-22: rgba(17, 17, 17, 0.14);
+    --accent-30: rgba(17, 17, 17, 0.22);
+    --accent-32: rgba(17, 17, 17, 0.22);
+    --accent-35: rgba(17, 17, 17, 0.26);
+    --accent-40: rgba(17, 17, 17, 0.30);
+    --accent-42: rgba(17, 17, 17, 0.32);
+    --accent-45: rgba(17, 17, 17, 0.34);
+    --placeholder: rgba(17, 17, 17, 0.40);
+    --toast-bg: #111111;
+    --toast-fg: #FFFFFF;
+    --brand-filter: invert(1) brightness(0.92);
+    --logo-filter: none;
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -41,6 +129,7 @@
     display: flex;
     justify-content: center;
     padding: 14px 16px calc(48px + env(safe-area-inset-bottom, 0px));
+    transition: background 0.18s ease, color 0.18s ease;
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -62,13 +151,20 @@
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 4px 2px 2px;
   }
-  .brand { display: inline-flex; align-items: center; text-decoration: none; }
-  .brand img { display: block; height: 21px; width: auto; }
+  .brand {
+    display: inline-flex; align-items: center;
+    background: none; border: 0; padding: 0; margin: 0;
+    cursor: pointer; border-radius: 6px;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+  }
+  .brand:active { opacity: 0.55; transform: scale(0.97); }
+  .brand img { display: block; height: 21px; width: auto; filter: var(--brand-filter); }
   .top-right { display: flex; align-items: center; gap: 8px; }
   .top-tag {
     font-size: 11px; font-weight: 900; letter-spacing: 0.06em;
-    color: var(--accent); background: rgba(230, 213, 184, 0.1);
-    border: 1px solid rgba(230, 213, 184, 0.32);
+    color: var(--accent); background: var(--accent-10);
+    border: 1px solid var(--accent-32);
     padding: 5px 10px; border-radius: 999px;
   }
   .lock-now {
@@ -109,7 +205,7 @@
     -webkit-appearance: none;
     appearance: none;
   }
-  input::placeholder, textarea::placeholder { color: rgba(168, 163, 153, 0.55); font-weight: 600; }
+  input::placeholder, textarea::placeholder { color: var(--placeholder); font-weight: 600; }
   input:focus, textarea:focus { border-color: var(--accent); }
   textarea {
     min-height: 230px;
@@ -119,16 +215,25 @@
     white-space: pre-wrap;
   }
   #pinInput { letter-spacing: 0.14em; margin-bottom: 10px; }
+  .remember-row {
+    display: flex; align-items: center; gap: 8px; margin: 0 0 4px;
+    font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .remember-row input[type="checkbox"] {
+    width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto;
+  }
+  .remember-hint { margin: 0 0 12px; font-size: 11.5px; line-height: 1.5; color: var(--muted); font-weight: 600; word-break: keep-all; }
 
   .form-msg {
     margin: 0 0 10px; padding: 11px 13px; border-radius: 12px;
-    background: rgba(255, 138, 110, 0.12); border: 1px solid rgba(255, 138, 110, 0.4);
-    color: #FFC2B3; font-size: 13px; font-weight: 700; line-height: 1.45;
+    background: var(--danger-bg); border: 1px solid var(--danger-border);
+    color: var(--danger-fg); font-size: 13px; font-weight: 700; line-height: 1.45;
     word-break: keep-all;
   }
   .info-msg {
     margin: 0 0 10px; padding: 12px 13px; border-radius: 12px;
-    background: rgba(230, 213, 184, 0.08); border: 1px solid var(--border);
+    background: var(--accent-08); border: 1px solid var(--border);
     color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1.5;
     word-break: keep-all;
   }
@@ -146,7 +251,7 @@
   .btn-soft {
     display: flex; align-items: center; justify-content: center;
     width: 100%; min-height: 48px; padding: 0 14px;
-    border-radius: 14px; background: transparent; border: 1px solid rgba(230, 213, 184, 0.42);
+    border-radius: 14px; background: transparent; border: 1px solid var(--accent-42);
     color: var(--accent); font-family: inherit; font-size: 14px; font-weight: 800;
     cursor: pointer;
   }
@@ -176,15 +281,16 @@
     border-radius: 999px; padding: 2px 9px;
   }
   .date-ago { font-size: 11.5px; color: var(--muted); font-weight: 700; }
-  .date-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }  .chip-btn {
+  .date-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .chip-btn {
     font-family: inherit; font-size: 13px; font-weight: 800;
-    color: var(--accent); background: rgba(230, 213, 184, 0.08);
-    border: 1px solid rgba(230, 213, 184, 0.32); border-radius: 999px;
+    color: var(--accent); background: var(--accent-08);
+    border: 1px solid var(--accent-32); border-radius: 999px;
     padding: 9px 14px; cursor: pointer; white-space: nowrap;
   }
   .chip-btn:active { transform: scale(0.97); }
   .date-pick { flex: 1; min-width: 0; }
-  .date-pick input[type="date"] { padding: 10px 12px; font-size: 14px; color-scheme: dark; text-align: center; }
+  .date-pick input[type="date"] { padding: 10px 12px; font-size: 14px; text-align: center; }
 
   /* 정규 와드 | 스페셜 클래스 전환 탭 */
   .seg-tabs {
@@ -198,7 +304,7 @@
   .seg-tab.is-on { background: var(--accent); color: var(--accent-ink); font-weight: 900; }
   .seg-tab:active { transform: scale(0.98); }
   .special-note { margin: 0 2px; }
-  .btn-danger { border-color: rgba(255, 138, 110, 0.45); color: var(--danger); }
+  .btn-danger { border-color: var(--danger-border); color: var(--danger); }
 
   .meta-card {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -206,7 +312,7 @@
   }
   .cell-badge {
     font-size: 12px; font-weight: 800; color: var(--accent);
-    background: rgba(230, 213, 184, 0.1); border: 1px solid rgba(230, 213, 184, 0.3);
+    background: var(--accent-10); border: 1px solid var(--accent-30);
     border-radius: 999px; padding: 4px 11px; white-space: nowrap;
   }
   .cell-badge[hidden] { display: none; }
@@ -232,7 +338,7 @@
   }
   .spinner {
     width: 18px; height: 18px; border-radius: 50%;
-    border: 2px solid rgba(230, 213, 184, 0.22); border-top-color: var(--accent);
+    border: 2px solid var(--accent-22); border-top-color: var(--accent);
     animation: spin 0.9s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -243,7 +349,7 @@
   .saved-box {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     padding: 13px 15px; border-radius: 16px;
-    background: rgba(230, 213, 184, 0.1); border: 1px solid rgba(230, 213, 184, 0.4);
+    background: var(--accent-10); border: 1px solid var(--accent-40);
   }
   .saved-title { margin: 0; font-size: 13.5px; font-weight: 900; color: var(--accent); }
   .saved-time { font-weight: 700; color: var(--text); margin-left: 4px; font-variant-numeric: tabular-nums; }
@@ -253,14 +359,118 @@
     border-radius: 999px; padding: 7px 13px; white-space: nowrap;
   }
   .tv-link:active { transform: scale(0.97); }
+
+  /* 로고를 눌러 테마를 바꿀 때 잠깐 떴다 사라지는 작은 알림 */
+  #themeToast {
+    position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    padding: 8px 16px; border-radius: 999px;
+    background: var(--toast-bg); color: var(--toast-fg);
+    font-size: 13px; font-weight: 800; line-height: 1; letter-spacing: 0.01em;
+    white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s ease;
+    z-index: 70;
+  }
+  #themeToast.show { opacity: 0.9; }
+
+  /* ── 미리보기: TV /tv · 회원 /wod 의 줄맞춤·줄바꿈 규칙을 모바일 카드에 맞춰 이식 ── */
+  .preview-card { padding: 14px 16px 16px; }
+  .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .preview-head .field-label { margin: 0; }
+  .preview-toggle {
+    font-family: inherit; font-size: 11.5px; font-weight: 800; color: var(--muted);
+    background: transparent; border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 11px; cursor: pointer;
+  }
+  .preview-toggle:active { transform: scale(0.97); }
+  .pv-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .pv-meta[hidden] { display: none; }
+  .pv-plate { display: inline-flex; min-width: 0; }
+  .pv-plate img { display: block; height: 28px; width: auto; max-width: 100%; object-fit: contain; filter: var(--logo-filter); }
+  .pv-class { font-size: 12px; font-weight: 900; color: var(--accent); border: 1px solid var(--accent-35); border-radius: 999px; padding: 4px 10px; }
+
+  .wod-lines {
+    font-size: 17px; line-height: 1.42; font-weight: 800;
+    letter-spacing: -0.012em; word-break: keep-all;
+    overflow-wrap: break-word; font-kerning: normal;
+    color: var(--text);
+  }
+  .wod-lines .ln { display: block; }
+  .wod-lines .seg { display: block; text-wrap: pretty; }
+  .wod-lines .muted { color: var(--accent); }
+  .wod-lines .ln-p .seg.muted { font-size: 0.88em; font-weight: 800; }
+  .wod-lines .noteish { color: var(--accent); font-size: 0.86em; font-weight: 800; }
+  .wod-lines .ln-blank { height: 0.40em; }
+  .wod-lines .ln-focus { font-size: 0.82em; font-weight: 800; color: var(--accent); margin: 0 0 0.45em; }
+  .wod-lines .ln-title {
+    font-size: 0.80em; font-weight: 800; line-height: 1.30;
+    margin: 0 0 0.62em; color: var(--accent);
+    word-break: keep-all; overflow-wrap: break-word;
+    text-wrap: pretty; text-wrap: balance;
+    hyphens: none;
+  }
+  .wod-lines .ln-title .title-line { display: block; text-wrap: pretty; text-wrap: balance; }
+  .wod-lines .ln-format { margin-bottom: 0.45em; }
+  .wod-lines .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; }
+  .wod-lines .ln-p .seg.aside { font-size: 0.72em; font-weight: 800; color: var(--accent); margin-top: 0.15em; }
+  .wod-lines .ln-p { margin: 0 0 0.50em; }
+  .wod-lines .ln-sub { margin: 0 0 0.30em; padding-left: 1.234em; font-size: 0.94em; }
+  .wod-lines .ln-sub.under-bul { padding-left: 1.383em; }
+  .wod-lines .ln-head { margin: 0 0 0.34em; font-size: 1.0em; }
+  .wod-lines .ln-list { margin: 0 0 0.72em; }
+  .wod-lines .ln-list .seg { display: flex; align-items: baseline; }
+  .wod-lines .ln-list .seg + .seg { margin-top: 0.26em; }
+  .wod-lines .ln-list .seg.has-role + .seg.has-role { margin-top: 0.16em; }
+  .wod-lines .ln-list .mark {
+    flex: 0 0 1.10em; width: 1.10em; margin-right: 0.06em;
+    text-align: left; white-space: nowrap;
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+    color: var(--accent);
+  }
+  .wod-lines .ln-list.d1 { padding-left: 1.16em; margin-bottom: 0.40em; }
+  .wod-lines .ln-list.d1 .mark { flex-basis: 1.32em; width: 1.32em; }
+  .wod-lines .ln-list.d2 { padding-left: 2.3em; margin-bottom: 0.40em; }
+  .wod-lines .ln-list .mark.ghost { visibility: hidden; }
+  .wod-lines .seg.has-role { display: flex; align-items: baseline; margin-bottom: 0.10em; }
+  .wod-lines .role { flex: 0 0 2.3em; }
+  .wod-lines .role b {
+    display: inline-block; min-width: 2.75em; text-align: center; vertical-align: 0.09em;
+    font-size: 0.68em; line-height: 1.34; border-radius: 0.28em; padding: 0 0.1em;
+    background: var(--accent); color: var(--accent-ink); letter-spacing: 0;
+  }
+  .wod-lines .seg.has-role .tx { font-size: 0.94em; }
+  .wod-lines .nw { white-space: nowrap; }
+  .wod-lines .nw.spec { font-size: 0.78em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .wod-lines .ln-list .seg.cut,
+  .wod-lines .ln-list .seg.has-role + .seg.cut,
+  .wod-lines .ln-p .seg.cut,
+  .wod-lines .ln-sub .seg.cut,
+  .wod-lines .ln-head .seg.cut { margin-top: 0.52em; }
+  .wod-lines .cut-label { color: var(--accent); margin-right: 0.24em; white-space: nowrap; }
+  .wod-lines .ln-list .tx { flex: 1 1 auto; min-width: 0; }
+  .wod-lines .seg.has-role .tx { flex: 1 1 auto; min-width: 0; }
+  .wod-lines .ln-bul { margin: 0 0 0.42em; }
+  .wod-lines .ln-bul .mark { flex: 0 0 1.05em; width: 1.05em; margin-right: 0.25em; text-align: center; }
+  .wod-lines .ln-note {
+    font-size: 0.72em; font-weight: 700; line-height: 1.42;
+    color: var(--accent); letter-spacing: -0.004em;
+    margin: 0.18em 0 0.12em; word-break: keep-all;
+  }
+  .pv-center { text-align: center; padding: 14px 4px 8px; }
+  .pv-center .big { font-size: 21px; font-weight: 900; line-height: 1.25; word-break: keep-all; }
+  .pv-center .subdate { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-top: 8px; }
+  .pv-empty { margin: 0; padding: 12px 4px 6px; font-size: 12.5px; line-height: 1.55; color: var(--muted); font-weight: 700; word-break: keep-all; text-align: center; }
+  @media (max-width: 360px) {
+    .wod-lines { font-size: 16px; }
+  }
 </style>
 </head>
 <body>
 <div class="shell">
   <header class="topbar">
-    <a class="brand" href="/" aria-label="데이오브 트레이닝 모란점 홈">
+    <button type="button" class="brand" id="brandLogo" aria-label="테마 변경" title="테마 변경">
       <img src="/images/logo-light.png" alt="DAY OF [TRAINING]®" width="140" height="21">
-    </a>
+    </button>
     <div class="top-right">
       <span class="top-tag">COACH EDIT</span>
       <button type="button" id="lockNowBtn" class="lock-now" hidden>잠금</button>
@@ -275,6 +485,11 @@
     <form id="lockForm" autocomplete="off" novalidate>
       <label class="field-label" for="pinInput">PIN</label>
       <input id="pinInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="PIN 입력">
+      <label class="remember-row" for="rememberInput">
+        <input id="rememberInput" type="checkbox" checked>
+        <span>이 기기에서 기억하기</span>
+      </label>
+      <p class="remember-hint">체크하면 이 기기에 PIN을 저장해 다음부터 PIN 없이 바로 열려요. 공용 기기에서는 꺼 두세요.</p>
       <p id="lockError" class="form-msg" role="alert" hidden></p>
       <button type="submit" id="lockBtn" class="btn-primary">잠금 해제</button>
     </form>
@@ -321,8 +536,9 @@
           <button type="button" class="chip" data-type="컨디셔닝">컨디셔닝</button>
           <button type="button" class="chip" data-type="하이브리드">하이브리드</button>
           <button type="button" class="chip" data-type="스페셜">스페셜</button>
+          <button type="button" class="chip" data-type="휴강">휴강</button>
         </div>
-        <p class="hint">고치지 않으려면 그대로 두세요. 비워 두면 시트의 기존 수업 종류를 유지해요.</p>
+        <p class="hint">고치지 않으려면 그대로 두세요. 비워 두면 시트의 기존 수업 종류를 유지해요. ‘휴강’을 고르면 그 날짜 수업이 휴강으로 바뀌어요.</p>
       </div>
 
       <div class="card field-card">
@@ -334,6 +550,20 @@
         <label class="field-label" for="bodyInput">운동 본문</label>
         <textarea id="bodyInput" rows="10" spellcheck="false" placeholder="운동 본문을 입력하세요" autocapitalize="off" autocorrect="off"></textarea>
         <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
+      </div>
+
+      <div class="card preview-card" id="previewCard">
+        <div class="preview-head">
+          <span class="field-label">미리보기</span>
+          <button type="button" id="previewToggle" class="preview-toggle" aria-expanded="true" aria-controls="previewBody">접기</button>
+        </div>
+        <div id="previewBody" class="preview-body">
+          <div class="pv-meta" id="previewMeta" hidden>
+            <div class="pv-plate"><img id="previewLogo" alt="" decoding="async"></div>
+            <span class="pv-class" id="previewClass"></span>
+          </div>
+          <div id="previewLines" class="wod-lines" aria-live="polite"></div>
+        </div>
       </div>
 
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
@@ -351,18 +581,25 @@
     </div>
   </section>
 </div>
+<div id="themeToast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
   'use strict';
 
   var PIN_KEY = 'dotCoachEditPin';
+  var REMEMBER_KEY = 'dot_edit_pin';
+  var THEME_KEY = 'dot_edit_theme';
+  var THEMES = ['dark', 'beige', 'white'];
+  var THEME_LABELS = { dark: '다크', beige: '베이지', white: '화이트' };
   var KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   var WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
+    brandLogo: $('brandLogo'), themeToast: $('themeToast'),
     lockScreen: $('lockScreen'), lockForm: $('lockForm'), pinInput: $('pinInput'),
+    rememberInput: $('rememberInput'),
     lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
     editorScreen: $('editorScreen'),
     prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
@@ -373,6 +610,8 @@
     formFields: $('formFields'), typeCard: $('typeCard'),
     typeInput: $('typeInput'), typeChips: $('typeChips'),
     titleLabel: $('titleLabel'), titleInput: $('titleInput'), bodyInput: $('bodyInput'), bodyHint: $('bodyHint'),
+    previewToggle: $('previewToggle'), previewBody: $('previewBody'), previewMeta: $('previewMeta'),
+    previewLogo: $('previewLogo'), previewClass: $('previewClass'), previewLines: $('previewLines'),
     saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), deleteBtn: $('deleteBtn'), reloadBtn: $('reloadBtn'),
     savedBox: $('savedBox'), savedLabel: $('savedLabel'), savedTime: $('savedTime'), tvLink: $('tvLink')
   };
@@ -387,6 +626,53 @@
     loading: false,
     saving: false
   };
+
+  /* ── 테마 전환 (브랜드 로고 클릭/탭) ──
+   * 로고를 누를 때마다 dark → beige → white → dark 순으로 바꾸고,
+   * 고른 테마를 localStorage(dot_edit_theme)와 주소의 ?theme= 에 함께 남긴다. */
+  var theme = (document.documentElement.getAttribute('data-theme') || 'dark').toLowerCase();
+  if (theme !== 'dark' && theme !== 'beige' && theme !== 'white') theme = 'dark';
+  var themeToastTimer = null;
+
+  function isTheme(v) { return v === 'dark' || v === 'beige' || v === 'white'; }
+
+  function showThemeToast(label) {
+    if (!el.themeToast) return;
+    el.themeToast.textContent = label;
+    el.themeToast.classList.add('show');
+    clearTimeout(themeToastTimer);
+    themeToastTimer = setTimeout(function () { el.themeToast.classList.remove('show'); }, 900);
+  }
+
+  function applyTheme(next) {
+    if (!isTheme(next)) next = 'dark';
+    theme = next;
+    document.documentElement.setAttribute('data-theme', theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#111111' : theme === 'beige' ? '#D8C9AE' : '#FFFFFF');
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    try {
+      var q = new URLSearchParams(location.search);
+      q.set('theme', theme);
+      var qs = q.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    } catch (e) {}
+    showThemeToast(THEME_LABELS[theme] || theme);
+  }
+
+  function cycleTheme() {
+    var i = THEMES.indexOf(theme);
+    applyTheme(THEMES[(i + 1) % THEMES.length]);
+  }
+
+  function bindThemeLogo(node) {
+    if (!node) return;
+    node.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      cycleTheme();
+    });
+  }
+  bindThemeLogo(el.brandLogo);
 
   /* ── 날짜 도우미 (한국시간 기준) ── */
   function kstToday() {
@@ -451,12 +737,41 @@
     el.lockError.hidden = true;
   }
 
+  /* ── PIN 기억하기 ──
+   * '이 기기에서 기억하기'를 체크하고 로그인하면 localStorage(dot_edit_pin)에 저장해
+   * 다음 방문 때 PIN 화면을 건너뛴다. 체크하지 않으면 이 탭(sessionStorage)에만 둔다. */
+  function readSavedPin() {
+    var p = '';
+    try { p = (localStorage.getItem(REMEMBER_KEY) || '').trim(); } catch (e) { p = ''; }
+    if (p) return p;
+    try { p = (sessionStorage.getItem(PIN_KEY) || '').trim(); } catch (e) { p = ''; }
+    return p;
+  }
+
+  function clearSavedPin() {
+    try { localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
+  }
+
+  function savePinChoice(pin) {
+    var remember = !!(el.rememberInput && el.rememberInput.checked);
+    try {
+      if (remember) {
+        localStorage.setItem(REMEMBER_KEY, pin);
+        sessionStorage.removeItem(PIN_KEY);
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+        sessionStorage.setItem(PIN_KEY, pin);
+      }
+    } catch (e) {}
+  }
+
   function lockNow() {
     state.pin = '';
     state.loaded = null;
     state.special = null;
     state.dirty = false;
-    try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
+    clearSavedPin();
     showLock('');
   }
 
@@ -556,7 +871,7 @@
   function handleAuthFailure(res) {
     if (res.status === 401) {
       state.pin = '';
-      try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
+      clearSavedPin();
       showLock('PIN 이 올바르지 않거나 인증이 만료되었어요. 다시 입력해 주세요.');
       return true;
     }
@@ -626,6 +941,7 @@
         el.formFields.hidden = false;
         el.saveBtn.disabled = false;
         updateTypeChips();
+        renderPreview();
         return;
       }
       if (out.status === 404) {
@@ -685,6 +1001,7 @@
         el.savedBox.hidden = false;
         el.saveBtn.disabled = false;
         updateTypeChips();
+        renderPreview();
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
@@ -739,6 +1056,7 @@
         el.formFields.hidden = false;
         el.saveBtn.disabled = false;
         updateDeleteBtn();
+        renderPreview();
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '스페셜 클래스를 불러오지 못했어요.';
@@ -767,6 +1085,7 @@
     el.saveBtn.disabled = false;
     setMsg(el.saveMsg, '');
     updateDeleteBtn();
+    renderPreview();
   }
 
   function postSpecial(title, body) {
@@ -837,6 +1156,611 @@
     loadCurrent(date);
   }
 
+  /* ───────────────────────── 미리보기 (/tv · /wod 렌더러 이식) ───────────────────────── */
+
+  function pvEl(tag, cls, text) {
+    var d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (text != null) d.textContent = text;
+    return d;
+  }
+
+  var COACH_TITLE_RE = /\[\s*\d+\s*(?:[-–]\s*[A-Za-z0-9]+)?\s*번\s*\]/;
+  var LOGOS = {
+    strength: '/tv/logos/strength.png',
+    hybrid: '/tv/logos/hybrid.png',
+    conditioning: '/tv/logos/conditioning.png',
+    special: '/tv/logos/special.png'
+  };
+  var GENERIC_TITLES = { '정규 수업': 1, '정규수업': 1, '스페셜 클래스': 1, '스페셜클래스': 1, '수업': 1 };
+
+  /* ═════════════════════ 와드 렌더링 (/tv 규칙 이식) ═════════════════════ */
+
+  function isCoachProgramTitle(t) {
+    return COACH_TITLE_RE.test(String(t || ''));
+  }
+
+  function logoFor(ct) {
+    var s = String(ct || '');
+    if (/스페셜|special/i.test(s)) return LOGOS.special;
+    if (/스트렝스|strength/i.test(s)) return LOGOS.strength;
+    if (/하이브리드|hybrid/i.test(s)) return LOGOS.hybrid;
+    if (/컨디셔닝|conditioning/i.test(s)) return LOGOS.conditioning;
+    return LOGOS.special;
+  }
+
+  function segClass(text) {
+    var cls = '';
+    if (/^\((?:다부위|부위)/.test(text)) cls = ' aside';
+    else if (/^\*/.test(text)) cls = ' muted';
+    else if (/^※/.test(text)) cls = ' noteish';
+    if (/^(?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\b/i.test(text)) cls += ' cut';
+    return cls;
+  }
+
+  // 여러 단어로 된 동작명·형식 표현 — 단어 사이 공백을 줄바꿈 금지 공백(NBSP)으로 묶는다.
+  // (한 줄 폭보다 긴 덩어리는 relaxWideChunks()가 단어 경계에서 다시 풀어 준다)
+  var GLUE_PHRASE_RES = [
+    // 맨몸·짐네스틱
+    /\bHand-Release\s+Push[\s-]?ups?\b/gi,
+    /\bHandstand\s+Push[\s-]+ups?\b/gi,
+    /\bMuscle[\s-]+ups?\b/gi,
+    /\bPull[\s-]+ups?\b/gi,
+    /\bPush[\s-]+ups?\b/gi,
+    /\bAbMat\s+Sit[\s-]+ups?\b/gi,
+    /\bSit[\s-]+ups?\b/gi,
+    /\bCross\s+V\s*-?\s*ups?\b/gi,
+    /\bAlt\.?\s+V\s*-?\s*ups?\b/gi,
+    /\bV\s*-?\s*ups?\b/gi,
+    /\bChest[\s-]+to[\s-]+Bar\b/gi,
+    /\bToes?[\s-]+to[\s-]+Bars?\b/gi,
+    /\bone\s+leg\s+T2B\b/gi,
+    /\bRing\s+Rows?\b/gi,
+    /\bRing\s+Dips?\b/gi,
+    /\bTricep\s+Dips?\b/gi,
+    /\bBanded\s+Rows?\b/gi,
+    /\bBand\s+upright\s+Rows?\b/gi,
+    /\bupright\s+Rows?\b/gi,
+    /\bPull[\s-]+Apart\b/gi,
+    /\bBroad\s+Jumps?\b/gi,
+    /\bBurpee\s+Broad\s+Jump\b/gi,
+    /\bBurpee\s+Bar\s+touch\b/gi,
+    /\bBurpee\s+Chest\s+touch\b/gi,
+    /\bBurpee\s+on\s+the\s+Plate\b/gi,
+    /\bBurpees?\s+over\s+the\s+KB\b/gi,
+    /\bBurpees?\s+Over\s+(?:Bar|Plate|DB)\b/gi,
+    /\bBurpee\s+Box\s+Jump\b/gi,
+    /\bHalf\s+Burpee\b/gi,
+    /\bSynchro\s+Burpees?\b/gi,
+    /\bBar\s+Touch\b/gi,
+    /\bChest\s+Touch\b/gi,
+    /\bShuttle\s+Run\b/gi,
+    /\b(?:Sled\s+)?Sutt?le\s+run\b/gi,
+    /\bBox\s+Jump(?:[\s-]*over)?\b/gi,
+    /\bBox\s+Step[\s-]?ups?\b/gi,
+    /\bBox\s+Step[\s-]?over\b/gi,
+    /\bStep[\s-]?ups?\b/gi,
+    /\bStep[\s-]?over\b/gi,
+    /\bJump(?:ing)?\s+Lunges?\b/gi,
+    /\bJump\s+Squats?\b/gi,
+    /\bPlate\s+in[\s-]out\s+Jump\s+Squats?\b/gi,
+    /\bSynchro\s+Air\s+Squats?\b/gi,
+    /\bAir\s+Squats?\b/gi,
+    /\bSquat\s+Hold\b/gi,
+    /\bWall\s+Balls?(?:\s+Shots?)?\b/gi,
+    /\bWall\s+Sit\b/gi,
+    /\bRope\s+Climbs?\b/gi,
+    /\bBear\s+(?:Hug|Crawl)s?\b/gi,
+    /\b(?:Double|Single)\s+Unders?\b/gi,
+    /\bFlutter\s+Kicks?\b/gi,
+    /\bHollow\s+Hold\b/gi,
+    /\bPlank\s+Hold\b/gi,
+    /\bPlank\s+Shoulder\s+Taps?\b/gi,
+    /\bWeighted\s+Plank\b/gi,
+    /\bDead\s+Hang\b/gi,
+    /\b(?:Heavy\s+)?Farmer'?s\s+Carry\b/gi,
+    /\bWalking\s+Lunges?\b/gi,
+    /\bMountain\s+Climbers?\b/gi,
+    /\bJumping\s+Jacks?\b/gi,
+    /\bTuck\s+ups?\b/gi,
+    /\bGlute\s+Bridges?\b/gi,
+    /\bMedball\s+Slams?\b/gi,
+    /\b(?:Floor\s+)?Leg\s+Raises?\b/gi,
+    /\bHigh\s+Pulls?\b/gi,
+    /\bSprint\s+Run\b/gi,
+    /\bSled\s+(?:Push|Pull)\b/gi,
+    // 바벨·덤벨·케틀벨
+    /\bBack\s+Squats?\b/gi,
+    /\bFront\s+Squats?\b/gi,
+    /\bOverhead\s+Squats?\b/gi,
+    /\bGobl[eo]t\s+Squats?\b/gi,
+    /\bSumo\s+Squats?\b/gi,
+    /\bNarrow\s+Squats?\b/gi,
+    /\bBulgarian\s+Split\s+Squats?\b/gi,
+    /\bSplit\s+Squats?\b/gi,
+    /\bRomanian\s+Deadlifts?\b/gi,
+    /\bConventional\s+Deadlifts?\b/gi,
+    /\bSumo\s+Deadl\w*\b/gi,
+    /\bClose[\s-]+Grip\s+Bench\s+Press\b/gi,
+    /\bIncline\s+Bench\s+Press\b/gi,
+    /\bIncline\s+Press\b/gi,
+    /\bBench\s+Press\b/gi,
+    /\bPush\s+Press\b/gi,
+    /\bStrict\s+Press\b/gi,
+    /\bFloor\s+Press\b/gi,
+    /\bPendlay\s+Row\b/gi,
+    /\bT\s*-?\s*bar\s+Rows?\b/gi,
+    /\b(?:DB|KB|BB)\s+Curl(?:\/Extension)?\b/gi,
+    /\bBent[\s-]+Over\s+Rows?\b/gi,
+    /\bSeesaw\s+Rows?\b/gi,
+    /\bAlt\.?\s+Gorilla\s+Rows?\b/gi,
+    /\bGorilla\s+Rows?\b/gi,
+    /\bSumo\s+Rows?\b/gi,
+    /\bHammer\s+Curls?\b/gi,
+    /\bHang\s+Snatch\b/gi,
+    /\bPower\s+Snatch\b/gi,
+    /\b(?:Hang\s+|Power\s+|Squat\s+)?Clean\s+&\s+Press(?:\s*\/\s*Jerk)?\b/gi,
+    /\b(?:Hang\s+|Power\s+|Squat\s+)?Clean\s+&\s+Jerk\b/gi,
+    /\bHang\s+Clean\b/gi,
+    /\bPower\s+Clean\b/gi,
+    /\bSquat\s+Clean\b/gi,
+    /\bZercher\s+Squats?\b/gi,
+    /\bHip\s+Thrusters?\b/gi,
+    /\bDevil\s+Press\b/gi,
+    /\bRussian\s+Swings?\b/gi,
+    /\bAmerican\s+Swings?\b/gi,
+    /\bGoblet\s+Lunges?\b/gi,
+    /\bAlt\.?\s+Reverse\s+Lunges?\b/gi,
+    /\bReverse\s+Lunges?\b/gi,
+    /\bAlternating\s+Lunges?\b/gi,
+    /\bFront\s+Lunges?\b/gi,
+    /\bOverhead\s+Lunges?\b/gi,
+    /\bSki\s+Erg\b/gi,
+    /\b(?:Echo|Assault|Air)\s+Bike\b/gi,
+    /\bDeadball\s+Over\s+Shoulder\b/gi,
+    /\bD-?ball\s+over\s+Shoulder\b/gi,
+    /\bOver\s+Shoulder\b/gi,
+    /\bDeadball\s+Ground[\s-]+to[\s-]+Shoulder\b/gi,
+    /\bDeadball\s+Squat\s+Clean\b/gi
+  ];
+
+  // 동작명·괄호가 어색하게 끊기지 않도록 붙여 쓸 곳의 공백을 줄바꿈 금지 공백으로 바꾼다
+  function glue(s) {
+    var NB = '\u00a0';
+    s = String(s)
+      .replace(/\([^()]{1,24}\)/g, function (m) { return m.replace(/ /g, NB); })      // 짧은 괄호는 한 덩어리
+      .replace(/ +(→|↔) +/g, ' $1' + NB)                                             // 넘치면 "→ 다음 동작" 이 통째로 다음 줄로
+      .replace(/\b(\d+(?:\/\d+)?(?:m|cal|min|sec|s)?)\s+(?=[A-Za-z])/g, '$1' + NB)    // 20 KB, 10m Burpee, 30sec Hollow
+      .replace(/\b(KB|DB|BB|MB)\s+(?=[A-Za-z])/g, '$1' + NB)                          // KB Plate, DB Push
+      .replace(/\b(MAX|Max|Heavy)\s+(?=[A-Za-z])/g, '$1' + NB)                        // MAX Plank Hold, Heavy KB Swing
+      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')           // Team of 3
+      .replace(/\b(Part)\s+([0-9A-Z])\b/g, '$1' + NB + '$2')                          // Part 1 / Part A
+      .replace(/\b(\d+)\s+(Parts?)\b/gi, '$1' + NB + '$2')                            // 2 Parts
+      .replace(/\b(\d+\s*(?:min|mins|sec|secs|hr|hrs|h|m|s))\s+(on|off)\b/gi, '$1' + NB + '$2') // 10min ON, 50sec on
+      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')       // OFF × 4R, off x 4
+      .replace(/\b(YG|IG)\s+(\d+\s*(?:sec|secs|min|mins))\b/gi, '$1' + NB + '$2')     // YG 50sec / IG 50sec
+      .replace(/\b([Cc]al)\s+(Erg|Row|Ski|Bike|Run)\b/g, '$1' + NB + '$2')            // MAX cal Erg, cal Row
+      .replace(/\b(For)\s+(Time)\b/gi, '$1' + NB + '$2');
+    GLUE_PHRASE_RES.forEach(function (re) {
+      // 동작명 안의 하이픈(T-bar, Step-up, Hand-Release …)은 줄바꿈 금지 하이픈으로 — 하이픈 뒤에서 끊기지 않게
+      s = s.replace(re, function (m) { return m.replace(/\s*-\s*/g, '\u2011').replace(/\s+/g, NB); });
+    });
+    // 마지막 짧은 단어가 혼자 남지 않게 (붙인 덩어리가 길어지면 그대로 둔다)
+    return s.replace(/([^ \t\n]+) ([^ \t\n]{1,6})$/, function (m, prev, last) {
+      return prev.length + last.length <= 13 ? prev + NB + last : m;
+    });
+  }
+
+  // 중량·스케일 괄호인지 판별 — kg/lb/cal 또는 숫자/숫자 스케일("20/15/10", "M:20/F:15" 등).
+  // "(8m ON / 1m OFF × 4R)" 같은 시간·라운드 형식은 제외한다.
+  function isSpecParen(part) {
+    var inner = String(part).slice(1, -1);
+    if (/(?:kg|lbs?|cal)\b/i.test(inner)) return true;
+    if (/(?:×|↔|\b(?:on|off|min|mins|sec|secs|round|rounds|rest)\b)/i.test(inner)) return false;
+    if (/\s\/\s/.test(inner)) return false;
+    return /\d\s*(?:[MFmf남여]\s*[:：]?\s*)?\/\s*(?:[MFmf남여]\s*[:：]?\s*)?\d/.test(inner);
+  }
+
+  // 짧은 괄호 묶음 "(2x22.5/15/10kg)" 은 nowrap span으로 한 덩어리 — Safari가 "(" 뒤에서 줄을 끊어 괄호만 남기는 것 방지
+  function appendTx(seg, text) {
+    var tx = pvEl('span', 'tx');
+    String(glue(text)).split(/(\([^()]{1,24}\))/g).forEach(function (part) {
+      if (!part) return;
+      if (/^\([^()]{1,24}\)$/.test(part)) tx.appendChild(pvEl('span', 'nw' + (isSpecParen(part) ? ' spec' : ''), part));
+      else tx.appendChild(document.createTextNode(part));
+    });
+    seg.appendChild(tx);
+  }
+
+  var CUT_LABEL_RE = /^((?:remain\s*time|cash[\s-]?(?:out|in)|buy[\s-]?in|time\s*cap)\s*:?)(?:\s+(.*))?$/i;
+
+  // "A: 250m Row" / "B&C: ..." 는 역할(A:)을 따로 세워 두 번째 줄이 동작명 아래에 맞도록 한다
+  function fillText(seg, text) {
+    var m = /^([A-D](?:\s*[&,\/]\s*[A-D])*\s*:)\s*(.+)$/.exec(text);
+    if (m) {
+      seg.className += ' has-role';
+      var role = pvEl('span', 'role');
+      role.appendChild(pvEl('b', null, m[1].replace(/\s*:$/, '')));
+      seg.appendChild(role);
+      appendTx(seg, m[2]);
+    } else {
+      var cm = CUT_LABEL_RE.exec(text);
+      if (cm) {
+        seg.appendChild(pvEl('span', 'cut-label', cm[1]));
+        if (cm[2]) appendTx(seg, cm[2]);
+      } else {
+        appendTx(seg, text);
+      }
+    }
+  }
+
+  function appendSegs(parent, segs, withFirstMark) {
+    segs.forEach(function (text, i) {
+      var seg = pvEl('div', 'seg' + segClass(text));
+      if (i === 0 && withFirstMark) {
+        seg.appendChild(pvEl('span', 'mark', withFirstMark));
+      } else if (parent.classList.contains('ln-num') && withFirstMark) {
+        seg.appendChild(pvEl('span', 'mark ghost', withFirstMark)); // 이어지는 줄 들여쓰기
+      }
+      // 번호 목록이든 subline·문단이든 'A:'·'B&C:' 는 같은 역할 배지로 보여 준다
+      fillText(seg, text);
+      parent.appendChild(seg);
+    });
+  }
+
+  // 상단 제목(예: '상체 Focus · Team of 3 · 10min on / 1min off x 3')은 '·'와 '|' 자리에서 조각을 나눠
+  // '상체 Focus' / 'Team of 3' / '10min on / 1min off x 3' 처럼 한 조각을 한 줄로 보여 준다. 앞뒤 구분 기호는 버린다.
+  function splitTitle(title) {
+    return String(title)
+      .split(/\s*[·|]\s*/)
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return !!s; });
+  }
+
+  // 제목 속 시간 덩어리가 좁은 화면에서 어중간하게 끊기지 않도록 안쪽 공백을 줄바꿈 금지 공백으로 묶는다
+  function glueTitle(s) {
+    var NB = '\u00a0';
+    var out = String(s)
+      .replace(/\b(Team)\s+(of)\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
+      .replace(/(\d+\s*(?:min|mins|sec|secs|hr|hrs|h|m|s))\s+(on|off)\b/gi, '$1' + NB + '$2')
+      .replace(/\b(on|off)\s+([x×])\s+(\d+)\b/gi, '$1' + NB + '$2' + NB + '$3')
+      .replace(/\b([Ee]\d+\s*M(?:OM)?)\s+(\d+\s*min)\b/g, '$1' + NB + '$2')
+      .replace(/\b([A-Z]{2,3})\s+(\d+\s*(?:sec|secs|min|mins))\b/g, '$1' + NB + '$2') // YG 50sec / IG 50sec
+      .replace(/\b(Time\s*Cap:?)\s+(.+)$/i, function (m, label, rest) {
+        return label.replace(/\s+/g, NB) + NB + rest;
+      })
+      .replace(/\b(For)\s+(Time)\b/gi, '$1' + NB + '$2');
+    GLUE_PHRASE_RES.forEach(function (re) {
+      out = out.replace(re, function (m) { return m.replace(/\s*-\s*/g, '\u2011').replace(/\s+/g, NB); });
+    });
+    return out;
+  }
+
+  function buildTitle(title) {
+    var parts = splitTitle(title);
+    if (!parts.length) return null;
+    var wrap = pvEl('div', 'ln ln-title');
+    parts.forEach(function (part, i) {
+      if (i) wrap.appendChild(document.createTextNode('\n'));
+      wrap.appendChild(pvEl('span', 'title-line', glueTitle(part)));
+    });
+    return wrap;
+  }
+
+  function renderLine(line) {
+    var kind = (line && line.kind) || 'paragraph';
+    var text = line && line.text != null ? String(line.text) : '';
+
+    if (kind === 'blank') return pvEl('div', 'ln ln-blank');
+
+    if (kind === 'note') {
+      var nt = text.trim();
+      if (!nt) return pvEl('div', 'ln ln-blank');
+      return pvEl('div', 'ln ln-note', nt);
+    }
+
+    // 시트 본문의 "A: … | B&C: …" 는 '|' 자리에서 줄을 나눈다. "(다부위: …)" 설명은 작은 줄로 뺀다
+    var segs = [];
+    text.replace(/\r\n?/g, '\n').split(/\n|\|/).forEach(function (s) {
+      s = s.trim();
+      if (!s) return;
+      var sm = /^(.+?)\s*(\((?:다부위|부위)[^)]*\))$/.exec(s);
+      if (sm) segs.push(sm[1], sm[2]); else segs.push(s);
+    });
+    if (!segs.length) return pvEl('div', 'ln ln-blank');
+
+    if (kind === 'paragraph' || kind === 'subline') {
+      var p = pvEl('div', 'ln ' + (kind === 'subline' ? 'ln-sub' : 'ln-p'));
+      appendSegs(p, segs, null);
+      return p;
+    }
+    if (kind === 'heading') {
+      var hd = pvEl('div', 'ln ln-head');
+      appendSegs(hd, segs, null);
+      return hd;
+    }
+
+    var depth = Math.max(0, Number(line.depth) || 0);
+    var cls = 'ln ln-list';
+    var mark = '';
+    if (kind === 'numbered') {
+      cls += ' ln-num';
+      mark = depth >= 1 ? String(line.number || 1) + ')' : String(line.number || 1) + '.';
+    } else if (kind === 'lettered') {
+      cls += ' ln-num ln-lettered';
+      mark = String(line.label || 'A') + '.';
+    } else if (kind === 'bulleted') {
+      cls += ' ln-bul';
+      mark = '•';
+    } else if (kind === 'todo') {
+      cls += ' ln-bul';
+      mark = line.checked ? '☑' : '☐';
+    } else {
+      cls += ' ln-num';
+      mark = '';
+    }
+    if (depth >= 1 && kind !== 'lettered') cls += ' d' + Math.min(depth, 2);
+    var wrap = pvEl('div', cls);
+    appendSegs(wrap, segs, mark);
+    return wrap;
+  }
+
+  /* ───── 긴 붙임 덩어리 풀기 (TV /tv 의 relaxWideChunks 이식) ─────
+   * glue()가 줄바꿈 금지 공백(NBSP)으로 묶은 덩어리가 한 줄 폭보다 넓으면,
+   * overflow-wrap: break-word 가 단어 중간을 자르게 된다. 그런 덩어리만 다시 단어 경계에서
+   * 풀어(최소 줄 수 · 가장 고른 분배) 어느 단어도 중간에서 잘리지 않게 한다. */
+  var measureProbe = null;
+  var NBSP_RE_SRC = '[^ \t\n\u00a0]+(?:\u00a0[^ \t\n\u00a0]+)+';
+
+  function measureTextWidth(text, el) {
+    if (!measureProbe) {
+      measureProbe = document.createElement('span');
+      measureProbe.setAttribute('aria-hidden', 'true');
+      measureProbe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;';
+    }
+    if (measureProbe.parentNode !== el) el.appendChild(measureProbe);
+    measureProbe.textContent = text;
+    var rect = measureProbe.getBoundingClientRect();
+    return rect.width;
+  }
+
+  // 덩어리 안에서 동작명 표현(Pull up, Back Squat …)의 안쪽 경계는 되도록 자르지 않는다 (1 = 표현 내부 경계)
+  function phraseCutPenalties(words) {
+    var n = words.length;
+    var cuts = [];
+    for (var c = 0; c < n - 1; c++) cuts.push(0);
+    if (n < 2) return cuts;
+    var text = words.join(' ');
+    var starts = [], ends = [], pos = 0;
+    for (var i = 0; i < n; i++) { starts.push(pos); ends.push(pos + words[i].length); pos = ends[i] + 1; }
+    GLUE_PHRASE_RES.forEach(function (re) {
+      re.lastIndex = 0;
+      var m;
+      while ((m = re.exec(text))) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        var ms = m.index, me = m.index + m[0].length;
+        for (var b = 0; b < n - 1; b++) {
+          if (ms < ends[b] && me > starts[b + 1]) cuts[b] = 1;
+        }
+      }
+      re.lastIndex = 0;
+    });
+    return cuts;
+  }
+
+  // 한 덩어리(단어 배열)를 줄 폭에 맞게 나눈다 — ① 동작명 표현을 가로지르는 자르기 최소 → ② 줄 수 최소 → ③ 가장 고른 분배
+  function splitChunkToWidth(words, avail, el) {
+    var n = words.length;
+    if (n < 2) return [words];
+    var w = [];
+    for (var i = 0; i < n; i++) {
+      w[i] = [];
+      for (var j = i; j < n; j++) w[i][j] = measureTextWidth(words.slice(i, j + 1).join(' '), el);
+    }
+    var cuts = phraseCutPenalties(words);
+    var gCnt = new Array(n + 1), maxW = new Array(n + 1), pen = new Array(n + 1);
+    gCnt[n] = 0; maxW[n] = 0; pen[n] = 0;
+    for (var i2 = n - 1; i2 >= 0; i2--) {
+      gCnt[i2] = Infinity; maxW[i2] = Infinity; pen[i2] = Infinity;
+      for (var j2 = i2; j2 < n; j2++) {
+        if (j2 > i2 && w[i2][j2] > avail) break; // 한 단어만 남은 줄은 그대로 둔다
+        var cp = pen[j2 + 1] + (j2 < n - 1 ? cuts[j2] : 0);
+        var cg = 1 + gCnt[j2 + 1];
+        var cw = Math.max(w[i2][j2], maxW[j2 + 1]);
+        if (cp < pen[i2] || (cp === pen[i2] && (cg < gCnt[i2] || (cg === gCnt[i2] && cw < maxW[i2])))) {
+          pen[i2] = cp; gCnt[i2] = cg; maxW[i2] = cw;
+        }
+      }
+    }
+    var out = [], idx = 0;
+    while (idx < n) {
+      var end = idx;
+      for (var j3 = idx; j3 < n; j3++) {
+        if (j3 > idx && w[idx][j3] > avail) break;
+        var cp3 = pen[j3 + 1] + (j3 < n - 1 ? cuts[j3] : 0);
+        var cg3 = 1 + gCnt[j3 + 1];
+        var cw3 = Math.max(w[idx][j3], maxW[j3 + 1]);
+        if (cp3 === pen[idx] && cg3 === gCnt[idx] && cw3 <= maxW[idx] + 0.01) { end = j3; break; }
+      }
+      out.push(words.slice(idx, end + 1));
+      idx = end + 1;
+    }
+    return out;
+  }
+
+  // 요소가 놓인 한 줄의 폭 — inline 요소(.tx 안쪽 span.nw 등)는 가장 가까운 블록 조상의 content 너비를 쓴다
+  function blockWidthOf(el, rootEl) {
+    var e = el;
+    while (e && e !== rootEl) {
+      if (getComputedStyle(e).display !== 'inline') {
+        var r = e.getBoundingClientRect();
+        if (r.width > 0) return r.width;
+      }
+      e = e.parentElement;
+    }
+    return rootEl ? rootEl.clientWidth : 0;
+  }
+
+  // 본문의 NBSP 덩어리 중 한 줄 폭을 넘는 것만 단어 사이를 일반 공백으로 되돌린다.
+  // nowrap 괄호(.nw)도 한 줄보다 넓으면 nowrap 을 풀어 같은 방식으로 나눈다.
+  function relaxWideChunks(rootEl) {
+    if (!rootEl || !rootEl.firstChild) return false;
+    var NB = '\u00a0';
+    var re = new RegExp(NBSP_RE_SRC, 'g');
+    var changed = false;
+    var nws = rootEl.querySelectorAll('.nw');
+    for (var k = 0; k < nws.length; k++) {
+      var nw = nws[k];
+      if (getComputedStyle(nw).whiteSpace !== 'nowrap') continue;
+      var bw = blockWidthOf(nw, rootEl);
+      var nwW = nw.getBoundingClientRect().width;
+      if (bw > 0 && nwW > bw + 0.01) { nw.style.whiteSpace = 'normal'; changed = true; }
+    }
+    var walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+    var tn;
+    while ((tn = walker.nextNode())) {
+      var val = tn.nodeValue;
+      if (!val || val.indexOf(NB) === -1) continue;
+      var el = tn.parentElement;
+      if (!el || getComputedStyle(el).whiteSpace === 'nowrap') continue; // 아직 nowrap 인 span(.nw)·cut-label 등은 그대로 둔다
+      var avail = blockWidthOf(el, rootEl);
+      if (!(avail > 0)) continue;
+      re.lastIndex = 0;
+      var out = '', last = 0, m;
+      while ((m = re.exec(val))) {
+        var chunk = m[0];
+        if (measureTextWidth(chunk, el) <= avail + 0.01) continue;
+        var groups = splitChunkToWidth(chunk.split(NB), avail, el);
+        if (groups.length < 2) continue;
+        out += val.slice(last, m.index) + groups.map(function (g) { return g.join(NB); }).join(' ');
+        last = m.index + chunk.length;
+        changed = true;
+      }
+      if (last > 0) {
+        out += val.slice(last);
+        tn.nodeValue = out;
+      }
+    }
+    if (measureProbe && measureProbe.parentNode) measureProbe.parentNode.removeChild(measureProbe);
+    return changed;
+  }
+
+  /* ── 편집 중인 제목·본문을 시트 본문과 같은 규칙으로 줄(line)로 나눈다 (/api/wod.js sheetBodyToLines 와 동일) ── */
+  function sheetBodyToLines(bodyText) {
+    var raw = String(bodyText == null ? '' : bodyText).replace(/\r\n?/g, '\n');
+    var lines = [];
+    var inNote = false;
+    var rawLines = raw.split('\n');
+    for (var i = 0; i < rawLines.length; i++) {
+      var line = rawLines[i].replace(/\s+$/, '');
+      var t = line.trim();
+      if (!t) { lines.push({ kind: 'blank' }); continue; }
+      if (/^[\u2500\u2501\u2014\u2013\-_=]{3,}$/.test(t)) { inNote = true; continue; }
+      if (inNote || /^※/.test(t)) { lines.push({ kind: 'note', text: t }); continue; }
+      var m;
+      if ((m = /^(\d+)\s*[.)]\s+(.*)$/.exec(t))) { lines.push({ kind: 'numbered', number: Number(m[1]), text: m[2] }); continue; }
+      if ((m = /^([A-Z])[.)]\s+(.*)$/.exec(t))) { lines.push({ kind: 'lettered', label: m[1], text: m[2] }); continue; }
+      if ((m = /^[•·▪◦●]\s*(.*)$/.exec(t))) { lines.push({ kind: 'bulleted', text: m[1] }); continue; }
+      if (/^\s{2,}/.test(line)) { lines.push({ kind: 'subline', text: t }); continue; }
+      lines.push({ kind: 'paragraph', text: t });
+    }
+    var start = 0, end = lines.length;
+    while (start < end && lines[start].kind === 'blank') start++;
+    while (end > start && lines[end - 1].kind === 'blank') end--;
+    return lines.slice(start, end);
+  }
+
+  var previewOpen = true;
+  var previewTimer = null;
+
+  function schedulePreview() {
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(function () { previewTimer = null; renderPreview(); }, 80);
+  }
+
+  function setPreviewOpen(open) {
+    previewOpen = !!open;
+    el.previewBody.hidden = !previewOpen;
+    el.previewToggle.setAttribute('aria-expanded', previewOpen ? 'true' : 'false');
+    el.previewToggle.textContent = previewOpen ? '접기' : '펼치기';
+    if (previewOpen) renderPreview();
+  }
+
+  function renderPreview() {
+    if (!el.previewLines) return;
+    if (el.previewBody && el.previewBody.hidden) return; // 접혀 있으면 펼칠 때 다시 그린다
+
+    var isSpecial = state.tab === 'special';
+    var ct = isSpecial ? '스페셜 클래스' : String(el.typeInput.value || '').trim();
+    var title = String(el.titleInput.value || '').trim();
+    var bodyText = el.bodyInput.value || '';
+
+    el.previewLogo.src = logoFor(ct);
+    el.previewLogo.alt = ct || '데이오브 트레이닝';
+    el.previewClass.textContent = ct;
+    el.previewMeta.hidden = !ct;
+
+    var linesEl = el.previewLines;
+    while (linesEl.firstChild) linesEl.removeChild(linesEl.firstChild);
+
+    var lines = sheetBodyToLines(bodyText);
+
+    // 로고가 이미 수업 종류를 말해 주므로 본문 첫 줄의 같은 말은 지우고, 괄호 안 부위(상체 Focus 등)만 남긴다
+    var focus = '';
+    var fi = 0;
+    while (fi < lines.length && lines[fi] && lines[fi].kind === 'blank') fi++;
+    if (lines[fi] && (lines[fi].kind === 'paragraph' || lines[fi].kind === 'heading')) {
+      var parts = String(lines[fi].text || '').split('\n');
+      var fm = /^\s*(컨디셔닝|스트렝스|하이브리드)\s*(?:\((.*)\))?\s*$/.exec(parts[0]);
+      if (fm && logoFor(fm[1]) === logoFor(ct)) {
+        focus = (fm[2] || '').trim();
+        parts.shift();
+        if (parts.join('').trim()) lines[fi] = { kind: lines[fi].kind, text: parts.join('\n') };
+        else lines.splice(fi, 1);
+        while (lines.length && lines[0].kind === 'blank') lines.shift();
+      }
+    }
+
+    var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
+
+    if (!hasText && !title) {
+      linesEl.appendChild(pvEl('p', 'pv-empty', '제목과 운동 본문을 입력하면 TV·회원 화면 모습으로 여기에 미리 보여요.'));
+      return;
+    }
+    if (!hasText) {
+      // 본문 없는 날 (휴강 등): 큰 제목으로 안내 — /tv·/wod 와 같은 모습
+      var center = pvEl('div', 'pv-center');
+      center.appendChild(pvEl('div', 'big', title || ct || '등록된 와드가 없습니다'));
+      center.appendChild(pvEl('div', 'subdate', dateLabelText(state.date)));
+      linesEl.appendChild(center);
+      return;
+    }
+
+    if (title && !GENERIC_TITLES[title] && title !== ct && !isCoachProgramTitle(title)) {
+      var titleEl = buildTitle(title);
+      if (titleEl) linesEl.appendChild(titleEl);
+    }
+    if (focus) linesEl.appendChild(pvEl('div', 'ln ln-focus', focus));
+
+    var inSub = false;      // "• 5R Rotate:" 아래의 번호는 하위 항목
+    var inHead = true;      // 첫 목록이 나오기 전 = 팀·시간 형식 줄
+    var bulletSub = false;  // 불릿(•) 아래로 이어지는 하위 줄 — 불릿 본문 시작선에 맞춘다
+    lines.forEach(function (line) {
+      var kind = line && line.kind;
+      if (kind === 'numbered' && inSub) line = { kind: kind, number: line.number, text: line.text, depth: 1 };
+      else if (kind === 'bulleted') inSub = /:\s*$/.test(line.text || '');
+      else inSub = false;
+      if (kind === 'numbered' || kind === 'lettered' || kind === 'bulleted') inHead = false;
+      var node = renderLine(line);
+      if (kind === 'subline' && bulletSub) node.className += ' under-bul';
+      if (kind === 'bulleted') bulletSub = true;
+      else if (kind !== 'subline' && kind !== 'blank') bulletSub = false;
+      if (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || '')) node.className += ' ln-format';
+      linesEl.appendChild(node);
+    });
+    relaxWideChunks(linesEl);
+  }
+
   /* ── 이벤트 ── */
   el.lockForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -852,7 +1776,7 @@
       el.lockBtn.disabled = false;
       if (r.ok) {
         state.pin = pin;
-        try { sessionStorage.setItem(PIN_KEY, pin); } catch (e) {}
+        savePinChoice(pin);
         showEditor();
         loadCurrent();
         return;
@@ -881,9 +1805,9 @@
     if (isValidDate(v)) goDate(v); else el.dateInput.value = state.date;
   });
 
-  el.typeInput.addEventListener('input', markDirty);
-  el.titleInput.addEventListener('input', markDirty);
-  el.bodyInput.addEventListener('input', markDirty);
+  el.typeInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
+  el.titleInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
+  el.bodyInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
   el.typeChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.chip') : null;
     if (!btn) return;
@@ -891,8 +1815,14 @@
     if (!t) return;
     el.typeInput.value = t;
     markDirty();
+    schedulePreview();
     el.typeInput.focus();
   });
+  el.previewToggle.addEventListener('click', function () { setPreviewOpen(!previewOpen); });
+  window.addEventListener('resize', schedulePreview);
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(function () { schedulePreview(); }).catch(function () {});
+  }
 
   el.saveBtn.addEventListener('click', function () {
     if (state.tab === 'special') saveSpecial(); else saveWod();
@@ -920,8 +1850,7 @@
     el.dateInput.value = state.date;
     applyTabUI();
 
-    var savedPin = '';
-    try { savedPin = sessionStorage.getItem(PIN_KEY) || ''; } catch (e) {}
+    var savedPin = readSavedPin();
     if (savedPin) {
       state.pin = savedPin;
       showEditor();
