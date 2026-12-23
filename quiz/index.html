@@ -1321,7 +1321,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if (typeof window.gtag === "function") {
           window.gtag("event", "click_naver_booking", {
             event_category: "engagement",
-            event_label: (el.getAttribute("data-ga-cta") || "quiz_lead_alt") + " · " + (el.textContent || "").trim().slice(0, 80),
+            event_label: (el.getAttribute("data-ga-cta") || "quiz_lead_alt") + " · " + (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80),
             transport_type: "beacon"
           });
         }
