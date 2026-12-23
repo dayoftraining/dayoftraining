@@ -32,6 +32,19 @@
 const DEFAULT_SHEET_GID = '101812731';
 
 const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
+const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
+
+const RANGE_MAX_DAYS = 42;        // from~to 포함 최대 일수 (월간 달력 그리드 6주 = 42일)
+const RANGE_PROBE_LIMIT = 6;      // 긴 범위에서 누락 날짜 추가 조회 상한
+const SHORT_RANGE_DAYS = 10;      // 이 일수 이하면 모든 날짜를 날짜별로 조회 (스페셜·휴강 포함)
+const PROBE_CONCURRENCY = 6;
+const WOD_ALL_TTL_MS = 90 * 1000;
+const DAY_SUMMARY_TTL_MS = 120 * 1000;
+const PROBE_TIMEOUT_MS = 6000;
+
+// 서버리스 인스턴스 메모리 캐시 (CDN 캐시와 함께 Apps Script 호출을 줄인다)
+let wodAllCache = { at: 0, entries: null };
+const daySummaryCache = new Map(); // date -> { at, summary }
 
 class ApiError extends Error {
   constructor(status, code, message, extra) {
@@ -200,11 +213,10 @@ function sheetSourceFromEnv(env) {
 
 /* ───────────── Apps Script 통합 웹 앱 (mode=wod) 어댑터 ───────────── */
 
-async function fetchScriptSource(src, env, date) {
+async function fetchScriptJson(src, env, extraParams, date, timeoutMs) {
   const secret = String(env.WOD_API_SECRET || '').trim() || String(env.RECORDS_API_SECRET || '').trim();
   const url = new URL(src.url);
-  url.searchParams.set('mode', 'wod');
-  url.searchParams.set('date', date);
+  Object.keys(extraParams || {}).forEach((k) => url.searchParams.set(k, extraParams[k]));
   if (secret) url.searchParams.set('secret', secret);
   url.searchParams.set('_t', String(Date.now())); // Apps Script 응답 캐시 방지
 
@@ -213,7 +225,7 @@ async function fetchScriptSource(src, env, date) {
     res = await fetchWithTimeout(
       url.toString(),
       { redirect: 'follow', headers: { Accept: 'application/json' } },
-      12000
+      timeoutMs || 12000
     );
   } catch (err) {
     const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
@@ -252,8 +264,8 @@ async function fetchScriptSource(src, env, date) {
     const code = String(json.error || 'upstream_error');
     const msg = String(json.message || '').slice(0, 200);
     if (code === 'no_wod') {
-      throw new ApiError(404, 'no_wod', date + ' 에 해당하는 스케줄이 없습니다.', {
-        date,
+      throw new ApiError(404, 'no_wod', (date || nextDate(extraParams)) + ' 에 해당하는 스케줄이 없습니다.', {
+        date: date || nextDate(extraParams),
         source: 'sheet',
         holiday: !!json.holiday,
         special: normalizeSpecial(json.special),
@@ -273,6 +285,18 @@ async function fetchScriptSource(src, env, date) {
     throw new ApiError(502, 'upstream_error', msg || '스케줄 저장소가 오류를 반환했습니다.');
   }
   return json;
+}
+
+function nextDate(extraParams) {
+  return extraParams && extraParams.date ? extraParams.date : '';
+}
+
+async function fetchScriptSource(src, env, date) {
+  return fetchScriptJson(src, env, { mode: 'wod', date }, date);
+}
+
+async function fetchScriptAll(src, env) {
+  return fetchScriptJson(src, env, { mode: 'wod_all' }, '', 12000);
 }
 
 /** Apps Script mode=wod 응답(파싱된 항목) 또는 rows 그리드 → api/wod.js 공통 entry 모양 */
@@ -673,6 +697,199 @@ async function fromSheet(env, date) {
   };
 }
 
+/* ───────────────────────── 주간·월간 범위 조회 (from~to) ───────────────────────── */
+
+function diffDays(from, to) {
+  const a = splitDate(from);
+  const b = splitDate(to);
+  return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000);
+}
+
+function listDates(from, to) {
+  const out = [];
+  const span = diffDays(from, to);
+  for (let i = 0; i <= span; i++) {
+    const p = splitDate(from);
+    const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + i));
+    out.push(dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0'));
+  }
+  return out;
+}
+
+function isSunday(date) {
+  const p = splitDate(date);
+  return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() === 0;
+}
+
+/** 한 날짜의 와드 항목 → 주간/월간 목록용 요약 (본문 전체는 내리지 않는다) */
+function summarizeEntry(entry, date) {
+  const classType = normalizeClassType(entry && entry.classType);
+  const title = cellValueText(entry && entry.title).trim();
+  const body = cellValueText(entry && entry.body);
+  const lines = sheetBodyToLines(body);
+  const hasBody = lines.some((l) => l && l.kind !== 'blank' && String(l.text || '').trim());
+  const holiday = classType === '휴강' || classType === '휴무' || classType === '휴관' || (!classType && /휴강|휴무|휴관/.test(title));
+  let preview = '';
+  const first = lines.find((l) => l.kind !== 'blank' && String(l.text || '').trim());
+  if (hasBody && first) preview = String(first.text).trim();
+  else if (title) preview = title;
+  return {
+    ok: true,
+    date,
+    classType,
+    title,
+    holiday,
+    special: false,
+    specialTitle: '',
+    hasBody,
+    preview: preview.slice(0, 90),
+  };
+}
+
+function summarizeScriptDay(json, date) {
+  const entry = entryFromScriptJson(json, date);
+  const sp = normalizeSpecial(json && json.special);
+  const base = entry
+    ? summarizeEntry(entry, date)
+    : { ok: true, date, classType: '', title: '', holiday: false, special: false, specialTitle: '', hasBody: false, preview: '' };
+  if (sp) {
+    base.special = true;
+    base.specialTitle = sp.title || '';
+    if (!base.preview) base.preview = sp.title || '';
+  }
+  if (!entry && !sp) return null;
+  return base;
+}
+
+/** 날짜 1건 조회 (짧은 범위·누락 날짜 확인용) — 실패해도 예외를 던지지 않고 null */
+async function probeScriptDay(src, env, date) {
+  try {
+    const json = await fetchScriptJson(src, env, { mode: 'wod', date }, date, PROBE_TIMEOUT_MS);
+    return summarizeScriptDay(json, date);
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'upstream_unauthorized') throw err; // secret 설정 오류는 숨기지 않는다
+    if (err instanceof ApiError && err.code === 'no_wod') {
+      const ex = err.extra || {};
+      const sp = ex.special || null;
+      if (sp) {
+        return { ok: true, date, classType: '', title: '', holiday: !!ex.holiday, special: true, specialTitle: sp.title || '', hasBody: false, preview: sp.title || '' };
+      }
+      if (ex.holiday) {
+        return { ok: true, date, classType: '휴강', title: '휴강', holiday: true, special: false, specialTitle: '', hasBody: false, preview: '' };
+      }
+      return null;
+    }
+    return null;
+  }
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let idx = 0;
+  async function worker() {
+    while (idx < items.length) {
+      const i = idx++;
+      out[i] = await fn(items[i], i);
+    }
+  }
+  const workers = [];
+  for (let i = 0; i < Math.min(limit, items.length); i++) workers.push(worker());
+  await Promise.all(workers);
+  return out;
+}
+
+async function fromSheetRange(env, from, to) {
+  const src = sheetSourceFromEnv(env);
+  if (!src) {
+    throw new ApiError(
+      503,
+      'missing_env',
+      'RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 또는 GOOGLE_SHEET_CSV_URL / GOOGLE_SHEET_ID 환경변수가 필요합니다.',
+      { missing_env: 'RECORDS_SCRIPT_URL', from, to }
+    );
+  }
+  if (src.kind === 'bad_script') {
+    throw new ApiError(
+      503,
+      'bad_env',
+      'RECORDS_SCRIPT_URL(또는 WOD_SCRIPT_URL) 은 https:// 로 시작하는 Apps Script 웹 앱 URL 이어야 합니다.',
+      { missing_env: 'RECORDS_SCRIPT_URL', from, to }
+    );
+  }
+
+  const dates = listDates(from, to);
+  const days = {};
+
+  if (src.kind !== 'script') {
+    // 구버전 공개 CSV·JSON 경로 — 시트 1번만 받아 날짜별로 찾는다
+    const payload = await fetchSheetSource(src);
+    dates.forEach((d) => {
+      const entry = payload.kind === 'grid' ? entriesFromGrid(payload.grid, d) : entryFromJson(payload.json, d);
+      if (entry) days[d] = summarizeEntry(entry, d);
+    });
+    return { ok: true, source: 'sheet', from, to, count: Object.keys(days).length, days };
+  }
+
+  // 1) 긴 범위(월간)만 전체 스케줄 목록(mode=wod_all)을 1번 호출해 한 번에 받는다.
+  //    짧은 범위(주간)는 날짜별 조회로 스페셜·휴강까지 정확히 받으므로 wod_all 을 부르지 않는다.
+  let entries = null;
+  if (dates.length > SHORT_RANGE_DAYS) {
+    if (wodAllCache.entries && Date.now() - wodAllCache.at < WOD_ALL_TTL_MS) {
+      entries = wodAllCache.entries;
+    } else {
+      try {
+        const json = await fetchScriptAll(src, env);
+        entries = Array.isArray(json && json.entries) ? json.entries : [];
+        wodAllCache = { at: Date.now(), entries };
+      } catch (err) {
+        entries = null;
+        throw err;
+      }
+    }
+  }
+  if (entries) {
+    entries.forEach((e) => {
+      const d = e && e.date;
+      if (!d || !isValidDate(d) || d < from || d > to) return;
+      days[d] = summarizeEntry(e, d);
+    });
+  }
+
+  // 2) 짧은 범위(주간)는 모든 날짜를 날짜별로 확인해 스페셜·휴강까지 정확히,
+  //    긴 범위(월간)는 스케줄이 있는 날 사이에 빈 평일이 있을 때만 몇 개 확인한다.
+  let probeDates = [];
+  if (dates.length <= SHORT_RANGE_DAYS) {
+    probeDates = dates.slice();
+  } else if (entries && Object.keys(days).length) {
+    const foundDates = Object.keys(days).sort();
+    const minFound = foundDates[0];
+    const maxFound = foundDates[foundDates.length - 1];
+    probeDates = dates.filter((d) => d >= minFound && d <= maxFound && !days[d] && !isSunday(d)).slice(0, RANGE_PROBE_LIMIT);
+  }
+
+  const knownDates = probeDates.filter((d) => {
+    const c = daySummaryCache.get(d);
+    if (c && Date.now() - c.at < DAY_SUMMARY_TTL_MS) {
+      if (c.summary) days[d] = c.summary;
+      return false;
+    }
+    return true;
+  });
+
+  if (knownDates.length) {
+    await mapLimit(knownDates, PROBE_CONCURRENCY, async (d) => {
+      const summary = await probeScriptDay(src, env, d);
+      daySummaryCache.set(d, { at: Date.now(), summary });
+      if (summary) days[d] = summary;
+    });
+  }
+
+  // 날짜순으로 정리
+  const sorted = {};
+  Object.keys(days).sort().forEach((d) => { sorted[d] = days[d]; });
+  return { ok: true, source: 'sheet', from, to, count: Object.keys(sorted).length, days: sorted };
+}
+
 /* ───────────────────────── 핸들러 ───────────────────────── */
 
 module.exports = async function handler(req, res) {
@@ -694,6 +911,23 @@ module.exports = async function handler(req, res) {
         error: 'unauthorized',
         message: 'WOD_ACCESS_KEY 가 설정되어 있어 ?key=... 가 필요합니다.',
       });
+    }
+
+    // 2-1) 주간·월간 범위 조회: ?from=YYYY-MM-DD&to=YYYY-MM-DD
+    const fromQ = String(q.get('from') || '').trim();
+    const toQ = String(q.get('to') || '').trim();
+    if (fromQ || toQ) {
+      if (!isValidDate(fromQ) || !isValidDate(toQ)) {
+        return send(res, 400, { ok: false, error: 'bad_request', message: 'from·to 는 YYYY-MM-DD 형식이어야 합니다.' });
+      }
+      if (fromQ > toQ) {
+        return send(res, 400, { ok: false, error: 'bad_request', message: 'from 은 to 보다 늦을 수 없습니다.' });
+      }
+      if (diffDays(fromQ, toQ) + 1 > RANGE_MAX_DAYS) {
+        return send(res, 400, { ok: false, error: 'bad_request', message: '한 번에 최대 ' + RANGE_MAX_DAYS + '일까지 조회할 수 있습니다.' });
+      }
+      const rangeBody = await fromSheetRange(env, fromQ, toQ);
+      return send(res, 200, rangeBody, CACHE_RANGE);
     }
 
     // 2) 날짜 (없으면 한국시간 오늘)
@@ -735,4 +969,9 @@ module.exports._internals = {
   sheetSourceFromEnv,
   normalizeClassType,
   linesToBody,
+  diffDays,
+  listDates,
+  summarizeEntry,
+  summarizeScriptDay,
+  fromSheetRange,
 };
