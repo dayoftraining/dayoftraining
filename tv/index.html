@@ -1974,6 +1974,7 @@
   var timerCuePhase = '';        // 마지막으로 알린 타바타 단계 ('work' | 'rest')
   var timerCueTickKey = '';      // 마지막으로 울린 3·2·1 카운트 키
   var audioCtx = null;
+  var audioGraph = null;         // sum → highpass → peaking → compressor → master(1.0) → destination
   var EMOM_INTERVALS = [60, 90, 120, 180];
 
   function timerNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
@@ -2190,12 +2191,52 @@
     }
   }
 
+  // Web Audio 신호 경로: 보이스 합 → 250 Hz 하이패스(TV 스피커에서 안 들리는 저역 컷)
+  // → 1.1 kHz 피킹 +4 dB(체육관 타이머 혼 대역 강조) → 컴프레서 → 마스터 게인 1.0 → 스피커.
+  // 컴프레서 문턱을 0 dBFS 가까이(-4 dB, 비율 20:1, 어택 1 ms) 둬서 입력을 세게 밀어도 클리핑 없이 최대 음량이 나온다.
+  var CUE_TICK = 987.77;   // B5 — 3·2·1 카운트
+  var CUE_GO = 1318.51;    // E6 — EMOM 새 라운드 · 타바타 운동 시작
+  var CUE_REST_HI = 587.33; // D5 — 타바타 휴식 전환(높은 쪽)
+  var CUE_REST_LO = 440.00; // A4 — 타바타 휴식 전환(낮은 쪽)
+  var CUE_BUZZER = 523.25; // C5 — 완료 버저 (배음이 1~2 kHz 대역에 꽉 참)
+
+  function buildAudioGraph(ctx) {
+    var sum = ctx.createGain();
+    sum.gain.value = 1.0;
+    var hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 250;
+    hp.Q.value = 0.707;
+    var peak = ctx.createBiquadFilter();
+    peak.type = 'peaking';
+    peak.frequency.value = 1100;
+    peak.Q.value = 0.9;
+    peak.gain.value = 4;
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -4;
+    comp.knee.value = 2;
+    comp.ratio.value = 20;
+    comp.attack.value = 0.001;
+    comp.release.value = 0.12;
+    var master = ctx.createGain();
+    master.gain.value = 1.0;
+    sum.connect(hp);
+    hp.connect(peak);
+    peak.connect(comp);
+    comp.connect(master);
+    master.connect(ctx.destination);
+    return { input: sum, highpass: hp, peak: peak, compressor: comp, master: master };
+  }
+
   function ensureAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
+      if (audioCtx && audioCtx.state === 'closed') { audioCtx = null; audioGraph = null; }
       if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended' && audioCtx.resume) {
+      if (!audioGraph) audioGraph = buildAudioGraph(audioCtx);
+      // 'suspended' 뿐 아니라 iOS 의 'interrupted' 등 멈춘 상태면 모두 다시 깨운다
+      if (audioCtx.state !== 'running' && audioCtx.resume) {
         var p = audioCtx.resume();
         if (p && p.catch) p.catch(function () {});
       }
@@ -2203,51 +2244,68 @@
     } catch (e) { return null; }
   }
 
-  function cueTone(freq, offsetSec, durSec, peak, type) {
+  // 톱니파 + 사각파(살짝 디튠) 두 겹으로 배음을 채워 값싼 TV 스피커에서도 멀리 들리게 하는 한 음
+  function cueTone(freq, offsetSec, durSec, peak, opts) {
     try {
       var ctx = ensureAudio();
       if (!ctx) return;
-      var t = ctx.currentTime + 0.02 + offsetSec;
-      var osc = ctx.createOscillator();
-      var gain = ctx.createGain();
-      osc.type = type || 'sine';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(peak, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + durSec + 0.02);
+      opts = opts || {};
+      var t = ctx.currentTime + 0.012 + offsetSec;
+      var attack = opts.attack != null ? opts.attack : 0.006;
+      var release = opts.release != null ? opts.release : 0.06;
+      var holdEnd = Math.max(t + attack + 0.005, t + durSec - release);
+      var det = opts.detune != null ? opts.detune : 8;
+
+      var oSaw = ctx.createOscillator();
+      var oSq = ctx.createOscillator();
+      var gSaw = ctx.createGain();
+      var gSq = ctx.createGain();
+      var env = ctx.createGain();
+      oSaw.type = 'sawtooth';
+      oSq.type = 'square';
+      oSaw.frequency.setValueAtTime(freq, t);
+      oSq.frequency.setValueAtTime(freq, t);
+      oSaw.detune.setValueAtTime(-det, t);
+      oSq.detune.setValueAtTime(det, t);
+      gSaw.gain.value = 0.58;
+      gSq.gain.value = 0.42;
+
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(peak, t + attack);
+      env.gain.setValueAtTime(peak, holdEnd);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
+
+      oSaw.connect(gSaw);
+      oSq.connect(gSq);
+      gSaw.connect(env);
+      gSq.connect(env);
+      env.connect(audioGraph ? audioGraph.input : ctx.destination);
+
+      oSaw.start(t);
+      oSq.start(t);
+      oSaw.stop(t + durSec + 0.02);
+      oSq.stop(t + durSec + 0.02);
     } catch (e) {}
   }
 
-  // 3 · 2 · 1 카운트 — 짧고 낮은 톤
-  function playCueTick() { cueTone(523.25, 0, 0.07, 0.22, 'triangle'); }
-  // EMOM 새 라운드 · 타바타 운동 시작 — 높고 또렷한 두 번 삐
-  function playCueHigh() { cueTone(1318.51, 0, 0.09, 0.4, 'sine'); cueTone(1318.51, 0.14, 0.09, 0.4, 'sine'); }
-  // 타바타 휴식 전환 — 낮고 짧은 한 번 삐
-  function playCueLow() { cueTone(392, 0, 0.18, 0.34, 'triangle'); }
+  // 3 · 2 · 1 카운트 — 약 0.2초 동안 또렷하고 단단한 삐
+  function playCueTick() { cueTone(CUE_TICK, 0, 0.20, 1.0, { attack: 0.004, release: 0.06 }); }
+  // EMOM 새 라운드 · 타바타 운동 시작(GO) — 높은 두 번 삐
+  function playCueHigh() {
+    cueTone(CUE_GO, 0, 0.17, 1.05, { attack: 0.005, release: 0.05 });
+    cueTone(CUE_GO, 0.22, 0.17, 1.05, { attack: 0.005, release: 0.05 });
+  }
+  // 타바타 휴식 전환(REST) — 낮게 떨어지는 두 번 삐 (D5 → A4)
+  function playCueLow() {
+    cueTone(CUE_REST_HI, 0, 0.20, 1.05, { attack: 0.005, release: 0.06 });
+    cueTone(CUE_REST_LO, 0.22, 0.20, 1.05, { attack: 0.005, release: 0.06 });
+  }
 
+  // 완료 버저 — 체육관에서 놓칠 수 없게 큰 소리로 세 번 (0.32초 × 3, 0.12초 간격)
   function playTimerChime() {
-    try {
-      var ctx = ensureAudio();
-      if (!ctx) return;
-      var t0 = ctx.currentTime + 0.03;
-      [0, 0.2, 0.4].forEach(function (off, i) {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(i === 2 ? 1174.66 : 880, t0 + off);
-        gain.gain.setValueAtTime(0.0001, t0 + off);
-        gain.gain.exponentialRampToValueAtTime(0.42, t0 + off + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.16);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t0 + off);
-        osc.stop(t0 + off + 0.18);
-      });
-    } catch (e) {}
+    cueTone(CUE_BUZZER, 0, 0.32, 1.1, { attack: 0.008, release: 0.06, detune: 10 });
+    cueTone(CUE_BUZZER, 0.44, 0.32, 1.1, { attack: 0.008, release: 0.06, detune: 10 });
+    cueTone(CUE_BUZZER, 0.88, 0.32, 1.1, { attack: 0.008, release: 0.06, detune: 10 });
   }
 
   function flashTimerDone() {
@@ -2423,7 +2481,13 @@
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', function () { setTimeout(layout, 150); });
   document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && audioCtx && audioCtx.state !== 'running') ensureAudio();
     if (!document.hidden && state.fetchedAt && Date.now() - state.fetchedAt > refreshSec * 1000) load();
+  });
+
+  // 첫 사용자 동작(클릭·터치·키·TV 리모컨)마다 오디오를 확실히 깨워 둔다 — 시작 버튼·방식 전환 모두 포함
+  ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { ensureAudio(); }, true);
   });
 
   // 키보드·TV 리모컨
