@@ -405,20 +405,30 @@
   }
 
   .pg-item {
-    padding: calc(18px * var(--is, 1)) 0 calc(17px * var(--is, 1));
+    padding: calc(12px * var(--is, 1)) 0 calc(12px * var(--is, 1));
     border-top: calc(1px * var(--is, 1)) solid var(--info-line);
   }
   .info-head + .pg-item { border-top: 0; padding-top: calc(2px * var(--is, 1)); }
   .pg-item:last-child { padding-bottom: calc(4px * var(--is, 1)); }
   .pg-name {
-    font-size: calc(27px * var(--is, 1)); font-weight: 900; letter-spacing: -0.01em; line-height: 1.18;
+    font-size: calc(26px * var(--is, 1)); font-weight: 900; letter-spacing: -0.01em; line-height: 1.16;
     word-break: keep-all;
   }
-  .pg-en { font-size: 0.9em; font-weight: 800; letter-spacing: 0.01em; }
+  /* 요일 태그(월/금)는 포인트 색, '|' 구분자와 영문은 한 단계 눌러 제목이 한 줄로 자연스럽게 읽히게 */
+  .pg-day { font-size: 0.74em; font-weight: 900; letter-spacing: -0.01em; color: var(--accent); }
+  .pg-sep { font-size: 0.82em; font-weight: 700; color: var(--muted); }
+  .pg-en { font-size: 0.82em; font-weight: 800; letter-spacing: 0.01em; color: var(--muted); }
+  /* 스페셜 클래스 — 시간표 금요일 스페셜 칸과 같은 색 규칙(다크는 포인트 색, 화이트는 info-head) */
+  .pg-item.is-special .pg-day {
+    display: inline-block; padding: 0 calc(8px * var(--is, 1)); line-height: 1.34;
+    background: var(--info-head); color: var(--info-head-fg); border-radius: 999px;
+  }
+  html:not([data-theme="white"]) .pg-item.is-special .pg-day { background: var(--accent); color: var(--bg); }
+  html:not([data-theme="white"]) .pg-item.is-special .pg-ko { color: var(--accent); }
   /* 프로그램 설명은 한 문장 = 한 줄(프로그램마다 2줄). 줄 폭을 넘으면 fitDesc()가 --dfit 로 설명 글자만 살짝 줄여 맞춘다 */
   .pg-desc {
-    margin: calc(4px * var(--is, 1)) 0 0; font-size: calc(16px * var(--is, 1) * var(--dfit, 1)); font-weight: 600;
-    line-height: 1.55; word-break: keep-all; color: var(--fg); white-space: nowrap;
+    margin: calc(3px * var(--is, 1)) 0 0; font-size: calc(16px * var(--is, 1) * var(--dfit, 1)); font-weight: 600;
+    line-height: 1.45; word-break: keep-all; color: var(--fg); white-space: nowrap;
   }
   .pg-desc + .pg-desc { margin-top: 0; }
   #info.desc-wrap .pg-desc { white-space: normal; text-wrap: balance; }
@@ -1402,24 +1412,31 @@
   var TIMETABLE_NOTE = '• 수요조사 결과에 따라 변경될 수 있습니다.';
   var PROGRAMS = [
     {
-      ko: '스트렝스', en: 'STRENGTH',
+      day: '월/금', ko: '스트렝스', en: 'STRENGTH',
       desc: [
         '근력 및 파워 향상을 위한 고강도 웨이트 트레이닝',
-        '체계적인 중량 설정으로 기초 근력부터 폭발적인 파워까지.'
+        '체계적인 중량 설정으로 기초 근력부터 폭발적인 파워까지!'
       ]
     },
     {
-      ko: '컨디셔닝', en: 'CONDITIONING',
+      day: '화/목', ko: '컨디셔닝', en: 'CONDITIONING',
       desc: [
         '심폐지구력 및 대사 효율 극대화를 위한 엔진 트레이닝',
-        '유산소·무산소 능력을 함께 키워 지치지 않는 체력을 만듭니다.'
+        '유산소 능력을 키워 지치지 않는 체력을 만듭니다.'
       ]
     },
     {
-      ko: '하이브리드', en: 'HYBRID',
+      day: '수/토', ko: '하이브리드', en: 'HYBRID',
       desc: [
         '다양한 종목을 결합한 실전형 고강도 복합 트레이닝',
         '크로스핏과 하이록스의 정수를 모은 전신 실전 훈련입니다.'
+      ]
+    },
+    {
+      day: '금 20:30', ko: '스페셜 클래스', en: 'SPECIAL', special: true,
+      desc: [
+        '멤버분들과 함께 땀 흘리며 달리는 코치 참여형 고강도 운동 클래스!',
+        '한 주의 마무리를 다 함께 불태우며 한계를 돌파하는 시간으로 꾸며집니다.'
       ]
     }
   ];
@@ -1484,10 +1501,16 @@
     pgBlock.appendChild(pgHead);
 
     PROGRAMS.forEach(function (pg) {
-      var item = mk('div', 'pg-item');
+      var item = mk('div', 'pg-item' + (pg.special ? ' is-special' : ''));
       var name = mk('div', 'pg-name');
-      name.appendChild(document.createTextNode(pg.ko + ' '));
-      name.appendChild(mk('span', 'pg-en', pg.en));
+      // 제목은 '요일 | 종목 (영문)' 한 줄 — 사이의 공백을 실제 텍스트로 두어 읽기·복사할 때도 그대로 이어진다
+      name.appendChild(mk('span', 'pg-day', pg.day));
+      name.appendChild(document.createTextNode(' '));
+      name.appendChild(mk('span', 'pg-sep', '|'));
+      name.appendChild(document.createTextNode(' '));
+      name.appendChild(mk('span', 'pg-ko', pg.ko));
+      name.appendChild(document.createTextNode(' '));
+      name.appendChild(mk('span', 'pg-en', '(' + pg.en + ')'));
       item.appendChild(name);
       pg.desc.forEach(function (line) { item.appendChild(mk('p', 'pg-desc', line)); });
       pgBlock.appendChild(item);
