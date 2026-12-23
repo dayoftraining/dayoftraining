@@ -20,6 +20,23 @@
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
+<script>
+  /* 크리스마스 테마 게이트 — 첫 페인트 전에 정한다:
+     ?xmas=1 강제 켜짐 · ?xmas=0 강제 꺼짐 · 없으면 한국시간(KST) 날짜가
+     2026-12-24 ~ 2026-12-31 일 때만 켠다. 2027-01-01 부터는 저절로 꺼진다.
+     화이트 테마에서는 CSS 가 테마별로 꺼 두므로 여기서는 날짜만 본다. */
+  (function () {
+    var raw = (new URLSearchParams(location.search).get('xmas') || '').trim().toLowerCase();
+    var on;
+    if (raw === '1') on = true;
+    else if (raw === '0') on = false;
+    else {
+      var today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      on = today >= '2026-12-24' && today <= '2026-12-31';
+    }
+    document.documentElement.setAttribute('data-xmas', on ? '1' : '0');
+  })();
+</script>
 <title>DAY OF [TRAINING]® · TV WOD</title>
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -565,11 +582,177 @@
     opacity: 0; transition: opacity 0.2s ease;
   }
   #themeToast.show { opacity: 0.9; }
+
+  /* ── 크리스마스 테마 (2026-12-24 ~ 2026-12-31 KST · ?xmas=1 · 다크 테마 전용) ──
+     은은한 다크 크리스마스: 흑판·딥파인 바탕 + 샴페인 골드·버건디·딥파인 포인트.
+     html[data-xmas="1"] 이고 data-theme 이 white 가 아닐 때만 켜진다.
+     화이트 테마로 바꾸면 눈·장식이 모두 꺼지고, 다크로 돌아오면 다시 켜진다. */
+  html[data-xmas="1"]:not([data-theme="white"]) {
+    --bg: #0b100e;
+    --fg: #f4f1ea;
+    --muted: rgba(244, 241, 234, 0.72);
+    --accent: #d8b878;
+    --rule: #2c4438;
+    --logo-filter: invert(1) brightness(0.96);
+    --brand-filter: none;
+    --info-card: #121a16;
+    --info-head: #244536;
+    --info-head-fg: #f4f1ea;
+    --info-day: rgba(216, 184, 120, 0.10);
+    --info-line: #2c4438;
+    --xmas-gold: #d8b878;
+    --xmas-gold-soft: #e2c78c;
+    --xmas-burgundy: #9e3a42;
+    --xmas-burgundy-soft: #b84a52;
+    --xmas-pine: #1f3a2e;
+    --xmas-pine-soft: #2b4f3f;
+  }
+  html[data-xmas="1"]:not([data-theme="white"]) #screen {
+    background:
+      radial-gradient(62% 38% at 88% 0%, rgba(184, 74, 82, 0.13), transparent 70%),
+      radial-gradient(56% 34% at 8% 0%, rgba(216, 184, 120, 0.09), transparent 72%),
+      radial-gradient(84% 52% at 50% 106%, rgba(31, 58, 46, 0.55), transparent 70%),
+      linear-gradient(165deg, #0b100e 0%, #0e1311 46%, #121513 100%);
+  }
+  html[data-xmas="1"]:not([data-theme="white"]) #logoWrap { border-bottom-color: var(--rule); }
+
+  /* 장식 레이어는 z-index 0(맨 뒤) — 본문·컨트롤은 z-index 1 로 그 위에 올린다 (레이아웃 변화 없음) */
+  html[data-xmas="1"]:not([data-theme="white"]) #logoWrap,
+  html[data-xmas="1"]:not([data-theme="white"]) #content,
+  html[data-xmas="1"]:not([data-theme="white"]) #info,
+  html[data-xmas="1"]:not([data-theme="white"]) #timerBar,
+  html[data-xmas="1"]:not([data-theme="white"]) #status { position: relative; z-index: 1; }
+
+  #xmasLights, #xmasTree, #xmasSnow, #xmasBadge { display: none; }
+  html[data-xmas="1"]:not([data-theme="white"]) #xmasLights,
+  html[data-xmas="1"]:not([data-theme="white"]) #xmasTree,
+  html[data-xmas="1"]:not([data-theme="white"]) #xmasSnow { display: block; }
+  html[data-xmas="1"]:not([data-theme="white"]) #xmasBadge { display: inline-flex; }
+
+  /* 상단 가장자리 — 아주 가는 전구 줄 (머리글 위 22px 띠, 레이아웃을 밀지 않는다) */
+  #xmasLights {
+    position: fixed; left: 0; right: 0; top: 0;
+    height: calc(22px * var(--k, 1));
+    pointer-events: none; z-index: 0; overflow: hidden;
+  }
+  #xmasLights svg { display: block; width: 100%; height: 100%; }
+  #xmasLights .xmas-wire {
+    fill: none; stroke: var(--xmas-gold); stroke-opacity: 0.30;
+    stroke-width: 1.05; stroke-linecap: round;
+  }
+  #xmasLights .xmas-bulb { animation: xmasTwinkle 4.8s ease-in-out infinite; }
+  #xmasLights .xmas-bulb:nth-of-type(2n) { animation-duration: 5.9s; }
+  #xmasLights .xmas-bulb:nth-of-type(3n) { animation-duration: 6.6s; }
+  #xmasLights .xmas-halo { fill: var(--xmas-gold-soft); opacity: 0.14; }
+  #xmasLights .xmas-glow { fill: #ecd49f; }
+  #xmasLights .xmas-glow.warm { fill: var(--xmas-gold); }
+
+  /* 소나무 실루엣 — 아래 안전 여백 띠(본문 아래 ~ 푸터 위) 안쪽에만 조용히 앉힌다 */
+  #xmasTree {
+    position: fixed; pointer-events: none; z-index: 0;
+    right: calc(40px * var(--k, 1)); bottom: calc(102px * var(--k, 1));
+    height: calc(84px * var(--k, 1)); opacity: 0.5;
+  }
+  #xmasTree svg { display: block; height: 100%; width: auto; overflow: visible; }
+  #xmasTree .xmas-star { fill: var(--xmas-gold-soft); animation: xmasTwinkle 4.2s ease-in-out infinite; }
+  #xmasTree .xmas-bulb { animation: xmasTwinkle 5.6s ease-in-out infinite; }
+  #xmasTree .xmas-bulb:nth-of-type(2n) { animation-duration: 6.8s; }
+  #xmasTree .xmas-tier { stroke: rgba(226, 199, 140, 0.10); stroke-width: 0.8; }
+  #screen.mode-info #xmasTree {
+    left: calc(30px * var(--k, 1)); right: auto; bottom: calc(6px * var(--k, 1));
+  }
+
+  /* 작은 홀리데이 배지 — 푸터 바로 위 빈 띠 왼쪽 (안내 화면에서는 왼쪽 아래) */
+  #xmasBadge {
+    position: fixed; left: calc(38px * var(--k, 1)); bottom: calc(106px * var(--k, 1));
+    align-items: center; gap: calc(6px * var(--k, 1));
+    height: calc(28px * var(--k, 1)); padding: 0 calc(12px * var(--k, 1));
+    border: calc(1px * var(--k, 1)) solid rgba(216, 184, 120, 0.36);
+    border-radius: 999px; background: rgba(31, 58, 46, 0.55);
+    color: var(--xmas-gold-soft);
+    font-size: calc(11px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.16em; white-space: nowrap;
+    pointer-events: none; z-index: 0;
+  }
+  #xmasBadge::before {
+    content: ''; flex: 0 0 auto;
+    width: calc(5px * var(--k, 1)); height: calc(5px * var(--k, 1)); border-radius: 50%;
+    background: var(--xmas-burgundy-soft);
+  }
+  #xmasBadge svg { display: block; flex: 0 0 auto; width: calc(12px * var(--k, 1)); height: calc(12px * var(--k, 1)); }
+  #xmasBadge span { padding-left: 0.16em; }
+  #screen.mode-info #xmasBadge { left: calc(112px * var(--k, 1)); bottom: calc(58px * var(--k, 1)); }
+
+  /* 잔잔한 눈 내림 — 순수 CSS 입자 26개, 포인터를 가로채지 않는다 */
+  #xmasSnow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+  }
+  #xmasSnow i {
+    position: absolute; top: calc(-16px * var(--k, 1)); left: calc(var(--x, 50) * 1%);
+    width: calc(var(--s, 4px) * var(--k, 1)); height: calc(var(--s, 4px) * var(--k, 1));
+    border-radius: 50%; background: var(--c, #f4f1ea); opacity: 0;
+    animation: xmasFall var(--dur, 18s) linear var(--delay, 0s) infinite;
+    will-change: transform, opacity;
+  }
+  @keyframes xmasFall {
+    0% { transform: translate3d(0, 0, 0); opacity: 0; }
+    9% { opacity: var(--o, 0.3); }
+    88% { opacity: var(--o, 0.3); }
+    100% { transform: translate3d(var(--drift, 0px), calc(var(--xmas-h, 1366px) + 30px), 0); opacity: 0; }
+  }
+  @keyframes xmasTwinkle {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-xmas="1"] #xmasSnow { display: none !important; }
+    html[data-xmas="1"] #xmasLights .xmas-bulb,
+    html[data-xmas="1"] #xmasTree .xmas-star,
+    html[data-xmas="1"] #xmasTree .xmas-bulb { animation: none !important; opacity: 0.85; }
+  }
 </style>
 </head>
 <body>
 <div id="stage">
   <main id="screen" data-state="loading">
+    <!-- 크리스마스 테마 장식 — data-xmas="1" 이고 다크 테마일 때만 보인다 (본문 뒤 z-index 0, 포인터 통과) -->
+    <div id="xmasLights" aria-hidden="true">
+      <svg viewBox="0 0 768 22" preserveAspectRatio="none" focusable="false">
+        <path class="xmas-wire" d="M0,2 C64,14 128,14 192,7 S320,1 384,8 S512,16 576,8 S704,1 768,3"/>
+        <g class="xmas-bulb" style="animation-delay:-0.2s"><circle class="xmas-halo" cx="28" cy="8.9" r="3.4"/><circle class="xmas-glow" cx="28" cy="8.9" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.4s"><circle class="xmas-halo" cx="92" cy="13.9" r="3.4"/><circle class="xmas-glow warm" cx="92" cy="13.9" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.9s"><circle class="xmas-halo" cx="156" cy="12.5" r="3.4"/><circle class="xmas-glow" cx="156" cy="12.5" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-0.8s"><circle class="xmas-halo" cx="220" cy="6.8" r="3.2"/><circle class="xmas-glow warm" cx="220" cy="6.8" r="1.7"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.1s"><circle class="xmas-halo" cx="284" cy="4.6" r="3.2"/><circle class="xmas-glow" cx="284" cy="4.6" r="1.7"/></g>
+        <g class="xmas-bulb" style="animation-delay:-3.6s"><circle class="xmas-halo" cx="348" cy="7.1" r="3.2"/><circle class="xmas-glow warm" cx="348" cy="7.1" r="1.7"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.1s"><circle class="xmas-halo" cx="412" cy="13.1" r="3.4"/><circle class="xmas-glow" cx="412" cy="13.1" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.5s"><circle class="xmas-halo" cx="476" cy="16.0" r="3.4"/><circle class="xmas-glow warm" cx="476" cy="16.0" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-0.5s"><circle class="xmas-halo" cx="540" cy="13.9" r="3.4"/><circle class="xmas-glow" cx="540" cy="13.9" r="1.8"/></g>
+        <g class="xmas-bulb" style="animation-delay:-3.1s"><circle class="xmas-halo" cx="604" cy="7.5" r="3.2"/><circle class="xmas-glow warm" cx="604" cy="7.5" r="1.7"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.8s"><circle class="xmas-halo" cx="668" cy="4.2" r="3.2"/><circle class="xmas-glow" cx="668" cy="4.2" r="1.7"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.7s"><circle class="xmas-halo" cx="732" cy="4.4" r="3.2"/><circle class="xmas-glow warm" cx="732" cy="4.4" r="1.7"/></g>
+      </svg>
+    </div>
+    <div id="xmasTree" aria-hidden="true">
+      <svg viewBox="0 0 120 150" focusable="false">
+        <path class="xmas-star" d="M60 1 L64.5 8 L73 9.5 L64.5 11 L60 19 L55.5 11 L47 9.5 L55.5 8 Z"/>
+        <polygon class="xmas-tier" points="60,18 84,62 36,62" fill="#2f5745"/>
+        <polygon class="xmas-tier" points="60,46 96,98 24,98" fill="#27493b"/>
+        <polygon class="xmas-tier" points="60,78 108,134 12,134" fill="#1f3a2e"/>
+        <rect x="55" y="132" width="10" height="15" rx="2" fill="#182a22"/>
+        <g class="xmas-bulb" style="animation-delay:-0.6s"><circle cx="60" cy="42" r="2.6" fill="#b84a52"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.2s"><circle cx="50" cy="68" r="3.0" fill="#e2c78c"/></g>
+        <g class="xmas-bulb" style="animation-delay:-3.4s"><circle cx="70" cy="72" r="2.8" fill="#b84a52"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.3s"><circle cx="42" cy="104" r="3.4" fill="#e2c78c"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.8s"><circle cx="68" cy="108" r="3.6" fill="#b84a52"/></g>
+        <g class="xmas-bulb" style="animation-delay:-4.1s"><circle cx="86" cy="120" r="2.8" fill="#e2c78c"/></g>
+      </svg>
+    </div>
+    <div id="xmasSnow" aria-hidden="true"></div>
+    <div id="xmasBadge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 L16 9 H13.5 L17.5 15 H14.5 L19.5 21.5 H4.5 L9.5 15 H6.5 L10.5 9 H8 Z" fill="currentColor"/></svg>
+      <span>MERRY CHRISTMAS</span>
+    </div>
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
     <section id="content" aria-live="polite"></section>
     <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
@@ -689,6 +872,23 @@
     if (!isTheme(theme)) theme = 'dark';
   }
   document.documentElement.setAttribute('data-theme', theme);
+
+  /* 크리스마스 테마 자동 게이트 — 주소의 ?xmas=1(강제 켜짐) · ?xmas=0(강제 꺼짐)이 없으면
+     한국시간(KST) 오늘이 2026-12-24 ~ 2026-12-31 일 때만 켜진다. 2027-01-01 부터는 저절로 꺼진다. */
+  var XMAS_START = '2026-12-24';
+  var XMAS_END = '2026-12-31';
+  var xmasParam = (params.get('xmas') || '').trim().toLowerCase();
+
+  function xmasGate() {
+    if (xmasParam === '1') return true;
+    if (xmasParam === '0') return false;
+    var today = kstTodayStr();
+    return today >= XMAS_START && today <= XMAS_END;
+  }
+  function syncXmasGate() {
+    document.documentElement.setAttribute('data-xmas', xmasGate() ? '1' : '0');
+  }
+  syncXmasGate();
 
   var rotate = parseFloat(params.has('rotate') ? params.get('rotate') : '-90');
   if (isNaN(rotate)) rotate = -90;
@@ -848,6 +1048,7 @@
     screenEl.style.height = Math.round(h) + 'px';
     screenEl.style.transform = 'translate(-50%, -50%) rotate(' + rotate + 'deg)';
     screenEl.style.setProperty('--k', String(Math.round((w / 768) * 10000) / 10000));
+    screenEl.style.setProperty('--xmas-h', Math.round(h) + 'px'); // 눈 입자가 화면 아래까지 떨어지는 거리
     if (infoMode) fitInfo(); else fitText();
   }
 
@@ -1886,6 +2087,7 @@
   function load() {
     if (busy) { pendingReload = true; return; }
     busy = true;
+    syncXmasGate(); // 자정이 지나 크리스마스 기간이 끝나면 새로고침 없이 저절로 끈다
     // 날짜를 안 박은 기본 TV 는 자정이 지나면 자동으로 새 '오늘'로 넘어간다
     if (followToday) {
       var t = kstTodayStr();
@@ -2537,8 +2739,32 @@
     setSpecialView(btn.getAttribute('data-view') === 'special');
   });
 
+  /* 크리스마스 눈 입자 — 순수 CSS 애니메이션용 26개를 한 번만 만든다 (위치는 고정된 의사난수) */
+  function buildSnow() {
+    var snowEl = document.getElementById('xmasSnow');
+    if (!snowEl || snowEl.childNodes.length) return;
+    var FLAKES = 26;
+    for (var i = 0; i < FLAKES; i++) {
+      var r1 = ((i * 47 + 13) % 101) / 101;
+      var r2 = ((i * 29 + 7) % 89) / 89;
+      var r3 = ((i * 61 + 3) % 83) / 83;
+      var size = 2.6 + r2 * 3.2;              // 2.6 ~ 5.8px
+      var dur = 15 + r3 * 12;                 // 15 ~ 27초
+      var flake = document.createElement('i');
+      flake.style.setProperty('--x', (4 + r1 * 92).toFixed(2));
+      flake.style.setProperty('--s', size.toFixed(1) + 'px');
+      flake.style.setProperty('--dur', dur.toFixed(1) + 's');
+      flake.style.setProperty('--delay', (-r1 * dur).toFixed(1) + 's'); // 음수 지연 — 처음부터 흩어져 내림
+      flake.style.setProperty('--drift', (((i % 2) ? 1 : -1) * (10 + r2 * 22)).toFixed(0) + 'px');
+      flake.style.setProperty('--o', (0.18 + r3 * 0.24).toFixed(2)); // 0.18 ~ 0.42
+      if (i % 5 === 2) flake.style.setProperty('--c', '#e2c78c');    // 다섯 개 중 하나는 샴페인 골드
+      snowEl.appendChild(flake);
+    }
+  }
+
   syncModeUI();
   layout();
+  buildSnow();
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () { layout(); }).catch(function () {});
   }
