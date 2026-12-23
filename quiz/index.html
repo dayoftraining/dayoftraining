@@ -845,7 +845,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <p class="result-desc" id="resDesc"></p>
         </div>
 
-        <!-- 바로 예약: 네이버 예약 (다음 영업일 startDateTime 자동 반영) -->
+        <!-- 바로 예약: 네이버 예약 -->
         <div class="booking-wrap">
           <p class="booking-lead">바로 시간을 고르고 싶다면</p>
           <a class="btn-booking" id="naverBookingBtn" href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-ga-cta="quiz_lead_alt" target="_blank" rel="noopener">
@@ -1113,7 +1113,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       }).join("");
 
       resetLeadForm();
-      updateBookingLink();
       showScreen("result");
     }
 
@@ -1288,30 +1287,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if (ev && ev.preventDefault) { ev.preventDefault(); }
       submitLead();
     });
-
-    /* ===== 네이버 예약 링크: 다음 영업일(KST) startDateTime 자동 반영 ===== */
-    var NAVER_BOOKING_BASE = "https://booking.naver.com/booking/12/bizes/1641073/items/7618015";
-    var BOOKING_CLOSED_DATES = ["2026-12-25", "2027-01-01"]; /* 센터 휴무일(일요일은 요일로 제외) */
-    function nextBookingDateKst() {
-      var nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
-      var d = new Date(Date.UTC(nowKst.getUTCFullYear(), nowKst.getUTCMonth(), nowKst.getUTCDate()));
-      for (var i = 0; i < 14; i++) {
-        d.setUTCDate(d.getUTCDate() + 1);
-        if (d.getUTCDay() === 0) { continue; } /* 일요일 휴무 */
-        var ymd = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
-        if (BOOKING_CLOSED_DATES.indexOf(ymd) !== -1) { continue; }
-        return ymd;
-      }
-      return "";
-    }
-    function updateBookingLink() {
-      var a = $("naverBookingBtn");
-      if (!a) { return; }
-      var ymd = nextBookingDateKst();
-      if (!ymd) { return; }
-      a.href = NAVER_BOOKING_BASE + "?startDateTime=" + encodeURIComponent(ymd + "T00:00:00+09:00");
-    }
-    updateBookingLink();
 
     /* ===== GA4: 네이버 예약 클릭 이벤트 (메인 index.html과 같은 이벤트명) ===== */
     document.addEventListener("click", function (ev) {
