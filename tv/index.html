@@ -369,7 +369,7 @@
   }
   .tt-blank { background: transparent; }
   .tt-times {
-    display: grid; grid-template-rows: repeat(4, calc(27px * var(--is, 1))) calc(34px * var(--is, 1));
+    display: grid; grid-template-rows: repeat(4, calc(27px * var(--is, 1))) calc(40px * var(--is, 1));
     align-items: stretch; justify-items: stretch;
     padding: 0;
     border: calc(1px * var(--is, 1)) solid var(--info-line); border-top: 0;
@@ -383,14 +383,21 @@
     font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
   }
   .tt-slot.tt-ampm {
-    font-size: calc(13px * var(--is, 1)); font-weight: 800; color: var(--muted);
+    font-size: calc(14px * var(--is, 1)); font-weight: 900; color: var(--fg);
     letter-spacing: 0.01em; font-variant-numeric: normal; font-feature-settings: normal;
   }
   /* 금요일 '스페셜 클래스' — 한 줄에 뭉개지 않고 '스페셜' / '클래스' 두 줄로 또렷하게 */
   .tt-slot.tt-special {
-    flex-direction: column; font-size: calc(14px * var(--is, 1)); font-weight: 900; color: var(--accent);
-    letter-spacing: -0.01em; line-height: 1.1; white-space: normal;
+    flex-direction: column; font-size: calc(14.5px * var(--is, 1)); font-weight: 900;
+    background: var(--info-head); color: var(--info-head-fg);
+    margin: 0 calc(2px * var(--is, 1)) calc(2px * var(--is, 1)); height: auto;
+    border-radius: calc(4px * var(--is, 1));
+    letter-spacing: -0.02em; line-height: 1.12; white-space: normal;
   }
+  /* '개설 예정' 은 수업 시각이 아니라 상태 표시 — 시각보다 한 단계 눌러 둔다 */
+  .tt-slot.tt-soon { font-size: calc(16px * var(--is, 1)); color: var(--muted); }
+  /* 다크 테마는 info-head 색이 카드와 비슷해서 베이지 포인트로 채운다 (beige 테마는 PR #36에서 제거) */
+  html:not([data-theme="white"]) .tt-slot.tt-special { background: var(--accent); color: var(--bg); }
   .tt-special .tt-sp-word { display: block; white-space: nowrap; }
   .tt-note {
     text-align: right; font-size: calc(15px * var(--is, 1)); font-weight: 700; color: var(--muted);
@@ -398,10 +405,10 @@
   }
 
   .pg-item {
-    padding: calc(21px * var(--is, 1)) 0 calc(20px * var(--is, 1));
+    padding: calc(18px * var(--is, 1)) 0 calc(17px * var(--is, 1));
     border-top: calc(1px * var(--is, 1)) solid var(--info-line);
   }
-  .pg-item:first-child { border-top: 0; padding-top: calc(4px * var(--is, 1)); }
+  .info-head + .pg-item { border-top: 0; padding-top: calc(2px * var(--is, 1)); }
   .pg-item:last-child { padding-bottom: calc(4px * var(--is, 1)); }
   .pg-name {
     font-size: calc(27px * var(--is, 1)); font-weight: 900; letter-spacing: -0.01em; line-height: 1.18;
@@ -410,8 +417,8 @@
   .pg-en { font-size: 0.9em; font-weight: 800; letter-spacing: 0.01em; }
   /* 프로그램 설명은 한 문장 = 한 줄(프로그램마다 2줄). 줄 폭을 넘으면 fitDesc()가 --dfit 로 설명 글자만 살짝 줄여 맞춘다 */
   .pg-desc {
-    margin: calc(2px * var(--is, 1)) 0 0; font-size: calc(11.8px * var(--is, 1) * var(--dfit, 1)); font-weight: 600;
-    line-height: 1.6; word-break: keep-all; color: var(--fg); white-space: nowrap;
+    margin: calc(4px * var(--is, 1)) 0 0; font-size: calc(16px * var(--is, 1) * var(--dfit, 1)); font-weight: 600;
+    line-height: 1.55; word-break: keep-all; color: var(--fg); white-space: nowrap;
   }
   .pg-desc + .pg-desc { margin-top: 0; }
   #info.desc-wrap .pg-desc { white-space: normal; text-wrap: balance; }
@@ -1392,27 +1399,27 @@
   ];
   // 왼쪽 라벨 열(행 1 = AM, 행 3 = PM) — 오전/오후 표시를 요일 칸 밖으로 뺐다
   var TIMETABLE_AMPM = ['AM', '', 'PM', '', ''];
-  var TIMETABLE_NOTE = '• 수요조사 결과에 따라 변경 될 수 있습니다.';
+  var TIMETABLE_NOTE = '• 수요조사 결과에 따라 변경될 수 있습니다.';
   var PROGRAMS = [
     {
       ko: '스트렝스', en: 'STRENGTH',
       desc: [
         '근력 및 파워 향상을 위한 고강도 웨이트 트레이닝',
-        '체계적인 중량 설정을 통해 기초 근력부터 폭발적인 파워까지 완성합니다.'
+        '체계적인 중량 설정으로 기초 근력부터 폭발적인 파워까지.'
       ]
     },
     {
       ko: '컨디셔닝', en: 'CONDITIONING',
       desc: [
         '심폐지구력 및 대사 효율 극대화를 위한 엔진 트레이닝',
-        '지치지 않는 체력을 위해 유산소와 무산소 능력을 동시에 강화합니다.'
+        '유산소·무산소 능력을 함께 키워 지치지 않는 체력을 만듭니다.'
       ]
     },
     {
       ko: '하이브리드', en: 'HYBRID',
       desc: [
         '다양한 종목을 결합한 실전형 고강도 복합 트레이닝',
-        '크로스핏과 하이록스의 정수를 모아, 신체의 모든 기능을 사용하는 실전 훈련을 진행합니다.'
+        '크로스핏과 하이록스의 정수를 모은 전신 실전 훈련입니다.'
       ]
     }
   ];
@@ -1461,7 +1468,7 @@
           text.split(' ').forEach(function (w) { sp.appendChild(mk('span', 'tt-sp-word', w)); });
           times.appendChild(sp);
         } else {
-          times.appendChild(mk('div', 'tt-slot', text));
+          times.appendChild(mk('div', 'tt-slot' + (text === '개설' || text === '예정' ? ' tt-soon' : ''), text));
         }
       }
       colEl.appendChild(times);
