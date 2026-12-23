@@ -23,8 +23,8 @@
   - **일간**: `/tv` 의 줄맞춤·줄바꿈 규칙(고정폭 번호 `tabular-nums`, `.nw.spec` 괄호, 컷 라벨 `Cash in:`·`Time Cap:` 강조, 제목 `·`/`|` 분리, 영문 동작명 줄바꿈 보호, 코치 프로그램 제목 숨김)을 그대로 이식. 스페셜 클래스가 있는 날은 `정규 / 스페셜` 전환(`?view=special`).
   - **주간**: 월~일 목록. 날짜를 누르면 그 날 일간으로 이동.
   - **월간**: 월~일 달력 그리드(날짜 + 수업 종류 칩). 날짜를 누르면 그 날 일간으로 이동.
-- 브랜드 로고를 누르면 테마 전환(`dark → beige → white → dark`), `localStorage(dot_wod_theme)` 와 `?theme=` 에 기억.
-- 주소 옵션: `?range=day|week|month` · `?date=YYYY-MM-DD` · `?theme=dark|beige|white` · `?view=special` · `?records=1`(기록 모드) · `?note=0`(코칭 노트 숨김) · `?demo=1`.
+- 브랜드 로고를 누르면 테마 전환(`dark ↔ white` 두 가지 — 예전 `beige` 테마는 제거), `localStorage(dot_wod_theme)` 와 `?theme=` 에 기억.
+- 주소 옵션: `?range=day|week|month` · `?date=YYYY-MM-DD` · `?theme=dark|white` · `?view=special` · `?records=1`(기록 모드) · `?note=0`(코칭 노트 숨김) · `?demo=1`.
 - 범위 조회 API: `GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD`(최대 42일) → `{ ok, from, to, count, days: { 'YYYY-MM-DD': { classType, title, holiday, special, preview, … } } }`.
   - 주간(10일 이하)=날짜별 `mode=wod` 병렬 조회(스페셜·휴강 포함), 월간=Apps Script `mode=wod_all` 1번 + 누락 평일만 몇 개 확인. 서버리스 메모리 캐시(90~120초)와 CDN `s-maxage=120, stale-while-revalidate=60` 으로 반복 조회는 업스트림 호출 0회.
 
@@ -45,7 +45,7 @@
 | --- | --- |
 | `?records=1` | 기록 모드(기록 입력·내 기록·오늘의 보드 탭과 `이 날 기록 남기기` 버튼). 없으면 회원용 와드 뷰어만 |
 | `?range=week` · `?range=month` | 처음 열 보기 범위 (기본 `day`) |
-| `?theme=beige` 등 | 테마 지정 (`dark` 기본 · `beige` · `white`) |
+| `?theme=white` 등 | 테마 지정 (`dark` 기본 · `white`. 없는 값·예전 `beige` 포함은 `dark`) |
 | `?view=special` | 그 날짜에 스페셜 클래스가 있으면 스페셜 화면으로 시작 |
 | `?note=0` | ※ 코칭 노트 숨김 |
 | `?demo=1` | 서버 호출 없이 로컬 모의 데이터로 동작 (샘플 회원 `김도윤` · `4821`). 저장한 기록은 그 브라우저 `localStorage`에만 남음 |

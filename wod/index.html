@@ -14,13 +14,17 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;700;800;900&display=swap" rel="stylesheet">
 <script>
-  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | beige | white 가 먼저, 없으면 저장값(localStorage), 그것도 없으면 dark */
+  /* 첫 페인트 전에 테마를 정한다: 주소의 ?theme=dark | white 가 먼저(그 밖의 값은 dark),
+     주소에 없으면 저장값(localStorage), 그것도 없거나 dark·white 가 아니면 dark */
   (function () {
-    var t = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
-    if (t !== 'dark' && t !== 'beige' && t !== 'white') {
+    var raw = (new URLSearchParams(location.search).get('theme') || '').trim().toLowerCase();
+    var t;
+    if (raw) {
+      t = (raw === 'dark' || raw === 'white') ? raw : 'dark';
+    } else {
       try { t = (localStorage.getItem('dot_wod_theme') || '').trim().toLowerCase(); } catch (e) { t = ''; }
+      if (t !== 'dark' && t !== 'white') t = 'dark';
     }
-    if (t !== 'dark' && t !== 'beige' && t !== 'white') t = 'dark';
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
@@ -68,47 +72,6 @@
     --radius: 22px;
     --font-display: 'Do Hyeon', 'Black Han Sans', 'Pretendard', 'Noto Sans KR', sans-serif;
     --font-body: 'Pretendard', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
-  }
-  html[data-theme="beige"] {
-    color-scheme: light;
-    --bg: #D8C9AE;
-    --surface: #D2C1A4;
-    --surface-2: #C8B596;
-    --border: rgba(30, 28, 26, 0.12);
-    --text: #1E1C1A;
-    --muted: rgba(30, 28, 26, 0.66);
-    --lime: #5C5142;
-    --lime-ink: #F5F2EC;
-    --coral: #C2411F;
-    --sky: #25667E;
-    --logo-filter: none;
-    --brand-filter: invert(1) brightness(0.92);
-    --accent-08: rgba(92, 81, 66, 0.08);
-    --accent-10: rgba(92, 81, 66, 0.10);
-    --accent-12: rgba(92, 81, 66, 0.12);
-    --accent-14: rgba(92, 81, 66, 0.14);
-    --accent-25: rgba(92, 81, 66, 0.25);
-    --accent-28: rgba(92, 81, 66, 0.28);
-    --accent-30: rgba(92, 81, 66, 0.30);
-    --accent-35: rgba(92, 81, 66, 0.35);
-    --accent-45: rgba(92, 81, 66, 0.45);
-    --tabbar-bg: rgba(216, 201, 174, 0.94);
-    --toast-bg: #1E1C1A;
-    --toast-fg: #F5F2EC;
-    --placeholder: rgba(30, 28, 26, 0.45);
-    --demo-bg: rgba(37, 102, 126, 0.10);
-    --demo-border: rgba(37, 102, 126, 0.35);
-    --demo-fg: #1F576B;
-    --danger-bg: rgba(194, 65, 31, 0.12);
-    --danger-border: rgba(194, 65, 31, 0.4);
-    --danger-fg: #8E2C12;
-    --day-sun: #B23A1A;
-    --day-sat: #25667E;
-    --shadow: rgba(0, 0, 0, 0.18);
-    --chip-strength: #5C5142;
-    --chip-hybrid: #25667E;
-    --chip-conditioning: #B23A1A;
-    --chip-special: #6B4FC2;
   }
   html[data-theme="white"] {
     color-scheme: light;
@@ -899,8 +862,8 @@
   var ID_KEY = 'dot_wod_identity_v1';
   var DEMO_KEY = 'dot_wod_demo_v2';
   var THEME_KEY = 'dot_wod_theme';
-  var THEMES = ['dark', 'beige', 'white'];
-  var THEME_LABELS = { dark: '다크', beige: '베이지', white: '화이트' };
+  var THEMES = ['dark', 'white'];
+  var THEME_LABELS = { dark: '다크', white: '화이트' };
   var MAX_NICKNAME = 16;
   var COACH_TITLE_RE = /\[\s*\d+\s*(?:[-–]\s*[A-Za-z0-9]+)?\s*번\s*\]/;
 
@@ -1034,7 +997,7 @@
 
   /* ───────────────────────── 테마 (브랜드 로고 클릭/탭) ───────────────────────── */
 
-  function isTheme(v) { return v === 'dark' || v === 'beige' || v === 'white'; }
+  function isTheme(v) { return v === 'dark' || v === 'white'; }
 
   var theme = (document.documentElement.getAttribute('data-theme') || 'dark').toLowerCase();
   if (!isTheme(theme)) theme = 'dark';
@@ -1054,7 +1017,7 @@
     theme = next;
     document.documentElement.setAttribute('data-theme', theme);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#111315' : theme === 'beige' ? '#D8C9AE' : '#FFFFFF');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#111315' : '#FFFFFF');
     try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
     try {
       var q = new URLSearchParams(location.search);
@@ -3085,7 +3048,7 @@
     if (drEl) drEl.href = RECORDS ? '/wod?records=1' : '/wod';
 
     var themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.setAttribute('content', theme === 'dark' ? '#111315' : theme === 'beige' ? '#D8C9AE' : '#FFFFFF');
+    if (themeMeta) themeMeta.setAttribute('content', theme === 'dark' ? '#111315' : '#FFFFFF');
 
     if (DEMO) {
       $('demoBar').hidden = false;
