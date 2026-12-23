@@ -672,19 +672,62 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
       color: var(--muted);
     }
 
-    .lead-box .alt {
-      margin: 10px 0 0;
+    /* 바로 예약: 네이버 예약 버튼 */
+    .booking-wrap {
+      margin: 0 0 14px;
       text-align: center;
+    }
+
+    .booking-lead {
+      margin: 0 0 6px;
       font-size: 12.5px;
       line-height: 1.45;
       color: var(--muted);
     }
 
-    .lead-box .alt a {
+    .btn-booking {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 16px;
+      border: 1.5px solid rgba(216, 201, 174, 0.55);
+      border-radius: 16px;
+      background: rgba(216, 201, 174, 0.12);
       color: var(--lime);
-      font-weight: 700;
-      text-decoration: underline;
-      text-underline-offset: 2px;
+      font-family: var(--font-body);
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .btn-booking:active {
+      transform: scale(0.98);
+      background: rgba(216, 201, 174, 0.2);
+    }
+
+    .booking-n {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      flex: 0 0 22px;
+      border-radius: 6px;
+      background: var(--lime);
+      color: var(--lime-ink);
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .booking-arrow {
+      font-size: 15px;
+      font-weight: 900;
+      line-height: 1;
     }
 
     .action-row {
@@ -802,6 +845,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <p class="result-desc" id="resDesc"></p>
         </div>
 
+        <!-- 바로 예약: 네이버 예약 (다음 영업일 startDateTime 자동 반영) -->
+        <div class="booking-wrap">
+          <p class="booking-lead">바로 시간을 고르고 싶다면</p>
+          <a class="btn-booking" id="naverBookingBtn" href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-ga-cta="quiz_lead_alt" target="_blank" rel="noopener">
+            <span class="booking-n" aria-hidden="true">N</span>
+            <span>네이버 예약으로 시간 고르기</span>
+            <span class="booking-arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+
         <div class="lead-box" data-clarity-mask="true">
           <h3>이 수업, 1회 무료로 먼저 해볼까요?</h3>
           <p>이름과 연락처만 남겨주세요.<br/>확인 후 맞춤 수업 안내를 드려요.</p>
@@ -824,7 +877,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <b id="doneTitle">신청 완료!</b>
             <span id="doneSub">확인 후 낮 시간대에 연락드려서 일정을 같이 정할게요.</span>
           </div>
-          <p class="alt">바로 시간을 고르고 싶다면 <a href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-ga-cta="quiz_lead_alt" target="_blank" rel="noopener">네이버 예약</a></p>
         </div>
 
         <div class="reason-list" id="resReasons"></div>
@@ -846,7 +898,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       사업자등록번호 752-43-01392<br>
       통신판매업 신고번호 제2026-성남중원-0268호<br>
       체육시설업(체력단련장업) 신고번호 제2026-000010호<br>
-      주소 경기도 성남시 중원구 광명로 2, 5층 · 전화 0507-1307-6253<br>
+      주소 경기도 성남시 중원구 광명로 2, 5층<br>
       <a href="https://www.instagram.com/dayof.training/" target="_blank" rel="noopener">인스타그램 @dayof.training</a>
     </footer>
   </div>
@@ -1061,6 +1113,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       }).join("");
 
       resetLeadForm();
+      updateBookingLink();
       showScreen("result");
     }
 
@@ -1236,6 +1289,30 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       submitLead();
     });
 
+    /* ===== 네이버 예약 링크: 다음 영업일(KST) startDateTime 자동 반영 ===== */
+    var NAVER_BOOKING_BASE = "https://booking.naver.com/booking/12/bizes/1641073/items/7618015";
+    var BOOKING_CLOSED_DATES = ["2026-12-25", "2027-01-01"]; /* 센터 휴무일(일요일은 요일로 제외) */
+    function nextBookingDateKst() {
+      var nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+      var d = new Date(Date.UTC(nowKst.getUTCFullYear(), nowKst.getUTCMonth(), nowKst.getUTCDate()));
+      for (var i = 0; i < 14; i++) {
+        d.setUTCDate(d.getUTCDate() + 1);
+        if (d.getUTCDay() === 0) { continue; } /* 일요일 휴무 */
+        var ymd = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
+        if (BOOKING_CLOSED_DATES.indexOf(ymd) !== -1) { continue; }
+        return ymd;
+      }
+      return "";
+    }
+    function updateBookingLink() {
+      var a = $("naverBookingBtn");
+      if (!a) { return; }
+      var ymd = nextBookingDateKst();
+      if (!ymd) { return; }
+      a.href = NAVER_BOOKING_BASE + "?startDateTime=" + encodeURIComponent(ymd + "T00:00:00+09:00");
+    }
+    updateBookingLink();
+
     /* ===== GA4: 네이버 예약 클릭 이벤트 (메인 index.html과 같은 이벤트명) ===== */
     document.addEventListener("click", function (ev) {
       var el = ev.target && ev.target.closest ? ev.target.closest('a[href*="booking.naver.com"]') : null;
@@ -1244,7 +1321,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if (typeof window.gtag === "function") {
           window.gtag("event", "click_naver_booking", {
             event_category: "engagement",
-            event_label: (el.getAttribute("data-ga-cta") || "quiz_lead_alt") + " · " + (el.textContent || "").trim().slice(0, 80),
+            event_label: (el.getAttribute("data-ga-cta") || "quiz_lead_alt") + " · " + (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80),
             transport_type: "beacon"
           });
         }
