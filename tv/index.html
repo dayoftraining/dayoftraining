@@ -552,8 +552,9 @@
   }
 
   /* 짧은 와드(#screen.is-short) — 글자가 적은 날은 최대 1.35배까지 키우고 블록 사이 호흡을 조금 넉넉하게.
-     남는 세로 공간(--vpad, fitText()가 계산)은 위아래 반씩 나눠 로고와 하단 푸터 사이에 균형 있게 앉힌다 */
-  #screen.is-short #content { padding-top: var(--vpad, 0px); }
+     세로 가운데가 아니라 상단 정렬 — 남는 세로 공간(--vpad, fitText()가 계산)이 커도 위 여백은
+     calc(48px * --k)를 넘기지 않아 로고 아래 자연스러운 자리에서 시작한다 */
+  #screen.is-short #content { padding-top: min(var(--vpad, 0px), calc(48px * var(--k, 1))); }
   #screen.is-short .ln-title { margin-bottom: 0.78em; }
   #screen.is-short .ln-format { margin-bottom: 0.62em; }
   #screen.is-short .ln-list { margin-bottom: 1.0em; }
@@ -1279,7 +1280,8 @@
     if (short) {
       screenEl.classList.add('is-short');
       fitLoop();
-      // 짧은 와드는 남는 세로 공간을 위아래 반씩 나눠 로고·하단 푸터 사이에 균형 있게 앉힌다
+      // 짧은 와드는 남는 세로 공간의 절반을 --vpad로 계산하되, CSS가 상단 여백을 calc(48px * --k)로 제한해
+      // 세로 가운데가 아니라 로고 아래 상단 정렬로 앉힌다 (남는 공간이 작을 때만 절반을 그대로 써 부드럽게 수렴)
       // (overflow:hidden 이면 내용이 짧을 때 scrollHeight 가 clientHeight 로 잘려 나오므로 실제 사용 높이를 잰다)
       var lastEl = contentEl.lastElementChild;
       var used = lastEl ? lastEl.offsetTop + lastEl.offsetHeight - contentEl.offsetTop : 0;
