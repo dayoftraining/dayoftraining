@@ -606,7 +606,8 @@
   #themeToast.show { opacity: 0.9; }
 
   /* ── 크리스마스 테마 (2026-12-24 ~ 2026-12-31 KST · ?xmas=1 · 다크 테마 전용) ──
-     클래식 레드·그린·골드를 과감하게: 딥 에버그린 바탕 + 크림슨·에메랄드 앰비언트 + 금색 포인트.
+     v1.9.1 — 클래식 레드 + 딥 파인 그린 + 크리스프 스노우 화이트/실버(금색·노랑 없음):
+     딥 에버그린 바탕 + 크림슨·에메랄드 앰비언트, 포인트는 스노우 화이트·실버.
      html[data-xmas="1"] 이고 data-theme 이 white 가 아닐 때만 켜진다.
      화이트 테마로 바꾸면 눈·장식·포인트가 모두 꺼지고, 다크로 돌아오면 다시 켜진다.
      장식은 모두 pointer-events: none · z-index 0(본문·컨트롤은 1) 이라 클릭·스크롤·레이아웃에 관여하지 않는다. */
@@ -614,51 +615,53 @@
     --bg: #0a130e;
     --fg: #fffdf8;
     --muted: rgba(255, 253, 248, 0.80);
-    --accent: #f4cf72;
+    --accent: #eef2f0;
     --rule: #2f5b43;
     --logo-filter: invert(1) brightness(0.98);
     --brand-filter: none;
     --info-card: #0f1c16;
     --info-head: #1c4a35;
     --info-head-fg: #fffdf8;
-    --info-day: rgba(244, 207, 114, 0.12);
+    --info-day: rgba(238, 242, 240, 0.10);
     --info-line: #2f5b43;
-    --xmas-gold: #f4cf72;
-    --xmas-gold-bright: #ffd466;
-    --xmas-gold-soft: #ffe9a8;
     --xmas-red: #e03e44;
     --xmas-red-deep: #b02a33;
-    --xmas-green: #29a868;
+    --xmas-green: #28b870;
+    --xmas-green-bulb: #26b36b;
     --xmas-green-deep: #1f8a54;
+    --xmas-white: #f5f7f6;
+    --xmas-snow: #f7faf8;
+    --xmas-silver: #eef2f0;
+    --xmas-tinsel: #dce6e1;
     --xmas-pine: #1b4d37;
     --xmas-pine-mid: #26664a;
     --xmas-pine-light: #35805e;
   }
 
-  /* 바탕 — 딥 에버그린·차콜 가운데, 네 귀퉁이에 크림슨·에메랄드·골드 앰비언트(본문 대비는 그대로 어둡게) */
+  /* 바탕 — 딥 에버그린·차콜 가운데, 네 귀퉁이에 크림슨·에메랄드 앰비언트만(금색 없음 · 본문 대비는 그대로 어둡게) */
   html[data-xmas="1"]:not([data-theme="white"]) #screen {
     background:
       radial-gradient(56% 32% at 94% -6%, rgba(224, 62, 68, 0.22), transparent 68%),
-      radial-gradient(44% 28% at 4% -4%, rgba(255, 212, 102, 0.14), transparent 70%),
-      radial-gradient(72% 44% at 50% 106%, rgba(41, 168, 104, 0.20), transparent 72%),
+      radial-gradient(44% 28% at 4% -4%, rgba(40, 184, 112, 0.16), transparent 70%),
+      radial-gradient(72% 44% at 50% 106%, rgba(40, 184, 112, 0.20), transparent 72%),
       radial-gradient(34% 24% at 100% 92%, rgba(224, 62, 68, 0.12), transparent 70%),
       linear-gradient(163deg, #07120c 0%, #0a1611 46%, #0d1a13 100%);
   }
 
-  /* 화면 테두리 — 크림슨 → 골드 → 에메랄드 얇은 프레임 (장식이라 포인터·레이아웃에 관여하지 않는다) */
+  /* 화면 테두리 — 크림슨 → 실버 화이트 → 에메랄드 얇은 프레임 (장식이라 포인터·레이아웃에 관여하지 않는다) */
   html[data-xmas="1"]:not([data-theme="white"]) #screen::after {
     content: ''; position: absolute; inset: calc(5px * var(--k, 1)); z-index: 2;
     pointer-events: none;
     border: calc(2px * var(--k, 1)) solid transparent;
     border-image: linear-gradient(135deg,
       rgba(224, 62, 68, 0.85) 0%,
-      rgba(255, 212, 102, 0.75) 34%,
-      rgba(41, 168, 104, 0.85) 66%,
+      rgba(238, 242, 240, 0.72) 34%,
+      rgba(40, 184, 112, 0.85) 66%,
       rgba(224, 62, 68, 0.75) 100%) 1;
     box-shadow: inset 0 0 calc(26px * var(--k, 1)) rgba(7, 18, 12, 0.55);
   }
 
-  /* 머리글 구분선 — 크림슨·골드·에메랄드 그라디언트 (기존 2px 테두리를 투명으로 두고 같은 자리에 덧그린다) */
+  /* 머리글 구분선 — 크림슨·실버·에메랄드 그라디언트 (기존 2px 테두리를 투명으로 두고 같은 자리에 덧그린다) */
   html[data-xmas="1"]:not([data-theme="white"]) #logoWrap {
     position: relative; border-bottom-color: transparent;
   }
@@ -666,26 +669,28 @@
     content: ''; position: absolute; left: 0; right: 0; bottom: 0;
     height: calc(3px * var(--k, 1)); border-radius: calc(2px * var(--k, 1));
     background: linear-gradient(90deg,
-      var(--xmas-red) 0%, var(--xmas-gold-bright) 44%, var(--xmas-green) 100%);
-    box-shadow: 0 0 calc(12px * var(--k, 1)) rgba(255, 212, 102, 0.35);
+      var(--xmas-red) 0%, var(--xmas-silver) 44%, var(--xmas-green) 100%);
+    box-shadow: 0 0 calc(12px * var(--k, 1)) rgba(238, 242, 240, 0.22);
   }
 
-  /* 날짜 배지 — 금색 테두리 + 은은한 금빛 글로우 */
+  /* 날짜 배지 — 에메랄드 헤어라인 테두리 + 크리스프 화이트 글자 (금색 없음) */
   html[data-xmas="1"]:not([data-theme="white"]) .date-badge {
-    border-color: rgba(255, 212, 102, 0.85);
-    color: var(--xmas-gold-bright);
-    box-shadow: 0 0 calc(14px * var(--k, 1)) rgba(255, 212, 102, 0.28),
-                inset 0 0 calc(8px * var(--k, 1)) rgba(255, 212, 102, 0.12);
+    border-color: rgba(40, 184, 112, 0.75);
+    color: var(--xmas-silver);
+    box-shadow: 0 0 calc(14px * var(--k, 1)) rgba(40, 184, 112, 0.22),
+                inset 0 0 calc(8px * var(--k, 1)) rgba(40, 184, 112, 0.10);
   }
-  html[data-xmas="1"]:not([data-theme="white"]) .date-badge b { color: #fffdf8; }
+  html[data-xmas="1"]:not([data-theme="white"]) .date-badge:hover,
+  html[data-xmas="1"]:not([data-theme="white"]) .date-badge:focus-visible { background: rgba(238, 242, 240, 0.10); }
+  html[data-xmas="1"]:not([data-theme="white"]) .date-badge b { color: #ffffff; }
 
-  /* 와드 제목 아래 짧은 레드→골드→그린 액센트 바 (여백 안에만 그려 글자·줄바꿈을 건드리지 않는다) */
+  /* 와드 제목 아래 짧은 레드→실버→그린 액센트 바 (여백 안에만 그려 글자·줄바꿈을 건드리지 않는다) */
   html[data-xmas="1"]:not([data-theme="white"]) #content .ln-title { position: relative; }
   html[data-xmas="1"]:not([data-theme="white"]) #content .ln-title::after {
     content: ''; position: absolute; left: 0; bottom: calc(-7px * var(--k, 1));
     width: min(calc(210px * var(--k, 1)), 62%); height: calc(4px * var(--k, 1));
     border-radius: 999px;
-    background: linear-gradient(90deg, var(--xmas-red) 0%, var(--xmas-gold-bright) 58%, var(--xmas-green) 100%);
+    background: linear-gradient(90deg, var(--xmas-red) 0%, var(--xmas-silver) 58%, var(--xmas-green) 100%);
     box-shadow: 0 0 calc(12px * var(--k, 1)) rgba(224, 62, 68, 0.40);
   }
 
@@ -714,20 +719,20 @@
   #xmasLights .xmas-swag { fill: var(--xmas-pine); opacity: 0.85; }
   #xmasLights .xmas-swag-lit { fill: var(--xmas-pine-mid); opacity: 0.55; }
   #xmasLights .xmas-wire {
-    fill: none; stroke: var(--xmas-gold); stroke-opacity: 0.62;
+    fill: none; stroke: var(--xmas-tinsel); stroke-opacity: 0.62;
     stroke-width: 1.2; stroke-linecap: round;
   }
   #xmasLights .xmas-bulb { animation: xmasTwinkle 4.8s ease-in-out infinite; }
   #xmasLights .xmas-bulb:nth-of-type(2n) { animation-duration: 5.9s; }
   #xmasLights .xmas-bulb:nth-of-type(3n) { animation-duration: 6.6s; }
   #xmasLights .xmas-halo { opacity: 0.30; }
-  #xmasLights .xmas-glow.gold { fill: var(--xmas-gold-bright); }
+  #xmasLights .xmas-glow.white { fill: var(--xmas-white); }
   #xmasLights .xmas-glow.red { fill: var(--xmas-red); }
-  #xmasLights .xmas-glow.green { fill: var(--xmas-green); }
-  #xmasLights .xmas-halo.gold { fill: var(--xmas-gold-bright); }
+  #xmasLights .xmas-glow.green { fill: var(--xmas-green-bulb); }
+  #xmasLights .xmas-halo.white { fill: var(--xmas-white); }
   #xmasLights .xmas-halo.red { fill: var(--xmas-red); }
-  #xmasLights .xmas-halo.green { fill: var(--xmas-green); }
-  #xmasLights .xmas-fairy { fill: var(--xmas-gold-soft); opacity: 0.85; }
+  #xmasLights .xmas-halo.green { fill: var(--xmas-green-bulb); }
+  #xmasLights .xmas-fairy { fill: var(--xmas-white); opacity: 0.85; }
 
   /* 소나무 — 본문 아래 안전 여백 띠(본문 끝 190px ~ 푸터 위) 안쪽에만 앉힌다 (본문·버튼을 절대 가리지 않음) */
   #xmasTree {
@@ -739,40 +744,44 @@
   #xmasTree::before {
     content: ''; position: absolute; left: -20%; right: -20%; top: -12%; bottom: -12%;
     border-radius: 50%; z-index: -1; pointer-events: none;
-    background: radial-gradient(closest-side, rgba(41, 168, 104, 0.26), rgba(41, 168, 104, 0.10) 58%, rgba(7, 18, 12, 0) 78%);
+    background: radial-gradient(closest-side, rgba(40, 184, 112, 0.26), rgba(40, 184, 112, 0.10) 58%, rgba(7, 18, 12, 0) 78%);
   }
   #xmasTree svg { display: block; height: 100%; width: auto; overflow: visible; }
-  #xmasTree .xmas-tier { stroke: rgba(255, 233, 168, 0.16); stroke-width: 0.9; }
+  #xmasTree .xmas-tier { stroke: rgba(220, 230, 225, 0.16); stroke-width: 0.9; }
   #xmasTree .xmas-tier.t1 { fill: var(--xmas-pine-light); }
   #xmasTree .xmas-tier.t2 { fill: var(--xmas-pine-mid); }
   #xmasTree .xmas-tier.t3 { fill: var(--xmas-pine); }
-  #xmasTree .xmas-trunk { fill: #4a3524; }
-  #xmasTree .xmas-star { fill: var(--xmas-gold-soft); animation: xmasTwinkle 4.2s ease-in-out infinite; }
-  #xmasTree .xmas-star-halo { fill: var(--xmas-gold-bright); opacity: 0.22; }
+  #xmasTree .xmas-trunk { fill: #2b3a32; }
+  #xmasTree .xmas-star { fill: var(--xmas-snow); animation: xmasTwinkle 4.2s ease-in-out infinite; }
+  #xmasTree .xmas-star-halo { fill: var(--xmas-snow); opacity: 0.22; }
   #xmasTree .xmas-tinsel {
-    fill: none; stroke: var(--xmas-gold-bright); stroke-width: 1.7;
+    fill: none; stroke: var(--xmas-tinsel); stroke-width: 1.7;
     stroke-linecap: round; stroke-opacity: 0.95;
   }
-  #xmasTree .xmas-tinsel-dot { fill: var(--xmas-gold-soft); }
+  #xmasTree .xmas-tinsel-dot { fill: var(--xmas-silver); }
   #xmasTree .xmas-ball { animation: xmasTwinkle 5.6s ease-in-out infinite; }
   #xmasTree .xmas-ball:nth-of-type(2n) { animation-duration: 6.8s; }
   #xmasTree .xmas-ball.red { fill: var(--xmas-red); }
-  #xmasTree .xmas-ball.gold { fill: var(--xmas-gold-bright); }
+  #xmasTree .xmas-ball.silver { fill: var(--xmas-silver); }
   #xmasTree .xmas-ball.green { fill: var(--xmas-green); }
+  #xmasTree .xmas-halo.red { fill: var(--xmas-red); }
+  #xmasTree .xmas-halo.silver { fill: var(--xmas-silver); }
+  #xmasTree .xmas-halo.green { fill: var(--xmas-green); }
   #xmasTree .xmas-gift-1 { fill: var(--xmas-red-deep); }
   #xmasTree .xmas-gift-2 { fill: var(--xmas-green-deep); }
-  #xmasTree .xmas-gift-3 { fill: #8c5a1e; }
-  #xmasTree .xmas-ribbon { fill: var(--xmas-gold-bright); }
+  #xmasTree .xmas-gift-3 { fill: var(--xmas-silver); }
+  #xmasTree .xmas-ribbon { fill: var(--xmas-silver); }
+  #xmasTree .xmas-ribbon.red { fill: var(--xmas-red); }
   #screen.mode-info #xmasTree {
-    left: calc(30px * var(--k, 1)); right: auto; bottom: calc(6px * var(--k, 1));
+    left: calc(30px * var(--k, 1)); right: auto; bottom: calc(14px * var(--k, 1)); height: calc(80px * var(--k, 1));
   }
 
   /* 반대편(왼쪽 아래) 홀리 잎·열매 액센트 — 배지 위 빈 띠에만 */
   #xmasHolly {
     position: fixed; pointer-events: none; z-index: 0;
-    left: calc(30px * var(--k, 1)); bottom: calc(141px * var(--k, 1));
+    left: calc(30px * var(--k, 1)); bottom: calc(133px * var(--k, 1));
     height: calc(36px * var(--k, 1)); opacity: 0.96;
-    filter: drop-shadow(0 0 calc(8px * var(--k, 1)) rgba(41, 168, 104, 0.25));
+    filter: drop-shadow(0 0 calc(8px * var(--k, 1)) rgba(40, 184, 112, 0.25));
   }
   #xmasHolly svg { display: block; height: 100%; width: auto; overflow: visible; }
   #xmasHolly .xmas-leaf { fill: var(--xmas-green-deep); stroke: var(--xmas-green); stroke-width: 0.8; }
@@ -781,27 +790,27 @@
   #xmasHolly .xmas-berry-shine { fill: #ff8f93; opacity: 0.75; }
   #screen.mode-info #xmasHolly { display: none; }
 
-  /* 홀리데이 배지 — 루비 필 + 금색 테두리 + 소나무 아이콘 */
+  /* 홀리데이 배지 — 루비 필 + 크리스프 화이트/실버 테두리 + 소나무 아이콘 */
   #xmasBadge {
     position: fixed; left: calc(38px * var(--k, 1)); bottom: calc(106px * var(--k, 1));
     align-items: center; gap: calc(7px * var(--k, 1));
     height: calc(28px * var(--k, 1)); padding: 0 calc(13px * var(--k, 1));
-    border: calc(1.5px * var(--k, 1)) solid var(--xmas-gold-bright);
+    border: calc(1.5px * var(--k, 1)) solid var(--xmas-silver);
     border-radius: 999px;
-    /* 루비 필 + 금색 테두리 — 글자는 흰색(딥루비 위 7.2:1 이상)으로 멀리서도 읽힌다 */
+    /* 루비 필 + 실버 테두리 — 글자는 순백(#ffffff, 딥루비 위 7.04:1 이상)으로 멀리서도 읽힌다 */
     background: linear-gradient(180deg, #a8262f 0%, #7d1a21 100%);
-    color: #fffdf8;
+    color: #ffffff;
     font-size: calc(11px * var(--k, 1)); font-weight: 900; line-height: 1;
     letter-spacing: 0.16em; white-space: nowrap;
     pointer-events: none; z-index: 0;
     box-shadow: 0 0 calc(16px * var(--k, 1)) rgba(224, 62, 68, 0.45),
-                inset 0 0 calc(7px * var(--k, 1)) rgba(255, 212, 102, 0.22);
+                inset 0 0 calc(7px * var(--k, 1)) rgba(238, 242, 240, 0.22);
   }
   #xmasBadge::before {
     content: ''; flex: 0 0 auto;
     width: calc(5px * var(--k, 1)); height: calc(5px * var(--k, 1)); border-radius: 50%;
     background: var(--xmas-green);
-    box-shadow: 0 0 calc(6px * var(--k, 1)) rgba(41, 168, 104, 0.85);
+    box-shadow: 0 0 calc(6px * var(--k, 1)) rgba(40, 184, 112, 0.85);
   }
   #xmasBadge svg { display: block; flex: 0 0 auto; width: calc(13px * var(--k, 1)); height: calc(13px * var(--k, 1)); }
   #xmasBadge span { padding-left: 0.16em; }
@@ -819,6 +828,8 @@
     animation: xmasFall var(--dur, 18s) linear var(--delay, 0s) infinite;
     will-change: transform, opacity;
   }
+  /* 42개 중 3분의 1(14개)을 숨겨 28개만 보이게 — 와드 글자 옆에서 문장부호처럼 보이는 잔눈을 줄인다 */
+  #xmasSnow i:nth-child(3n) { display: none; }
   @keyframes xmasFall {
     0% { transform: translate3d(0, 0, 0); opacity: 0; }
     9% { opacity: var(--o, 0.6); }
@@ -848,22 +859,22 @@
         <path class="xmas-swag-lit" d="M0,0 H768 V3 Q720,12 672,4 Q624,12 576,4 Q528,12 480,4 Q432,12 384,4 Q336,12 288,4 Q240,12 192,4 Q144,12 96,4 Q48,12 0,2 Z"/>
         <!-- 전구 줄 -->
         <path class="xmas-wire" d="M0,3 Q48,19 96,5 Q144,19 192,5 Q240,19 288,5 Q336,19 384,5 Q432,19 480,5 Q528,19 576,5 Q624,19 672,5 Q720,19 768,5"/>
-        <!-- 처진 자리의 큰 전구 (레드·골드·그린 교대) -->
+        <!-- 처진 자리의 큰 전구 (레드·화이트·그린 교대) -->
         <g class="xmas-bulb" style="animation-delay:-0.2s"><circle class="xmas-halo red" cx="48" cy="15" r="9.5"/><circle class="xmas-glow red" cx="48" cy="15" r="4.8"/><circle cx="46.6" cy="13.6" r="1.3" fill="#ff9a9d" opacity="0.8"/></g>
-        <g class="xmas-bulb" style="animation-delay:-1.4s"><circle class="xmas-halo gold" cx="144" cy="15" r="9.5"/><circle class="xmas-glow gold" cx="144" cy="15" r="4.8"/><circle cx="142.6" cy="13.6" r="1.3" fill="#fff6d6" opacity="0.85"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.4s"><circle class="xmas-halo white" cx="144" cy="15" r="9.5"/><circle class="xmas-glow white" cx="144" cy="15" r="4.8"/><circle cx="142.6" cy="13.6" r="1.3" fill="#ffffff" opacity="0.9"/></g>
         <g class="xmas-bulb" style="animation-delay:-2.9s"><circle class="xmas-halo green" cx="240" cy="15" r="9.5"/><circle class="xmas-glow green" cx="240" cy="15" r="4.8"/><circle cx="238.6" cy="13.6" r="1.3" fill="#b6f2cd" opacity="0.8"/></g>
         <g class="xmas-bulb" style="animation-delay:-0.8s"><circle class="xmas-halo red" cx="336" cy="15" r="9.5"/><circle class="xmas-glow red" cx="336" cy="15" r="4.8"/><circle cx="334.6" cy="13.6" r="1.3" fill="#ff9a9d" opacity="0.8"/></g>
-        <g class="xmas-bulb" style="animation-delay:-2.1s"><circle class="xmas-halo gold" cx="432" cy="15" r="9.5"/><circle class="xmas-glow gold" cx="432" cy="15" r="4.8"/><circle cx="430.6" cy="13.6" r="1.3" fill="#fff6d6" opacity="0.85"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.1s"><circle class="xmas-halo white" cx="432" cy="15" r="9.5"/><circle class="xmas-glow white" cx="432" cy="15" r="4.8"/><circle cx="430.6" cy="13.6" r="1.3" fill="#ffffff" opacity="0.9"/></g>
         <g class="xmas-bulb" style="animation-delay:-3.6s"><circle class="xmas-halo green" cx="528" cy="15" r="9.5"/><circle class="xmas-glow green" cx="528" cy="15" r="4.8"/><circle cx="526.6" cy="13.6" r="1.3" fill="#b6f2cd" opacity="0.8"/></g>
         <g class="xmas-bulb" style="animation-delay:-1.1s"><circle class="xmas-halo red" cx="624" cy="15" r="9.5"/><circle class="xmas-glow red" cx="624" cy="15" r="4.8"/><circle cx="622.6" cy="13.6" r="1.3" fill="#ff9a9d" opacity="0.8"/></g>
-        <g class="xmas-bulb" style="animation-delay:-2.5s"><circle class="xmas-halo gold" cx="720" cy="15" r="9.5"/><circle class="xmas-glow gold" cx="720" cy="15" r="4.8"/><circle cx="718.6" cy="13.6" r="1.3" fill="#fff6d6" opacity="0.85"/></g>
+        <g class="xmas-bulb" style="animation-delay:-2.5s"><circle class="xmas-halo white" cx="720" cy="15" r="9.5"/><circle class="xmas-glow white" cx="720" cy="15" r="4.8"/><circle cx="718.6" cy="13.6" r="1.3" fill="#ffffff" opacity="0.9"/></g>
         <!-- 마루 자리의 작은 전구 -->
         <g class="xmas-bulb" style="animation-delay:-0.5s"><circle class="xmas-halo green" cx="96" cy="7" r="6.5"/><circle class="xmas-glow green" cx="96" cy="7" r="3.1"/></g>
         <g class="xmas-bulb" style="animation-delay:-3.1s"><circle class="xmas-halo red" cx="192" cy="7" r="6.5"/><circle class="xmas-glow red" cx="192" cy="7" r="3.1"/></g>
-        <g class="xmas-bulb" style="animation-delay:-1.8s"><circle class="xmas-halo gold" cx="288" cy="7" r="6.5"/><circle class="xmas-glow gold" cx="288" cy="7" r="3.1"/></g>
+        <g class="xmas-bulb" style="animation-delay:-1.8s"><circle class="xmas-halo white" cx="288" cy="7" r="6.5"/><circle class="xmas-glow white" cx="288" cy="7" r="3.1"/></g>
         <g class="xmas-bulb" style="animation-delay:-2.7s"><circle class="xmas-halo green" cx="384" cy="7" r="6.5"/><circle class="xmas-glow green" cx="384" cy="7" r="3.1"/></g>
         <g class="xmas-bulb" style="animation-delay:-0.9s"><circle class="xmas-halo red" cx="480" cy="7" r="6.5"/><circle class="xmas-glow red" cx="480" cy="7" r="3.1"/></g>
-        <g class="xmas-bulb" style="animation-delay:-3.8s"><circle class="xmas-halo gold" cx="576" cy="7" r="6.5"/><circle class="xmas-glow gold" cx="576" cy="7" r="3.1"/></g>
+        <g class="xmas-bulb" style="animation-delay:-3.8s"><circle class="xmas-halo white" cx="576" cy="7" r="6.5"/><circle class="xmas-glow white" cx="576" cy="7" r="3.1"/></g>
         <g class="xmas-bulb" style="animation-delay:-2.2s"><circle class="xmas-halo green" cx="672" cy="7" r="6.5"/><circle class="xmas-glow green" cx="672" cy="7" r="3.1"/></g>
         <!-- 잔불 -->
         <circle class="xmas-fairy" cx="24" cy="11" r="1.3"/>
@@ -886,23 +897,23 @@
         <polygon class="xmas-tier t1" points="100,24 74,60 126,60"/>
         <polygon class="xmas-tier t2" points="100,44 64,90 136,90"/>
         <polygon class="xmas-tier t3" points="100,70 52,124 148,124"/>
-        <!-- 금색 틴셀 가랜드 -->
+        <!-- 실버 화이트 틴셀 가랜드 -->
         <path class="xmas-tinsel" d="M66,110 C80,96 94,118 106,104 C118,90 134,110 142,100"/>
         <circle class="xmas-tinsel-dot" cx="74" cy="101" r="1.5"/>
         <circle class="xmas-tinsel-dot" cx="96" cy="110" r="1.4"/>
         <circle class="xmas-tinsel-dot" cx="112" cy="99" r="1.5"/>
         <circle class="xmas-tinsel-dot" cx="130" cy="105" r="1.4"/>
-        <!-- 장식 볼 (레드·골드·그린) -->
+        <!-- 장식 볼 (레드·실버·그린) -->
         <g class="xmas-ball red" style="animation-delay:-0.6s"><circle class="xmas-halo red" cx="88" cy="52" r="7" opacity="0.35"/><circle class="red" cx="88" cy="52" r="4.2"/><circle cx="86.6" cy="50.6" r="1.2" fill="#ff9a9d" opacity="0.9"/></g>
-        <g class="xmas-ball gold" style="animation-delay:-2.2s"><circle class="xmas-halo gold" cx="112" cy="64" r="7" opacity="0.35"/><circle class="gold" cx="112" cy="64" r="4"/><circle cx="110.7" cy="62.7" r="1.1" fill="#fff6d6" opacity="0.9"/></g>
+        <g class="xmas-ball silver" style="animation-delay:-2.2s"><circle class="xmas-halo silver" cx="112" cy="64" r="7" opacity="0.35"/><circle class="silver" cx="112" cy="64" r="4"/><circle cx="110.7" cy="62.7" r="1.1" fill="#ffffff" opacity="0.95"/></g>
         <g class="xmas-ball green" style="animation-delay:-3.4s"><circle class="xmas-halo green" cx="76" cy="80" r="7" opacity="0.35"/><circle class="green" cx="76" cy="80" r="4.4"/><circle cx="74.6" cy="78.6" r="1.2" fill="#b6f2cd" opacity="0.85"/></g>
         <g class="xmas-ball red" style="animation-delay:-1.3s"><circle class="xmas-halo red" cx="124" cy="86" r="7" opacity="0.35"/><circle class="red" cx="124" cy="86" r="4.2"/><circle cx="122.6" cy="84.6" r="1.2" fill="#ff9a9d" opacity="0.9"/></g>
-        <g class="xmas-ball gold" style="animation-delay:-2.8s"><circle class="xmas-halo gold" cx="62" cy="112" r="7" opacity="0.35"/><circle class="gold" cx="62" cy="112" r="4.2"/><circle cx="60.7" cy="110.7" r="1.1" fill="#fff6d6" opacity="0.9"/></g>
+        <g class="xmas-ball silver" style="animation-delay:-2.8s"><circle class="xmas-halo silver" cx="62" cy="112" r="7" opacity="0.35"/><circle class="silver" cx="62" cy="112" r="4.2"/><circle cx="60.7" cy="110.7" r="1.1" fill="#ffffff" opacity="0.95"/></g>
         <g class="xmas-ball red" style="animation-delay:-4.1s"><circle class="xmas-halo red" cx="138" cy="112" r="7" opacity="0.35"/><circle class="red" cx="138" cy="112" r="4.4"/><circle cx="136.6" cy="110.6" r="1.2" fill="#ff9a9d" opacity="0.9"/></g>
         <g class="xmas-ball green" style="animation-delay:-1.9s"><circle class="xmas-halo green" cx="100" cy="94" r="6" opacity="0.35"/><circle class="green" cx="100" cy="94" r="3.4"/></g>
         <!-- 줄기 -->
         <rect class="xmas-trunk" x="92" y="116" width="16" height="22" rx="3"/>
-        <!-- 선물 상자 (크림슨·에버그린·골드 + 리본) -->
+        <!-- 선물 상자 (크림슨·에버그린·실버 화이트 + 실버/레드 리본) -->
         <g>
           <rect class="xmas-gift-1" x="34" y="124" width="34" height="26" rx="3"/>
           <rect class="xmas-ribbon" x="48" y="124" width="6" height="26"/>
@@ -919,8 +930,8 @@
         </g>
         <g>
           <rect class="xmas-gift-3" x="102" y="132" width="26" height="18" rx="3"/>
-          <rect class="xmas-ribbon" x="112" y="132" width="5" height="18" opacity="0.85"/>
-          <rect class="xmas-ribbon" x="102" y="139" width="26" height="3" opacity="0.85"/>
+          <rect class="xmas-ribbon red" x="112" y="132" width="5" height="18" opacity="0.85"/>
+          <rect class="xmas-ribbon red" x="102" y="139" width="26" height="3" opacity="0.85"/>
         </g>
       </svg>
     </div>
@@ -1515,6 +1526,10 @@
     /\bBurpees?\s+over\s+the\s+KB\b/gi,
     /\bBurpees?\s+Over\s+(?:Bar|Plate|DB)\b/gi,
     /\bBurpee\s+Box\s+Jump\b/gi,
+    // "IGYG 8" 처럼 IGYG(I Go You Go)와 횟수를 한 덩어리로 — "IGYG" 혼자 앞줄에 남지 않게
+    /\bIGYG\s+\d+(?:m|cal|min|sec|s)?\b/gi,
+    // "Box Jump or Step-up" 은 선택 동작까지 통째로 — "or Step-up" 이 앞줄과 분리되지 않게
+    /\bBox\s+Jump\s+or\s+Step[\s\u2011-]?ups?\b/gi,
     /\bHalf\s+Burpee\b/gi,
     /\bSynchro\s+Burpees?\b/gi,
     /\bBar\s+Touch\b/gi,
@@ -1946,7 +1961,7 @@
     for (var pass = 0; pass < 3; pass++) {
       var d0 = fitDesc();
       var guard = 0;
-      while (infoEl.scrollHeight > infoEl.clientHeight + 1 && scale > 0.2 && guard < 120) {
+      while (infoEl.scrollHeight > infoEl.clientHeight && scale > 0.2 && guard < 120) {
         scale = Math.round((scale - 0.02) * 100) / 100;
         infoEl.style.setProperty('--ifit', String(scale));
         guard++;
@@ -2938,12 +2953,13 @@
   });
 
   /* 크리스마스 눈 입자 — 순수 CSS 애니메이션용 42개를 한 번만 만든다 (위치는 고정된 의사난수).
-     크기 3~9px(×--k) · 불투명도 0.5~0.9 · 흰색 위주에 금빛·연둣빛 몇 개 — 실제 TV에서도 확실히 보이게. */
+     크기 3~9px(×--k) · 불투명도 0.5~0.9 · 전부 크리스프 화이트/실버 — 실제 TV에서도 확실히 보이게.
+     CSS(#xmasSnow i:nth-child(3n))가 3분의 1을 숨겨 화면에는 28개만 내린다. */
   function buildSnow() {
     var snowEl = document.getElementById('xmasSnow');
     if (!snowEl || snowEl.childNodes.length) return;
     var FLAKES = 42;
-    var COLORS = ['#fffdf8', '#fffdf8', '#fffdf8', '#ffe9a8', '#e6fff0'];
+    var COLORS = ['#fffdf8', '#ffffff', '#f7faf8', '#dce6e1', '#f5f7f6'];
     for (var i = 0; i < FLAKES; i++) {
       var r1 = ((i * 47 + 13) % 101) / 101;
       var r2 = ((i * 29 + 7) % 89) / 89;
