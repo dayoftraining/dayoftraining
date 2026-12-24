@@ -170,15 +170,22 @@ details>summary::-webkit-details-marker{display:none}
 .spots .until{margin-left:auto;padding-left:6px;font-size:12px;font-weight:700;color:#D9D6CF;white-space:nowrap}
 .spots .until span{color:var(--hot)}
 .form{margin-top:16px;display:flex;flex-direction:column;gap:10px}
-.form input[type=text],.form input[type=tel]{width:100%;height:52px;border:1.5px solid #111;border-radius:12px;background:#fff;padding:0 14px;font:inherit;font-size:16px;color:#111}
+.form input[type=text],.form input[type=tel]{width:100%;height:52px;border:1.5px solid #111;border-radius:12px;background:#fff;padding:0 14px;font:inherit;font-size:16px;color:#111;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease}
 .form input:focus{outline:3px solid rgba(255,75,62,.35);outline-offset:1px}
+.form input[type=text].is-invalid,.form input[type=tel].is-invalid{border-color:#D93025;background:#FFF4F2;box-shadow:0 0 0 3px rgba(217,48,37,.22)}
 #lead-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
-.agree{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.5;font-weight:700}
-.agree input{width:22px;height:22px;margin:0;flex:0 0 22px;accent-color:#111}
+.agree{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.5;font-weight:700;border-radius:10px;transition:background-color .15s ease,box-shadow .15s ease}
+.agree.is-invalid{padding:6px 8px;background:#FFF4F2;box-shadow:0 0 0 2.5px #D93025,0 0 0 6px rgba(217,48,37,.18)}
+.agree.is-invalid input{accent-color:#D93025}
+.field-err{margin-top:-4px;display:flex;align-items:flex-start;gap:6px;font-size:13.5px;font-weight:700;line-height:1.45;color:#B3261E}
+.field-err::before{content:"!";display:inline-flex;align-items:center;justify-content:center;flex:0 0 17px;width:17px;height:17px;margin-top:1px;border-radius:50%;background:#D93025;color:#fff;font-size:12px;font-weight:900;line-height:1}
+@keyframes leadShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-2.5px)}80%{transform:translateX(2.5px)}}
+.is-invalid.shake{animation:leadShake .3s ease-in-out}
+@media (prefers-reduced-motion:reduce){.is-invalid.shake{animation:none}}
 .form details{font-size:13px;line-height:1.6;color:#3B3A37}
 .form summary{text-decoration:underline;display:inline-block}
 .form details div{margin-top:6px}
-#lead-msg{font-size:14px;font-weight:700;color:#B3261E;line-height:1.5}
+#lead-msg{font-size:15px;font-weight:800;color:#B3261E;line-height:1.45;background:#FFF1EF;border:1.5px solid #F2B8B0;border-radius:10px;padding:9px 12px}
 #lead-btn{position:relative;overflow:hidden;height:56px;border:0;border-radius:12px;background:var(--hot);color:#fff;font:inherit;font-size:17px;font-weight:900;cursor:pointer}
 #lead-btn[disabled]{opacity:.6}
 .alt{margin-top:12px;text-align:center;font-size:14px}
@@ -429,13 +436,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <span class="until"><span>12월 31일까지</span></span>
     </div>
     <form id="lead-form" class="form" novalidate autocomplete="on" onsubmit="return false">
-      <input id="lead-name" type="text" name="name" autocomplete="name" placeholder="이름" maxlength="20">
-      <input id="lead-phone" type="tel" name="phone" autocomplete="tel" inputmode="numeric" placeholder="연락처 (예: 01012345678)" maxlength="13">
+      <input id="lead-name" type="text" name="name" autocomplete="name" placeholder="이름" maxlength="20" aria-describedby="lead-name-err">
+      <div class="field-err" id="lead-name-err" aria-live="polite" hidden></div>
+      <input id="lead-phone" type="tel" name="phone" autocomplete="tel" inputmode="numeric" placeholder="연락처 (예: 01012345678)" maxlength="13" aria-describedby="lead-phone-err">
+      <div class="field-err" id="lead-phone-err" aria-live="polite" hidden></div>
       <input id="lead-hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <label class="agree">
-        <input id="lead-agree" type="checkbox">
+      <label class="agree" id="lead-agree-row">
+        <input id="lead-agree" type="checkbox" aria-describedby="lead-agree-err">
         <span>개인정보 수집·이용에 동의해요 (필수)</span>
       </label>
+      <div class="field-err" id="lead-agree-err" aria-live="polite" hidden></div>
       <div id="lead-msg" role="alert" hidden></div>
       <button id="lead-btn" type="submit" class="breathe shine">자리 먼저 잡아두기</button>
       <details>
@@ -722,16 +732,94 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     m.hidden = !t;
   }
 
+  /* ===== 신청폼 빈 값·형식 오류 안내 (필드 순서: 이름 → 연락처 → 동의) ===== */
+  var LEAD_FIELDS = {
+    name: { input: 'lead-name', err: 'lead-name-err', label: '이름', row: null },
+    phone: { input: 'lead-phone', err: 'lead-phone-err', label: '연락처', row: null },
+    agree: { input: 'lead-agree', err: 'lead-agree-err', label: '개인정보 동의', row: 'lead-agree-row' }
+  };
+  function leadField(key) {
+    var f = LEAD_FIELDS[key];
+    return { input: $(f.input), err: $(f.err), visual: $(f.row || f.input) };
+  }
+  function showLeadFieldError(key, message) {
+    var f = leadField(key);
+    if (!f.input) { return; }
+    f.input.setAttribute('aria-invalid', 'true');
+    if (f.visual && f.visual.classList) { f.visual.classList.add('is-invalid'); }
+    if (f.err) { f.err.textContent = message || ''; f.err.hidden = !message; }
+  }
+  function clearLeadFieldError(key) {
+    var f = leadField(key);
+    if (!f.input) { return; }
+    f.input.removeAttribute('aria-invalid');
+    if (f.visual && f.visual.classList) { f.visual.classList.remove('is-invalid', 'shake'); }
+    if (f.err) { f.err.textContent = ''; f.err.hidden = true; }
+  }
+  function clearAllLeadErrors() {
+    for (var k in LEAD_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(LEAD_FIELDS, k)) { clearLeadFieldError(k); }
+    }
+  }
+  function shakeLeadField(key) {
+    var f = leadField(key);
+    var el = f.visual || f.input;
+    if (!el || !el.classList) { return; }
+    el.classList.remove('shake');
+    void el.offsetWidth; /* 리플로우: 연속 탭에서도 매번 다시 흔들리게 */
+    el.classList.add('shake');
+  }
+  function leadFieldErrors() {
+    var n = (($('lead-name') || {}).value || '').trim();
+    var p = (($('lead-phone') || {}).value || '').replace(/[^0-9]/g, '');
+    var agree = $('lead-agree');
+    var list = [];
+    if (n.length < 2) {
+      list.push({ key: 'name', msg: n.length === 0 ? '이름을 입력해 주세요.' : '이름을 2자 이상 입력해 주세요.' });
+    }
+    if (!/^01[0-9][0-9]{7,8}$/.test(p)) {
+      list.push({ key: 'phone', msg: p.length === 0 ? '연락처를 입력해 주세요.' : '연락처를 숫자로 정확히 입력해 주세요. 예: 01012345678' });
+    }
+    if (!agree || !agree.checked) {
+      list.push({ key: 'agree', msg: '개인정보 수집·이용 동의에 체크해 주세요.' });
+    }
+    return list;
+  }
+  function leadErrorSummary(list) {
+    if (list.length === 1) { return list[0].msg; }
+    var labels = [];
+    for (var i = 0; i < list.length; i++) { labels.push(LEAD_FIELDS[list[i].key].label); }
+    return labels.join('·') + '를 확인해 주세요.';
+  }
+  function focusLeadField(key) {
+    var f = leadField(key);
+    var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (f.input && f.input.focus) {
+      try { f.input.focus({ preventScroll: true }); } catch (e) { f.input.focus(); }
+    }
+    var target = f.visual || f.input;
+    if (target && target.scrollIntoView) {
+      try { target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' }); }
+      catch (e2) { target.scrollIntoView(); }
+    }
+  }
+
   function submitLead() {
     if (state.busy || state.sent) { return; }
     var hp = $('lead-hp');
     if (hp && hp.value) { return; }
+    var errs = leadFieldErrors();
+    if (errs.length) {
+      clearAllLeadErrors();
+      for (var ei = 0; ei < errs.length; ei++) { showLeadFieldError(errs[ei].key, errs[ei].msg); }
+      setMsg(leadErrorSummary(errs));
+      focusLeadField(errs[0].key);
+      shakeLeadField(errs[0].key);
+      return;
+    }
+    clearAllLeadErrors();
     var n = (($('lead-name') || {}).value || '').trim();
     var p = (($('lead-phone') || {}).value || '').replace(/[^0-9]/g, '');
-    var agree = $('lead-agree');
-    if (n.length < 2) { setMsg('이름을 입력해 주세요.'); return; }
-    if (!/^01[0-9][0-9]{7,8}$/.test(p)) { setMsg('연락처를 숫자로 정확히 입력해 주세요. 예: 01012345678'); return; }
-    if (!agree || !agree.checked) { setMsg('개인정보 수집·이용 동의에 체크해 주세요.'); return; }
     state.busy = true; setMsg('');
     var btn = $('lead-btn'); btn.disabled = true; btn.textContent = '접수 중...';
 
@@ -885,6 +973,33 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     } else if ($('lead-btn')) {
       $('lead-btn').addEventListener('click', submitLead);
     }
+    /* 흔들기 애니메이션이 끝나면 클래스를 지워 다음 탭에서도 다시 재생되게 */
+    if (leadForm) {
+      leadForm.addEventListener('animationend', function (ev) {
+        if (ev.target && ev.target.classList) { ev.target.classList.remove('shake'); }
+      });
+    }
+    /* 필드를 고치면 그 필드의 오류 표시를 바로 지우고, 남은 오류에 맞춰 요약 문구를 갱신 */
+    function onLeadFieldEdit(key) {
+      var errs = leadFieldErrors();
+      var mine = null;
+      for (var i = 0; i < errs.length; i++) { if (errs[i].key === key) { mine = errs[i]; break; } }
+      var f = leadField(key);
+      if (mine) {
+        /* 이미 오류 표시 중인 필드면 문구만 최신 상태로 갱신 (입력 전 필드는 건드리지 않음) */
+        if (f.input && f.input.getAttribute('aria-invalid') === 'true') { showLeadFieldError(key, mine.msg); }
+      } else {
+        clearLeadFieldError(key);
+      }
+      var m = $('lead-msg');
+      if (m && !m.hidden) {
+        if (errs.length) { setMsg(leadErrorSummary(errs)); } else { setMsg(''); }
+      }
+    }
+    var nameInput = $('lead-name'), phoneInput = $('lead-phone'), agreeInput = $('lead-agree');
+    if (nameInput) { nameInput.addEventListener('input', function () { onLeadFieldEdit('name'); }); }
+    if (phoneInput) { phoneInput.addEventListener('input', function () { onLeadFieldEdit('phone'); }); }
+    if (agreeInput) { agreeInput.addEventListener('change', function () { onLeadFieldEdit('agree'); }); }
   })();
   loadSpots();
 })();
