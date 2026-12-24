@@ -24,6 +24,7 @@
   - **주간**: 월~일 목록. 날짜를 누르면 그 날 일간으로 이동.
   - **월간**: 월~일 달력 그리드(날짜 + 수업 종류 칩). 날짜를 누르면 그 날 일간으로 이동.
 - 브랜드 로고를 누르면 테마 전환(`dark ↔ white` 두 가지 — 예전 `beige` 테마는 제거), `localStorage(dot_wod_theme)` 와 `?theme=` 에 기억.
+- **손가락·가독성 조정 (2026-12-24)**: 일간/주간/월간 탭 높이 40 → **44px**(터치 최소 기준), 로고는 보이는 크기는 그대로 두고 `::after` 로 누르는 영역만 44px 이상으로 확대, 주간 카드 종류 배지 10.5 → 11.5px · 제목 13 → 14.5px, 월간 칸 56 → 66px · 날짜 13.5 → 14.5px · 종류 표시 8.5 → 10px(360px 이하 9px), 중량 괄호 글자 0.72 → 0.78em. 320·390px 폰 폭에서 넘침·잘림 0.
 - 주소 옵션: `?range=day|week|month` · `?date=YYYY-MM-DD` · `?theme=dark|white` · `?view=special` · `?records=1`(기록 모드) · `?note=0`(코칭 노트 숨김) · `?demo=1`.
 - 범위 조회 API: `GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD`(최대 42일) → `{ ok, from, to, count, days: { 'YYYY-MM-DD': { classType, title, holiday, special, preview, … } } }`.
   - 주간(10일 이하)=날짜별 `mode=wod` 병렬 조회(스페셜·휴강 포함), 월간=Apps Script `mode=wod_all` 1번 + 누락 평일만 몇 개 확인. 서버리스 메모리 캐시(90~120초)와 CDN `s-maxage=120, stale-while-revalidate=60` 으로 반복 조회는 업스트림 호출 0회.
