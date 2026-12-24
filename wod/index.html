@@ -166,6 +166,9 @@
     -webkit-tap-highlight-color: transparent;
     transition: opacity 0.15s ease, transform 0.12s ease;
   }
+  /* 로고(테마 전환)는 보이는 크기는 그대로, 누르는 영역만 44px 이상으로 */
+  .brand { position: relative; }
+  .brand::after { content: ''; position: absolute; left: -8px; right: -8px; top: -12px; bottom: -12px; }
   .brand:active { opacity: 0.55; transform: scale(0.97); }
   .brand img { display: block; height: 21px; width: auto; filter: var(--brand-filter); }
   .top-tag {
@@ -229,7 +232,7 @@
   .view-btn {
     border: 0; background: transparent; color: var(--muted);
     font-family: var(--font-body); font-size: 13.5px; font-weight: 800; letter-spacing: 0.01em;
-    min-height: 40px; padding: 0 6px; border-radius: 999px; cursor: pointer;
+    min-height: 44px; padding: 0 6px; border-radius: 999px; cursor: pointer;
     transition: color 0.15s ease;
   }
   .view-btn.is-on { background: var(--lime); color: var(--lime-ink); font-weight: 900; }
@@ -361,7 +364,7 @@
   .ln-bul .mark { flex: 0 0 1.05em; width: 1.05em; margin-right: 0.25em; text-align: center; }
 
   .ln-note {
-    font-size: 0.72em; font-weight: 700; line-height: 1.42;
+    font-size: 0.78em; font-weight: 700; line-height: 1.45;
     color: var(--lime); letter-spacing: -0.004em;
     margin: 0.18em 0 0.12em; word-break: keep-all;
   }
@@ -395,7 +398,7 @@
   .wk-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .wk-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
   .type-tag {
-    display: inline-block; font-size: 10.5px; font-weight: 900; letter-spacing: 0.02em;
+    display: inline-block; font-size: 11.5px; font-weight: 900; letter-spacing: 0.02em;
     line-height: 1.5; border-radius: 999px; padding: 1px 8px;
     background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
     white-space: nowrap;
@@ -406,7 +409,7 @@
   .type-tag.tag-special { color: var(--chip-special); }
   .type-tag.tag-rest { color: var(--muted); }
   .type-tag.tag-other { color: var(--muted); }
-  .wk-title { font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.42; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .wk-title { font-size: 14.5px; font-weight: 700; color: var(--text); line-height: 1.42; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .wk-title.is-none { color: var(--muted); font-weight: 600; }
   .wk-go { flex: 0 0 auto; color: var(--muted); font-size: 18px; line-height: 1; }
 
@@ -418,7 +421,7 @@
   .cal-dow.sun { color: var(--day-sun); }
   .cal-dow.sat { color: var(--day-sat); }
   .cal-cell {
-    position: relative; min-height: 56px; padding: 6px 2px 5px;
+    position: relative; min-height: 66px; padding: 7px 2px 6px;
     border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
     color: var(--text); font-family: var(--font-body);
     display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px;
@@ -428,14 +431,14 @@
   .cal-cell.is-out { opacity: 0.42; }
   .cal-cell.is-today { border-color: var(--lime); box-shadow: inset 0 0 0 1px var(--lime); }
   .cal-num {
-    font-size: 13.5px; font-weight: 900; line-height: 1.35; min-width: 22px; text-align: center;
+    font-size: 14.5px; font-weight: 900; line-height: 1.35; min-width: 23px; text-align: center;
     font-variant-numeric: tabular-nums; border-radius: 999px; padding: 0 3px;
   }
   .cal-cell.is-sun .cal-num { color: var(--day-sun); }
   .cal-cell.is-sat .cal-num { color: var(--day-sat); }
   .cal-cell.is-today .cal-num { background: var(--lime); color: var(--lime-ink); }
   .cal-tag {
-    display: block; max-width: 100%; font-size: 8.5px; font-weight: 900; letter-spacing: 0.02em;
+    display: block; max-width: 100%; font-size: 10px; font-weight: 900; letter-spacing: 0.02em;
     line-height: 1.5; padding: 0 4px; border-radius: 5px;
     background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -659,7 +662,7 @@
   @media (max-width: 360px) {
     .title { font-size: 25px; }
     .row-2 { grid-template-columns: 1fr 96px; }
-    .cal-tag { font-size: 8px; }
+    .cal-tag { font-size: 9px; }
     .wod-lines { font-size: 16px; }
   }
 </style>
@@ -1559,6 +1562,7 @@
     /\bBanded\s+Rows?\b/gi,
     /\bBand\s+upright\s+Rows?\b/gi,
     /\bupright\s+Rows?\b/gi,
+    /\bBand\s+Pull[\s-]+Apart\b/gi,
     /\bPull[\s-]+Apart\b/gi,
     /\bBroad\s+Jumps?\b/gi,
     /\bBurpee\s+Broad\s+Jump\b/gi,
@@ -1617,6 +1621,7 @@
     /\bBulgarian\s+Split\s+Squats?\b/gi,
     /\bSplit\s+Squats?\b/gi,
     /\bRomanian\s+Deadlifts?\b/gi,
+    /\bSingle[\s-]+leg\s+RDLs?\b/gi,
     /\bConventional\s+Deadlifts?\b/gi,
     /\bSumo\s+Deadl\w*\b/gi,
     /\bClose[\s-]+Grip\s+Bench\s+Press\b/gi,
@@ -1625,6 +1630,7 @@
     /\bBench\s+Press\b/gi,
     /\bPush\s+Press\b/gi,
     /\bStrict\s+Press\b/gi,
+    /\bShoulder\s+Press\b/gi,
     /\bFloor\s+Press\b/gi,
     /\bPendlay\s+Row\b/gi,
     /\bT\s*-?\s*bar\s+Rows?\b/gi,
@@ -1635,6 +1641,7 @@
     /\bGorilla\s+Rows?\b/gi,
     /\bSumo\s+Rows?\b/gi,
     /\bHammer\s+Curls?\b/gi,
+    /\bPlate\s+Snatch\b/gi,
     /\bHang\s+Snatch\b/gi,
     /\bPower\s+Snatch\b/gi,
     /\b(?:Hang\s+|Power\s+|Squat\s+)?Clean\s+&\s+Press(?:\s*\/\s*Jerk)?\b/gi,
@@ -1646,6 +1653,7 @@
     /\bHip\s+Thrusters?\b/gi,
     /\bDevil\s+Press\b/gi,
     /\bRussian\s+Swings?\b/gi,
+    /\bRussian\s+Twists?\b/gi,
     /\bAmerican\s+Swings?\b/gi,
     /\bGoblet\s+Lunges?\b/gi,
     /\bAlt\.?\s+Reverse\s+Lunges?\b/gi,
