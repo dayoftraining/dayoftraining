@@ -152,7 +152,8 @@
   .nav-btn {
     width: calc(32px * var(--k, 1)); height: calc(30px * var(--k, 1));
     display: inline-flex; align-items: center; justify-content: center;
-    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    /* v1.10.2 — 최소 1px: 폰 미리보기(k≈0.29)에서 0.29px 로 뭉개지지 않게. TV(k≥1)는 기존 그대로 */
+    border: 1px solid var(--rule); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     background: transparent; color: var(--accent);
     font-family: inherit; font-size: calc(19px * var(--k, 1)); font-weight: 700; line-height: 1;
     padding: 0; cursor: pointer;
@@ -217,7 +218,7 @@
     pointer-events: auto;
     height: calc(30px * var(--k, 1)); padding: 0 calc(11px * var(--k, 1));
     display: inline-flex; align-items: center; justify-content: center;
-    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    border: 1px solid var(--rule); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     background: transparent; color: var(--accent);
     font-family: inherit; font-size: calc(12.5px * var(--k, 1)); font-weight: 800; line-height: 1;
     letter-spacing: 0.01em; cursor: pointer; white-space: nowrap;
@@ -235,7 +236,9 @@
     padding: calc(14px * var(--k, 1)) calc(16px * var(--k, 1));
     display: flex; flex-direction: column; gap: calc(10px * var(--k, 1));
     background: var(--info-card);
-    border: calc(1.5px * var(--k, 1)) solid var(--info-line);
+    /* v1.10.2 — 테두리 최소 1px(휴식 2px): 폰 미리보기(k≈0.29)에서도 선명하게, TV(k≥1)는 기존 수치 그대로 */
+    border: 1px solid var(--info-line);
+    border-width: max(1px, calc(1.5px * var(--k, 1)));
     border-radius: calc(16px * var(--k, 1));
   }
   #timerBar[hidden] { display: none; }
@@ -245,7 +248,7 @@
   .timer-seg {
     flex: 0 0 auto; display: grid; grid-template-columns: auto auto; align-items: center; gap: calc(2px * var(--k, 1));
     padding: calc(3px * var(--k, 1));
-    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: calc(18px * var(--k, 1));
+    border: 1px solid var(--info-line); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: calc(18px * var(--k, 1));
   }
   .timer-seg-btn {
     border: 0; background: transparent; color: var(--accent);
@@ -266,7 +269,7 @@
   .timer-phase {
     flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
     height: calc(38px * var(--k, 1)); padding: 0 calc(13px * var(--k, 1));
-    border: calc(1.5px * var(--k, 1)) solid var(--accent); border-radius: 999px;
+    border: 1px solid var(--accent); border-width: max(1px, calc(1.5px * var(--k, 1))); border-radius: 999px;
     background: transparent; color: var(--accent);
     font-size: calc(19px * var(--k, 1)); font-weight: 900; line-height: 1; letter-spacing: 0.01em;
     white-space: nowrap;
@@ -310,14 +313,14 @@
   #timerBar.is-live.phase-work .timer-btn { color: var(--bg); }
   #timerBar.is-live.phase-work .timer-btn { background: transparent; border-color: var(--bg); }
   #timerBar.is-live.phase-work .timer-phase { background: var(--bg); border-color: var(--bg); color: var(--fg); }
-  #timerBar.is-live.phase-rest { border-width: calc(3px * var(--k, 1)); border-color: var(--muted); }
+  #timerBar.is-live.phase-rest { border-width: max(2px, calc(3px * var(--k, 1))); border-color: var(--muted); }
   #timerBar.is-live.phase-rest .timer-display { color: var(--fg); }
   #timerBar.is-live.phase-rest .timer-phase { border-color: var(--fg); color: var(--fg); }
   .timer-actions { flex: 0 0 auto; display: flex; align-items: center; gap: calc(8px * var(--k, 1)); }
   .timer-btn {
     height: calc(42px * var(--k, 1)); padding: 0 calc(16px * var(--k, 1));
     display: inline-flex; align-items: center; justify-content: center;
-    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+    border: 1px solid var(--info-line); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     background: transparent; color: var(--fg);
     font-family: inherit; font-size: calc(16px * var(--k, 1)); font-weight: 800; line-height: 1;
     cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
@@ -341,7 +344,7 @@
   }
   .timer-preset {
     flex: 0 0 auto; height: calc(32px * var(--k, 1)); padding: 0 calc(11px * var(--k, 1));
-    border: calc(1px * var(--k, 1)) solid var(--info-line); border-radius: 999px;
+    border: 1px solid var(--info-line); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     background: transparent; color: var(--fg);
     font-family: inherit; font-size: calc(13.5px * var(--k, 1)); font-weight: 800; line-height: 1;
     cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
@@ -373,6 +376,10 @@
   html[data-theme="white"] .timer-foot.is-open,
   html[data-theme="white"] .timer-foot.is-running { opacity: 0.95; border-color: #2b3034; }
   html[data-theme="white"] .timer-btn-primary { background: #2b3034; border-color: #2b3034; color: #ffffff; }
+  /* v1.10.2 — 화이트 테마 휴식 단계 테두리: 반투명 --muted 대신 시작 버튼과 같은 슬레이트 차콜(#2b3034)로 선명하게 */
+  html[data-theme="white"] #timerBar.is-live.phase-rest { border-color: #2b3034; }
+  /* v1.10.2 — 화이트 테마 가로 분할 패널의 기본 테두리(#E6E3DD 는 흰 바탕에 너무 옅다)만 한 단계 진하게 */
+  html[data-theme="white"] #screen.is-landscape #timerBar:not(.phase-work):not(.phase-rest) { border-color: #c8c5be; }
 
   /* ── 타이머 가로 분할 모드 (v1.10.0 · v1.10.1 클로드 검수 반영) ───────────────
      타이머를 켜면(#screen.is-landscape) 회전을 풀고(rotate → 0deg) 16:9 가로 화면을
@@ -417,7 +424,7 @@
   #screen.is-landscape #landDate {
     display: block; flex: 0 0 auto;
     padding: calc(7px * var(--k, 1)) calc(13px * var(--k, 1));
-    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    border: 1px solid var(--rule); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     font-size: calc(19px * var(--k, 1)); font-weight: 800; line-height: 1;
     letter-spacing: 0.01em; color: var(--accent); white-space: nowrap;
     font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
@@ -475,7 +482,7 @@
   #screen.is-landscape .timer-readout-row { flex-direction: column; gap: calc(10px * var(--k, 1)); }
   #screen.is-landscape .timer-phase {
     height: calc(46px * var(--k, 1)); padding: 0 calc(18px * var(--k, 1));
-    border-width: calc(2px * var(--k, 1));
+    border-width: max(1px, calc(2px * var(--k, 1)));
     font-size: calc(25px * var(--k, 1));
   }
   #screen.is-landscape .timer-display { font-size: calc(148px * var(--k, 1)); letter-spacing: 0; }
@@ -833,14 +840,18 @@
   html[data-xmas="1"]:not([data-theme="white"]) #screen::after {
     content: ''; position: absolute; inset: calc(5px * var(--k, 1)); z-index: 2;
     pointer-events: none;
-    border: calc(2px * var(--k, 1)) solid transparent;
+    /* v1.10.2 — 최소 1px 프레임, 바깥 여운 그림자는 절반(13k·0.35)으로 줄여 아래 타이머 테두리가 흐릿해 보이지 않게 */
+    border: 1px solid transparent; border-width: max(1px, calc(2px * var(--k, 1)));
     border-image: linear-gradient(135deg,
       rgba(224, 62, 68, 0.85) 0%,
       rgba(238, 242, 240, 0.72) 34%,
       rgba(40, 184, 112, 0.85) 66%,
       rgba(224, 62, 68, 0.75) 100%) 1;
-    box-shadow: inset 0 0 calc(26px * var(--k, 1)) rgba(7, 18, 12, 0.55);
+    box-shadow: inset 0 0 calc(13px * var(--k, 1)) rgba(7, 18, 12, 0.35);
   }
+
+  /* v1.10.2 — 크리스마스 다크 휴식 단계 테두리: 반투명 --muted 대신 단단한 --accent(#eef2f0)로 선명하게 */
+  html[data-xmas="1"]:not([data-theme="white"]) #timerBar.is-live.phase-rest { border-color: #eef2f0; }
 
   /* 머리글 구분선 — 크림슨·실버·에메랄드 그라디언트 (기존 2px 테두리를 투명으로 두고 같은 자리에 덧그린다) */
   html[data-xmas="1"]:not([data-theme="white"]) #logoWrap {
