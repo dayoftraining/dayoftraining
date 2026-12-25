@@ -28,6 +28,44 @@
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
+<script>
+  /* 시즌 포인트 게이트 — 첫 페인트 전에 정한다. /tv 크리스마스 게이트와 같은 날짜 규칙
+     (?xmas=1 강제 켜짐 · ?xmas=0 강제 꺼짐 · 없으면 KST 오늘 날짜가 2026-12-24 ~ 2026-12-31)에
+     12/24 확정 시즌 캘린더(새해 2027-01-01~01-10 · 설날 2027-02-03~02-09 · 삼일절 2027-02-26~03-04)를 더한다.
+     ?season=xmas|newyear|lunar|samil|off 로 미리보기. 화면 날짜(?date=)에 맞춘 재계산은 본문 스크립트가 한다. */
+  (function () {
+    var SEASONS = [
+      { id: 'xmas',    from: '2026-12-24', to: '2026-12-31', label: '크리스마스' },
+      { id: 'newyear', from: '2027-01-01', to: '2027-01-10', label: '새해' },
+      { id: 'lunar',   from: '2027-02-03', to: '2027-02-09', label: '설날' },
+      { id: 'samil',   from: '2027-02-26', to: '2027-03-04', label: '삼일절' }
+    ];
+    function isSeason(v) {
+      for (var i = 0; i < SEASONS.length; i++) if (SEASONS[i].id === v) return true;
+      return false;
+    }
+    function byDate(d) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return '';
+      for (var i = 0; i < SEASONS.length; i++) {
+        if (d >= SEASONS[i].from && d <= SEASONS[i].to) return SEASONS[i].id;
+      }
+      return '';
+    }
+    function forced(q) {
+      var x = (q.get('xmas') || '').trim().toLowerCase();
+      if (x === '1') return 'xmas';
+      if (x === '0') return '';
+      var s = (q.get('season') || '').trim().toLowerCase();
+      if (!s) return null;
+      if (s === 'off' || s === '0' || s === 'none') return '';
+      return isSeason(s) ? s : null;
+    }
+    var today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    var f = forced(new URLSearchParams(location.search));
+    document.documentElement.setAttribute('data-season', f === null ? byDate(today) : f);
+    window.WOD_SEASONS = { list: SEASONS, byDate: byDate, forced: forced };
+  })();
+</script>
 <style>
   :root {
     color-scheme: dark;
@@ -113,6 +151,141 @@
     --chip-hybrid: #25667E;
     --chip-conditioning: #C2411F;
     --chip-special: #6B4FC2;
+  }
+
+  /* ── 시즌 포인트 (/tv 시즌 캘린더 연동 · 금색 없음 · 은은하게만) ──
+     html[data-season] 이 비어 있지 않을 때만 켜진다. 상단 3px 리본 · 작은 칩 · 활성/오늘 표시 색 · 와드 카드 왼쪽 얇은 선만
+     바뀌고 글자 크기·간격·줄바꿈·대비는 그대로다. 다크·화이트 두 테마 모두에서 읽힌다. */
+  :root {
+    --season-solid: #1b4d37;
+    --season-ink: #f7faf8;
+    --season-fg: #e7f4ec;
+    --season-b: #e03e44;
+    --season-line: #2f8f64;
+    --season-tint: rgba(40, 184, 112, 0.12);
+    --season-tint-line: rgba(40, 184, 112, 0.50);
+    --season-ribbon: linear-gradient(90deg, #e03e44 0%, #eef2f0 50%, #28b870 100%);
+  }
+  /* 크리스마스 (2026-12-24 ~ 12-31) — 딥 파인 그린 · 베리 레드 · 스노우 화이트/실버 (금색 없음) */
+  html[data-season="xmas"] {
+    --season-solid: #1b4d37;
+    --season-ink: #f7faf8;
+    --season-fg: #e7f4ec;
+    --season-b: #e03e44;
+    --season-line: #2f8f64;
+    --season-tint: rgba(40, 184, 112, 0.12);
+    --season-tint-line: rgba(40, 184, 112, 0.50);
+    --season-ribbon: linear-gradient(90deg, #e03e44 0%, #eef2f0 50%, #28b870 100%);
+  }
+  html[data-theme="white"][data-season="xmas"] {
+    --season-solid: #1b5e43;
+    --season-ink: #ffffff;
+    --season-fg: #1b5e43;
+    --season-b: #b02a33;
+    --season-line: #1b6e4a;
+    --season-tint: rgba(27, 94, 67, 0.07);
+    --season-tint-line: rgba(27, 94, 67, 0.42);
+    --season-ribbon: linear-gradient(90deg, #b02a33 0%, #a9b8b0 50%, #1b6e4a 100%);
+  }
+  /* 새해 (2027-01-01 ~ 01-10) — 실버·화이트 · 딥네이비 · 레드 (금색 없음) */
+  html[data-season="newyear"] {
+    --season-solid: #24406e;
+    --season-ink: #f5f8ff;
+    --season-fg: #dbe6f7;
+    --season-b: #e0434b;
+    --season-line: #5f88c4;
+    --season-tint: rgba(120, 160, 220, 0.13);
+    --season-tint-line: rgba(140, 175, 230, 0.50);
+    --season-ribbon: linear-gradient(90deg, #e0434b 0%, #dbe4f0 50%, #4a73b0 100%);
+  }
+  html[data-theme="white"][data-season="newyear"] {
+    --season-solid: #1f2f52;
+    --season-ink: #ffffff;
+    --season-fg: #1f2f52;
+    --season-b: #b3262e;
+    --season-line: #2c4270;
+    --season-tint: rgba(31, 47, 82, 0.07);
+    --season-tint-line: rgba(31, 47, 82, 0.40);
+    --season-ribbon: linear-gradient(90deg, #b3262e 0%, #a9b6c8 50%, #1f2f52 100%);
+  }
+  /* 설날 (2027-02-03 ~ 02-09) — 단청 쪽빛 · 복주머니 레드 · 달빛 화이트 (금색 없음) */
+  html[data-season="lunar"] {
+    --season-solid: #8c2f3d;
+    --season-ink: #fff7f3;
+    --season-fg: #f6dfe2;
+    --season-b: #4c7fc0;
+    --season-line: #c25563;
+    --season-tint: rgba(200, 90, 105, 0.14);
+    --season-tint-line: rgba(210, 110, 125, 0.50);
+    --season-ribbon: linear-gradient(90deg, #4c7fc0 0%, #f2f5f8 50%, #d05763 100%);
+  }
+  html[data-theme="white"][data-season="lunar"] {
+    --season-solid: #a52a3a;
+    --season-ink: #ffffff;
+    --season-fg: #8c2332;
+    --season-b: #2b5c9e;
+    --season-line: #8c2432;
+    --season-tint: rgba(165, 42, 58, 0.07);
+    --season-tint-line: rgba(165, 42, 58, 0.40);
+    --season-ribbon: linear-gradient(90deg, #2b5c9e 0%, #aeb9cc 50%, #a52a3a 100%);
+  }
+  /* 삼일절 (2027-02-26 ~ 03-04) — 먹빛 네이비 · 태극 레드 · 화이트 (금색 없음) */
+  html[data-season="samil"] {
+    --season-solid: #b02a33;
+    --season-ink: #ffffff;
+    --season-fg: #f7e0e2;
+    --season-b: #dfe6ef;
+    --season-line: #d0545d;
+    --season-tint: rgba(224, 62, 68, 0.13);
+    --season-tint-line: rgba(224, 90, 96, 0.50);
+    --season-ribbon: linear-gradient(90deg, #1f2a3a 0%, #eef2f0 50%, #c2313a 100%);
+  }
+  html[data-theme="white"][data-season="samil"] {
+    --season-solid: #a51f28;
+    --season-ink: #ffffff;
+    --season-fg: #8e1b23;
+    --season-b: #1f2a3a;
+    --season-line: #8e1b23;
+    --season-tint: rgba(165, 31, 40, 0.06);
+    --season-tint-line: rgba(165, 31, 40, 0.38);
+    --season-ribbon: linear-gradient(90deg, #1f2a3a 0%, #98a4b3 50%, #a51f28 100%);
+  }
+
+  .top-right { display: inline-flex; align-items: center; gap: 8px; }
+  .season-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.01em; line-height: 1;
+    color: var(--season-fg); background: var(--season-tint);
+    border: 1px solid var(--season-tint-line);
+    padding: 4px 9px 4px 7px; border-radius: 999px; white-space: nowrap;
+  }
+  .season-chip[hidden] { display: none; }
+  .season-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--season-b); }
+
+  body::before { content: none; }
+  html[data-season]:not([data-season=""]) body::before {
+    content: ''; position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px);
+    height: 3px; background: var(--season-ribbon);
+    pointer-events: none; z-index: 80;
+  }
+  html[data-season]:not([data-season=""]) .date-nav,
+  html[data-season]:not([data-season=""]) .view-seg { border-color: var(--season-tint-line); }
+  html[data-season]:not([data-season=""]) .view-btn.is-on { background: var(--season-solid); color: var(--season-ink); }
+  html[data-season]:not([data-season=""]) .pill {
+    background: var(--season-solid); color: var(--season-ink);
+    box-shadow: inset 0 0 0 1px var(--season-tint-line);
+  }
+  html[data-season]:not([data-season=""]) .wk-day.is-today { border-color: var(--season-line); box-shadow: inset 0 0 0 1px var(--season-line); }
+  html[data-season]:not([data-season=""]) .wk-day.is-today .wk-date { background: var(--season-solid); }
+  html[data-season]:not([data-season=""]) .wk-day.is-today .wk-num { color: var(--season-ink); }
+  html[data-season]:not([data-season=""]) .wk-day.is-today .wk-dow { color: var(--season-ink); opacity: 0.75; }
+  html[data-season]:not([data-season=""]) .cal-cell.is-today { border-color: var(--season-line); box-shadow: inset 0 0 0 1px var(--season-line); }
+  html[data-season]:not([data-season=""]) .cal-cell.is-today .cal-num { background: var(--season-solid); color: var(--season-ink); }
+  html[data-season]:not([data-season=""]) .wod-card { position: relative; }
+  html[data-season]:not([data-season=""]) .wod-card::before {
+    content: ''; position: absolute; left: 0; top: 24px; bottom: 24px; width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: linear-gradient(180deg, var(--season-b) 0%, var(--season-line) 100%);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -673,7 +846,10 @@
     <button type="button" class="brand" id="brandLogo" aria-label="테마 변경" title="테마 변경">
       <img src="/images/logo-light.png" alt="DAY OF TRAINING" width="140" height="21">
     </button>
-    <span class="top-tag">WOD 기록</span>
+    <div class="top-right">
+      <span class="season-chip" id="seasonChip" hidden><span class="season-dot" aria-hidden="true"></span><span id="seasonLabel"></span></span>
+      <span class="top-tag">WOD 기록</span>
+    </div>
   </header>
 
   <div id="demoBar" class="demo-bar" hidden>
@@ -861,6 +1037,9 @@
   var DEMO_SETUP = DEMO && params.get('setup') === '1';
   var RECORDS = params.get('records') === '1';   // 기록 UI(기록 입력·내 기록·보드)는 ?records=1 일 때만
   var showNote = params.get('note') !== '0';
+  var SEASONS = (window.WOD_SEASONS && window.WOD_SEASONS.list) || [];
+  var seasonOverride = window.WOD_SEASONS ? window.WOD_SEASONS.forced(params) : null;   // ?xmas=1/0 · ?season=id|off
+
 
   var ID_KEY = 'dot_wod_identity_v1';
   var DEMO_KEY = 'dot_wod_demo_v2';
@@ -1094,6 +1273,54 @@
   };
 
   var addState = { unit: 'kg', classType: '' };
+
+  /* ───────────────────────── 시즌 포인트 (/tv 시즌 캘린더 연동) ───────────────────────── */
+
+  function seasonById(id) {
+    for (var i = 0; i < SEASONS.length; i++) if (SEASONS[i].id === id) return SEASONS[i];
+    return null;
+  }
+
+  // 보이는 날짜(앵커)가 시즌 기간이면 그 시즌, 아니면 보이는 범위가 시즌과 겹칠 때만 그 시즌(월간 12월 → 크리스마스 등).
+  // 주소에 ?xmas=1/0 · ?season=id|off 가 있으면 날짜와 상관없이 그 값이 이긴다.
+  function seasonForRange(anchor, from, to) {
+    if (seasonOverride !== null) return seasonOverride;
+    var byAnchor = window.WOD_SEASONS ? window.WOD_SEASONS.byDate(anchor) : '';
+    if (byAnchor) return byAnchor;
+    for (var i = 0; i < SEASONS.length; i++) {
+      if (from <= SEASONS[i].to && to >= SEASONS[i].from) return SEASONS[i].id;
+    }
+    return '';
+  }
+
+  function viewedRange() {
+    if (state.range === 'week') {
+      var mon = startOfWeek(state.weekAnchor);
+      return { anchor: state.weekAnchor, from: mon, to: shiftDate(mon, 6) };
+    }
+    if (state.range === 'month') {
+      var first = firstOfMonth(state.monthAnchor);
+      return { anchor: state.monthAnchor, from: first, to: shiftDate(firstOfMonth(shiftMonth(first, 1)), -1) };
+    }
+    return { anchor: state.dayDate, from: state.dayDate, to: state.dayDate };
+  }
+
+  function applySeasonFor(anchor, from, to) {
+    var id = seasonForRange(anchor, from, to);
+    if (document.documentElement.getAttribute('data-season') !== id) {
+      document.documentElement.setAttribute('data-season', id);
+    }
+    var chip = $('seasonChip'), label = $('seasonLabel');
+    if (!chip || !label) return;
+    var s = seasonById(id);
+    if (s && s.label) { label.textContent = s.label; chip.hidden = false; }
+    else { label.textContent = ''; chip.hidden = true; }
+  }
+
+  function applySeason() {
+    var r = viewedRange();
+    applySeasonFor(r.anchor, r.from, r.to);
+  }
 
   /* ───────────────────────── 데모 데이터 (?demo=1) ───────────────────────── */
 
@@ -2435,6 +2662,7 @@
   }
 
   function refreshUI() {
+    applySeason();
     updateViewSeg();
     updateNav();
     var bod = $('wodBody'), wk = $('weekPane'), mo = $('monthPane');
@@ -2927,6 +3155,7 @@
   function updateBoardDateNav(date) {
     var title = $('boardDateText'), sub = $('boardDateSub');
     if (!title) return;
+    applySeasonFor(date, date, date);
     title.textContent = fmtDate(date);
     clear(sub);
     var t = todayKst();
