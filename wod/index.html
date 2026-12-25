@@ -263,8 +263,11 @@
   .season-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--season-b); }
 
   body::before { content: none; }
+  /* 상단 시즌 리본은 문서 맨 위(body 기준 absolute)에 둔다 — 스크롤하면 페이지·헤더와 함께 위로 사라진다.
+     position: fixed 였을 때는 iOS Safari(viewport-fit=cover · Dynamic Island)에서 스크롤 중
+     리본이 화면에 남아 헤더의 DAY OF (TRAINING)® · 시즌 칩 위를 가로질렀다. */
   html[data-season]:not([data-season=""]) body::before {
-    content: ''; position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px);
+    content: ''; position: absolute; left: 0; right: 0; top: 0;
     height: 3px; background: var(--season-ribbon);
     pointer-events: none; z-index: 80;
   }
@@ -302,6 +305,7 @@
   }
 
   body {
+    position: relative; /* 시즌 리본(body::before, absolute)의 기준 — 페이지와 함께 스크롤 */
     display: flex;
     justify-content: center;
     padding: 12px 16px calc(96px + env(safe-area-inset-bottom, 0px));
