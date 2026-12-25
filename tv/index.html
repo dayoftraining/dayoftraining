@@ -41,7 +41,21 @@
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&family=Bebas+Neue&display=swap" rel="stylesheet">
+<script>
+  /* v1.10.1 — Bebas Neue 가 실제로 받아지고 준비됐을 때만 html.has-bebas 를 붙인다.
+     가로 분할의 큰 Bebas 치수(190/230k)는 이 클래스가 있을 때만 켜지므로, 폰트를 못 받은 TV 에서는
+     Noto Sans KR 폴백 치수(148·122·104k / 164·136·124k)로 그려 숫자가 패널 밖으로 넘치지 않는다. */
+  (function () {
+    try {
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load('400 100px "Bebas Neue"', '00:00').then(function (faces) {
+          if (faces && faces.length) document.documentElement.classList.add('has-bebas');
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  })();
+</script>
 <style>
   :root {
     color-scheme: light only;
@@ -342,7 +356,25 @@
     background: var(--accent); margin-right: calc(5px * var(--k, 1)); flex: 0 0 auto;
   }
 
-  /* ── 타이머 가로 분할 모드 (v1.10.0) ─────────────────────────────────────────
+  /* ── 화이트 테마 대비 보정 (v1.10.1) — 밝은 바탕에서도 하단 버튼·시작 버튼이 또렷하게 ──
+     다크 테마의 은은한 톤(안내·‹ › opacity 0.34, 시작 버튼 베이지 #D8C9AE)은 건드리지 않고
+     html[data-theme="white"] 에서만 색·불투명도를 올린다. 기본은 눌러야 할 버튼답게 살짝 눌러 두고(0.8),
+     hover/포커스·타이머 열림 상태는 더 진하게(1 / 0.95) — 비활성처럼 보이지 않지만 활성과는 구분된다. */
+  html[data-theme="white"] .info-btn,
+  html[data-theme="white"] .nav-btn {
+    color: #2b3034; border-color: #6f767b; opacity: 0.8;
+  }
+  html[data-theme="white"] .info-btn:hover,
+  html[data-theme="white"] .info-btn:focus-visible,
+  html[data-theme="white"] .info-btn:active,
+  html[data-theme="white"] .nav-btn:hover,
+  html[data-theme="white"] .nav-btn:focus-visible,
+  html[data-theme="white"] .nav-btn:active { opacity: 1; border-color: #2b3034; }
+  html[data-theme="white"] .timer-foot.is-open,
+  html[data-theme="white"] .timer-foot.is-running { opacity: 0.95; border-color: #2b3034; }
+  html[data-theme="white"] .timer-btn-primary { background: #2b3034; border-color: #2b3034; color: #ffffff; }
+
+  /* ── 타이머 가로 분할 모드 (v1.10.0 · v1.10.1 클로드 검수 반영) ───────────────
      타이머를 켜면(#screen.is-landscape) 회전을 풀고(rotate → 0deg) 16:9 가로 화면을
      왼쪽 WOD(~62%) · 오른쪽 큰 타이머(~38%) 두 칸으로 나눈다. 타이머를 끄면 원래
      회전(rotate)과 세로 레이아웃으로 그대로 돌아간다. 이 블록은 is-landscape 가
@@ -351,7 +383,7 @@
   #timerClose { display: none; }
 
   #screen.is-landscape {
-    /* 아래 여백 띠 — 크리스마스 장식이 켜지면 102k 로 넓혀 소나무·홀리·배지를 담는다 */
+    /* 아래 여백 띠 — v1.10.1부터 가로 분할에서는 크리스마스여도 38k 그대로(소나무·홀리·배지를 숨겨 와드에 세로 공간을 준다) */
     --lb: calc(38px * var(--k, 1));
     display: grid;
     grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
@@ -364,7 +396,10 @@
     row-gap: calc(12px * var(--k, 1));
     padding: calc(32px * var(--k, 1)) calc(42px * var(--k, 1)) var(--lb) calc(42px * var(--k, 1));
   }
-  html[data-xmas="1"]:not([data-theme="white"]) #screen.is-landscape { --lb: calc(102px * var(--k, 1)); }
+  /* v1.10.1 — 가로 분할 다크+크리스마스에서는 소나무·홀리·배지를 숨긴다(위쪽 가랜드·눈·레드/그린 색은 유지). 세로 화면은 그대로 보인다. */
+  html[data-xmas="1"]:not([data-theme="white"]) #screen.is-landscape #xmasTree,
+  html[data-xmas="1"]:not([data-theme="white"]) #screen.is-landscape #xmasHolly,
+  html[data-xmas="1"]:not([data-theme="white"]) #screen.is-landscape #xmasBadge { display: none; }
   #screen.is-landscape #logoWrap {
     grid-area: logo; position: relative; z-index: 1;
     display: flex; align-items: center; justify-content: space-between;
@@ -447,12 +482,9 @@
   #screen.is-landscape .timer-display[data-len="6"] { font-size: calc(122px * var(--k, 1)); }
   #screen.is-landscape .timer-display[data-len="7"] { font-size: calc(104px * var(--k, 1)); }
   #screen.is-landscape .timer-sub { font-size: calc(21px * var(--k, 1)); }
-  #screen.is-landscape #timerBar.is-live .timer-display { font-size: calc(176px * var(--k, 1)); }
-  #screen.is-landscape #timerBar.is-live .timer-display[data-len="6"] { font-size: calc(146px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-display { font-size: calc(164px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-display[data-len="6"] { font-size: calc(136px * var(--k, 1)); }
   #screen.is-landscape #timerBar.is-live .timer-display[data-len="7"] { font-size: calc(124px * var(--k, 1)); }
-  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display { font-size: calc(160px * var(--k, 1)); }
-  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display[data-len="6"] { font-size: calc(132px * var(--k, 1)); }
-  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display[data-len="7"] { font-size: calc(112px * var(--k, 1)); }
   #screen.is-landscape #timerBar.is-live .timer-phase {
     height: calc(52px * var(--k, 1)); padding: 0 calc(20px * var(--k, 1)); font-size: calc(28px * var(--k, 1));
   }
@@ -475,7 +507,17 @@
     font-size: calc(13px * var(--k, 1));
   }
 
-  /* 크리스마스 장식 — 가로 분할에서는 아래 102k 여백 띠(오른쪽 소나무 · 왼쪽 배지·홀리)로 옮긴다 */
+  /* v1.10.1 — 가로 분할 큰 숫자는 Bebas Neue(좁은 콘덴스드 숫자, 자릿폭 균일)로 더 크게.
+     대기 190k(6자리 160k · 7자리 136k) / 진행 230k(6자리 188k · 7자리 160k) — 보조 줄(.timer-sub) 유무와 무관.
+     폰트가 실제로 준비됐을 때만(html.has-bebas) 켜진다 — 못 받으면 위 Noto Sans KR 폴백 치수로 그린다. */
+  html.has-bebas #screen.is-landscape .timer-display { font-family: 'Bebas Neue', 'Noto Sans KR', sans-serif; font-weight: 400; font-size: calc(190px * var(--k, 1)); }
+  html.has-bebas #screen.is-landscape .timer-display[data-len="6"] { font-size: calc(160px * var(--k, 1)); }
+  html.has-bebas #screen.is-landscape .timer-display[data-len="7"] { font-size: calc(136px * var(--k, 1)); }
+  html.has-bebas #screen.is-landscape #timerBar.is-live .timer-display { font-size: calc(230px * var(--k, 1)); }
+  html.has-bebas #screen.is-landscape #timerBar.is-live .timer-display[data-len="6"] { font-size: calc(188px * var(--k, 1)); }
+  html.has-bebas #screen.is-landscape #timerBar.is-live .timer-display[data-len="7"] { font-size: calc(160px * var(--k, 1)); }
+
+  /* 크리스마스 장식 위치 — v1.10.1부터 가로 분할에서는 위 규칙이 display:none 으로 숨겨 아래 값은 쓰이지 않는다 */
   #screen.is-landscape #xmasTree { right: calc(30px * var(--k, 1)); bottom: calc(8px * var(--k, 1)); height: calc(84px * var(--k, 1)); }
   #screen.is-landscape #xmasHolly { left: calc(32px * var(--k, 1)); bottom: calc(50px * var(--k, 1)); height: calc(34px * var(--k, 1)); }
   #screen.is-landscape #xmasBadge { left: calc(42px * var(--k, 1)); bottom: calc(12px * var(--k, 1)); }
@@ -2796,16 +2838,17 @@
     }
   }
 
-  // Web Audio 신호 경로: 보이스 합 → 180 Hz 하이패스(저역 잡음 컷, C4·D4·G4 기본음 통과)
+  // Web Audio 신호 경로: 보이스 합 → 180 Hz 하이패스(저역 잡음 컷, E4·D4·G4 기본음 통과)
   // → 650 Hz 피킹 +3 dB(따뜻한 중저역 존재감) → 1800 Hz 로우패스(>2 kHz 쏘는 배음 컷)
   // → 컴프레서 → 마스터 게인 1.0 → 스피커.
   // 컴프레서 문턱을 0 dBFS 가까이(-4 dB, 비율 20:1, 어택 1 ms) 둬서 입력을 세게 밀어도 클리핑 없이 최대 음량이 나온다.
   // (v1.10.0 — 기준음을 한 옥타브 내리고 로우패스를 더해 고음 쏘는 느낌을 줄이면서 음량은 그대로 유지)
+  // (v1.10.1 — 완료 버저만 C4(261.63) → E4(329.63)로 올려 체육관 음악 위에서도 또렷하게. 나머지 신호·필터 체인은 그대로)
   var CUE_TICK = 493.88;   // B4 — 3·2·1 카운트 (B5 에서 한 옥타브 내림)
   var CUE_GO = 659.25;     // E5 — EMOM 새 라운드 · 타바타 운동 시작 (E6 에서 한 옥타브 내림)
   var CUE_REST_HI = 392.00; // G4 — 타바타 휴식 전환(높은 쪽, D5 에서 내림)
   var CUE_REST_LO = 293.66; // D4 — 타바타 휴식 전환(낮은 쪽, A4 에서 내림)
-  var CUE_BUZZER = 261.63; // C4 — 완료 버저 (C5 에서 한 옥타브 내림, 깊은 혼 느낌)
+  var CUE_BUZZER = 329.63; // E4 — 완료 버저 (구 C5 523.25 보다 약 8반음 낮고 따뜻하되 C4 보다 또렷하게 들리도록 E4)
 
   function buildAudioGraph(ctx) {
     var sum = ctx.createGain();
@@ -3063,7 +3106,6 @@
     layout();
     if (!infoMode) {
       if (state.data) renderForState(); else fitText();
-      showThemeToast(timerOpen ? '타이머 켜짐 · 가로 모드' : '세로 모드 복귀');
     }
   }
 
