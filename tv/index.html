@@ -342,6 +342,144 @@
     background: var(--accent); margin-right: calc(5px * var(--k, 1)); flex: 0 0 auto;
   }
 
+  /* ── 타이머 가로 분할 모드 (v1.10.0) ─────────────────────────────────────────
+     타이머를 켜면(#screen.is-landscape) 회전을 풀고(rotate → 0deg) 16:9 가로 화면을
+     왼쪽 WOD(~62%) · 오른쪽 큰 타이머(~38%) 두 칸으로 나눈다. 타이머를 끄면 원래
+     회전(rotate)과 세로 레이아웃으로 그대로 돌아간다. 이 블록은 is-landscape 가
+     붙었을 때만 적용되므로 평소 세로 화면은 100% 기존과 같다. */
+  #landDate { display: none; }
+  #timerClose { display: none; }
+
+  #screen.is-landscape {
+    /* 아래 여백 띠 — 크리스마스 장식이 켜지면 102k 로 넓혀 소나무·홀리·배지를 담는다 */
+    --lb: calc(38px * var(--k, 1));
+    display: grid;
+    grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "logo timer"
+      "wod  timer"
+      "foot timer";
+    column-gap: calc(30px * var(--k, 1));
+    row-gap: calc(12px * var(--k, 1));
+    padding: calc(32px * var(--k, 1)) calc(42px * var(--k, 1)) var(--lb) calc(42px * var(--k, 1));
+  }
+  html[data-xmas="1"]:not([data-theme="white"]) #screen.is-landscape { --lb: calc(102px * var(--k, 1)); }
+  #screen.is-landscape #logoWrap {
+    grid-area: logo; position: relative; z-index: 1;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: calc(16px * var(--k, 1));
+    margin: 0; padding: 0 0 calc(10px * var(--k, 1));
+    border-bottom: calc(2px * var(--k, 1)) solid var(--rule);
+  }
+  #screen.is-landscape #logoWrap[hidden] { display: none; }
+  #screen.is-landscape #logo {
+    flex: 0 1 auto; min-width: 0;
+    width: auto; height: auto; max-width: 100%;
+    max-height: calc(64px * var(--k, 1));
+    object-fit: contain; object-position: left center;
+  }
+  #screen.is-landscape #landDate {
+    display: block; flex: 0 0 auto;
+    padding: calc(7px * var(--k, 1)) calc(13px * var(--k, 1));
+    border: calc(1px * var(--k, 1)) solid var(--rule); border-radius: 999px;
+    font-size: calc(19px * var(--k, 1)); font-weight: 800; line-height: 1;
+    letter-spacing: 0.01em; color: var(--accent); white-space: nowrap;
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+  }
+  #screen.is-landscape #content { grid-area: wod; position: relative; z-index: 1; }
+  /* 가로 분할에서는 짧은 와드를 남는 높이의 절반(--vpad)으로 세로 가운데 정렬 — 상단 정렬 캡(48k)을 풀어 균형을 맞춘다 */
+  #screen.is-landscape.is-short #content { padding-top: var(--vpad, 0px); }
+  #screen.is-landscape #brandFooter {
+    grid-area: foot; position: static; left: auto; right: auto; bottom: auto;
+    z-index: 1; margin: 0;
+  }
+  #screen.is-landscape #status {
+    position: absolute; top: calc(8px * var(--k, 1)); right: calc(42px * var(--k, 1)); left: auto; bottom: auto; z-index: 2;
+  }
+
+  /* 오른쪽 타이머 패널 — 방식 탭 · 큰 숫자 · 프리셋 · 시작/리셋/닫기 버튼 */
+  #screen.is-landscape #timerBar {
+    grid-area: timer; position: relative; z-index: 1;
+    height: auto; min-height: 0; margin: 0;
+    padding: calc(18px * var(--k, 1)) calc(18px * var(--k, 1));
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    gap: calc(12px * var(--k, 1));
+    border-radius: calc(22px * var(--k, 1));
+  }
+  #screen.is-landscape #timerBar[hidden] { display: none; }
+  #screen.is-landscape .timer-main { display: contents; }
+  #screen.is-landscape #timerMode {
+    order: 1; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: calc(4px * var(--k, 1)); padding: calc(4px * var(--k, 1));
+    border-radius: 999px;
+  }
+  #screen.is-landscape .timer-seg-btn {
+    font-size: calc(17px * var(--k, 1)); padding: calc(11px * var(--k, 1)) calc(4px * var(--k, 1));
+    border-radius: 999px; text-align: center;
+  }
+  #screen.is-landscape #timerPresets {
+    order: 2; flex-wrap: wrap; justify-content: center; align-items: center;
+    row-gap: calc(8px * var(--k, 1)); column-gap: calc(8px * var(--k, 1));
+  }
+  #screen.is-landscape #timerPresets[hidden] { display: none; }
+  #screen.is-landscape .timer-group {
+    flex-wrap: wrap; justify-content: center;
+    row-gap: calc(6px * var(--k, 1)); column-gap: calc(5px * var(--k, 1));
+  }
+  #screen.is-landscape .timer-presets-label { font-size: calc(14px * var(--k, 1)); }
+  #screen.is-landscape .timer-preset {
+    height: calc(38px * var(--k, 1)); padding: 0 calc(13px * var(--k, 1)); font-size: calc(15px * var(--k, 1));
+  }
+  #screen.is-landscape .timer-val { min-width: calc(42px * var(--k, 1)); font-size: calc(15px * var(--k, 1)); }
+  #screen.is-landscape .timer-presets-gap { flex: 0 0 100%; width: 100%; height: 0; margin: 0; }
+  #screen.is-landscape .timer-readout {
+    order: 3; flex: 1 1 auto; min-height: 0; min-width: 0;
+    justify-content: center; gap: calc(4px * var(--k, 1));
+  }
+  #screen.is-landscape .timer-readout-row { flex-direction: column; gap: calc(10px * var(--k, 1)); }
+  #screen.is-landscape .timer-phase {
+    height: calc(46px * var(--k, 1)); padding: 0 calc(18px * var(--k, 1));
+    border-width: calc(2px * var(--k, 1));
+    font-size: calc(25px * var(--k, 1));
+  }
+  #screen.is-landscape .timer-display { font-size: calc(148px * var(--k, 1)); letter-spacing: 0; }
+  #screen.is-landscape .timer-display[data-len="6"] { font-size: calc(122px * var(--k, 1)); }
+  #screen.is-landscape .timer-display[data-len="7"] { font-size: calc(104px * var(--k, 1)); }
+  #screen.is-landscape .timer-sub { font-size: calc(21px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-display { font-size: calc(176px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-display[data-len="6"] { font-size: calc(146px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-display[data-len="7"] { font-size: calc(124px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display { font-size: calc(160px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display[data-len="6"] { font-size: calc(132px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-readout:has(.timer-sub:not([hidden])) .timer-display[data-len="7"] { font-size: calc(112px * var(--k, 1)); }
+  #screen.is-landscape #timerBar.is-live .timer-phase {
+    height: calc(52px * var(--k, 1)); padding: 0 calc(20px * var(--k, 1)); font-size: calc(28px * var(--k, 1));
+  }
+  #screen.is-landscape #timerBar.is-live .timer-sub { font-size: calc(22px * var(--k, 1)); }
+  #screen.is-landscape .timer-actions,
+  #screen.is-landscape #timerBar.is-live .timer-actions {
+    order: 4; flex-direction: row; align-items: stretch; gap: calc(10px * var(--k, 1));
+  }
+  #screen.is-landscape .timer-btn {
+    height: calc(62px * var(--k, 1)); padding: 0 calc(22px * var(--k, 1)); font-size: calc(22px * var(--k, 1));
+  }
+  #screen.is-landscape #timerRun { flex: 1 1 auto; }
+  #screen.is-landscape #timerReset, #screen.is-landscape #timerClose { flex: 0 0 auto; }
+  #screen.is-landscape #timerClose { display: inline-flex; }
+
+  /* 가로 모드 토스트는 위쪽 여백 안(헤더 위)에 짧게 — 아래쪽 푸터·버튼을 가리지 않는다 */
+  #screen.is-landscape #themeToast {
+    top: calc(5px * var(--k, 1)); bottom: auto; z-index: 5;
+    padding: calc(5px * var(--k, 1)) calc(14px * var(--k, 1));
+    font-size: calc(13px * var(--k, 1));
+  }
+
+  /* 크리스마스 장식 — 가로 분할에서는 아래 102k 여백 띠(오른쪽 소나무 · 왼쪽 배지·홀리)로 옮긴다 */
+  #screen.is-landscape #xmasTree { right: calc(30px * var(--k, 1)); bottom: calc(8px * var(--k, 1)); height: calc(84px * var(--k, 1)); }
+  #screen.is-landscape #xmasHolly { left: calc(32px * var(--k, 1)); bottom: calc(50px * var(--k, 1)); height: calc(34px * var(--k, 1)); }
+  #screen.is-landscape #xmasBadge { left: calc(42px * var(--k, 1)); bottom: calc(12px * var(--k, 1)); }
+
   /* ── 수업 시간표 · 프로그램 안내 화면 (?mode=info) ── */
   #info { display: none; }
   #screen.mode-info {
@@ -956,7 +1094,7 @@
       <svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 L16 9 H13.5 L17.5 15 H14.5 L19.5 21.5 H4.5 L9.5 15 H6.5 L10.5 9 H8 Z" fill="currentColor"/></svg>
       <span>MERRY CHRISTMAS</span>
     </div>
-    <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"></header>
+    <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"><span id="landDate" aria-live="off"></span></header>
     <section id="content" aria-live="polite"></section>
     <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
     <section id="timerBar" hidden aria-label="타이머">
@@ -977,6 +1115,7 @@
         <div class="timer-actions">
           <button type="button" id="timerRun" class="timer-btn timer-btn-primary" aria-label="타이머 시작">시작</button>
           <button type="button" id="timerReset" class="timer-btn" aria-label="타이머 리셋">리셋</button>
+          <button type="button" id="timerClose" class="timer-btn timer-btn-close" aria-label="타이머 닫기" title="타이머 닫기 (c)">닫기</button>
         </div>
       </div>
       <div id="timerPresets" class="timer-presets" hidden>
@@ -1061,6 +1200,7 @@
    * note   : 0 이면 ※ 코칭 노트 숨김 (기본 표시)
    * view   : special 이면 그 날짜에 스페셜 클래스가 있을 때 스페셜 화면으로 시작 (키보드 s / 하단 정규·스페셜)
    * mode   : info 이면 수업 시간표·프로그램 안내 화면으로 시작 (i / Esc / ↑ ↓ / 하단 안내 버튼)
+   * timer  : 1 이면 타이머를 켠 가로 분할 모드로 시작 (타이머를 닫으면 세로 화면으로 복귀)
    * key    : WOD_ACCESS_KEY 를 설정한 경우의 접근 키
    * debug  : 1 이면 화면 아래에 갱신 상태 한 줄 표시
    */
@@ -1132,6 +1272,7 @@
   var keyParam = params.get('key') || '';
   var specialView = params.get('view') === 'special';
   var infoMode = params.get('mode') === 'info';
+  var timerParam = params.get('timer') === '1';
 
   var stageEl = document.getElementById('stage');
   var screenEl = document.getElementById('screen');
@@ -1145,12 +1286,14 @@
   var specialToggleEl = document.getElementById('specialToggle');
   var brandLogoEl = document.getElementById('brandLogo');
   var themeToastEl = document.getElementById('themeToast');
+  var landDateEl = document.getElementById('landDate');
   var timerBarEl = document.getElementById('timerBar');
   var timerBtn = document.getElementById('timerBtn');
   var timerModeEl = document.getElementById('timerMode');
   var timerDisplayEl = document.getElementById('timerDisplay');
   var timerRunEl = document.getElementById('timerRun');
   var timerResetEl = document.getElementById('timerReset');
+  var timerCloseEl = document.getElementById('timerClose');
   var timerPresetsEl = document.getElementById('timerPresets');
   var timerPhaseEl = document.getElementById('timerPhase');
   var timerSubEl = document.getElementById('timerSub');
@@ -1234,23 +1377,42 @@
   Object.keys(LOGOS).forEach(function (k) { var im = new Image(); im.src = LOGOS[k]; });
 
   /* ───── 회전·크기 맞춤 ───── */
+  // 타이머가 열려 있고 안내 화면이 아니면 가로 분할 모드 — 회전을 풀고(effective rotate = 0)
+  // 16:9 가로 화면을 꽉 채운다. 타이머를 닫으면 원래 회전(rotate)으로 돌아간다.
+  function isLandscapeSplit() { return timerOpen && !infoMode; }
+  function effectiveRotate() { return isLandscapeSplit() ? 0 : rotate; }
+
   function layout() {
     var vw = window.innerWidth || document.documentElement.clientWidth || 1366;
     var vh = window.innerHeight || document.documentElement.clientHeight || 768;
-    var w, h;
-    if (rotate === 0) {
+    var split = isLandscapeSplit();
+    var eff = split ? 0 : rotate;
+    var w, h, k;
+    if (split) {
+      if (vw >= vh) {
+        // 가로 TV: 화면 전체를 가로 분할 보드로 쓴다
+        w = vw; h = vh;
+      } else {
+        // 세로 뷰포트(폰 미리보기): 16:9 보드를 화면 안에 맞춰 가운데 둔다
+        w = Math.min(vw, vh * 16 / 9);
+        h = w * 9 / 16;
+      }
+      k = h / 768;
+    } else if (rotate === 0) {
       // 세로 미리보기: 768×1366 비율을 화면 안에 맞춘다
       w = Math.min(vw, vh * 768 / 1366);
       h = w * 1366 / 768;
+      k = w / 768;
     } else {
       // 가로 TV에 세로 화면을 회전해 꽉 채운다
-      w = vh;
-      h = vw;
+      w = vh; h = vw;
+      k = w / 768;
     }
+    screenEl.classList.toggle('is-landscape', split);
     screenEl.style.width = Math.round(w) + 'px';
     screenEl.style.height = Math.round(h) + 'px';
-    screenEl.style.transform = 'translate(-50%, -50%) rotate(' + rotate + 'deg)';
-    screenEl.style.setProperty('--k', String(Math.round((w / 768) * 10000) / 10000));
+    screenEl.style.transform = 'translate(-50%, -50%) rotate(' + eff + 'deg)';
+    screenEl.style.setProperty('--k', String(Math.round(k * 10000) / 10000));
     screenEl.style.setProperty('--xmas-h', Math.round(h) + 'px'); // 눈 입자가 화면 아래까지 떨어지는 거리
     if (infoMode) fitInfo(); else fitText();
   }
@@ -1262,11 +1424,13 @@
     var center = contentEl.className === 'center';
     screenEl.classList.remove('is-short');
     screenEl.style.setProperty('--vpad', '0px');
+    // 가로 분할의 왼쪽 칸은 세로 화면보다 높이가 낮아 긴 와드가 더 작아질 수 있다 — 하한만 조금 더 낮춘다
+    var minFit = isLandscapeSplit() ? 0.24 : 0.34;
     function fitLoop() {
       var fit = 1.35;
       screenEl.style.setProperty('--fit', String(fit));
       var guard = 0;
-      while (contentEl.scrollHeight > contentEl.clientHeight + 1 && fit > 0.34 && guard < 40) {
+      while (contentEl.scrollHeight > contentEl.clientHeight + 1 && fit > minFit && guard < 60) {
         fit = Math.round((fit - 0.03) * 100) / 100;
         screenEl.style.setProperty('--fit', String(fit));
         guard++;
@@ -1280,12 +1444,17 @@
     if (short) {
       screenEl.classList.add('is-short');
       fitLoop();
-      // 짧은 와드는 남는 세로 공간의 절반을 --vpad로 계산하되, CSS가 상단 여백을 calc(48px * --k)로 제한해
-      // 세로 가운데가 아니라 로고 아래 상단 정렬로 앉힌다 (남는 공간이 작을 때만 절반을 그대로 써 부드럽게 수렴)
+      // 짧은 와드는 남는 세로 공간의 절반을 --vpad로 계산한다. 세로 화면 CSS는 상단 여백을 calc(48px * --k)로
+      // 제한해 상단 정렬하고, 가로 분할 CSS는 캡 없이 써서 왼쪽 칸 안에 세로 가운데 정렬한다.
       // (overflow:hidden 이면 내용이 짧을 때 scrollHeight 가 clientHeight 로 잘려 나오므로 실제 사용 높이를 잰다)
       var lastEl = contentEl.lastElementChild;
-      var used = lastEl ? lastEl.offsetTop + lastEl.offsetHeight - contentEl.offsetTop : 0;
-      if (lastEl) used += parseFloat(getComputedStyle(lastEl).marginBottom) || 0;
+      var used = 0;
+      if (lastEl) {
+        // xmas·가로 분할에서는 #content 가 positioned 라서 자식의 offsetTop 이 #content 기준이다
+        var baseTop = (lastEl.offsetParent === contentEl) ? 0 : contentEl.offsetTop;
+        used = lastEl.offsetTop + lastEl.offsetHeight - baseTop;
+        used += parseFloat(getComputedStyle(lastEl).marginBottom) || 0;
+      }
       var pad = Math.floor((contentEl.clientHeight - used) / 2);
       if (pad > 0) {
         screenEl.style.setProperty('--vpad', pad + 'px');
@@ -1321,8 +1490,9 @@
     if (measureProbe.parentNode !== el) el.appendChild(measureProbe);
     measureProbe.textContent = text;
     // #screen 이 회전(-90/90)이면 레이아웃 가로 길이가 화면 세로 길이(rect.height)로 나온다 — 반올림 없는 실수 폭
+    // (타이머 가로 분할 중에는 실제 회전이 0 — effectiveRotate 로 판단한다)
     var rect = measureProbe.getBoundingClientRect();
-    return rotate === 0 ? rect.width : rect.height;
+    return effectiveRotate() === 0 ? rect.width : rect.height;
   }
 
   // 덩어리 안에서 동작명 표현(Pull up, Back Squat …)의 안쪽 경계는 되도록 자르지 않는다 (1 = 표현 내부 경계)
@@ -1395,7 +1565,7 @@
     while (e && e !== contentEl) {
       if (getComputedStyle(e).display !== 'inline') {
         var r = e.getBoundingClientRect();
-        var w = rotate === 0 ? r.width : r.height; // 소수점까지 실제 박스 폭 (clientWidth 반올림오차 제거)
+        var w = effectiveRotate() === 0 ? r.width : r.height; // 소수점까지 실제 박스 폭 (clientWidth 반올림오차 제거)
         if (w > 0) return w;
       }
       e = e.parentElement;
@@ -1416,7 +1586,7 @@
       if (getComputedStyle(nw).whiteSpace !== 'nowrap') continue;
       var bw = blockWidthOf(nw);
       var nwRect = nw.getBoundingClientRect();
-      var nwW = rotate === 0 ? nwRect.width : nwRect.height;
+      var nwW = effectiveRotate() === 0 ? nwRect.width : nwRect.height;
       if (bw > 0 && nwW > bw + 0.01) { nw.style.whiteSpace = 'normal'; changed = true; }
     }
     var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
@@ -2151,6 +2321,8 @@
     infoMode = want;
     syncUrl();
     syncModeUI();
+    // 타이머가 켜져 있으면 안내 화면에서는 세로(원래 회전),와드로 돌아오면 다시 가로 분할로 배치된다
+    layout();
     if (infoMode) {
       clearTimeout(timer);
       timer = null;
@@ -2230,7 +2402,20 @@
     return p[1] + '/' + p[2] + ' (' + wd + ')';
   }
 
+  function updateLandDate() {
+    if (!landDateEl) return;
+    var today = kstTodayStr();
+    var txt = fmtDate(viewDate);
+    if (viewDate !== today) {
+      var diff = dayDiffStr(today, viewDate);
+      var rel = diff === 1 ? '내일' : diff === -1 ? '어제' : diff === 2 ? '모레' : (diff > 0 ? 'D+' + diff : 'D' + diff);
+      if (rel) txt = rel + ' · ' + txt;
+    }
+    landDateEl.textContent = txt;
+  }
+
   function updateDateBadge() {
+    updateLandDate();
     var today = kstTodayStr();
     if (viewDate === today) {
       dateBadgeEl.hidden = true;
@@ -2254,6 +2439,7 @@
       else q.set('date', viewDate);
       if (specialView) q.set('view', 'special'); else q.delete('view');
       if (infoMode) q.set('mode', 'info'); else q.delete('mode');
+      if (timerOpen) q.set('timer', '1'); else q.delete('timer');
       var qs = q.toString();
       history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
     } catch (e) {}
@@ -2479,6 +2665,8 @@
     if (force || text !== timerShownText) {
       timerShownText = text;
       timerDisplayEl.textContent = text;
+      // 가로 분할 큰 숫자 — 자릿수가 늘면(100:00 등) CSS가 [data-len] 로 폭에 맞게 줄인다
+      timerDisplayEl.setAttribute('data-len', String(text.length));
     }
     var sig = phaseText + '|' + phaseKind + '|' + subText + '|' + barPhase;
     if (force || sig !== timerMetaShown) {
@@ -2608,27 +2796,33 @@
     }
   }
 
-  // Web Audio 신호 경로: 보이스 합 → 250 Hz 하이패스(TV 스피커에서 안 들리는 저역 컷)
-  // → 1.1 kHz 피킹 +4 dB(체육관 타이머 혼 대역 강조) → 컴프레서 → 마스터 게인 1.0 → 스피커.
+  // Web Audio 신호 경로: 보이스 합 → 180 Hz 하이패스(저역 잡음 컷, C4·D4·G4 기본음 통과)
+  // → 650 Hz 피킹 +3 dB(따뜻한 중저역 존재감) → 1800 Hz 로우패스(>2 kHz 쏘는 배음 컷)
+  // → 컴프레서 → 마스터 게인 1.0 → 스피커.
   // 컴프레서 문턱을 0 dBFS 가까이(-4 dB, 비율 20:1, 어택 1 ms) 둬서 입력을 세게 밀어도 클리핑 없이 최대 음량이 나온다.
-  var CUE_TICK = 987.77;   // B5 — 3·2·1 카운트
-  var CUE_GO = 1318.51;    // E6 — EMOM 새 라운드 · 타바타 운동 시작
-  var CUE_REST_HI = 587.33; // D5 — 타바타 휴식 전환(높은 쪽)
-  var CUE_REST_LO = 440.00; // A4 — 타바타 휴식 전환(낮은 쪽)
-  var CUE_BUZZER = 523.25; // C5 — 완료 버저 (배음이 1~2 kHz 대역에 꽉 참)
+  // (v1.10.0 — 기준음을 한 옥타브 내리고 로우패스를 더해 고음 쏘는 느낌을 줄이면서 음량은 그대로 유지)
+  var CUE_TICK = 493.88;   // B4 — 3·2·1 카운트 (B5 에서 한 옥타브 내림)
+  var CUE_GO = 659.25;     // E5 — EMOM 새 라운드 · 타바타 운동 시작 (E6 에서 한 옥타브 내림)
+  var CUE_REST_HI = 392.00; // G4 — 타바타 휴식 전환(높은 쪽, D5 에서 내림)
+  var CUE_REST_LO = 293.66; // D4 — 타바타 휴식 전환(낮은 쪽, A4 에서 내림)
+  var CUE_BUZZER = 261.63; // C4 — 완료 버저 (C5 에서 한 옥타브 내림, 깊은 혼 느낌)
 
   function buildAudioGraph(ctx) {
     var sum = ctx.createGain();
     sum.gain.value = 1.0;
     var hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 250;
+    hp.frequency.value = 180;
     hp.Q.value = 0.707;
     var peak = ctx.createBiquadFilter();
     peak.type = 'peaking';
-    peak.frequency.value = 1100;
+    peak.frequency.value = 650;
     peak.Q.value = 0.9;
-    peak.gain.value = 4;
+    peak.gain.value = 3;
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    lp.Q.value = 0.707;
     var comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -4;
     comp.knee.value = 2;
@@ -2639,10 +2833,11 @@
     master.gain.value = 1.0;
     sum.connect(hp);
     hp.connect(peak);
-    peak.connect(comp);
+    peak.connect(lp);
+    lp.connect(comp);
     comp.connect(master);
     master.connect(ctx.destination);
-    return { input: sum, highpass: hp, peak: peak, compressor: comp, master: master };
+    return { input: sum, highpass: hp, peak: peak, lowpass: lp, compressor: comp, master: master };
   }
 
   function ensureAudio() {
@@ -2862,12 +3057,20 @@
       // 열기 직후 스페이스가 토글 버튼을 다시 누르지 않도록 포커스를 내려 둔다
       if (document.activeElement === timerBtn) timerBtn.blur();
     }
-    if (!infoMode) fitText();
+    syncUrl();
+    // 타이머를 켜면 회전이 풀리고 가로 분할로, 끄면 원래 회전의 세로 화면으로 돌아간다.
+    // 가로↔세로 폭이 달라 glue()/relaxWideChunks() 결과가 섞이지 않도록 와드를 새로 그린다.
+    layout();
+    if (!infoMode) {
+      if (state.data) renderForState(); else fitText();
+      showThemeToast(timerOpen ? '타이머 켜짐 · 가로 모드' : '세로 모드 복귀');
+    }
   }
 
   timerBtn.addEventListener('click', function () { setTimerOpen(!timerOpen); });
   timerRunEl.addEventListener('click', function () { timerToggleRun(); });
   timerResetEl.addEventListener('click', function () { timerReset(); });
+  timerCloseEl.addEventListener('click', function () { setTimerOpen(false); });
   timerModeEl.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('.timer-seg-btn') : null;
     if (b) timerSetMode(b.getAttribute('data-tmode'));
@@ -2981,6 +3184,7 @@
   }
 
   syncModeUI();
+  if (timerParam) setTimerOpen(true);
   layout();
   buildSnow();
   if (document.fonts && document.fonts.ready) {
