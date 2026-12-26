@@ -4,6 +4,8 @@
  * /api/wod — 센터 TV 와드(WOD) 실시간 API
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
+ * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 42일 · 요약 목록)
+ *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력용)
  *
  * 데이터 소스는 구글 시트 하나다 — 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」.
  * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
@@ -35,6 +37,7 @@ const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
 const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
 
 const RANGE_MAX_DAYS = 42;        // from~to 포함 최대 일수 (월간 달력 그리드 6주 = 42일)
+const BODY_MAX_CHARS = 4000;      // ?bodies=1 응답에 붙이는 원문 상한 (한 와드 분량)
 const RANGE_PROBE_LIMIT = 6;      // 긴 범위에서 누락 날짜 추가 조회 상한
 const SHORT_RANGE_DAYS = 10;      // 이 일수 이하면 모든 날짜를 날짜별로 조회 (스페셜·휴강 포함)
 const PROBE_CONCURRENCY = 6;
@@ -721,8 +724,9 @@ function isSunday(date) {
   return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() === 0;
 }
 
-/** 한 날짜의 와드 항목 → 주간/월간 목록용 요약 (본문 전체는 내리지 않는다) */
-function summarizeEntry(entry, date) {
+/** 한 날짜의 와드 항목 → 주간/월간 목록용 요약 (기본은 본문 전체를 내리지 않는다)
+ *  includeBody=true 면 화면 표시용 원문 body 도 함께 내린다 (/edit 전후 이력 조회용). */
+function summarizeEntry(entry, date, includeBody) {
   const classType = normalizeClassType(entry && entry.classType);
   const title = cellValueText(entry && entry.title).trim();
   const body = cellValueText(entry && entry.body);
@@ -733,7 +737,7 @@ function summarizeEntry(entry, date) {
   const first = lines.find((l) => l.kind !== 'blank' && String(l.text || '').trim());
   if (hasBody && first) preview = String(first.text).trim();
   else if (title) preview = title;
-  return {
+  const out = {
     ok: true,
     date,
     classType,
@@ -744,13 +748,15 @@ function summarizeEntry(entry, date) {
     hasBody,
     preview: preview.slice(0, 90),
   };
+  if (includeBody) out.body = body.slice(0, BODY_MAX_CHARS);
+  return out;
 }
 
-function summarizeScriptDay(json, date) {
+function summarizeScriptDay(json, date, includeBody) {
   const entry = entryFromScriptJson(json, date);
   const sp = normalizeSpecial(json && json.special);
   const base = entry
-    ? summarizeEntry(entry, date)
+    ? summarizeEntry(entry, date, includeBody)
     : { ok: true, date, classType: '', title: '', holiday: false, special: false, specialTitle: '', hasBody: false, preview: '' };
   if (sp) {
     base.special = true;
@@ -762,10 +768,10 @@ function summarizeScriptDay(json, date) {
 }
 
 /** 날짜 1건 조회 (짧은 범위·누락 날짜 확인용) — 실패해도 예외를 던지지 않고 null */
-async function probeScriptDay(src, env, date) {
+async function probeScriptDay(src, env, date, includeBody) {
   try {
     const json = await fetchScriptJson(src, env, { mode: 'wod', date }, date, PROBE_TIMEOUT_MS);
-    return summarizeScriptDay(json, date);
+    return summarizeScriptDay(json, date, includeBody);
   } catch (err) {
     if (err instanceof ApiError && err.code === 'upstream_unauthorized') throw err; // secret 설정 오류는 숨기지 않는다
     if (err instanceof ApiError && err.code === 'no_wod') {
@@ -798,7 +804,8 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
-async function fromSheetRange(env, from, to) {
+async function fromSheetRange(env, from, to, opts) {
+  const withBodies = !!(opts && opts.bodies); // ?bodies=1 — /edit 전후 등장 이력이 본문의 동작명을 읽을 때
   const src = sheetSourceFromEnv(env);
   if (!src) {
     throw new ApiError(
@@ -825,7 +832,7 @@ async function fromSheetRange(env, from, to) {
     const payload = await fetchSheetSource(src);
     dates.forEach((d) => {
       const entry = payload.kind === 'grid' ? entriesFromGrid(payload.grid, d) : entryFromJson(payload.json, d);
-      if (entry) days[d] = summarizeEntry(entry, d);
+      if (entry) days[d] = summarizeEntry(entry, d, withBodies);
     });
     return { ok: true, source: 'sheet', from, to, count: Object.keys(days).length, days };
   }
@@ -851,7 +858,7 @@ async function fromSheetRange(env, from, to) {
     entries.forEach((e) => {
       const d = e && e.date;
       if (!d || !isValidDate(d) || d < from || d > to) return;
-      days[d] = summarizeEntry(e, d);
+      days[d] = summarizeEntry(e, d, withBodies);
     });
   }
 
@@ -870,7 +877,7 @@ async function fromSheetRange(env, from, to) {
   const knownDates = probeDates.filter((d) => {
     const c = daySummaryCache.get(d);
     if (c && Date.now() - c.at < DAY_SUMMARY_TTL_MS) {
-      if (c.summary) days[d] = c.summary;
+      if (c.summary) days[d] = withBodies ? Object.assign({}, c.summary, { body: c.body != null ? c.body : '' }) : c.summary;
       return false;
     }
     return true;
@@ -878,9 +885,17 @@ async function fromSheetRange(env, from, to) {
 
   if (knownDates.length) {
     await mapLimit(knownDates, PROBE_CONCURRENCY, async (d) => {
-      const summary = await probeScriptDay(src, env, d);
-      daySummaryCache.set(d, { at: Date.now(), summary });
-      if (summary) days[d] = summary;
+      // 캐시에는 본문까지 담아 두고, 응답에는 요청(?bodies=1)에 따라 본문을 붙이거나 뺀다
+      const summary = await probeScriptDay(src, env, d, true);
+      let body = null;
+      let plain = summary;
+      if (summary && typeof summary.body === 'string') {
+        body = summary.body;
+        plain = Object.assign({}, summary);
+        delete plain.body;
+      }
+      daySummaryCache.set(d, { at: Date.now(), summary: plain, body: body });
+      if (summary) days[d] = withBodies ? summary : plain;
     });
   }
 
@@ -926,7 +941,8 @@ module.exports = async function handler(req, res) {
       if (diffDays(fromQ, toQ) + 1 > RANGE_MAX_DAYS) {
         return send(res, 400, { ok: false, error: 'bad_request', message: '한 번에 최대 ' + RANGE_MAX_DAYS + '일까지 조회할 수 있습니다.' });
       }
-      const rangeBody = await fromSheetRange(env, fromQ, toQ);
+      const withBodies = /^(?:1|true|yes|on)$/i.test(String(q.get('bodies') || '').trim());
+      const rangeBody = await fromSheetRange(env, fromQ, toQ, { bodies: withBodies });
       return send(res, 200, rangeBody, CACHE_RANGE);
     }
 

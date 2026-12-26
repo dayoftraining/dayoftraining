@@ -33,6 +33,7 @@
   - 바뀌는 것: 상단 3px 그라디언트 리본(장식, `pointer-events:none`, `body` 기준 `absolute`라 스크롤하면 헤더와 함께 위로 사라짐 — `fixed` 로 되돌리지 말 것: iOS Safari 스크롤 시 헤더 글자를 가로지름), 상단바의 작은 시즌 칩(점 + `크리스마스`·`새해`·`설날`·`삼일절`), 활성 탭(`일간` 등)·`오늘` pill·오늘 칸/링, 와드 카드 왼쪽 3px 선, `date-nav` 테두리 색. 글자 크기·간격·줄바꿈·WOD 본문은 그대로이고, 시즌 밖이면 `data-season=""` 로 예전과 똑같습니다.
   - 대비(계산값): 활성 채움 위 글자 6.5~13.2:1, 칩 글자 6.9~13.9:1, 오늘 링 4.2~9.9:1 — 다크·화이트 8조합 전부 통과.
 - 범위 조회 API: `GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD`(최대 42일) → `{ ok, from, to, count, days: { 'YYYY-MM-DD': { classType, title, holiday, special, preview, … } } }`.
+  - `&bodies=1` 을 붙이면 날짜별 `days[d].body` 에 원문 본문도 함께 내려줍니다(/edit `전후 등장 이력` 이 ±4주 이웃 와드의 동작명을 읽을 때 사용, 최대 4000자). 붙이지 않으면 예전과 같은 요약만 내려줍니다.
   - 주간(10일 이하)=날짜별 `mode=wod` 병렬 조회(스페셜·휴강 포함), 월간=Apps Script `mode=wod_all` 1번 + 누락 평일만 몇 개 확인. 서버리스 메모리 캐시(90~120초)와 CDN `s-maxage=120, stale-while-revalidate=60` 으로 반복 조회는 업스트림 호출 0회.
 
 ---
@@ -373,6 +374,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 - **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다. 같은 `API_SECRET` 이 `mode=wod` · `mode=wod_all` 에도 적용됩니다.
 - **스케줄 편집(`/edit`, v1.3.0)**: `api/wod-edit.js` 는 요청 헤더 `x-coach-pin` 을 Vercel `COACH_EDIT_PIN` 과 SHA-256 해시 후 `timingSafeEqual` 로 비교합니다(없거나 틀리면 401, 환경변수 없으면 503). `mode=wod_raw`(읽기)와 `action=update_wod`(쓰기)는 `API_SECRET` 으로 보호되고, 허용 탭(`WOD_TAB_NAMES`)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 건드립니다. 종류를 바꿀 때는 `M/D (요일)` 접두를 그대로 두고 `| 종류` 만 바꾸며, 값이 같은 셀은 쓰지 않습니다. 다른 탭·셀은 읽지도 쓰지도 않습니다. PIN 값은 응답·로그·저장소에 남기지 않고 브라우저 `sessionStorage` 에만 둡니다(탭을 닫거나 `잠금` 누르면 삭제).
 - **스페셜 클래스(v1.4.0)**: 운영 시트의 **`스페셜 클래스`** 탭(`A 날짜 YYYY-MM-DD` · `B 제목` · `C 본문`, 1행 헤더 고정, `3-4월 통합 스케줄` 바로 아래) 1개만 더 읽고 씁니다. `mode=wod`·`wod_raw` 응답에 그 날짜의 `special: { tab, row, title, body }` (없으면 `null`)이 붙고, `mode=special_raw` 는 그 날짜 행 원문(없어도 `exists:false`), `action=update_special` 은 그 날짜 행만 수정·추가·삭제(제목·본문 둘 다 비우면 행 삭제)합니다. `/edit` 의 `스페셜 클래스` 탭이 `GET /api/wod-edit?kind=special` · `POST { kind:'special' }` 로 이 경로를 씁니다.
+- **동작명 자동완성 · 표기 통일 · 전후 등장 이력 (2026-12-26, `/edit`)**: 동작 사전·표기 규칙은 `edit/movements.js` (`window.DOT_MOVEMENTS`, 외부 의존성 없음). 에르그는 **`Row` · `Ski` · `Run` · `Bike`** 로 통일(`Row Erg`/`Treadmill (무동력)`/`Tredmill`/`바이크` 등 → 표준명, `(무동력)` 표시는 쓰지 않음), `GTO→G2O`, `Push up→Push-up`, `->→→` 같은 오타·변형도 통일하되 **입력 중 본문을 몰래 고치지 않고** '표기 정리' 배너에서 한 번 누를 때만 바꿉니다(되돌리기 가능). 본문에 동작을 치면 커서 위치의 동작 토큰만 바꿔 끼우는 자동완성(↑↓·Enter/Tab·Esc·탭 선택, 한글 IME 조합 보호)이 뜹니다. `전후 등장 이력` 패널은 `/api/wod?from=&to=&bodies=1` 로 앞뒤 28일씩 두 번만 받아(메모리 캐시, 저장한 날짜가 걸린 범위만 무효화) 본문 동작의 가장 가까운 이전/다음 날짜·간격을 보여주고 3일 이내 재등장은 경고 배지로 표시합니다. 날짜를 누르면 그날 와드의 해당 문장이 펼쳐집니다. 테스트: `tests/run-tests.py`, `tests/edit-page.test.py`.
 - **스케줄 탭 읽기**: `mode=wod`/`wod_all`/`wod_raw` 은 `12월 임시 스케줄`·`1-2월 통합 스케줄`·`3-4월 통합 스케줄` 의 셀만 보고, 다른 탭은 이름으로 찾지도 않습니다. 회원기록 쓰기(`add`/`delete`/`setupTab`)는 `회원기록` 탭만, 와드 쓰기(`update_wod`)는 허용 스케줄 탭의 날짜 블록만 건드립니다.
 - 쓰기 요청은 IP당 분당 30회로 제한합니다(서버리스 인스턴스 메모리 기준의 느슨한 제한).
 
