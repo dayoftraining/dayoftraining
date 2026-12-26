@@ -1,11 +1,12 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.0.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.1.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)과 자주 나오는 오타·변형·화살표를 표준 표기로
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
+ *   5) 번호 매기기 — 들여쓰기 없는 '-', '•', '–' 목록을 1. 2. 3. 로 (코치가 누를 때만)
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -16,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
@@ -33,16 +34,19 @@
     { id: 'arrow-right', label: '-> 화살표를 → 로', re: /->/g, to: '→' },
 
     // 에르그 4종 — 이름을 Row · Ski · Run · Bike 로 통일
+    // 한국어 규칙은 koBoundary: true — 앞뒤에 다른 한글 음절이 붙은 합성어(러닝화·스키니·스키점프 …)는 건드리지 않는다.
     { id: 'erg-row', label: 'Row Erg → Row', re: /\bRow\s*Erg\b|\bRowing\b|\bRower\b/gi, to: 'Row' },
-    { id: 'erg-row-ko', label: '로잉 → Row', re: /로잉\s*에르그|로잉/g, to: 'Row' },
+    { id: 'erg-row-ko', label: '로잉 → Row', re: /로잉\s*에르그|로잉\s*머신|로잉/g, to: 'Row', koBoundary: true },
     { id: 'erg-ski', label: 'Ski Erg → Ski', re: /\bSki\s*Erg\b/gi, to: 'Ski' },
-    { id: 'erg-ski-ko', label: '스키 → Ski', re: /스키\s*에르그|스키/g, to: 'Ski' },
+    { id: 'erg-ski-ko', label: '스키 → Ski', re: /스키\s*에르그|스키/g, to: 'Ski', koBoundary: true },
     { id: 'erg-bike', label: 'Bike Erg → Bike', re: /\bBike\s*Erg\b|\bAssault\s+Bike\b|\bEcho\s+Bike\b|\bAir\s+Bike\b/gi, to: 'Bike' },
-    { id: 'erg-bike-ko', label: '바이크 → Bike', re: /바이크\s*에르그|바이크|사이클/g, to: 'Bike' },
+    // '사이클' → Bike 규칙은 뺐다 (사이클링·1 사이클 같은 일반 표기를 오탐하므로). 안전한 표기만 받는다.
+    { id: 'erg-bike-ko', label: '바이크 → Bike', re: /바이크\s*에르그|에어\s*바이크|어썰트\s*바이크|어설트\s*바이크|바이크/g, to: 'Bike', koBoundary: true },
     // 무동력 표시는 쓰지 않는다 — 무동력 트레드밀도 Run 하나 (센터에는 무동력만 있음, 2026-12-26 대표)
-    { id: 'erg-run-nomotor', label: '(무동력)를 뺀 Run', re: /(?:Run\s*Erg|\bRun\b|\bTreadmill\b|\bTredmill\b|런)\s*\(\s*무동력\s*\)|무동력\s*(?:트레드밀|런닝|러닝|런)/gi, to: 'Run' },
+    // 러닝(무동력)·런닝(무동력)·런(무동력)·Run(무동력)·Treadmill(무동력)·Tredmill(무동력) 모두 괄호 앞 공백 0개 이상으로 Run
+    { id: 'erg-run-nomotor', label: '(무동력)를 뺀 Run', re: /(?:Run\s*Erg|\bRun\b|\bTreadmill\b|\bTredmill\b|런닝|러닝|런|트레드밀)\s*\(\s*무동력\s*\)|무동력\s*(?:트레드밀|런닝|러닝|런)/gi, to: 'Run', koBoundary: true },
     { id: 'erg-run', label: 'Treadmill → Run', re: /\bRun\s*Erg\b|\bTreadmill\b|\bTredmill\b/gi, to: 'Run' },
-    { id: 'erg-run-ko', label: '트레드밀 → Run', re: /트레드밀|런닝|러닝/g, to: 'Run' },
+    { id: 'erg-run-ko', label: '트레드밀 → Run', re: /트레드밀|런닝|러닝/g, to: 'Run', koBoundary: true },
 
     // 자주 나오는 오타·표기 변형
     { id: 'ffe', label: 'FFE Reverse Lunge → Deficit Reverse Lunge', re: /\bFFE\s+(Reverse\s+Lunges?)\b/gi, to: 'Deficit Reverse Lunge' },
@@ -83,39 +87,58 @@
     { id: 'boxjumpover', label: 'Box Jump-over → Box Jump Over', re: /\bBox\s+Jumps?[\s-]+over\b/gi, to: 'Box Jump Over' }
   ];
 
+  function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
+
   function applyRules(text, rules) {
     var s = String(text == null ? '' : text);
+    var lines = s.split('\n');
+    var acc = [];
+    for (var r0 = 0; r0 < rules.length; r0++) acc.push({ rule: rules[r0], count: 0, from: '', to: '' });
+    var out = [];
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li];
+      // ※ 메모 줄은 표기 정리 검사·치환 대상에서 완전히 제외한다
+      if (/^\s*※/.test(line)) { out.push(line); continue; }
+      var cur = line;
+      for (var i = 0; i < rules.length; i++) {
+        var rule = rules[i];
+        var re = new RegExp(rule.re.source, rule.re.flags);
+        cur = cur.replace(re, function () {
+          var args = Array.prototype.slice.call(arguments);
+          var m = args[0];
+          var off = args[args.length - 2];
+          var str = args[args.length - 1];
+          // 한국어 단어 경계: 앞뒤에 다른 한글 음절이 붙어 있으면 합성어 오탐으로 보고 건너뛴다
+          if (rule.koBoundary) {
+            if (isKoBoundaryChar(str.charAt(off - 1)) || isKoBoundaryChar(str.charAt(off + m.length))) return m;
+          }
+          var rep;
+          if (typeof rule.to === 'function') {
+            rep = rule.to.apply(null, args);
+          } else {
+            // 문자열 치환에서도 '$1' 그룹 참조를 쓸 수 있게 (args = [match, g1, …, offset, string])
+            rep = String(rule.to).replace(/\$(\d+)/g, function (t, n) {
+              var g = args[Number(n)];
+              return g == null ? '' : String(g);
+            });
+          }
+          if (rep === m) return m;
+          acc[i].count++;
+          if (!acc[i].from) { acc[i].from = m; acc[i].to = rep; }
+          return rep;
+        });
+      }
+      out.push(cur);
+    }
     var changes = [];
     var total = 0;
-    for (var i = 0; i < rules.length; i++) {
-      var rule = rules[i];
-      var count = 0;
-      var firstFrom = '', firstTo = '';
-      var re = new RegExp(rule.re.source, rule.re.flags);
-      s = s.replace(re, function () {
-        var args = Array.prototype.slice.call(arguments);
-        var m = args[0];
-        var rep;
-        if (typeof rule.to === 'function') {
-          rep = rule.to.apply(null, args);
-        } else {
-          // 문자열 치환에서도 '$1' 그룹 참조를 쓸 수 있게 (args = [match, g1, …, offset, string])
-          rep = String(rule.to).replace(/\$(\d+)/g, function (t, n) {
-            var g = args[Number(n)];
-            return g == null ? '' : String(g);
-          });
-        }
-        if (rep === m) return m;
-        count++;
-        if (!firstFrom) { firstFrom = m; firstTo = rep; }
-        return rep;
-      });
-      if (count > 0) {
-        total += count;
-        changes.push({ id: rule.id, label: rule.label, from: firstFrom, to: firstTo, count: count });
+    for (var k = 0; k < acc.length; k++) {
+      if (acc[k].count > 0) {
+        total += acc[k].count;
+        changes.push({ id: acc[k].rule.id, label: acc[k].rule.label, from: acc[k].from, to: acc[k].to, count: acc[k].count });
       }
     }
-    return { text: s, changes: changes, count: total };
+    return { text: out.join('\n'), changes: changes, count: total };
   }
 
   /** 텍스트의 표기만 표준으로 통일한다 (변경 목록은 normalizeWithChanges). */
@@ -173,10 +196,13 @@
     ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
     ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
     ['BB Row', 'bb', [], ['바벨 로우'], 0],
+    ['BB Bent Over Row', 'bb', ['Bent Over Row'], ['바벨 벤트오버 로우', '벤트오버 로우', '벤트 오버 로우'], 0],
     ['BB Pendlay Row', 'bb', [], ['펜들레이 로우'], 0],
     ['BB T-bar Row', 'bb', [], ['티바', '티바 로우', 'T바 로우'], 0],
     ['BB Reverse Lunge', 'bb', [], [], 1],
     ['BB Deficit Reverse Lunge', 'bb', ['BB FFE Reverse Lunge'], ['디피싯 리버스 런지', '바벨 디피싯 리버스 런지'], 1],
+    ['Front Squat', 'bb', [], ['프론트 스쿼트'], 0],
+    ['Overhead Squat', 'bb', ['OHS'], ['오버헤드 스쿼트'], 0],
     ['BB Clean & Jerk', 'bb', [], ['바벨 클린 앤 저크'], 0],
     ['BB Hang Clean & Jerk', 'bb', [], ['바벨 행 클린 앤 저크'], 0],
     ['BB S2O', 'bb', ['BB Shoulder to Overhead'], ['바벨 숄더투오버헤드', '비비 에스투오'], 0],
@@ -206,6 +232,10 @@
     ['DB Lunge', 'db', [], [], 1],
     ['DB Reverse Lunge', 'db', [], [], 1],
     ['DB RDL', 'db', [], ['덤벨 알디엘'], 0],
+    ['DB Row', 'db', [], ['덤벨 로우'], 0],
+    ['DB Deadlift', 'db', [], ['덤벨 데드리프트'], 0],
+    ['Upright Row', 'bb', [], ['업라이트 로우'], 0],
+    ['Renegade Row', 'db', [], ['레니게이드 로우'], 1],
     ['DB Box Step-up', 'db', [], [], 1],
     ['Dual DB G2O', 'db', ['Dual DB GTO'], ['듀얼 덤벨 지투오'], 0],
     ['Dual DB Push Press', 'db', [], [], 0],
@@ -232,6 +262,8 @@
     ['KB Narrow Squat', 'kb', [], [], 0],
     ['KB Bulgarian Split Squat', 'kb', [], [], 0],
     ['KB Staggered DL', 'kb', [], [], 0],
+    ['KB Deadlift', 'kb', [], ['케틀벨 데드리프트'], 0],
+    ['KB Row', 'kb', [], ['케틀벨 로우'], 0],
     ['KB Deficit Push-up', 'kb', [], [], 1],
     ['KB Box Step-up', 'kb', [], [], 1],
     ['Single KB Clean & Squat', 'kb', [], [], 0],
@@ -301,6 +333,9 @@
     ['Side Step', 'body', [], ['사이드 스텝'], 0],
     ['Band Pull-Apart', 'band', ['Band Pull Apart'], ['밴드 풀어파트', '밴드 풀 어파트'], 0],
     ['Band Upright Row', 'band', [], ['밴드 업라이트 로우'], 0],
+    ['Ring Row', 'body', [], ['링 로우'], 1],
+    ['TRX Row', 'body', [], ['TRX 로우', '티알엑스 로우'], 1],
+    ['Inverted Row', 'body', ['Inverse Row'], ['인버티드 로우'], 1],
     ['Tricep Dip', 'body', ['Triceps Dip'], ['트라이셉 딥'], 1],
     ['Synchro Devil Press', 'synchro', [], ['싱크로 데빌 프레스'], 0],
     ['Synchro DB Thruster', 'synchro', [], ['싱크로 덤벨 스러스터'], 0],
@@ -330,6 +365,7 @@
     'Staggered': '스태거드', 'Seesaw': '시소', 'Gorilla': '고릴라', 'Chainsaw': '체인소', 'Hammer': '해머', 'Curl': '컬',
     'Double': '더블', 'Russian': '러시안', 'In-Out': '인아웃', 'Speed': '스피드', 'Medball': '메드볼',
     'Hand-Release': '핸드릴리즈', 'Decline/Incline': '디클라인 인클라인', 'One-Leg': '원레그', 'Devil': '데빌',
+    'Bent': '벤트', 'Ring': '링', 'TRX': 'TRX', 'Inverted': '인버티드', 'Renegade': '레니게이드', 'Overhead': '오버헤드',
     'Jumping': '점핑', 'Broad': '브로드', 'S2O': '에스투오', 'OHP': '오에이치피', 'G2O': '지투오', 'G2S': '지투에스',
     'RDL': '알디엘', 'DL': '데드리프트', 'L-sit': '엘싯', 'High': '하이', 'Pull': '풀',
     'Curl-Press-Extension': '컬 프레스 익스텐션', 'Plate': '플레이트'
@@ -474,6 +510,28 @@
   function isWordChar(c) { return !!c && /[A-Za-z0-9]/.test(c); }
   function isHangulChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
 
+  /* 에르그 Row 문맥 판정
+   * 'Row' 앞에 수식·장비·동작 단어가 붙으면 힘 동작(Bent Over Row · DB Row · Ring Row · Upright Row · TRX Row …)이라
+   * 에르그 Row 로 세지 않는다. 단독이거나 에르그 문맥(Row: 16 / 12 cal, 2000m Row, Row/Ski, 30sec Row Sprint, cal Row …)만 허용.
+   * 앞 토큰에 숫자가 있으면(2000m · 12/10cal · 30sec · 8/8) 에르그 문맥으로 본다.
+   */
+  var ROW_PREV_OK = {
+    cal: 1, kcal: 1, max: 1, or: 1, and: 1, then: 1, amrap: 1, emom: 1,
+    a: 1, b: 1, c: 1, d: 1, part: 1, round: 1, rounds: 1, rep: 1, reps: 1, set: 1, sets: 1, min: 1, mins: 1, sec: 1, secs: 1
+  };
+  function isErgRowContext(text, start) {
+    var ls = text.lastIndexOf('\n', start - 1) + 1;
+    var before = text.slice(ls, start);
+    var m = /(\S+)\s*$/.exec(before);
+    if (!m) return true; // 줄 시작 또는 공백만 앞에 있음
+    var tok = m[1].replace(/^[^0-9A-Za-z\uAC00-\uD7A3]+/, '').replace(/[^0-9A-Za-z\uAC00-\uD7A3]+$/, '');
+    if (!tok) return true;                        // 구분자(| → • - : 등) 뒤
+    if (!/[A-Za-z\uAC00-\uD7A3]/.test(tok)) return true; // 숫자만 (20 Row 등)
+    if (/\d/.test(tok)) return true;              // 2000m · 12/10cal · 30sec · 8/8
+    if (ROW_PREV_OK[tok.toLowerCase()]) return true;
+    return false;
+  }
+
   /**
    * 본문에서 사전에 있는 동작을 모두 찾는다.
    * @returns [{ name, index, count, lines:[문장…] }] — 본문에 처음 나온 순서
@@ -518,6 +576,7 @@
         if (!m[0]) { p.re.lastIndex++; continue; }
         var s = m.index, e = s + m[0].length;
         if (isWordChar(norm.charAt(s - 1)) || isWordChar(norm.charAt(e))) continue;
+        if (p.name === 'Row' && !isErgRowContext(norm, s)) continue; // Bent Over Row · DB Row · Ring Row … 는 에르그 Row 가 아니다
         if (!isFree(s, e)) continue;
         mark(s, e);
         record(p.name, s, e);
@@ -821,6 +880,25 @@
         nextIdx++;
       } else break;
     }
+    // 중간 단어가 빠진 채 뒤쪽 단어가 떨어져 있으면 그것도 함께 덮는다
+    // 예: '20 BB Squat' (커서 BB 뒤) + 'BB Back Squat' → '20 BB Back Squat' ('BB Back Squat Squat' 방지)
+    if (nextIdx < candWords.length) {
+      for (var sk = candWords.length - 1; sk >= 1; sk--) {
+        var probeEnd = end;
+        var okSuffix = true;
+        var matched = 0;
+        for (var si = sk; si < candWords.length; si++) {
+          var tail2 = text.slice(probeEnd);
+          var sp2 = /^\s+/.exec(tail2);
+          if (!sp2) { okSuffix = false; break; }
+          var wm2 = /^([^\s|→↔•/&()]+)/.exec(tail2.slice(sp2[0].length));
+          if (!wm2 || compact(wm2[1]) !== compact(candWords[si])) { okSuffix = false; break; }
+          probeEnd += sp2[0].length + wm2[1].length;
+          matched++;
+        }
+        if (okSuffix && matched > 0) { end = probeEnd; break; }
+      }
+    }
     return { start: start, end: end, insert: candidate };
   }
 
@@ -898,12 +976,15 @@
     return { byMovement: byMovement, dayCount: list.length };
   }
 
+  function isErgName(name) { return ERG_NAMES.indexOf(name) >= 0; }
+
   /**
    * 날짜 기준 가장 가까운 이전/다음 등장.
    * 현재 날짜(dateStr)는 이전/다음에서 제외한다.
+   * 에르그 4종(Row·Ski·Run·Bike)은 자주 나와서 3일 내 재등장 경고(warn)에서 뺀다 — 이전/다음 날짜·스니펫은 그대로 보여 준다.
    */
   function occurrenceFor(index, name, dateStr) {
-    var res = { movement: name, prev: null, next: null, warn: false, warnDays: WARN_DAYS };
+    var res = { movement: name, prev: null, next: null, warn: false, warnDays: WARN_DAYS, erg: isErgName(name) };
     if (!index || !index.byMovement || !name) return res;
     var list = index.byMovement[name] || [];
     var prev = null, next = null;
@@ -918,7 +999,7 @@
     if (next) {
       res.next = { date: next.date, gap: isoDiff(next.date, dateStr), classType: next.classType, title: next.title, snippets: next.snippets };
     }
-    res.warn = !!((res.prev && res.prev.gap <= WARN_DAYS) || (res.next && res.next.gap <= WARN_DAYS));
+    res.warn = !isErgName(name) && !!((res.prev && res.prev.gap <= WARN_DAYS) || (res.next && res.next.gap <= WARN_DAYS));
     return res;
   }
 
@@ -943,6 +1024,93 @@
     return dir === 'prev' ? gap + '일 전' : gap + '일 후';
   }
 
+  /* ───────────────────────── 6. 번호 매기기 (- 목록 → 1. 2. 3.) ─────────────────────────
+   * 코치가 '번호 매기기'를 누를 때만 쓴다 (타이핑 중 자동 변환 없음).
+   *   - 들여쓰기 없는 '-', '•', '–' 줄이 같은 블록에 2개 이상일 때만 번호를 매긴다.
+   *   - '-6 BB Hang Clean…' 처럼 하이픈 바로 뒤에 숫자가 오는 센터 표기도 목록으로 본다 → '1. 6 BB Hang Clean…'
+   *   - '->', '---', 구분선(───), 범위(-21-15-9 / 21-15-9)는 제외.
+   *   - 들여쓰기 하위 항목·※ 메모 줄은 그대로 두고 번호 카운트는 이어간다.
+   *   - 빈 줄·헤더(Team of / Block / AMRAP / EMOM / For Time / Finisher …)·일반 텍스트 줄에서 1부터 다시 시작.
+   *   - 기존 번호(1. / 2) … , A. …)가 섞인 묶음은 바꾸지 않고 '기존 번호가 섞여 건너뜀'으로 알린다.
+   */
+  var NUM_HEADER_RE = /^(?:Team\b|Block\b|AMRAP\b|EMOM\b|E\d+M(?:OM)?\b|For\s+Time\b|Finisher\b|Time\s*Cap\b|Buy[\s-]?in\b|Cash[\s-]?(?:in|out)\b|Each\s+Round\b|Every\s+\d|Part\s+\d|Warm[\s-]?up\b|Cool[\s-]?down\b|Rest\b|Rotate\b|Score\b|Intervals?\b|Circuit\b|Rounds?\b)/i;
+  var NUM_RANGE_RE = /^-?\s*\d+(?:\s*-\s*\d+)+(?:\s|$)/;
+  var NUM_SEP_RE = /^[\u2500\u2501\u2014\u2013\-_=]{2,}$/;
+  var NUM_EXIST_RE = /^(?:\d+[.)]|[A-Za-z][.)])\s+/;
+
+  function numberLists(text) {
+    var src = String(text == null ? '' : text);
+    var crlf = src.replace(/\r\n?/g, '\n');
+    var lines = crlf.split('\n');
+    var out = lines.slice();
+    var changes = [];
+    var skippedMixed = 0;
+    var skippedSingle = 0;
+    var blocks = [];
+    var cur = null;
+
+    function closeBlock() { if (cur) { blocks.push(cur); cur = null; } }
+
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var trimmed = raw.trim();
+      var t = raw.replace(/^\s+/, '');
+      if (!trimmed) { closeBlock(); continue; }                              // 빈 줄 → 다음 목록은 1부터
+      if (/^※/.test(t)) { if (cur) cur.keep.push(i); continue; }            // ※ 메모 줄: 그대로, 카운트 이어감
+      if (/^\s/.test(raw)) { if (cur) cur.keep.push(i); continue; }          // 들여쓰기 하위 항목: 그대로, 카운트 이어감
+      if (NUM_SEP_RE.test(trimmed)) { closeBlock(); continue; }              // ---, ───, === 구분선
+      if (/^(?:->|<->|-->|=>|→)/.test(trimmed)) { closeBlock(); continue; }   // 화살표로 시작하는 줄
+      if (NUM_RANGE_RE.test(trimmed)) { closeBlock(); continue; }             // -21-15-9, 21-15-9 범위 표기
+      if (NUM_HEADER_RE.test(trimmed)) { closeBlock(); continue; }            // 헤더 줄
+      if (NUM_EXIST_RE.test(trimmed)) {                                       // 기존 번호(1. / 2) / A.
+        if (!cur) cur = { items: [], hadNumber: false, keep: [] };
+        cur.hadNumber = true;
+        continue;
+      }
+      var mm = /^([-–•])(.*)$/.exec(raw);
+      if (mm) {
+        var rest = mm[2];
+        if (mm[1] === '-' && /^\s*>/.test(rest)) { closeBlock(); continue; }   // '-> …' / '- > …'
+        var content = rest.replace(/^\s+/, '').replace(/\s+$/, '');
+        if (!content) { closeBlock(); continue; }                               // '-' 하나만 있는 줄
+        if (/^[-–—]/.test(content)) { closeBlock(); continue; }                 // '--', '-—' 등
+        if (NUM_RANGE_RE.test(mm[1] + content)) { closeBlock(); continue; }     // '-21-15-9', '- 21-15-9 …'
+        if (!cur) cur = { items: [], hadNumber: false, keep: [] };
+        cur.items.push({ line: i, content: content });
+        continue;
+      }
+      closeBlock(); // 그 밖의 일반 텍스트 줄은 목록을 끊는다
+    }
+    closeBlock();
+
+    for (var b = 0; b < blocks.length; b++) {
+      var blk = blocks[b];
+      if (!blk.items.length) continue;
+      if (blk.hadNumber) { skippedMixed++; continue; }   // 기존 번호와 섞인 묶음 → 건너뜀
+      if (blk.items.length < 2) { skippedSingle++; continue; } // 같은 블록에 2개 이상일 때만
+      var n = 0;
+      for (var k = 0; k < blk.items.length; k++) {
+        var it = blk.items[k];
+        n++;
+        var after = n + '. ' + it.content;
+        var before = lines[it.line];
+        if (after === before) continue;
+        out[it.line] = after;
+        changes.push({ line: it.line, number: n, before: before, after: after });
+      }
+    }
+    var changedText = out.join('\n');
+    return {
+      text: changes.length ? changedText : src,
+      count: changes.length,
+      changes: changes,
+      skippedMixed: skippedMixed,
+      skippedSingle: skippedSingle,
+      skippedMessage: skippedMixed ? '기존 번호가 섞여 건너뜀' : '',
+      hasSuggestion: changes.length > 0 || skippedMixed > 0
+    };
+  }
+
   return {
     VERSION: VERSION,
     ERG_NAMES: ERG_NAMES,
@@ -955,6 +1123,9 @@
     canonicalName: canonicalName,
     detectMovements: detectMovements,
     hasMovement: hasMovement,
+    isErgName: isErgName,
+    isErgRowContext: isErgRowContext,
+    numberLists: numberLists,
     compact: compact,
     getTokenContext: getTokenContext,
     rankCandidates: rankCandidates,

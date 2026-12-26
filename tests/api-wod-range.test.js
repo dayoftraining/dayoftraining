@@ -135,6 +135,22 @@
     var rOne = await call(ENV, '/api/wod?date=2026-12-22');
     ok(rOne.status === 200 && Array.isArray(rOne.json.lines) && !rOne.json.days, 'single date response unchanged');
 
+    // 7) 번호 매기기 결과('1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint')가 /tv·/wod 파서에서 numbered 로 읽힌다
+    var sbtl = handler._internals && handler._internals.sheetBodyToLines;
+    ok(typeof sbtl === 'function', 'sheetBodyToLines exposed for numbering parser check');
+    var numberedBody = 'Team of 3\n1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint\n2. 6 BB Floor Press → 30sec Run Sprint\n3. 6 Dual DB G2O → 30sec Bike Sprint';
+    var parsed = sbtl(numberedBody);
+    var kinds = parsed.map(function (l) { return l.kind; }).join(',');
+    ok(kinds === 'paragraph,numbered,numbered,numbered', 'numbered 1. 6 BB … lines parse as numbered (used by /tv·/wod)', kinds);
+    eq(parsed.slice(1).map(function (l) { return l.number; }), [1, 2, 3], 'parsed numbers are 1,2,3');
+    eq(parsed[1].text, '6 BB Hang Clean & Jerk → 30sec Ski Sprint', 'numbered line text keeps 6 BB … prefix');
+    // 번호 매기기 전 '-6 BB …' 원문은 numbered 로 읽히지 않는다 (줄이 Level 로 바뀐다)
+    var rawParsed = sbtl('-6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n-6 BB Floor Press -> 30sec Tredmill Sprint');
+    ok(rawParsed.every(function (l) { return l.kind === 'paragraph'; }), 'raw -6 lines are paragraphs before numbering', JSON.stringify(rawParsed));
+    // 빈 줄·헤더 뒤에서 번호가 1부터 다시 시작하는 줄도 그대로 numbered
+    var restarted = sbtl('Team of 3\n1. Burpee\n2. Row\n\nAMRAP 12min\n1. Ski\n2. Bike');
+    eq(restarted.filter(function (l) { return l.kind === 'numbered'; }).map(function (l) { return l.number; }), [1, 2, 1, 2], 'restarted blocks keep their 1,2 numbers');
+
     finish();
   })().catch(function (e) {
     record('api-wod-range suite ran', false, e && e.stack || e);

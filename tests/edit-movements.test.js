@@ -36,23 +36,48 @@
   /* ── 1. 에르그 4종 표기 통일 ── */
   eq(M.ERG_NAMES, ['Row', 'Ski', 'Run', 'Bike'], 'erg canonical names are exactly Row/Ski/Run/Bike');
 
-  [['Row Erg', 'Row'], ['Rowing', 'Row'], ['Rower', 'Row'], ['로잉', 'Row'], ['로잉 에르그', 'Row'],
-    ['Ski Erg', 'Ski'], ['SkiErg', 'Ski'], ['스키', 'Ski'],
+  [['Row Erg', 'Row'], ['Rowing', 'Row'], ['Rower', 'Row'], ['로잉', 'Row'], ['로잉 에르그', 'Row'], ['로잉머신', 'Row'],
+    ['Ski Erg', 'Ski'], ['SkiErg', 'Ski'], ['스키', 'Ski'], ['스키 에르그', 'Ski'],
     ['Treadmill', 'Run'], ['Tredmill', 'Run'], ['트레드밀', 'Run'], ['런닝', 'Run'], ['러닝', 'Run'], ['Run Erg', 'Run'],
-    ['Bike Erg', 'Bike'], ['Assault Bike', 'Bike'], ['Echo Bike', 'Bike'], ['바이크', 'Bike'], ['사이클', 'Bike']
+    ['Bike Erg', 'Bike'], ['Assault Bike', 'Bike'], ['Echo Bike', 'Bike'], ['Air Bike', 'Bike'],
+    ['바이크', 'Bike'], ['에어바이크', 'Bike'], ['어썰트 바이크', 'Bike'], ['어설트바이크', 'Bike'], ['바이크 에르그', 'Bike']
   ].forEach(function (p) {
     eq(M.normalizeText(p[0]), p[1], 'normalize erg: ' + p[0] + ' → ' + p[1]);
   });
+  // '사이클' → Bike 규칙 삭제 + 한글 합성어 오탐 차단 (앞뒤에 다른 한글 음절이 붙으면 건드리지 않는다)
+  [['사이클', '사이클'], ['1 사이클', '1 사이클'], ['사이클링 30분', '사이클링 30분'],
+    ['러닝화', '러닝화'], ['러닝화 3켤레', '러닝화 3켤레'], ['스키니', '스키니'], ['스키점프', '스키점프'], ['스키야키', '스키야키'],
+    ['덤벨로잉', '덤벨로잉'], ['산악바이크', '산악바이크'], ['트레드밀에서', '트레드밀에서'], ['런닝머신?', '런닝머신?'],
+    ['"1 사이클"', '"1 사이클"']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'no false positive: ' + p[0] + ' stays');
+  });
+  eq(M.normalizeWithChanges('러닝화 신고 스키점프 · 1 사이클 · 스키니').count, 0, 'no changes counted for compound false positives');
+  // ※ 메모 줄은 표기 정리 검사·치환 대상에서 완전히 제외한다
+  eq(M.normalizeText('※ Treadmill -> Row Erg · 러닝화 · 스키니 · 1 사이클'), '※ Treadmill -> Row Erg · 러닝화 · 스키니 · 1 사이클', '※ note line is never normalized');
+  var noteRes = M.normalizeWithChanges('1. Row Erg -> 16cal\n  ※ Treadmill (무동력) -> 러닝화\n2. GTO');
+  eq(noteRes.text, '1. Row → 16cal\n  ※ Treadmill (무동력) -> 러닝화\n2. G2O', '※ note line stays while other lines normalize');
+  ok(noteRes.changes.every(function (c) { return c.id !== 'erg-run' && c.id !== 'erg-run-nomotor' && c.id !== 'erg-run-ko'; }), '※ note line changes not counted');
   eq(M.normalizeText('1. Row Erg: 16 / 12 cal\n2. Ski Erg: 16 cal\n3. Treadmill (무동력): 16 cal\n4. Bike Erg'),
     '1. Row: 16 / 12 cal\n2. Ski: 16 cal\n3. Run: 16 cal\n4. Bike',
     'normalize erg block keeps numbers/parens and rewrites names');
   // (무동력) 표시는 쓰지 않는다 — 무동력 트레드밀도 Run 하나 (2026-12-26 대표)
-  [['Run (무동력)', 'Run'], ['Treadmill (무동력)', 'Run'], ['Tredmill (무동력)', 'Run'], ['Treadmill(무동력)', 'Run'],
-    ['무동력 트레드밀', 'Run'], ['무동력 런', 'Run'], ['6. Run (무동력): 16 / 12 cal', '6. Run: 16 / 12 cal'],
-    ['3. Treadmill (무동력): 16 / 12 cal', '3. Run: 16 / 12 cal']
+  // 괄호 앞 공백 0개 이상 — 러닝(무동력)·런닝(무동력)·런(무동력)·Run(무동력)·Treadmill(무동력)·Tredmill(무동력)
+  [['Run (무동력)', 'Run'], ['Run(무동력)', 'Run'], ['Treadmill (무동력)', 'Run'], ['Treadmill(무동력)', 'Run'],
+    ['Tredmill (무동력)', 'Run'], ['Tredmill(무동력)', 'Run'], ['트레드밀(무동력)', 'Run'], ['트레드밀 (무동력)', 'Run'],
+    ['러닝(무동력)', 'Run'], ['러닝 (무동력)', 'Run'], ['런닝(무동력)', 'Run'], ['런닝 (무동력)', 'Run'],
+    ['런(무동력)', 'Run'], ['런 (무동력)', 'Run'], ['무동력 트레드밀', 'Run'], ['무동력 런', 'Run'],
+    ['6. Run (무동력): 16 / 12 cal', '6. Run: 16 / 12 cal'],
+    ['3. Treadmill (무동력): 16 / 12 cal', '3. Run: 16 / 12 cal'],
+    ['3. 러닝(무동력): 16 / 12 cal', '3. Run: 16 / 12 cal'],
+    ['4. 런닝 (무동력): 16 cal', '4. Run: 16 cal'],
+    ['5. 런(무동력) 16cal', '5. Run 16cal'],
+    ['2. Tredmill(무동력): 16 cal', '2. Run: 16 cal']
   ].forEach(function (p) {
     eq(M.normalizeText(p[0]), p[1], 'normalize no-motor run: ' + p[0] + ' → ' + p[1]);
   });
+  eq(M.normalizeText('1. 러닝(무동력)\n2. 런닝(무동력)\n3. 런(무동력)\n4. Run(무동력)\n5. Treadmill(무동력)\n6. Tredmill(무동력)'),
+    '1. Run\n2. Run\n3. Run\n4. Run\n5. Run\n6. Run', 'all (무동력) run spellings collapse to Run');
   eq(M.normalizeText('무동력 스프린트 런 (무동력)'), '무동력 스프린트 Run', 'edge: trailing (무동력) stripped');
   ok(M.CATALOG.every(function (e) { return !/무동력/.test(e.name); }), 'no canonical name contains (무동력)');
   ok(M.detectMovements('6. Run (무동력): 16 cal').map(function (x) { return x.name; }).join(',') === 'Run', 'Run (무동력) detected as Run');
@@ -60,6 +85,34 @@
   eq(M.normalizeText('12 BB Row → 8 DB Pendlay Row'), '12 BB Row → 8 DB Pendlay Row', 'strength rows untouched by erg rule');
   eq(M.normalizeText('10 KB Sumo Row'), '10 KB Sumo Row', 'KB Sumo Row untouched');
   eq(M.normalizeText('12 BB Row Erg'), '12 BB Row', 'edge: Row Erg adjacent to BB still maps');
+
+  /* ── 1b. Row 계열 힘 동작을 에르그 Row 로 오탐하지 않는다 ── */
+  var STRENGTH_ROWS = ['Bent Over Row', 'BB Bent Over Row', 'DB Row', 'Ring Row', 'Ring Rows', 'Upright Row', 'TRX Row', 'KB Row',
+    'BB Row', 'T-bar Row', 'Landmine Row', 'Renegade Row', 'Pendlay Row', 'Cable Row', 'Seated Row', 'Single Arm Row',
+    'Meadows Row', 'Inverse Row', 'Inverted Row', 'Gorilla Row', 'Chest Supported Row', 'Seal Row',
+    '10 DB Row', '12 Ring Row', '8 Upright Row', '10 TRX Row', '6 T-bar Row', '10 Landmine Row', '8 Renegade Row',
+    '10 Seated Row', '12 Cable Row', '10 Meadows Row', '8 Single Arm Row', '10 Chest Supported Row', '8 Seal Row'];
+  STRENGTH_ROWS.forEach(function (s) {
+    ok(!M.hasMovement(s, 'Row'), 'strength row is not erg Row: ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
+  });
+  eq(M.detectMovements('10 DB Row → 12 DB Deadlift').map(function (x) { return x.name; }), ['DB Row', 'DB Deadlift'], 'DB Row detected as its own movement, not erg Row');
+  eq(M.detectMovements('12 Bent Over Row').map(function (x) { return x.name; }), ['BB Bent Over Row'], 'Bent Over Row detected as BB Bent Over Row');
+  eq(M.detectMovements('8 Ring Row').map(function (x) { return x.name; }), ['Ring Row'], 'Ring Row detected as Ring Row');
+  eq(M.detectMovements('10 TRX Row').map(function (x) { return x.name; }), ['TRX Row'], 'TRX Row detected as TRX Row');
+  eq(M.detectMovements('10 Upright Row').map(function (x) { return x.name; }), ['Upright Row'], 'Upright Row detected as Upright Row');
+  // 에르그 문맥(단독·단위·구분자)만 에르그 Row 로 잡는다
+  ['Row: 16 / 12 cal', '2000m Row', 'Row/Ski', '30sec Row Sprint', '250m Row', 'cal Row', 'Cal Row', '20/16cal Row',
+    '2000/1800m Row/Ski', '12/10cal Row → 10 Push-up', 'Ski or Row 10 Damper Sprint', 'Ski / Row Single',
+    'Row 1200/1000m', '4. Row', 'A: 250m Row | B&C: IGYG 10 Burpee', 'MAX Row', '1. Row Erg: 16 / 12 cal'
+  ].forEach(function (s) {
+    ok(M.hasMovement(s, 'Row'), 'erg Row kept: ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
+  });
+  eq(M.detectMovements('2000/1800m Row/Ski\n30sec Row Sprint\nRow: 16 / 12 cal\n10 DB Row\n8 Ring Row').map(function (x) { return x.name; }),
+    ['Row', 'Ski', 'DB Row', 'Ring Row'], 'mixed erg + strength rows: erg Row once, strength rows separate');
+  eq(M.normalizeText('10 DB Row → 8 Ring Row → 6 Bent Over Row → 10 Upright Row → 8 TRX Row'),
+    '10 DB Row → 8 Ring Row → 6 Bent Over Row → 10 Upright Row → 8 TRX Row', 'normalize leaves strength Row names intact');
+  eq(M.normalizeText('덤벨 로잉 10'), '덤벨 Row 10', 'ko 로잉 normalizes to Row text');
+  ok(!M.hasMovement(M.normalizeText('덤벨 로잉 10'), 'Row'), 'normalized 덤벨 Row is not erg Row');
 
   /* ── 2. 오타 · 변형 · 화살표 ── */
   [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate G2O'],
@@ -109,6 +162,32 @@
   ok(names.indexOf('Row Erg') < 0 && names.indexOf('Treadmill') < 0, 'no alias forms in canonical catalog');
   ok(!/GTO/.test(names.join('|')) && !/D-Ball|D-ball/.test(names.join('|')), 'no old typo spellings in catalog names');
   ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Syncro|ChainSaw/.test(names.join('|')), 'catalog names are normalized forms');
+  // 클로드 리뷰 반영 — 누락된 주요 크로스핏/센터 동작 추가
+  ['DB Row', 'BB Bent Over Row', 'Ring Row', 'Upright Row', 'TRX Row', 'Front Squat', 'Overhead Squat',
+    'DB Deadlift', 'KB Deadlift', 'KB Row', 'Inverted Row', 'Renegade Row'
+  ].forEach(function (n) {
+    includes(names, n, 'catalog covers review addition ' + n);
+  });
+  ok(M.CATALOG.some(function (e) { return e.name === 'BB Bent Over Row' && e.aliases.indexOf('Bent Over Row') >= 0; }), 'BB Bent Over Row has alias Bent Over Row');
+  eq(M.canonicalName('bent over row'), 'BB Bent Over Row', 'canonicalName(Bent Over Row) → BB Bent Over Row');
+  eq(M.canonicalName('덤벨 로우'), 'DB Row', 'canonicalName(덤벨 로우) → DB Row');
+  eq(M.canonicalName('db row'), 'DB Row', 'canonicalName(db row) → DB Row');
+  eq(M.canonicalName('ring row'), 'Ring Row', 'canonicalName(ring row) → Ring Row');
+  eq(M.canonicalName('trx row'), 'TRX Row', 'canonicalName(trx row) → TRX Row');
+  eq(M.canonicalName('front squat'), 'Front Squat', 'canonicalName(front squat) → Front Squat');
+  eq(M.canonicalName('overhead squat'), 'Overhead Squat', 'canonicalName(overhead squat) → Overhead Squat');
+  eq(M.canonicalName('db deadlift'), 'DB Deadlift', 'canonicalName(db deadlift) → DB Deadlift');
+  eq(M.canonicalName('kb deadlift'), 'KB Deadlift', 'canonicalName(kb deadlift) → KB Deadlift');
+  ok(!/DB Row|Ring Row|TRX Row|Upright Row|Bent Over Row|Front Squat|Overhead Squat/.test(names.filter(function (n) { return /무동력/.test(n); }).join('|')), 'no added name contains (무동력)');
+  eq(top('덤벨 로우'), 'DB Row', 'ko 덤벨 로우 → DB Row');
+  eq(top('링 로우'), 'Ring Row', 'ko 링 로우 → Ring Row');
+  eq(top('TRX 로우'), 'TRX Row', 'ko TRX 로우 → TRX Row');
+  eq(top('오버헤드 스쿼트'), 'Overhead Squat', 'ko 오버헤드 스쿼트 → Overhead Squat');
+  eq(top('프론트 스쿼트'), 'Front Squat', 'ko 프론트 스쿼트 → Front Squat');
+  eq(top('덤벨 데드리프트'), 'DB Deadlift', 'ko 덤벨 데드리프트 → DB Deadlift');
+  eq(top('케틀벨 데드리프트'), 'KB Deadlift', 'ko 케틀벨 데드리프트 → KB Deadlift');
+  eq(top('벤트오버 로우'), 'BB Bent Over Row', 'ko 벤트오버 로우 → BB Bent Over Row');
+  eq(top('업라이트 로우'), 'Upright Row', 'ko 업라이트 로우 → Upright Row');
 
   /* ── 4. 한국어 키워드 · 별칭 매칭 ── */
   eq(top('로잉'), 'Row', 'ko alias 로잉 → Row');
@@ -181,6 +260,17 @@
   eq(apply('12 KB Gorilla Row | 10 Burpee', '12 KB Gor'.length, 'KB Gorilla Row'), '12 KB Gorilla Row | 10 Burpee', 'mid-word replace keeps | suffix');
   eq(apply('10 BB Back Squat', '10 BB'.length, 'BB Back Squat'), '10 BB Back Squat', 'replace right after BB keeps rest intact');
 
+  // 줄 중간 수정 중복 방지 — 중간 단어가 빠진 채 뒤 단어가 떨어져 있어도 중복으로 붙이지 않는다
+  eq(apply('20 BB Squat', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat', '20 BB| Squat + BB Back Squat → no Squat Squat');
+  eq(apply('20 BB Squat → 10 Burpee', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat → 10 Burpee', 'off-set duplicate keeps arrow suffix');
+  eq(M.replacementFor('20 BB Squat', '20 BB'.length, 'BB Back Squat'), { start: 3, end: 11, insert: 'BB Back Squat' }, 'replacement span covers off-set duplicate Squat');
+  eq(apply('20 BBSquat', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat', '20 BB|Squat (caret inside word) → no Squat Squat');
+  eq(apply('20 BB Squat', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat', '20 BB| Squat (space + tail word) → no Squat Squat');
+  eq(apply('20 BB Squat | 10 Burpee', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat | 10 Burpee', 'duplicate consumed only up to | boundary');
+  eq(apply('20 BB Back Squat', '20 BB'.length, 'BB Back Squat'), '20 BB Back Squat', 'fully typed tail still not duplicated');
+  eq(apply('8 DB Press', '8 DB'.length, 'DB Push Press'), '8 DB Push Press', 'DB Press + DB Push Press keeps single Press');
+  eq(apply('12 KB Row → 10 Burpee', '12 KB'.length, 'KB Row'), '12 KB Row → 10 Burpee', 'adjacent full tail already handled (no regression)');
+
   // 구분자(& /) 합성 동작
   var cJ = '6 BB Clean & Jer';
   eq(M.suggest(cJ, cJ.length).items[0].name, 'BB Clean & Jerk', 'BB Clean & Jer → BB Clean & Jerk first');
@@ -251,17 +341,24 @@
   eq(oRow.prev && oRow.prev.gap, 2, 'Row on 12/26: prev gap 2');
   eq(oRow.next && oRow.next.date, '2026-12-29', 'Row on 12/26: next = 12/29');
   eq(oRow.next && oRow.next.gap, 3, 'Row on 12/26: next gap 3');
-  eq(oRow.warn, true, 'Row on 12/26: ≤3일 repeat warns');
-  eq(M.formatOccurrenceHint(oRow), '이전 12/24 · 다음 12/29', 'hint format both sides');
-  eq(M.occurrenceWarning(oRow), '2일 전 등장 · 3일 뒤 재등장', 'warning text lists both sides');
+  // 에르그 4종은 3일 내 재등장 경고에서 빠진다 — 이력 날짜·간격은 그대로
+  eq(oRow.warn, false, 'erg Row on 12/26: ≤3일 repeat does not warn');
+  eq(oRow.erg, true, 'erg Row flagged as erg');
+  eq(M.formatOccurrenceHint(oRow), '이전 12/24 · 다음 12/29', 'erg Row hint still shows dates');
+  eq(M.occurrenceWarning(oRow), '', 'erg Row has no warning text');
 
   var oRun = M.occurrenceFor(idx, 'Run', '2027-01-03');
   eq(oRun.prev && oRun.prev.date, '2027-01-02', 'Run on 1/3: Tredmill on 1/2 counts as Run');
   eq(oRun.prev && oRun.prev.gap, 1, 'Run gap 1');
   eq(oRun.next, null, 'Run on 1/3: no next within window');
-  eq(oRun.warn, true, 'Run 1 day gap warns');
-  eq(M.formatOccurrenceHint(oRun), '이전 1/2 · 다음 없음', 'hint format prev only');
-  eq(M.occurrenceWarning(oRun), '1일 전 등장', 'warning text prev only');
+  eq(oRun.warn, false, 'erg Run 1 day gap does not warn');
+  eq(M.formatOccurrenceHint(oRun), '이전 1/2 · 다음 없음', 'erg Run hint still shows prev date');
+  eq(M.occurrenceWarning(oRun), '', 'erg Run warning text empty');
+  ['Row', 'Ski', 'Run', 'Bike'].forEach(function (n) { ok(M.isErgName(n), n + ' is erg (warning-exempt)'); });
+  ok(!M.isErgName('BB Back Squat') && !M.isErgName('DB Row'), 'non-erg movements are not exempt');
+  var oSq = M.occurrenceFor(idx, 'Dual DB G2O', '2026-12-28');
+  eq([oSq.prev && oSq.prev.gap, oSq.warn], [2, true], 'non-erg movement within 3 days still warns');
+  eq(M.occurrenceWarning(oSq), '2일 전 등장', 'non-erg warning text kept');
 
   var oSki = M.occurrenceFor(idx, 'Ski', '2026-12-26');
   eq(oSki.prev && oSki.prev.date, '2026-12-24', 'Ski on 12/26 prev 12/24');
@@ -304,6 +401,74 @@
   eq(dBb.map(function (x) { return x.name; }), ['Row', 'Burpee Bar Touch', 'Ski', 'Run', 'Bike'], 'detectMovements returns body order, unique');
   ok(dBb[0].lines[0] === '1. 20/16cal Row | B&C: IGYG 10 Burpee Bar Touch', 'detectMovements keeps matched line snippet', dBb[0].lines[0]);
   ok(!dBb.some(function (x) { return x.name === 'Team'; }), 'headers are not detected as movements');
+
+  /* ── 9. 번호 매기기 (- 목록 → 1. 2. 3.) ── */
+  function num(text) { return M.numberLists(text); }
+  var n1 = num('- Burpee\n- Row\n- Ski');
+  eq(n1.text, '1. Burpee\n2. Row\n3. Ski', 'numbering: plain - list becomes 1. 2. 3.');
+  eq(n1.count, 3, 'numbering: counts 3 converted lines');
+  eq(n1.changes.map(function (c) { return c.after; }), ['1. Burpee', '2. Row', '3. Ski'], 'numbering: changes list before/after');
+  eq(n1.changes[0].before, '- Burpee', 'numbering: change keeps before text');
+
+  var g6 = '-6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n-6 BB Floor Press -> 30sec Tredmill Sprint\n-6 Dual DB GTO -> 30sec Bike Sprint';
+  var n6 = num(g6);
+  eq(n6.text, '1. 6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n2. 6 BB Floor Press -> 30sec Tredmill Sprint\n3. 6 Dual DB GTO -> 30sec Bike Sprint', 'numbering: center style -6 BB … → 1. 6 BB …');
+  eq(n6.count, 3, 'numbering: G6 center style count 3');
+  eq(num('• Burpee\n– Row\n• Ski').text, '1. Burpee\n2. Row\n3. Ski', 'numbering: • and – bullets');
+  eq(num('-Burpee\n-Row').text, '1. Burpee\n2. Row', 'numbering: bullet without space');
+
+  // 같은 블록에 2개 이상일 때만
+  var nSingle = num('- Burpee\n\n- Row\n- Ski');
+  eq(nSingle.text, '- Burpee\n\n1. Row\n2. Ski', 'numbering: lone - item in its own block is left alone');
+  eq(nSingle.count, 2, 'numbering: only the 2-item block converted');
+  eq(num('- Burpee').count, 0, 'numbering: single item total → 0 changes');
+
+  // 제외: ->, ---, 구분선, 범위(-21-15-9 / 21-15-9)
+  eq(num('-> 10 Burpee\n- Row\n- Ski').text, '-> 10 Burpee\n1. Row\n2. Ski', 'numbering: -> line kept as boundary');
+  eq(num('---\n- Row\n- Ski').text, '---\n1. Row\n2. Ski', 'numbering: --- separator kept');
+  eq(num('───\n- Row\n- Ski').text, '───\n1. Row\n2. Ski', 'numbering: ─── separator kept');
+  var nRange = num('-21-15-9 Burpee\n-6 BB Hang Clean\n-6 BB Front Squat');
+  eq(nRange.text, '-21-15-9 Burpee\n1. 6 BB Hang Clean\n2. 6 BB Front Squat', 'numbering: -21-15-9 range excluded, -6 center items numbered from 1');
+  eq(num('- 21-15-9 Burpee\n- Row\n- Ski').text, '- 21-15-9 Burpee\n1. Row\n2. Ski', 'numbering: "- 21-15-9" range excluded');
+  eq(num('21-15-9 Burpee\n- Row\n- Ski').text, '21-15-9 Burpee\n1. Row\n2. Ski', 'numbering: 21-15-9 range line is boundary');
+  eq(num('----\n- Row\n- Ski').text, '----\n1. Row\n2. Ski', 'numbering: ---- separator kept');
+
+  // 들여쓰기 하위 항목·※ 메모 줄: 그대로 두고 번호 카운트는 이어감
+  var nSub = num('- Squat\n  - pause 2s\n  - belt\n※ 무게 60kg\n- Bench\n\t- note\n- Row');
+  eq(nSub.text, '1. Squat\n  - pause 2s\n  - belt\n※ 무게 60kg\n2. Bench\n\t- note\n3. Row', 'numbering: indented sub items & ※ notes stay, count continues');
+  eq(nSub.count, 3, 'numbering: sub/note lines not counted as changes');
+
+  // 빈 줄·헤더에서 1부터 다시 시작
+  var nBlocks = num('- Burpee\n- Row\n\n- Ski\n- Row\n\nTeam of 3\n- Row\n- Run\n\nBlock 1\n- Bike\n- Burpee\n\nAMRAP 12min\n- Row\n- Ski\n\nEMOM 10\n- Burpee\n- Row\n\nFor Time\n- Squat\n- Clean\n\nFinisher\n- Row\n- Ski');
+  eq(nBlocks.text, '1. Burpee\n2. Row\n\n1. Ski\n2. Row\n\nTeam of 3\n1. Row\n2. Run\n\nBlock 1\n1. Bike\n2. Burpee\n\nAMRAP 12min\n1. Row\n2. Ski\n\nEMOM 10\n1. Burpee\n2. Row\n\nFor Time\n1. Squat\n2. Clean\n\nFinisher\n1. Row\n2. Ski', 'numbering: restarts at 1 after blank line and headers (Team of/Block/AMRAP/EMOM/For Time/Finisher)');
+  eq(nBlocks.count, 16, 'numbering: blocks total count');
+  eq(num('- Row\nTeam of 3\n- Ski\n- Bike').text, '- Row\nTeam of 3\n1. Ski\n2. Bike', 'numbering: header without blank line also restarts (lone item stays as is)');
+
+  // 기존 번호가 섞인 묶음 → 바꾸지 않고 건너뜀 안내
+  var nMixed = num('- Burpee\n- Row\n1. Squat');
+  eq(nMixed.text, '- Burpee\n- Row\n1. Squat', 'numbering: mixed with existing number stays untouched');
+  eq(nMixed.count, 0, 'numbering: mixed block no changes');
+  eq(nMixed.skippedMixed, 1, 'numbering: mixed block counted as skipped');
+  eq(nMixed.skippedMessage, '기존 번호가 섞여 건너뜀', 'numbering: skip message');
+  eq(nMixed.hasSuggestion, true, 'numbering: mixed skip still produces a notice');
+  var nMixed2 = num('1. Burpee\n2) Row\n- Ski\n- Bike');
+  eq(nMixed2.text, '1. Burpee\n2) Row\n- Ski\n- Bike', 'numbering: existing 1. / 2) + trailing bullets are skipped');
+  eq([nMixed2.count, nMixed2.skippedMixed], [0, 1], 'numbering: mixed block 2 skipped');
+  eq(num('- Burpee\nA. Squat').skippedMixed, 1, 'numbering: lettered list mixed counts as existing numbering');
+  var nPart = num('- Burpee\n- Row\n\n- Ski\n- Bike\n2. Squat');
+  eq(nPart.text, '1. Burpee\n2. Row\n\n- Ski\n- Bike\n2. Squat', 'numbering: clean blocks convert while mixed block skipped');
+  eq([nPart.count, nPart.skippedMixed], [2, 1], 'numbering: partial apply counts');
+  eq(nPart.skippedMessage, '기존 번호가 섞여 건너뜀', 'numbering: partial apply shows skipped notice');
+
+  // 멱등성 — 한 번 번호를 매긴 본문은 다시 돌려도 바뀌지 않는다
+  var nAgain = num(n6.text);
+  eq(nAgain.count, 0, 'numbering: idempotent (numbered text has no suggestion)');
+  eq(nAgain.skippedMixed, 0, 'numbering: idempotent has no mixed skip');
+  eq(nAgain.hasSuggestion, false, 'numbering: numbered text hides banner suggestion');
+  eq(num('').hasSuggestion, false, 'numbering: empty text → no suggestion');
+  eq(num('plain text only\nsecond line').hasSuggestion, false, 'numbering: plain text → no suggestion');
+  // 번호 매기기 뒤에 표기 정리가 원문 표기를 그대로 고치도록 조합
+  eq(M.normalizeText(n6.text), '1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint\n2. 6 BB Floor Press → 30sec Run Sprint\n3. 6 Dual DB G2O → 30sec Bike Sprint', 'numbering then normalize keeps numbers and normalizes terms');
 
   finish();
 
