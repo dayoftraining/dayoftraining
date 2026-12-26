@@ -67,8 +67,8 @@ def _first_line(body):
     return ''
 
 
-def day_summary(d, with_body):
-    x = DAYS[d]
+def day_summary(d, with_body, source=None):
+    x = (source or DAYS)[d]
     out = {
         'ok': True, 'date': d, 'classType': x['classType'], 'title': x['title'],
         'holiday': bool(x.get('holiday')), 'special': False, 'specialTitle': '',
@@ -108,10 +108,16 @@ class Handler(BaseHTTPRequestHandler):
             if 'from' in q or 'to' in q:
                 frm, to = q['from'][0], q['to'][0]
                 bodies = (q.get('bodies') or [''])[0] in ('1', 'true')
+                # CDN·서버 캐시 시뮬레이션: stale_ranges 면 저장 전 스냅샷을 돌려준다
+                # (stale_ignore_fresh 면 fresh 파라미터를 붙여도 계속 옛값 → 클라이언트 로컬 오버라이드 검증용)
+                src = DAYS
+                if getattr(self.server, 'stale_ranges', False):
+                    if 'fresh' not in q or getattr(self.server, 'stale_ignore_fresh', False):
+                        src = getattr(self.server, 'snapshot', None) or DAYS
                 days = {}
-                for d in sorted(DAYS):
+                for d in sorted(src):
                     if frm <= d <= to:
-                        days[d] = day_summary(d, bodies)
+                        days[d] = day_summary(d, bodies, src)
                 return self._json(200, {'ok': True, 'source': 'mock', 'from': frm, 'to': to, 'count': len(days), 'days': days})
             date = (q.get('date') or [''])[0]
             if date not in DAYS:
@@ -158,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             rel = 'edit/index.html'
         elif rel in ('wod', 'wod/'):
             rel = 'wod/index.html'
+        elif rel in ('tv', 'tv/'):
+            rel = 'tv/index.html'
         elif rel == '':
             rel = 'index.html'
         fp = os.path.normpath(os.path.join(ROOT, rel))
@@ -182,6 +190,9 @@ def main():
     srv.log = []
     srv.saved = []
     srv.fail_wod = False
+    srv.stale_ranges = False
+    srv.stale_ignore_fresh = False
+    srv.snapshot = None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
     original = {k: dict(v) for k, v in DAYS.items()}
@@ -260,18 +271,20 @@ def main():
         }))""")
         by = {r['name']: r for r in rows}
         check('history lists body movements in order', [r['name'] for r in rows] == ['BB Back Squat', 'Row', 'Push-up', 'Dual DB G2O', 'Run'], [r['name'] for r in rows])
-        check('Row prev 1/5(1일 전) warn · next 1/25(19일 후) no warn',
-              any('1/5' in d and '1일 전' in d and '[WARN]' in d for d in by['Row']['dates']) and any('1/25' in d and '19일 후' in d and '[WARN]' not in d for d in by['Row']['dates']), by['Row']['dates'])
-        check('Row 1일 전 chip shown', '1/5' in by['Row']['text'] and '1일 전' in by['Row']['text'])
-        check('Run matches old Treadmill/Tredmill as Run: prev 12/30 next 1/25',
+        check('Row (erg) dates shown but 3일 내 경고 배지 없음: prev 1/5(1일 전) · next 1/25(19일 후)',
+              any('1/5' in d and '1일 전' in d and '[WARN]' not in d for d in by['Row']['dates']) and any('1/25' in d and '19일 후' in d and '[WARN]' not in d for d in by['Row']['dates']), by['Row']['dates'])
+        check('Row 1일 전 chip shown (erg history dates still listed)', '1/5' in by['Row']['text'] and '1일 전' in by['Row']['text'])
+        check('Run matches old Treadmill/Tredmill as Run (erg dates, no warn): prev 12/30 next 1/25',
               any('12/30' in d and '7일 전' in d and '[WARN]' not in d for d in by['Run']['dates']) and any('1/25' in d and '19일 후' in d for d in by['Run']['dates']), by['Run']['dates'])
         check('BB Back Squat: prev none, next 1/8 (2일 후) warn',
               '이전 없음' in by['BB Back Squat']['text'] and any('1/8' in d and '2일 후' in d and '[WARN]' in d for d in by['BB Back Squat']['dates']), by['BB Back Squat'])
         check('Push-up: no match within ±4주 → 이전 없음/다음 없음', '이전 없음' in by['Push-up']['text'] and '다음 없음' in by['Push-up']['text'], by['Push-up']['text'])
         check('Dual DB G2O: GTO days counted (prev 1/2, 4일 전 no warn)', any('1/2' in d and '4일 전' in d and '[WARN]' not in d for d in by['Dual DB G2O']['dates']), by['Dual DB G2O']['dates'])
-        check('warning badge text present', '1일 전 등장' in page.inner_text('.hist-row[data-movement="Row"]'), page.inner_text('.hist-row[data-movement="Row"]'))
+        check('warning badge only on non-erg movement (BB Back Squat), none on erg Row',
+              page.locator('.hist-row[data-movement="Row"] .hist-warn').count() == 0 and '2일 뒤 재등장' in page.inner_text('.hist-row[data-movement="BB Back Squat"] .hist-warn'),
+              (page.locator('.hist-row[data-movement="Row"] .hist-warn').count(), page.inner_text('.hist-row[data-movement="BB Back Squat"]')))
         check('Ski (not in body) not listed in panel', 'Ski' not in [r['name'] for r in rows])
-        check('history meta shows movement + warn counts', '동작 5개' in page.inner_text('#histMeta') and '3일 내 재등장' in page.inner_text('#histMeta'), page.inner_text('#histMeta'))
+        check('history meta counts only non-erg warns (동작 5개 · 3일 내 재등장 1)', '동작 5개' in page.inner_text('#histMeta') and '3일 내 재등장 1' in page.inner_text('#histMeta') and '3일 내 재등장 2' not in page.inner_text('#histMeta'), page.inner_text('#histMeta'))
         # 날짜 누르면 그날 문장 펼침
         page.locator('.hist-row[data-movement="Row"] .hist-date[data-dir="prev"]').click()
         page.wait_for_timeout(150)
@@ -319,7 +332,7 @@ def main():
         page.wait_for_timeout(250)
         ko = page.evaluate("() => ({ name: document.querySelector('.ac-item .ac-name').textContent, alias: document.querySelector('.ac-item .ac-alias') && document.querySelector('.ac-item .ac-alias').textContent })")
         check('Korean alias 로잉 → Row with alias cue', ko['name'] == 'Row' and ko['alias'] == '로잉', ko)
-        page.locator('.ac-item').first.dispatch_event('pointerdown')
+        page.locator('.ac-item').first.click()  # 실제 포인터: pointerdown → pointerup(같은 항목) 에서 선택
         page.wait_for_timeout(150)
         check('tapping candidate replaces only the token', page.input_value('#bodyInput') == '3. 200m Row', repr(page.input_value('#bodyInput')))
         check('caret ends right after inserted name', page.evaluate("() => { const ta = document.getElementById('bodyInput'); return ta.selectionStart === ta.value.length; }"))
@@ -374,6 +387,12 @@ def main():
         check('going back to 1/6 reuses memory cache (no range request)', len(range_gets()) == before + 2, range_gets())
         page.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value += '\\nDB Push Press'; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
         page.wait_for_timeout(200)
+        page.keyboard.press('Escape')  # 자동완성 패널이 하단 저장 버튼을 덮을 수 있어 닫고 저장
+        page.wait_for_timeout(100)
+        # 저장 직후 CDN/서버 메모리 캐시가 옛값을 주는 상황을 흥내: 스냅샷 고정 + fresh 파라미터도 무시
+        srv.snapshot = {k: dict(v) for k, v in DAYS.items()}
+        srv.stale_ranges = True
+        srv.stale_ignore_fresh = True
         page.click('#saveBtn')
         page.wait_for_timeout(700)
         check('second save on 1/6 OK', srv.saved == ['2027-01-06', '2027-01-06'] and page.locator('.hist-row').count() == 3, (srv.saved, page.locator('.hist-row').count()))
@@ -381,8 +400,12 @@ def main():
         gets = range_gets()
         new_gets = gets[before + 2:]
         check('save invalidated only the cached range covering 1/6 (1 refetch)', len(new_gets) == 1 and 'from=2026-12-11' in new_gets[0] and 'to=2027-01-07' in new_gets[0], new_gets)
+        check('refetch after save adds cache-bypass fresh param', len(new_gets) == 1 and 'fresh=' in new_gets[0] and 'bodies=1' in new_gets[0], new_gets)
         r8b = page.evaluate("""() => { const r = document.querySelector('.hist-row[data-movement=\"DB Push Press\"]'); return r ? r.innerText.replace(/\\s+/g, ' ') : ''; }""")
-        check('1/8 history now sees newly saved DB Push Press on 1/6 (fresh data)', '1/6' in r8b and '2일 전' in r8b, r8b)
+        check('1/8 history now sees newly saved DB Push Press on 1/6 even when CDN/server cache is stale', '1/6' in r8b and '2일 전' in r8b, (r8b, srv.stale_ranges))
+        srv.stale_ranges = False
+        srv.stale_ignore_fresh = False
+        srv.snapshot = None
 
         # 저장 안 하고 날짜를 옮기면 확인 창 (기존 동작 유지) — 취소
         page.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value += ' '; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
@@ -443,6 +466,193 @@ def main():
         p3.wait_for_timeout(600)
         check('empty date shows friendly message', '등록된 와드가 없어요' in p3.inner_text('#loadMsg'), p3.inner_text('#loadMsg'))
         ctx3.close()
+
+        # ── 8) 번호 매기기: 표기 정리와 분리된 배너 · 변경 전/후 미리보기 · 적용/되돌리기 ──
+        ctxN = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxN.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        pn = ctxN.new_page()
+        pn.on('pageerror', lambda e: errors.append(str(e)))
+        pn.route('**/*', route)
+        pn.goto(base + '/edit?date=2027-01-02', wait_until='domcontentloaded')
+        pn.wait_for_timeout(900)
+        g6_raw = pn.input_value('#bodyInput')
+        check('1/2(토) G6 original stays as-is (no auto numbering while loading/typing)', g6_raw.startswith('-6 BB Hang Clean & Jerk ->') and '\n-6 Dual DB GTO ->' in g6_raw, repr(g6_raw))
+        check('number banner visible separately from normalize banner',
+              pn.evaluate("() => !document.getElementById('numberBanner').hidden && !document.getElementById('normalizeBanner').hidden"),
+              (pn.evaluate("() => document.getElementById('numberBanner').hidden"), pn.evaluate("() => document.getElementById('normalizeBanner').hidden")))
+        check('number banner cites separate title/summary', '번호 매기기' in pn.inner_text('#numberBanner') and '2줄을 번호' in pn.inner_text('#numSummary'), pn.inner_text('#numberBanner'))
+        prev = pn.inner_text('#numPreview')
+        check('number preview shows before and after lines', '-6 BB Hang Clean & Jerk' in prev and '1. 6 BB Hang Clean & Jerk' in prev and '2. 6 Dual DB GTO' in prev, prev)
+        pn.click('#numApplyBtn')
+        pn.wait_for_timeout(200)
+        numbered = pn.input_value('#bodyInput')
+        check('number apply converts -6 lines to 1. 6 BB …',
+              numbered == '1. 6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n2. 6 Dual DB GTO -> 30sec Bike Sprint', repr(numbered))
+        check('number applied state shows done + undo (apply hidden)',
+              '2줄을 번호로 바꿨어요' in pn.inner_text('#numSummary') and pn.evaluate("() => !document.getElementById('numUndoBtn').hidden && document.getElementById('numApplyBtn').hidden"), pn.inner_text('#numSummary'))
+        check('numbering alone does not normalize arrows/typos', '->' in numbered and 'GTO' in numbered and '→' not in numbered, numbered)
+        pv_num = pn.evaluate("() => [...document.querySelectorAll('#previewLines .ln-num')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
+        check('edit preview renders numbered 1. 6 BB … lines', len(pv_num) == 2 and pv_num[0].startswith('1.') and '6 BB Hang Clean & Jerk' in pv_num[0] and pv_num[1].startswith('2.'), pv_num)
+        pn.click('#numUndoBtn')
+        pn.wait_for_timeout(200)
+        check('number undo restores original text', pn.input_value('#bodyInput') == g6_raw, repr(pn.input_value('#bodyInput')))
+        check('number suggestion returns after undo', '2줄을 번호' in pn.inner_text('#numSummary'), pn.inner_text('#numSummary'))
+        # 숨기기 → 같은 본문 동안 유지, 본문이 바뀌면 다시 제안
+        pn.click('#numDismissBtn')
+        pn.wait_for_timeout(100)
+        check('number dismiss hides banner', pn.evaluate("() => document.getElementById('numberBanner').hidden"))
+        pn.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pn.wait_for_timeout(120)
+        check('same text keeps number banner dismissed', pn.evaluate("() => document.getElementById('numberBanner').hidden"))
+        pn.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value += ' '; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pn.wait_for_timeout(150)
+        check('number banner returns when text changes', pn.evaluate("() => !document.getElementById('numberBanner').hidden"))
+        # 번호 매기기 뒤 표기 정리 — 숫자가 그대로 유지되고 표기만 바뀜
+        pn.click('#numApplyBtn')
+        pn.wait_for_timeout(150)
+        pn.click('#normApplyBtn')
+        pn.wait_for_timeout(200)
+        both = pn.input_value('#bodyInput')
+        check('numbering then 정리하기 keeps numbers and normalizes terms',
+              both == '1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint\n2. 6 Dual DB G2O → 30sec Bike Sprint', repr(both))
+        # 기존 번호가 섞인 묶음 → 바꾸지 않고 건너뜀 안내
+        pn.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value = '1. Burpee\\n- Row\\n- Ski'; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pn.wait_for_timeout(200)
+        check('mixed block shows 기존 번호가 섞여 건너뜀 notice and hides apply',
+              (not pn.evaluate("() => document.getElementById('numberBanner').hidden")) and '기존 번호가 섞여 건너뜀' in pn.inner_text('#numNote') and pn.evaluate("() => document.getElementById('numApplyBtn').hidden"), pn.inner_text('#numberBanner'))
+        # 깨끗한 묶음과 섞인 묶음이 함께 있으면 깨끗한 묶음만 번호를 매기고, 끝나도 건너뜀 안내는 남는다
+        pn.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value = '- Burpee\\n- Row\\n\\n- Ski\\n- Bike\\n2. Squat'; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pn.wait_for_timeout(200)
+        check('partial: clean block offered with skipped notice', '2줄을 번호' in pn.inner_text('#numSummary') and '기존 번호가 섞여 건너뜀' in pn.inner_text('#numNote') and not pn.evaluate("() => document.getElementById('numApplyBtn').hidden"), pn.inner_text('#numberBanner'))
+        pn.click('#numApplyBtn')
+        pn.wait_for_timeout(200)
+        check('partial apply numbers clean block only and keeps skip notice',
+              pn.input_value('#bodyInput') == '1. Burpee\n2. Row\n\n- Ski\n- Bike\n2. Squat' and '2줄을 번호로 바꿨어요' in pn.inner_text('#numSummary') and '기존 번호가 섞여 건너뜀' in pn.inner_text('#numNote'), (pn.input_value('#bodyInput'), pn.inner_text('#numberBanner')))
+        # 같은 블록에 1개뿐인 - 줄은 제안하지 않는다
+        pn.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value = '- Burpee'; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pn.wait_for_timeout(200)
+        check('lone - item shows no number banner', pn.evaluate("() => document.getElementById('numberBanner').hidden"))
+        ctxN.close()
+
+        # ── 9) 모바일 후보 목록: 390×740 · 390×420(가상 키보드) 가시성 + 터치 스크롤 오선택 방지 ──
+        ctx4 = browser.new_context(viewport={'width': 390, 'height': 740}, has_touch=True)
+        ctx4.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        p4 = ctx4.new_page()
+        p4.on('pageerror', lambda e: errors.append(str(e)))
+        p4.route('**/*', route)
+        p4.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
+        p4.wait_for_timeout(900)
+
+        def open_ac(pg, text):
+            pg.evaluate("""(t) => { const ta = document.getElementById('bodyInput'); ta.value = t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", text)
+            pg.wait_for_timeout(250)
+
+        def ac_metrics(pg):
+            return pg.evaluate("""() => { const l=document.getElementById('acList'); const r=l.getBoundingClientRect();
+                const items=[...l.querySelectorAll('.ac-item')].map(x=>{const q=x.getBoundingClientRect(); return {top:q.top,bottom:q.bottom};});
+                const vis=items.filter(q=>q.top >= Math.max(0, r.top)-0.5 && q.bottom <= Math.min(innerHeight, r.bottom)+0.5).length;
+                const vv = window.visualViewport;
+                return {hidden: l.hidden, top: r.top, bottom: r.bottom, left: r.left, right: r.right, ih: innerHeight, iw: innerWidth,
+                        vh: vv ? vv.height : innerHeight, items: items.length, visibleItems: vis, scrollTop: l.scrollTop, scrollH: l.scrollHeight, clientH: l.clientHeight,
+                        position: getComputedStyle(l).position}; }""")
+
+        open_ac(p4, '1. DB')
+        m = ac_metrics(p4)
+        check('390×740 dark: candidates open (>=6 items)', (not m['hidden']) and m['items'] >= 6, m)
+        check('390×740 dark: list wholly inside viewport', m['top'] >= 0 and m['bottom'] <= 740 and m['left'] >= 0 and m['right'] <= 390, m)
+        check('390×740 dark: at least 4 candidates fully visible', m['visibleItems'] >= 4, m)
+        p4.click('#brandLogo')
+        p4.wait_for_timeout(150)
+        open_ac(p4, '1. DB ')
+        open_ac(p4, '1. DB')
+        mw = ac_metrics(p4)
+        check('390×740 white: list wholly inside viewport with >=4 candidates visible', mw['top'] >= 0 and mw['bottom'] <= 740 and mw['left'] >= 0 and mw['right'] <= 390 and mw['visibleItems'] >= 4, mw)
+        p4.click('#brandLogo')
+        p4.wait_for_timeout(150)
+        # 가상 키보드가 올라온 상황 (390×420)
+        open_ac(p4, '1. DB')
+        p4.set_viewport_size({'width': 390, 'height': 420})
+        p4.wait_for_timeout(350)
+        mk = ac_metrics(p4)
+        check('390×420 keyboard: list still open', not mk['hidden'], mk)
+        check('390×420 keyboard: list repositions inside visible area (top>=0, bottom<=420)', mk['top'] >= 0 and mk['bottom'] <= 420, mk)
+        check('390×420 keyboard: at least 3 candidates fully visible', mk['visibleItems'] >= 3, mk)
+        p4.set_viewport_size({'width': 390, 'height': 740})
+        p4.wait_for_timeout(350)
+        # 터치 스크롤: 10px 이상 끌면 선택되지 않고 목록이 실제로 스크롤된다
+        open_ac(p4, '1. DB')
+        m0 = ac_metrics(p4)
+        val0 = p4.input_value('#bodyInput')
+        box = p4.evaluate("""() => { const l = document.getElementById('acList'); const r = l.getBoundingClientRect(); return {x: r.left + r.width/2, y1: r.top + r.height - 30, y2: r.top + 30}; }""")
+        cdp = ctx4.new_cdp_session(p4)
+        try:
+            cdp.send('Emulation.setTouchEmulationEnabled', {'enabled': True})
+        except Exception:
+            pass
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': box['x'], 'y': box['y1'], 'id': 1}]})
+        steps = 8
+        for i in range(1, steps + 1):
+            y = box['y1'] + (box['y2'] - box['y1']) * i / steps
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': box['x'], 'y': y, 'id': 1}]})
+            p4.wait_for_timeout(16)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        p4.wait_for_timeout(400)
+        m1 = ac_metrics(p4)
+        check('touch drag (>=10px): list actually scrolled', m1['scrollH'] > m1['clientH'] and m1['scrollTop'] > m0['scrollTop'], (m0['scrollTop'], m1['scrollTop'], m1['scrollH'], m1['clientH']))
+        check('touch drag: body text NOT replaced by a candidate', p4.input_value('#bodyInput') == val0, repr(p4.input_value('#bodyInput')))
+        check('touch drag: list stays open', not m1['hidden'], m1)
+        # 같은 지점을 가볍게 탭(이동 없음)하면 그 항목이 선택된다
+        tap = p4.evaluate("""() => { const l = document.getElementById('acList'); const r = l.getBoundingClientRect(); return {x: r.left + r.width/2, y: r.top + 60}; }""")
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': tap['x'], 'y': tap['y'], 'id': 2}]})
+        p4.wait_for_timeout(40)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        p4.wait_for_timeout(400)
+        val2 = p4.input_value('#bodyInput')
+        check('touch tap (no move): selects candidate and closes list', val2 != val0 and val2.startswith('1. ') and p4.evaluate("() => document.getElementById('acList').hidden"), repr(val2))
+        try:
+            cdp.detach()
+        except Exception:
+            pass
+        ctx4.close()
+
+        # ── 10) /tv · /wod 렌더러: 번호 매기기 결과 '1. 6 BB …' 가 numbered 로 표시 ──
+        numbered_lines = [
+            {'kind': 'paragraph', 'text': 'Team of 3'},
+            {'kind': 'numbered', 'number': 1, 'text': '6 BB Hang Clean & Jerk → 30sec Ski Sprint'},
+            {'kind': 'numbered', 'number': 2, 'text': '6 BB Floor Press → 30sec Run Sprint'},
+            {'kind': 'numbered', 'number': 3, 'text': '6 Dual DB G2O → 30sec Bike Sprint'},
+        ]
+
+        def view_route(r):
+            u = r.request.url
+            if '/api/wod' in u:
+                r.fulfill(status=200, content_type='application/json', body=json.dumps({
+                    'ok': True, 'date': '2027-01-02', 'classType': '하이브리드', 'title': '', 'lines': numbered_lines,
+                    'body': '\n'.join(l['text'] for l in numbered_lines), 'updatedAt': None, 'special': None}))
+            elif 'fonts.googleapis.com' in u or 'fonts.gstatic.com' in u:
+                r.fulfill(status=200, content_type='text/css', body='')
+            else:
+                r.continue_()
+
+        ctx5 = browser.new_context(viewport={'width': 1280, 'height': 720})
+        p5 = ctx5.new_page()
+        p5.on('pageerror', lambda e: errors.append('tv: ' + str(e)))
+        p5.route('**/*', view_route)
+        p5.goto(base + '/tv?date=2027-01-02&rotate=0&theme=dark', wait_until='domcontentloaded')
+        p5.wait_for_timeout(1200)
+        tv_nums = p5.evaluate("() => [...document.querySelectorAll('.ln-num')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
+        check('/tv renders numbered lines 1./2./3. with 6 BB … text', len(tv_nums) >= 3 and tv_nums[0].startswith('1.') and '6 BB Hang Clean & Jerk' in tv_nums[0] and tv_nums[1].startswith('2.') and tv_nums[2].startswith('3.'), tv_nums[:5])
+        ctx5.close()
+
+        ctx6 = browser.new_context(viewport={'width': 390, 'height': 844})
+        p6 = ctx6.new_page()
+        p6.on('pageerror', lambda e: errors.append('wod: ' + str(e)))
+        p6.route('**/*', view_route)
+        p6.goto(base + '/wod?date=2027-01-02', wait_until='domcontentloaded')
+        p6.wait_for_timeout(1200)
+        wod_nums = p6.evaluate("() => [...document.querySelectorAll('.ln-num')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
+        check('/wod renders numbered lines 1./2./3. with 6 BB … text', len(wod_nums) >= 3 and wod_nums[0].startswith('1.') and '6 BB Hang Clean & Jerk' in wod_nums[0] and wod_nums[2].startswith('3.'), wod_nums[:5])
+        ctx6.close()
 
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()

@@ -459,7 +459,12 @@
     border-radius: 16px; padding: 6px;
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
     max-height: min(48vh, 350px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+    touch-action: pan-y; -webkit-user-select: none; user-select: none;
   }
+  /* 좁은 화면(모바일): 가시 영역(키보드 위) 하단에 고정되는 컴팩트 패널 — 위치는 JS(positionAutocomplete)가 계산 */
+  .ac-list.is-floating { position: fixed; z-index: 60; left: 8px; right: 8px; top: auto; bottom: auto; }
+  /* 넓은 화면: 본문 아래 공간이 부족하면 본문 위로 뒤집는다 */
+  .ac-list.is-above { top: auto; bottom: calc(100% + 6px); }
   html[data-theme="white"] .ac-list { box-shadow: 0 14px 34px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.08); }
   .ac-item {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -510,6 +515,20 @@
     font-family: inherit; font-size: 12px; font-weight: 800; padding: 7px 6px; cursor: pointer;
     text-decoration: underline; text-underline-offset: 2px;
   }
+
+  /* 번호 매기기 — 표기 정리 배너와 분리된 별도 배너 */
+  .num-banner { background: var(--surface-2); border-color: var(--border); }
+  .num-banner .norm-title { color: var(--text); }
+  .num-preview {
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 176px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+  }
+  .num-pair { display: flex; flex-direction: column; gap: 2px; padding: 5px 7px; border-radius: 9px; background: var(--surface-2); }
+  .num-before { font-size: 11.5px; font-weight: 700; line-height: 1.45; color: var(--muted); text-decoration: line-through; word-break: break-word; }
+  .num-after { font-size: 12.5px; font-weight: 800; line-height: 1.45; color: var(--text); word-break: break-word; font-variant-numeric: tabular-nums; }
+  .num-note { margin: 0; font-size: 11.5px; font-weight: 800; color: var(--danger); line-height: 1.45; word-break: keep-all; }
+  .num-more { font-size: 11px; font-weight: 700; color: var(--muted); padding: 2px 4px; }
 
   .history-card { padding: 14px 16px 12px; }
   .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
@@ -673,6 +692,20 @@
             <button type="button" id="normDismissBtn" class="norm-dismiss">숨기기</button>
           </div>
         </div>
+        <!-- 번호 매기기 제안 — 표기 정리와 별개. 누를 때만 바꾸고, 변경 전/후 미리보기와 되돌리기 제공 -->
+        <div id="numberBanner" class="norm-banner num-banner" hidden>
+          <div class="norm-head">
+            <span class="norm-title">번호 매기기</span>
+            <span id="numSummary" class="norm-summary"></span>
+          </div>
+          <div id="numPreview" class="num-preview" hidden aria-label="번호 매기기 변경 전/후 미리보기"></div>
+          <p id="numNote" class="num-note" hidden></p>
+          <div class="norm-actions">
+            <button type="button" id="numApplyBtn" class="chip-btn">번호 매기기</button>
+            <button type="button" id="numUndoBtn" class="chip-btn norm-undo" hidden>되돌리기</button>
+            <button type="button" id="numDismissBtn" class="norm-dismiss">숨기기</button>
+          </div>
+        </div>
         <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
       </div>
 
@@ -750,6 +783,8 @@
     acList: $('acList'),
     normalizeBanner: $('normalizeBanner'), normSummary: $('normSummary'), normChanges: $('normChanges'),
     normApplyBtn: $('normApplyBtn'), normUndoBtn: $('normUndoBtn'), normDismissBtn: $('normDismissBtn'),
+    numberBanner: $('numberBanner'), numSummary: $('numSummary'), numPreview: $('numPreview'),
+    numNote: $('numNote'), numApplyBtn: $('numApplyBtn'), numUndoBtn: $('numUndoBtn'), numDismissBtn: $('numDismissBtn'),
     historyCard: $('historyCard'), histMeta: $('histMeta'), historyBody: $('historyBody'),
     previewToggle: $('previewToggle'), previewBody: $('previewBody'), previewMeta: $('previewMeta'),
     previewLogo: $('previewLogo'), previewClass: $('previewClass'), previewLines: $('previewLines'),
@@ -766,9 +801,10 @@
     dirty: false,
     loading: false,
     saving: false,
-    // 동작명 자동완성 · 표기 정리 · 전후 등장 이력
-    ac: { open: false, items: [], active: -1, context: null, muted: false, composing: false, pointerAt: 0 },
+    // 동작명 자동완성 · 표기 정리 · 번호 매기기 · 전후 등장 이력
+    ac: { open: false, items: [], active: -1, context: null, muted: false, composing: false, pointerAt: 0, pointer: null },
     norm: { applied: null, dismissed: '' },
+    num: { applied: null, dismissed: '' },
     history: { key: '', status: 'idle', days: null, index: null, failed: 0, open: null, openDir: null }
   };
 
@@ -1150,11 +1186,19 @@
         el.saveBtn.disabled = false;
         updateTypeChips();
         renderPreview();
+        // 저장 직후 이력 패널이 옛값을 보여 주지 않게 방금 저장한 본문을 로컬 오버라이드로 남긴다
+        savedBodies[state.date] = {
+          body: d.body != null ? d.body : el.bodyInput.value,
+          title: d.title != null ? d.title : el.titleInput.value,
+          classType: d.type != null ? d.type : (el.typeInput.value || ''),
+          stamp: Date.now()
+        };
         // 저장한 날짜가 걸린 전후 4주 캐시만 버리고 다시 불러온다
         invalidateHistoryForDate(state.date);
         closeAutocomplete();
         loadHistory(state.date);
         updateNormalizeBanner();
+        updateNumberBanner();
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
@@ -1946,11 +1990,55 @@
     state.ac.items = [];
     state.ac.active = -1;
     state.ac.context = null;
-    if (el.acList) { el.acList.hidden = true; clearNode(el.acList); }
+    detachAcPointer();
+    state.ac.pointer = null;
+    if (el.acList) { el.acList.hidden = true; clearNode(el.acList); el.acList.classList.remove('is-floating', 'is-above'); el.acList.style.cssText = ''; }
     if (el.bodyInput) {
       el.bodyInput.setAttribute('aria-expanded', 'false');
       el.bodyInput.removeAttribute('aria-activedescendant');
     }
+  }
+
+  /* 후보 목록 위치 — 좁은 화면(모바일)은 가시 영역(키보드 위) 하단 고정 컴팩트 패널,
+   * 넓은 화면(≥960px)은 본문 아래/위 공간을 보고 자동으로 뒤집는다. */
+  function positionAutocomplete() {
+    var list = el.acList;
+    if (!list || list.hidden || !state.ac.open) return;
+    var vv = window.visualViewport;
+    var visTop = vv ? vv.offsetTop : 0;
+    var visH = vv ? vv.height : window.innerHeight;
+    var visBottom = visTop + visH;
+    if (window.innerWidth < 960) {
+      list.classList.add('is-floating');
+      list.classList.remove('is-above');
+      list.style.position = 'fixed';
+      list.style.left = '8px';
+      list.style.right = '8px';
+      list.style.bottom = 'auto';
+      var maxH = Math.max(200, Math.min(360, Math.round(visH * 0.6)));
+      list.style.maxHeight = maxH + 'px';
+      var h = list.offsetHeight || maxH;
+      var top = Math.round(visBottom - h - 8);
+      var minTop = Math.round(visTop + 8);
+      if (top < minTop) top = minTop;
+      list.style.top = top + 'px';
+      return;
+    }
+    list.classList.remove('is-floating');
+    list.style.position = '';
+    list.style.left = '';
+    list.style.right = '';
+    list.style.top = '';
+    list.style.bottom = '';
+    list.style.maxHeight = '';
+    var taRect = el.bodyInput.getBoundingClientRect();
+    var need = Math.min(list.scrollHeight || 0, 350);
+    var below = window.innerHeight - taRect.bottom - 14;
+    var above = taRect.top - 14;
+    var placeAbove = below < Math.min(need, 220) && above > below;
+    var avail = placeAbove ? above : below;
+    list.style.maxHeight = Math.max(120, Math.min(350, Math.floor(avail))) + 'px';
+    list.classList.toggle('is-above', placeAbove);
   }
 
   function acHintFor(name) {
@@ -2012,6 +2100,7 @@
     el.bodyInput.setAttribute('aria-expanded', 'true');
     if (state.ac.active >= 0) el.bodyInput.setAttribute('aria-activedescendant', 'acItem' + state.ac.active);
     else el.bodyInput.removeAttribute('aria-activedescendant');
+    positionAutocomplete();
   }
 
   function updateAutocomplete() {
@@ -2069,6 +2158,7 @@
     renderPreview();
     renderHistory();
     updateNormalizeBanner();
+    updateNumberBanner();
   }
 
   /* ── 표기 정리 배너 (누를 때만 바꾼다) ── */
@@ -2157,11 +2247,152 @@
     hideNormBanner();
   }
 
+  /* ── 번호 매기기 배너 (표기 정리와 별개 · 누를 때만 바꾼다) ──
+   * 들여쓰기 없는 '-', '•', '–' 목록이 같은 블록에 2개 이상일 때만 제안한다.
+   * 변경 전/후 미리보기를 보여 주고, '번호 매기기'를 누를 때만 적용. 되돌리기·숨기기 제공. */
+  function hideNumberBanner() { if (el.numberBanner) el.numberBanner.hidden = true; }
+
+  function updateNumberBanner() {
+    if (!MOV || !MOV.numberLists || !el.numberBanner) return;
+    var text = el.bodyInput.value || '';
+    var n = state.num;
+    if (n.applied && n.applied.text === text) {
+      el.numberBanner.hidden = false;
+      el.numSummary.textContent = n.applied.count + '줄을 번호로 바꿨어요';
+      el.numPreview.hidden = true;
+      clearNode(el.numPreview);
+      var after = MOV.numberLists(text);
+      if (after.skippedMixed > 0) {
+        el.numNote.hidden = false;
+        el.numNote.textContent = '기존 번호가 섞여 건너뜀' + (after.skippedMixed > 1 ? ' ×' + after.skippedMixed : '');
+      } else {
+        el.numNote.hidden = true;
+        el.numNote.textContent = '';
+      }
+      el.numApplyBtn.hidden = true;
+      el.numUndoBtn.hidden = false;
+      el.numDismissBtn.hidden = false;
+      return;
+    }
+    if (n.applied && n.applied.text !== text) n.applied = null;
+    if (n.dismissed === text) { hideNumberBanner(); return; }
+    if (!String(text).trim()) { hideNumberBanner(); return; }
+    var res = MOV.numberLists(text);
+    if (!res.hasSuggestion) { hideNumberBanner(); return; }
+    el.numberBanner.hidden = false;
+    el.numUndoBtn.hidden = true;
+    el.numDismissBtn.hidden = false;
+    if (res.count > 0) {
+      el.numSummary.textContent = res.count + '줄을 번호(1. 2. …)로 바꿀 수 있어요';
+      clearNode(el.numPreview);
+      var max = 6;
+      res.changes.slice(0, max).forEach(function (c) {
+        var pair = document.createElement('div');
+        pair.className = 'num-pair';
+        var b = document.createElement('div');
+        b.className = 'num-before';
+        b.textContent = c.before;
+        var a = document.createElement('div');
+        a.className = 'num-after';
+        a.textContent = c.after;
+        pair.appendChild(b);
+        pair.appendChild(a);
+        el.numPreview.appendChild(pair);
+      });
+      if (res.changes.length > max) {
+        var more = document.createElement('div');
+        more.className = 'num-more';
+        more.textContent = '+' + (res.changes.length - max) + '줄 더';
+        el.numPreview.appendChild(more);
+      }
+      el.numPreview.hidden = false;
+      el.numApplyBtn.hidden = false;
+    } else {
+      // 바꿀 목록은 없고 기존 번호와 섞인 묶음만 있음 → 건너뜀 안내
+      el.numSummary.textContent = '바꿀 목록이 없어요';
+      el.numPreview.hidden = true;
+      clearNode(el.numPreview);
+      el.numApplyBtn.hidden = true;
+    }
+    if (res.skippedMixed > 0) {
+      el.numNote.hidden = false;
+      el.numNote.textContent = '기존 번호가 섞여 건너뜀' + (res.skippedMixed > 1 ? ' ×' + res.skippedMixed : '');
+    } else {
+      el.numNote.hidden = true;
+      el.numNote.textContent = '';
+    }
+  }
+
+  function applyNumbering() {
+    if (!MOV || !MOV.numberLists) return;
+    var ta = el.bodyInput;
+    var old = ta.value || '';
+    var res = MOV.numberLists(old);
+    if (!res.count) return;
+    var caret = ta.selectionStart || 0;
+    var next = res.text;
+    var delta = next.length - old.length;
+    try { ta.setRangeText(next, 0, old.length, 'end'); }
+    catch (e) { ta.value = next; }
+    var pos = Math.max(0, Math.min(next.length, caret + delta));
+    try { ta.setSelectionRange(pos, pos); } catch (e2) {}
+    state.num.applied = { text: next, count: res.count, undoText: old };
+    state.num.dismissed = '';
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+  }
+
+  function undoNumbering() {
+    var a = state.num.applied;
+    if (!a) return;
+    var ta = el.bodyInput;
+    var cur = ta.value || '';
+    try { ta.setRangeText(a.undoText, 0, cur.length, 'end'); }
+    catch (e) { ta.value = a.undoText; }
+    try { ta.setSelectionRange(a.undoText.length, a.undoText.length); } catch (e2) {}
+    state.num.applied = null;
+    state.num.dismissed = '';
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+  }
+
+  function dismissNumbering() {
+    var text = el.bodyInput.value || '';
+    state.num.dismissed = text;
+    if (state.num.applied && state.num.applied.text === text) state.num.applied = null;
+    hideNumberBanner();
+  }
+
   /* ── 전후 등장 이력 (±4주) ──
    * /api/wod?from=&to=&bodies=1 로 앞뒤 4주(각 28일)를 한 번씩만 받아 메모리에 캐시한다.
    * 저장하면 그 날짜가 걸린 범위만 버리고 다시 불러온다. 실패해도 편집·저장은 막지 않는다. */
   var histTimer = null;
   var rangeCache = {};
+  // 저장 직후 이력 패널이 옛값을 보여 주지 않게 하는 로컬 오버라이드 (날짜 → { body, title, classType, stamp })
+  // /api/wod 범위 응답은 CDN s-maxage=120 · stale-while-revalidate=60 이고 서버 메모리 캐시도 90~120초라
+  // 저장 직후 재조회가 옛 본문을 돌려받을 수 있다. 방금 저장한 본문으로 그 날짜만 덮어쓴다.
+  var savedBodies = {};
+  var SAVED_OVERRIDE_TTL_MS = 5 * 60 * 1000;
+
+  function applySavedOverrides(from, to, days) {
+    var now = Date.now();
+    Object.keys(savedBodies).forEach(function (d) {
+      var o = savedBodies[d];
+      if (!o || now - o.stamp > SAVED_OVERRIDE_TTL_MS) { try { delete savedBodies[d]; } catch (e) {} return; }
+      if (d < from || d > to) return;
+      var base = days[d] || { ok: true, date: d, holiday: false, special: false, specialTitle: '' };
+      days[d] = Object.assign({}, base, {
+        date: d,
+        classType: o.classType != null ? o.classType : base.classType,
+        title: o.title != null ? o.title : base.title,
+        body: o.body,
+        hasBody: !!String(o.body || '').trim()
+      });
+    });
+    return days;
+  }
 
   function scheduleHistory() {
     if (histTimer) clearTimeout(histTimer);
@@ -2180,10 +2411,19 @@
     var key = from + '|' + to;
     if (rangeCache[key]) return rangeCache[key];
     var url = '/api/wod?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to) + '&bodies=1';
+    // 범위에 최근 저장한 날이 걸리면 캐시 우회 파라미터를 붙여 CDN 캐시부터 피한다 (?fresh= 는 api/wod.js 가 무시)
+    var now = Date.now();
+    Object.keys(savedBodies).forEach(function (d) {
+      var o = savedBodies[d];
+      if (o && now - o.stamp <= SAVED_OVERRIDE_TTL_MS && from <= d && d <= to) url += '&fresh=' + o.stamp;
+    });
     var p = fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
       .then(function (res) {
         return parseJsonSafe(res).then(function (j) {
-          return { ok: !!(res.ok && j && j.ok), status: res.status, days: (j && j.ok && j.days) || {} };
+          var ok = !!(res.ok && j && j.ok);
+          var days = (ok && j.days && typeof j.days === 'object') ? j.days : {};
+          if (ok) days = applySavedOverrides(from, to, days);
+          return { ok: ok, status: res.status, days: days };
         });
       })
       .catch(function () { return { ok: false, status: 0, days: {} }; });
@@ -2299,9 +2539,10 @@
         return;
       }
       var isOpen = (h.open === name && h.openDir === dir);
+      var isErg = MOV && MOV.isErgName ? MOV.isErgName(name) : (MOV && MOV.ERG_NAMES && MOV.ERG_NAMES.indexOf(name) >= 0);
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'hist-date' + (o.gap <= MOV.WARN_DAYS ? ' is-warn' : '');
+      btn.className = 'hist-date' + (!isErg && o.gap <= MOV.WARN_DAYS ? ' is-warn' : '');
       btn.setAttribute('data-dir', dir);
       btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       btn.appendChild(document.createTextNode((dir === 'prev' ? '← ' : '') + shortMD(o.date) + ' '));
@@ -2397,15 +2638,19 @@
     state.ac.composing = false;
     state.norm.applied = null;
     state.norm.dismissed = '';
+    state.num.applied = null;
+    state.num.dismissed = '';
     state.history.open = null;
     state.history.openDir = null;
     hideNormBanner();
+    hideNumberBanner();
   }
 
   /* 본문을 불러온 직후: 배너·이력을 지금 본문으로 다시 그린다 */
   function afterBodyLoaded() {
     closeAutocomplete();
     updateNormalizeBanner();
+    updateNumberBanner();
     renderHistory();
   }
 
@@ -2463,6 +2708,7 @@
     schedulePreview();
     scheduleHistory();
     updateNormalizeBanner();
+    updateNumberBanner();
     updateAutocomplete(); // 조합(IME) 중에도 목록만 갱신 — 키보드 가로채기는 아래 keydown 에서 막는다
   });
   el.bodyInput.addEventListener('compositionstart', function () { state.ac.composing = true; });
@@ -2470,6 +2716,7 @@
     state.ac.composing = false;
     updateAutocomplete();
     updateNormalizeBanner();
+    updateNumberBanner();
   });
   el.bodyInput.addEventListener('keydown', function (ev) {
     // 한글 IME 조합 중 Enter·방향키는 조합 확정/커서 이동을 방해하지 않는다
@@ -2490,28 +2737,86 @@
     if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'Enter' || k === 'Tab' || k === 'Escape') return;
     updateAutocomplete();
   });
-  el.bodyInput.addEventListener('click', function () { state.ac.muted = false; updateAutocomplete(); });
-  el.bodyInput.addEventListener('blur', function () {
-    setTimeout(function () { if (document.activeElement !== el.bodyInput) closeAutocomplete(); }, 0);
+  el.bodyInput.addEventListener('click', function () {
+    if (Date.now() - state.ac.pointerAt < 600) return; // 목록 항목을 탭/클릭한 직후 본문에 떨어진 클릭은 무시 (목록 재열림 방지)
+    state.ac.muted = false; updateAutocomplete();
   });
-  // 목록 항목: 포인터를 내릴 때 본문 포커스를 잃지 않게 막고 바로 선택한다 (탭·클릭 공통)
+  el.bodyInput.addEventListener('focus', function () { positionAutocomplete(); });
+  el.bodyInput.addEventListener('blur', function () {
+    setTimeout(function () {
+      if (state.ac.pointer) return; // 목록 안에서 누르는 중 → pointerup/cancel 에서 판단
+      if (document.activeElement !== el.bodyInput) closeAutocomplete();
+    }, 0);
+  });
+
+  /* 목록 항목 포인터 — 터치 스크롤 오선택 방지
+   *   pointerdown: 좌표·pointerId 만 기록 (선택하지 않음 · 터치는 preventDefault 하지 않아 네이티브 스크롤 유지)
+   *   pointermove: 10px 이상 움직이면 moved=true (스크롤/드래그)
+   *   pointerup  : 같은 pointerId·moved=false·같은 항목 위에서 끝났을 때만 선택
+   *   pointercancel: 초기화 (스크롤에 브라우저가 포인터를 가져가면 선택하지 않음) */
+  function onAcPointerMove(ev) {
+    var p = state.ac.pointer;
+    if (!p || ev.pointerId !== p.id) return;
+    if (Math.abs(ev.clientX - p.x) >= 10 || Math.abs(ev.clientY - p.y) >= 10) p.moved = true;
+  }
+  function onAcPointerUp(ev) {
+    var p = state.ac.pointer;
+    if (!p || ev.pointerId !== p.id) return;
+    detachAcPointer();
+    state.ac.pointer = null;
+    if (p.moved) return; // 스크롤/드래그였으면 선택하지 않는다
+    var at = null;
+    try { at = document.elementFromPoint(ev.clientX, ev.clientY); } catch (e) {}
+    var btn = at && at.closest ? at.closest('.ac-item') : null;
+    if (!btn || btn !== p.btn) return; // 같은 항목 위에서 끝났을 때만
+    try { ev.preventDefault(); } catch (e2) {}
+    state.ac.pointerAt = Date.now();
+    selectAutocomplete(p.index);
+  }
+  function onAcPointerCancel(ev) {
+    var p = state.ac.pointer;
+    if (!p || (ev && ev.pointerId !== undefined && ev.pointerId !== p.id)) return;
+    detachAcPointer();
+    state.ac.pointer = null;
+    if (document.activeElement !== el.bodyInput) closeAutocomplete();
+  }
+  function attachAcPointer() {
+    window.addEventListener('pointermove', onAcPointerMove, true);
+    window.addEventListener('pointerup', onAcPointerUp, true);
+    window.addEventListener('pointercancel', onAcPointerCancel, true);
+  }
+  function detachAcPointer() {
+    window.removeEventListener('pointermove', onAcPointerMove, true);
+    window.removeEventListener('pointerup', onAcPointerUp, true);
+    window.removeEventListener('pointercancel', onAcPointerCancel, true);
+  }
   el.acList.addEventListener('pointerdown', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.ac-item') : null;
     if (!btn) return;
-    ev.preventDefault();
-    state.ac.pointerAt = Date.now();
-    selectAutocomplete(Number(btn.getAttribute('data-index')));
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    detachAcPointer();
+    state.ac.pointer = {
+      id: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false,
+      index: Number(btn.getAttribute('data-index')), btn: btn, pointerType: ev.pointerType || ''
+    };
+    attachAcPointer();
+    // 마우스는 텍스트 포커스 유지용으로만 기본 동작을 막는다. 터치는 그대로 두어 목록 네이티브 스크롤(touch-action: pan-y)을 살린다.
+    if (ev.pointerType === 'mouse') ev.preventDefault();
   });
   el.acList.addEventListener('click', function (ev) {
-    if (Date.now() - state.ac.pointerAt < 600) return; // pointerdown 에서 이미 선택됨
+    if (Date.now() - state.ac.pointerAt < 600) return; // pointerup 에서 이미 선택됨
     var btn = ev.target && ev.target.closest ? ev.target.closest('.ac-item') : null;
     if (!btn) return;
+    state.ac.pointerAt = Date.now();
     selectAutocomplete(Number(btn.getAttribute('data-index')));
   });
 
   el.normApplyBtn.addEventListener('click', applyNormalize);
   el.normUndoBtn.addEventListener('click', undoNormalize);
   el.normDismissBtn.addEventListener('click', dismissNormalize);
+  el.numApplyBtn.addEventListener('click', applyNumbering);
+  el.numUndoBtn.addEventListener('click', undoNumbering);
+  el.numDismissBtn.addEventListener('click', dismissNumbering);
 
   el.typeChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.chip') : null;
@@ -2524,7 +2829,13 @@
     el.typeInput.focus();
   });
   el.previewToggle.addEventListener('click', function () { setPreviewOpen(!previewOpen); });
-  window.addEventListener('resize', schedulePreview);
+  window.addEventListener('resize', function () { positionAutocomplete(); schedulePreview(); });
+  if (window.visualViewport) {
+    // 모바일 가상 키보드가 올라오면 visualViewport 높이가 줄어든다 → 후보 목록을 키보드 위 가시 영역 안으로 다시 배치
+    window.visualViewport.addEventListener('resize', positionAutocomplete);
+    window.visualViewport.addEventListener('scroll', positionAutocomplete);
+  }
+  window.addEventListener('scroll', function () { if (state.ac.open) positionAutocomplete(); }, true);
   if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
     document.fonts.ready.then(function () { schedulePreview(); }).catch(function () {});
   }
