@@ -1,0 +1,974 @@
+/*!
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.0.0)
+ *
+ * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
+ *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)과 자주 나오는 오타·변형·화살표를 표준 표기로
+ *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
+ *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
+ *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
+ *
+ * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+  if (root) root.DOT_MOVEMENTS = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+  var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
+  var WINDOW_DAYS = 28;      // ±4주
+  var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
+  var RANGE_MAX_DAYS = 42;   // /api/wod?from=&to= 한 번 조회 상한(api/wod.js RANGE_MAX_DAYS 와 동일)
+
+  /* ───────────────────────── 1. 표기 통일 규칙 ─────────────────────────
+   * 규칙 순서가 중요하다. 뒤 규칙의 결과가 앞 규칙에 다시 걸리지 않도록
+   * (예: Hand-Release Push-up → Push-up 보다 먼저) 한 번만 통과시킨다.
+   * to 는 문자열('$1' 사용 가능) 또는 function(match, ...) 이고, 원문과 결과가 다를 때만 변경으로 센다.
+   */
+  var NORMALIZE_RULES = [
+    // 화살표
+    { id: 'arrow-both', label: '<-> 화살표를 ↔ 로', re: /<->/g, to: '↔' },
+    { id: 'arrow-right', label: '-> 화살표를 → 로', re: /->/g, to: '→' },
+
+    // 에르그 4종 — 이름을 Row · Ski · Run · Bike 로 통일
+    { id: 'erg-row', label: 'Row Erg → Row', re: /\bRow\s*Erg\b|\bRowing\b|\bRower\b/gi, to: 'Row' },
+    { id: 'erg-row-ko', label: '로잉 → Row', re: /로잉\s*에르그|로잉/g, to: 'Row' },
+    { id: 'erg-ski', label: 'Ski Erg → Ski', re: /\bSki\s*Erg\b/gi, to: 'Ski' },
+    { id: 'erg-ski-ko', label: '스키 → Ski', re: /스키\s*에르그|스키/g, to: 'Ski' },
+    { id: 'erg-bike', label: 'Bike Erg → Bike', re: /\bBike\s*Erg\b|\bAssault\s+Bike\b|\bEcho\s+Bike\b|\bAir\s+Bike\b/gi, to: 'Bike' },
+    { id: 'erg-bike-ko', label: '바이크 → Bike', re: /바이크\s*에르그|바이크|사이클/g, to: 'Bike' },
+    // 무동력 표시는 쓰지 않는다 — 무동력 트레드밀도 Run 하나 (센터에는 무동력만 있음, 2026-12-26 대표)
+    { id: 'erg-run-nomotor', label: '(무동력)를 뺀 Run', re: /(?:Run\s*Erg|\bRun\b|\bTreadmill\b|\bTredmill\b|런)\s*\(\s*무동력\s*\)|무동력\s*(?:트레드밀|런닝|러닝|런)/gi, to: 'Run' },
+    { id: 'erg-run', label: 'Treadmill → Run', re: /\bRun\s*Erg\b|\bTreadmill\b|\bTredmill\b/gi, to: 'Run' },
+    { id: 'erg-run-ko', label: '트레드밀 → Run', re: /트레드밀|런닝|러닝/g, to: 'Run' },
+
+    // 자주 나오는 오타·표기 변형
+    { id: 'ffe', label: 'FFE Reverse Lunge → Deficit Reverse Lunge', re: /\bFFE\s+(Reverse\s+Lunges?)\b/gi, to: 'Deficit Reverse Lunge' },
+    { id: 'gto', label: 'GTO → G2O', re: /\bGTO\b/g, to: 'G2O' },
+    { id: 'goblot', label: 'Goblot → Goblet', re: /\bGoblot\b/gi, to: 'Goblet' },
+    { id: 'truster', label: 'Truster → Thruster', re: /\bTruster(s?)\b/gi, to: function (m, s) { return 'Thruster' + (s || ''); } },
+    { id: 'suttle', label: 'Suttle → Shuttle', re: /\bSuttle\b/gi, to: 'Shuttle' },
+    { id: 'demper', label: 'Demper → Damper', re: /\bDemper\b/gi, to: 'Damper' },
+    { id: 'abmat', label: 'Abmat → AbMat', re: /\bAbmat\b/gi, to: 'AbMat' },
+    { id: 'deadlit', label: 'Deadlit → Deadlift', re: /\bDeadlit\b/gi, to: 'Deadlift' },
+    { id: 'staggerd', label: 'Staggerd → Staggered', re: /\bStaggerd\b/gi, to: 'Staggered' },
+    { id: 'syncro', label: 'Syncro → Synchro', re: /\bSyncro\b/gi, to: 'Synchro' },
+    { id: 'chainsaw', label: 'ChainSaw → Chainsaw', re: /\bChain[\s-]?Saw\b/gi, to: 'Chainsaw' },
+    { id: 'sumodl', label: 'SumoDL → Sumo DL', re: /\bSumo\s*DL\b/gi, to: 'Sumo DL' },
+    { id: 'boxcase', label: 'BOX → Box', re: /\bBox\b/gi, to: 'Box' },
+    { id: 'overhead', label: 'Over head → Overhead', re: /\bOver\s+head\b/gi, to: 'Overhead' },
+    { id: 'hallow', label: 'Hallow → Hollow', re: /\bHallow\b/gi, to: 'Hollow' },
+    { id: 'reps', label: '1reps → 1rep', re: /\b(\d+)reps\b/gi, to: '$1rep' },
+    { id: 'dball', label: 'D-Ball → Deadball', re: /\bD[\s-]?Ball\b/gi, to: 'Deadball' },
+
+    // 하이픈 붙임 통일
+    { id: 'hand-release', label: 'Hand Release Push-up → Hand-Release Push-up', re: /\bHand[\s-]?Release\s+Push[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'Hand-Release Push-ups' : 'Hand-Release Push-up'; } },
+    { id: 'pushup', label: 'Push up → Push-up', re: /\bPush[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'Push-ups' : 'Push-up'; } },
+    { id: 'situp', label: 'Sit up → Sit-up', re: /\bSit[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'Sit-ups' : 'Sit-up'; } },
+    { id: 'stepup', label: 'Step up → Step-up', re: /\bStep[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'Step-ups' : 'Step-up'; } },
+    { id: 'vup', label: 'V up → V-up', re: /\bV[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'V-ups' : 'V-up'; } },
+    { id: 'pullup', label: 'Pull up → Pull-up', re: /\bPull[\s-]?up(s?)\b/gi,
+      to: function (m, s) { return s ? 'Pull-ups' : 'Pull-up'; } },
+
+    // 동작명 변형 통일 (센터 시트에서 같은 동작을 다르게 적던 것)
+    { id: 'burpee-bar', label: 'Burpee Bar(chest) touch → Burpee Bar Touch', re: /\bBurpee\s+Bar\s*\(?\s*chest\s*\)?\s*touch\b/gi, to: 'Burpee Bar Touch' },
+    { id: 'wallball', label: 'Wall Ball Shot → Wall Ball', re: /\bWall\s*Balls?\s+Shots?\b/gi, to: 'Wall Ball' },
+    { id: 'boxjumpover', label: 'Box Jump-over → Box Jump Over', re: /\bBox\s+Jumps?[\s-]+over\b/gi, to: 'Box Jump Over' }
+  ];
+
+  function applyRules(text, rules) {
+    var s = String(text == null ? '' : text);
+    var changes = [];
+    var total = 0;
+    for (var i = 0; i < rules.length; i++) {
+      var rule = rules[i];
+      var count = 0;
+      var firstFrom = '', firstTo = '';
+      var re = new RegExp(rule.re.source, rule.re.flags);
+      s = s.replace(re, function () {
+        var args = Array.prototype.slice.call(arguments);
+        var m = args[0];
+        var rep;
+        if (typeof rule.to === 'function') {
+          rep = rule.to.apply(null, args);
+        } else {
+          // 문자열 치환에서도 '$1' 그룹 참조를 쓸 수 있게 (args = [match, g1, …, offset, string])
+          rep = String(rule.to).replace(/\$(\d+)/g, function (t, n) {
+            var g = args[Number(n)];
+            return g == null ? '' : String(g);
+          });
+        }
+        if (rep === m) return m;
+        count++;
+        if (!firstFrom) { firstFrom = m; firstTo = rep; }
+        return rep;
+      });
+      if (count > 0) {
+        total += count;
+        changes.push({ id: rule.id, label: rule.label, from: firstFrom, to: firstTo, count: count });
+      }
+    }
+    return { text: s, changes: changes, count: total };
+  }
+
+  /** 텍스트의 표기만 표준으로 통일한다 (변경 목록은 normalizeWithChanges). */
+  function normalizeText(text) {
+    return applyRules(text, NORMALIZE_RULES).text;
+  }
+
+  /** { text, count, changes:[{id,label,from,to,count}] } — '표기 정리' 배너 미리보기용 */
+  function normalizeWithChanges(text) {
+    return applyRules(text, NORMALIZE_RULES);
+  }
+
+  /* ───────────────────────── 2. 동작명 사전 ─────────────────────────
+   * [이름, 그룹, 추가 별칭(영문), 한국어 키워드, 복수형 허용]
+   * 실제 센터 스케줄(12월 임시 스케줄 + 1-2월 통합 스케줄)에 나온 표기를 표준 표기로 다듬어 담았다.
+   */
+  var RAW_CATALOG = [
+    // ── 에르그 ──
+    ['Row', 'erg', ['Row Erg', 'RowErg', 'Rowing', 'Rower'], ['로잉', '로잉머신', '로잉 에르그'], 0],
+    ['Ski', 'erg', ['Ski Erg', 'SkiErg'], ['스키', '스키에르그', '스키 에르그'], 0],
+    ['Run', 'erg', ['Run Erg', 'RunErg', 'Treadmill', 'Tredmill'], ['런', '런닝', '러닝', '트레드밀', '런머신'], 0],
+    ['Bike', 'erg', ['Bike Erg', 'BikeErg', 'Assault Bike', 'Echo Bike', 'Air Bike'], ['바이크', '사이클', '에어바이크', '어썰트바이크'], 0],
+    ['Erg', 'erg', ['Single Erg', 'Any Erg'], ['에르그', '유산소머신', '유산소 머신', '에르그머신'], 0],
+
+    // ── 하이록스 · 슬레드 ──
+    ['Sled Push', 'hyrox', ['Sled Shoulder Push'], ['슬레드', '슬레드 푸시', '슬레드 숄더 푸시', '썰매 밀기'], 0],
+    ['Sled Pull', 'hyrox', [], ['슬레드 풀', '슬레드풀', '썰매 당기기'], 0],
+    ['Sled Shuttle Run', 'hyrox', [], ['슬레드 셔틀런'], 0],
+    ['Shuttle Run', 'hyrox', ['Suttle Run'], ['셔틀런'], 0],
+    ["Heavy Farmer's Carry", 'hyrox', [], ['파머스 캐리', '파머스캐리', '헤비 파머스 캐리', '농부 걷기'], 0],
+    ['KB Carry', 'kb', [], ['케틀벨 캐리', '케틀벨캐리'], 0],
+    ['KB Plate Step-up', 'kb', ['KB Plate Step Up'], ['케틀벨 플레이트 스텝업', 'KB 플레이트 스텝업'], 1],
+    ['KB Plate Step over', 'kb', [], ['케틀벨 플레이트 스텝오버'], 0],
+
+    // ── 바벨(BB) ──
+    ['BB Back Squat', 'bb', [], [], 0],
+    ['BB Front Squat', 'bb', [], [], 0],
+    ['BB Zercher Squat', 'bb', [], [], 0],
+    ['BB Zercher Lunge', 'bb', [], [], 1],
+    ['BB Split Squat', 'bb', [], [], 0],
+    ['BB Bench Press', 'bb', [], [], 0],
+    ['BB Close Grip Bench Press', 'bb', [], [], 0],
+    ['BB Incline Bench Press', 'bb', [], [], 0],
+    ['BB Floor Press', 'bb', [], [], 0],
+    ['BB Push Press', 'bb', [], [], 0],
+    ['BB Thruster', 'bb', [], [], 0],
+    ['BB Landmine Thruster', 'bb', [], ['랜드마인', '랜드마인 스러스터', '바벨 랜드마인 스러스터'], 0],
+    ['BB Hip Thruster', 'bb', [], [], 0],
+    ['BB Deadlift', 'bb', [], [], 0],
+    ['BB Conventional Deadlift', 'bb', [], [], 0],
+    ['BB Deficit Deadlift', 'bb', [], [], 0],
+    ['BB Romanian Deadlift', 'bb', [], [], 0],
+    ['BB RDL', 'bb', [], ['바벨 알디엘', '비비 알디엘'], 0],
+    ['BB Sumo Deadlift', 'bb', [], [], 0],
+    ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
+    ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
+    ['BB Row', 'bb', [], ['바벨 로우'], 0],
+    ['BB Pendlay Row', 'bb', [], ['펜들레이 로우'], 0],
+    ['BB T-bar Row', 'bb', [], ['티바', '티바 로우', 'T바 로우'], 0],
+    ['BB Reverse Lunge', 'bb', [], [], 1],
+    ['BB Deficit Reverse Lunge', 'bb', ['BB FFE Reverse Lunge'], ['디피싯 리버스 런지', '바벨 디피싯 리버스 런지'], 1],
+    ['BB Clean & Jerk', 'bb', [], ['바벨 클린 앤 저크'], 0],
+    ['BB Hang Clean & Jerk', 'bb', [], ['바벨 행 클린 앤 저크'], 0],
+    ['BB S2O', 'bb', ['BB Shoulder to Overhead'], ['바벨 숄더투오버헤드', '비비 에스투오'], 0],
+    ['BB OHP', 'bb', ['BB Overhead Press'], ['바벨 오버헤드프레스', '비비 오에이치피'], 0],
+
+    // ── 덤벨(DB) ──
+    ['DB Bench Press', 'db', [], [], 0],
+    ['DB Incline Press', 'db', [], [], 0],
+    ['DB Chest Fly', 'db', [], [], 0],
+    ['DB Push/Bench Press', 'db', [], [], 0],
+    ['DB Goblet Squat', 'db', [], [], 0],
+    ['DB Goblet Lunge', 'db', [], [], 1],
+    ['DB Narrow Squat', 'db', [], [], 0],
+    ['DB Bulgarian Split Squat', 'db', [], [], 0],
+    ['DB Thruster', 'db', [], [], 0],
+    ['DB Push Press', 'db', [], [], 0],
+    ['DB Strict Press', 'db', [], [], 0],
+    ['DB Hang Clean & Press', 'db', [], [], 0],
+    ['DB Hang Squat Clean', 'db', [], [], 0],
+    ['DB Clean & Jerk', 'db', [], [], 0],
+    ['DB Snatch', 'db', [], [], 0],
+    ['Alt. Single DB Snatch', 'db', ['Alt Single DB Snatch'], [], 0],
+    ['DB Devil Press', 'db', [], [], 0],
+    ['DB OA Devil Press', 'db', [], [], 0],
+    ['DB Curl-Press-Extension', 'db', [], ['덤벨 컬 프레스 익스텐션'], 0],
+    ['DB Alternating Lunge', 'db', [], [], 1],
+    ['DB Lunge', 'db', [], [], 1],
+    ['DB Reverse Lunge', 'db', [], [], 1],
+    ['DB RDL', 'db', [], ['덤벨 알디엘'], 0],
+    ['DB Box Step-up', 'db', [], [], 1],
+    ['Dual DB G2O', 'db', ['Dual DB GTO'], ['듀얼 덤벨 지투오'], 0],
+    ['Dual DB Push Press', 'db', [], [], 0],
+    ['Single-arm DB Press', 'db', ['Single Arm DB Press'], [], 0],
+    ['Single-arm DB Row', 'db', ['Single Arm DB Row'], [], 0],
+    ['Single-arm DB OHP', 'db', ['Single Arm DB OHP'], [], 0],
+    ['Alt. Reverse Lunge', 'db', ['Alt Reverse Lunge'], [], 1],
+    ['Heavy DB Clean', 'db', [], [], 0],
+    ['Heavy DB Thruster', 'db', [], [], 0],
+
+    // ── 케틀벨(KB) ──
+    ['KB Swing', 'kb', [], [], 0],
+    ['Heavy KB Swing', 'kb', [], [], 0],
+    ['KB Double Swing', 'kb', [], [], 0],
+    ['KB Russian Swing', 'kb', [], [], 0],
+    ['KB Thruster', 'kb', [], [], 0],
+    ['KB Gorilla Row', 'kb', [], [], 0],
+    ['KB Alt Gorilla Row', 'kb', [], [], 0],
+    ['KB Sumo Row', 'kb', [], [], 0],
+    ['KB Seesaw Row', 'kb', [], [], 0],
+    ['KB Chainsaw Row', 'kb', [], [], 0],
+    ['Heavy Chainsaw Row', 'kb', [], [], 0],
+    ['KB Hammer Curl', 'kb', [], [], 0],
+    ['KB Narrow Squat', 'kb', [], [], 0],
+    ['KB Bulgarian Split Squat', 'kb', [], [], 0],
+    ['KB Staggered DL', 'kb', [], [], 0],
+    ['KB Deficit Push-up', 'kb', [], [], 1],
+    ['KB Box Step-up', 'kb', [], [], 1],
+    ['Single KB Clean & Squat', 'kb', [], [], 0],
+    ['Single KB Lunges Thruster', 'kb', [], [], 0],
+
+    // ── 메드볼 · 월볼 · 데드볼 · 플레이트 ──
+    ['Medball Slam', 'medball', [], ['메드볼 슬램'], 0],
+    ['MB G2S', 'medball', [], ['메드볼 지투에스'], 0],
+    ['MB L-sit Press', 'medball', [], [], 0],
+    ['Wall Ball', 'medball', ['Wall Ball Shot', 'WBS'], ['월볼', '월 볼', '월볼샷', '월볼 샷'], 1],
+    ['Deadball Squat', 'deadball', [], [], 0],
+    ['Deadball Clean & Squat', 'deadball', [], [], 0],
+    ['Deadball Lunge', 'deadball', [], [], 1],
+    ['Deadball Over Shoulder', 'deadball', ['Deadball Shoulder'], [], 0],
+    ['Deadball Clean & Press', 'deadball', [], [], 0],
+    ['Deadball Clean to Lunge', 'deadball', [], [], 0],
+    ['Deadball Over Shoulder & Half Burpee', 'deadball', [], [], 0],
+    ['Plate G2O', 'plate', ['Plate GTO', 'Plate Ground to Overhead'], ['플레이트 지투오', '플레이트 겟투오버헤드'], 0],
+    ['Plate In-Out Jump Squat', 'plate', [], [], 0],
+    ['Plate OH Reverse Lunge', 'plate', [], [], 1],
+    ['Plate Overhead Lunge', 'plate', [], [], 1],
+    ['Plate Sit-up Press', 'plate', [], [], 0],
+    ['Plate Snatch', 'plate', [], ['플레이트 스내치'], 0],
+    ['Plate Snatch & Hold', 'plate', [], ['플레이트 스내치 앤 홀드'], 0],
+
+    // ── 맨몸 · 짐네스틱 ──
+    ['Burpee', 'body', [], ['버피'], 1],
+    ['Half Burpee', 'body', ['Half Burpees'], ['하프 버피', '하프버피'], 1],
+    ['Burpee Broad Jump', 'body', [], ['버피 브로드 점프'], 1],
+    ['Burpee Box Jump', 'body', [], ['버피 박스 점프'], 1],
+    ['Burpee Bar Touch', 'body', ['Burpee Bar(chest) touch', 'Burpee Chest Bar Touch'], ['버피 바 터치'], 1],
+    ['Burpee Over DB', 'body', [], ['버피 오버 덤벨'], 1],
+    ['Burpee Over the KB', 'body', [], ['버피 오버 케틀벨'], 1],
+    ['Burpee on the Plate', 'body', ['Burpee Over Plate'], ['플레이트 버피', '버피 온 더 플레이트'], 1],
+    ['Burpee Bench Hop', 'body', [], ['버피 벤치 홉'], 1],
+    ['Synchro Burpee', 'synchro', [], [], 1],
+    ['Pull-up', 'body', [], ['풀업', '턱걸이', '풀 업'], 1],
+    ['Push-up', 'body', [], ['푸시업', '푸쉬업', '팔굽혀펴기'], 1],
+    ['Hand-Release Push-up', 'body', [], ['핸드릴리즈 푸시업', '핸드 릴리즈 푸시업'], 1],
+    ['Deficit Push-up', 'body', [], ['디피싯 푸시업'], 1],
+    ['Decline/Incline Push-up', 'body', [], ['디클라인 푸시업', '인클라인 푸시업'], 1],
+    ['Sit-up', 'body', [], ['싯업', '윗몸일으키기', '싯 업'], 1],
+    ['AbMat Sit-up', 'body', [], ['앱매트 싯업', '앱맷 싯업', '어브매트 싯업'], 1],
+    ['V-up', 'body', [], ['브이업', '브이 업'], 1],
+    ['Cross V-up', 'body', [], ['크로스 브이업'], 1],
+    ['T2B', 'body', ['Toes to Bar', 'Toes-to-Bar'], ['투투비', '토즈투바', '발끝치기'], 0],
+    ['One-Leg T2B', 'body', [], ['원레그 투투비', '한발 투투비'], 0],
+    ['K2C', 'body', ['Knees to Chest'], ['니투체스트', '무릎가슴'], 0],
+    ['Air Squat', 'body', [], ['에어 스쿼트', '맨몸 스쿼트'], 1],
+    ['Synchro Air Squat', 'synchro', [], [], 1],
+    ['Jump Squat', 'body', [], ['점프 스쿼트'], 1],
+    ['Jumping Lunge', 'body', [], ['점핑 런지'], 1],
+    ['Broad Jump', 'body', [], ['브로드 점프'], 1],
+    ['Box Jump', 'body', [], ['박스 점프', '박스점프'], 1],
+    ['Box Jump Over', 'body', ['Box Jump-over'], ['박스 점프 오버'], 1],
+    ['Box Step-up', 'body', ['Box Step Up'], ['박스 스텝업'], 1],
+    ['Step-up', 'body', ['Step Up'], ['스텝업'], 1],
+    ['Reverse Lunge', 'body', [], ['리버스 런지'], 1],
+    ['Hollow Hold', 'body', [], ['할로우 홀드', '할로우홀드'], 0],
+    ['Hanging Hollow', 'body', [], ['행잉 할로우'], 0],
+    ['Plank Hold', 'body', [], ['플랭크 홀드'], 0],
+    ['Weighted Plank', 'body', [], ['웨이티드 플랭크'], 0],
+    ['Plank Shoulder Tap', 'body', [], ['플랭크 숄더 탭'], 1],
+    ['Wall Sit', 'body', [], ['월싯', '월 시트'], 0],
+    ['Floor Leg Raise', 'body', [], ['레그 레이즈'], 1],
+    ['Cross Toe Touch', 'body', [], ['크로스 토 터치'], 0],
+    ['Side Step', 'body', [], ['사이드 스텝'], 0],
+    ['Band Pull-Apart', 'band', ['Band Pull Apart'], ['밴드 풀어파트', '밴드 풀 어파트'], 0],
+    ['Band Upright Row', 'band', [], ['밴드 업라이트 로우'], 0],
+    ['Tricep Dip', 'body', ['Triceps Dip'], ['트라이셉 딥'], 1],
+    ['Synchro Devil Press', 'synchro', [], ['싱크로 데빌 프레스'], 0],
+    ['Synchro DB Thruster', 'synchro', [], ['싱크로 덤벨 스러스터'], 0],
+    ['Synchro DB Lunge', 'synchro', [], ['싱크로 덤벨 런지'], 1],
+    ['Synchro Speed Squat', 'synchro', [], ['싱크로 스피드 스쿼트'], 0]
+  ];
+
+  // 영문 토큰 → 한국어 (자동완성 한국어 키워드 자동 생성용)
+  var KO_WORD = {
+    'BB': '바벨', 'DB': '덤벨', 'KB': '케틀벨', 'MB': '메드볼', 'Plate': '플레이트', 'Deadball': '데드볼',
+    'Dual': '듀얼', 'Single-arm': '싱글암', 'Single': '싱글', 'OA': '원암', 'Alt.': '알터네이트', 'Alt': '알터네이트',
+    'Heavy': '헤비', 'Synchro': '싱크로', 'Alternating': '알터네이팅', 'One-Leg': '원레그', 'Half': '하프',
+    'Squat': '스쿼트', 'Deadlift': '데드리프트', 'Bench': '벤치', 'Press': '프레스', 'Get-up': '겟업',
+    'Push': '푸시', 'Push-up': '푸시업', 'Push-ups': '푸시업', 'Pull-up': '풀업', 'Sit-up': '싯업', 'V-up': '브이업',
+    'Row': '로우', 'Swing': '스윙', 'Lunge': '런지', 'Lunges': '런지', 'Burpee': '버피', 'Clean': '클린', 'Jerk': '저크',
+    'Snatch': '스내치', 'Thruster': '스러스터', 'Step-up': '스텝업', 'Step': '스텝', 'Jump': '점프', 'Jumps': '점프',
+    'Over': '오버', 'Box': '박스', 'Wall': '월', 'Ball': '볼', 'Carry': '캐리', 'Slam': '슬램', 'Dip': '딥',
+    'T2B': '투투비', 'K2C': '케이투씨', 'Devil': '데빌', 'Plank': '플랭크', 'Hollow': '할로우', 'Hold': '홀드',
+    'Air': '에어', 'Front': '프론트', 'Back': '백', 'Goblet': '고블렛', 'Bulgarian': '불가리안', 'Split': '스플릿',
+    'Landmine': '랜드마인', 'T-bar': '티바', 'Pendlay': '펜들레이', 'Deficit': '디피싯', 'Reverse': '리버스',
+    'Romanian': '루마니안', 'Sumo': '스모', 'Conventional': '컨벤셔널', 'Shoulder': '숄더', 'Tap': '탭',
+    'Floor': '플로어', 'Leg': '레그', 'Raise': '레이즈', 'Cross': '크로스', 'Toe': '토', 'Touch': '터치',
+    'Side': '사이드', 'Weighted': '웨이티드', "Farmer's": '파머스', 'Sled': '슬레드', 'Shuttle': '셔틀', 'Run': '런',
+    'Bike': '바이크', 'Ski': '스키', 'Erg': '에르그', 'Pull': '풀', 'Apart': '어파트', 'Upright': '업라이트',
+    'Band': '밴드', 'Tricep': '트라이셉', 'Dip': '딥', 'Narrow': '내로우', 'Chest': '체스트', 'Fly': '플라이',
+    'Incline': '인클라인', 'Close': '클로즈', 'Grip': '그립', 'Hip': '힙', 'Zercher': '저처', 'Hang': '행',
+    'Staggered': '스태거드', 'Seesaw': '시소', 'Gorilla': '고릴라', 'Chainsaw': '체인소', 'Hammer': '해머', 'Curl': '컬',
+    'Double': '더블', 'Russian': '러시안', 'In-Out': '인아웃', 'Speed': '스피드', 'Medball': '메드볼',
+    'Hand-Release': '핸드릴리즈', 'Decline/Incline': '디클라인 인클라인', 'One-Leg': '원레그', 'Devil': '데빌',
+    'Jumping': '점핑', 'Broad': '브로드', 'S2O': '에스투오', 'OHP': '오에이치피', 'G2O': '지투오', 'G2S': '지투에스',
+    'RDL': '알디엘', 'DL': '데드리프트', 'L-sit': '엘싯', 'High': '하이', 'Pull': '풀',
+    'Curl-Press-Extension': '컬 프레스 익스텐션', 'Plate': '플레이트'
+  };
+
+  function autoKoWords(name) {
+    var toks = String(name).split(' ');
+    var out = [];
+    for (var i = 0; i < toks.length; i++) {
+      var k = KO_WORD[toks[i]];
+      if (!k) return '';
+      out.push(k);
+    }
+    return out.join(' ');
+  }
+
+  function buildCatalog() {
+    var list = [];
+    for (var i = 0; i < RAW_CATALOG.length; i++) {
+      var r = RAW_CATALOG[i];
+      var name = r[0];
+      var ko = (r[3] || []).slice();
+      var auto = autoKoWords(name);
+      if (auto && ko.indexOf(auto) < 0) ko.push(auto);
+      var aliases = (r[2] || []).slice();
+      list.push({
+        name: name,
+        group: r[1],
+        aliases: aliases,
+        ko: ko,
+        plural: !!r[4],
+        order: i,
+        w: (FREQ[name] || 0)
+      });
+    }
+    return list;
+  }
+
+  // 실제 12월·1~2월 스케줄에서 잰 등장 빈도 (자동완성 동점 정렬용)
+  var FREQ = {
+    "Ski": 30, "Erg": 27, "Bike": 23, "Row": 23, "Run": 21, "Box Jump": 7, "Burpee": 7, "DB Thruster": 6,
+    "BB Push Press": 5, "Burpee on the Plate": 5, "DB Devil Press": 5, "Wall Ball": 5, "BB Back Squat": 4,
+    "BB Bench Press": 4, "Burpee Broad Jump": 4, "DB Push Press": 4, "Deadball Over Shoulder": 4, "Plate G2O": 4,
+    "Push-up": 4, "Sled Push": 4, "BB Floor Press": 3, "BB Front Squat": 3, "BB Sumo Deadlift": 3,
+    "Burpee Bar Touch": 3, "DB Bulgarian Split Squat": 3, "DB Goblet Squat": 3, "Hand-Release Push-up": 3,
+    "Heavy DB Clean": 3, "KB Gorilla Row": 3, "AbMat Sit-up": 2, "Air Squat": 2, "BB Hang Clean & Jerk": 2,
+    "BB Pendlay Row": 2, "BB Reverse Lunge": 2, "BB Romanian Deadlift": 2, "BB Row": 2, "BB S2O": 2,
+    "BB T-bar Row": 2, "BB Thruster": 2, "Band Pull-Apart": 2, "Box Jump Over": 2, "Burpee Over DB": 2,
+    "DB Bench Press": 2, "DB Clean & Jerk": 2, "DB Incline Press": 2, "DB Lunge": 2, "DB Reverse Lunge": 2,
+    "Dual DB G2O": 2, "Heavy Farmer's Carry": 2, "Heavy KB Swing": 2, "KB Box Step-up": 2, "KB Plate Step-up": 2,
+    "Medball Slam": 2, "Shuttle Run": 2, "Single-arm DB Row": 2, "Sled Pull": 2, "Step-up": 2, "Synchro Air Squat": 2,
+    "T2B": 2, "Tricep Dip": 2, "V-up": 2, "Wall Sit": 2, "Alt. Reverse Lunge": 1, "Alt. Single DB Snatch": 1,
+    "BB Clean & Jerk": 1, "BB Close Grip Bench Press": 1, "BB Conventional Deadlift": 1, "BB DL & Row": 1,
+    "BB Deadlift": 1, "BB Deficit Deadlift": 1, "BB Deficit Reverse Lunge": 1, "BB Hip Thruster": 1,
+    "BB Incline Bench Press": 1, "BB Landmine Thruster": 1, "BB OHP": 1, "BB RDL": 1, "BB Split Squat": 1,
+    "BB Sumo DL & High Pull": 1, "BB Zercher Lunge": 1, "BB Zercher Squat": 1, "Band Upright Row": 1,
+    "Box Step-up": 1, "Broad Jump": 1, "Burpee Bench Hop": 1, "Burpee Box Jump": 1, "Burpee Over the KB": 1,
+    "Cross Toe Touch": 1, "Cross V-up": 1, "DB Alternating Lunge": 1, "DB Box Step-up": 1, "DB Chest Fly": 1,
+    "DB Curl-Press-Extension": 1, "DB Goblet Lunge": 1, "DB Hang Clean & Press": 1, "DB Hang Squat Clean": 1,
+    "DB Narrow Squat": 1, "DB OA Devil Press": 1, "DB Push/Bench Press": 1, "DB RDL": 1, "DB Snatch": 1,
+    "DB Strict Press": 1, "Deadball Clean & Press": 1, "Deadball Clean & Squat": 1, "Deadball Clean to Lunge": 1,
+    "Deadball Lunge": 1, "Deadball Over Shoulder & Half Burpee": 1, "Deadball Squat": 1, "Decline/Incline Push-up": 1,
+    "Dual DB Push Press": 1, "Floor Leg Raise": 1, "Hanging Hollow": 1, "Heavy Chainsaw Row": 1,
+    "Heavy DB Thruster": 1, "Hollow Hold": 1, "Jump Squat": 1, "Jumping Lunge": 1, "K2C": 1, "KB Alt Gorilla Row": 1,
+    "KB Bulgarian Split Squat": 1, "KB Carry": 1, "KB Chainsaw Row": 1, "KB Deficit Push-up": 1, "KB Double Swing": 1,
+    "KB Hammer Curl": 1, "KB Narrow Squat": 1, "KB Plate Step over": 1, "KB Russian Swing": 1, "KB Seesaw Row": 1,
+    "KB Staggered DL": 1, "KB Sumo Row": 1, "KB Swing": 1, "KB Thruster": 1, "MB G2S": 1, "MB L-sit Press": 1,
+    "One-Leg T2B": 1, "Plank Hold": 1, "Plank Shoulder Tap": 1, "Plate In-Out Jump Squat": 1,
+    "Plate OH Reverse Lunge": 1, "Plate Overhead Lunge": 1, "Plate Sit-up Press": 1, "Plate Snatch": 1,
+    "Plate Snatch & Hold": 1, "Pull-up": 1, "Side Step": 1, "Single KB Clean & Squat": 1,
+    "Single KB Lunges Thruster": 1, "Single-arm DB OHP": 1, "Single-arm DB Press": 1, "Sit-up": 1,
+    "Sled Shuttle Run": 1, "Synchro Burpee": 1, "Synchro DB Lunge": 1, "Synchro DB Thruster": 1,
+    "Synchro Devil Press": 1, "Synchro Speed Squat": 1, "Weighted Plank": 1
+  };
+
+  var CATALOG = buildCatalog();
+  var CATALOG_BY_NAME = {};
+  CATALOG.forEach(function (e) { CATALOG_BY_NAME[e.name] = e; });
+
+  /* ───────────────────────── 정규식 만들기 ─────────────────────────
+   * 'BB T-bar Row' 처럼 하이픈·어퍼스트로피·마침표가 있는 이름도
+   * 하이픈 유무·공백 유무를 유연하게 받아 준다.
+   */
+  function escapeRe(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  function namePattern(name, plural) {
+    var toks = String(name).split(/\s+/).filter(Boolean);
+    var out = [];
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      // 하이픈: 'T-bar' / 'T bar' / 'Tbar' 모두
+      var parts = t.split(/-/).map(escapeRe);
+      var body = parts.join('[\\s\\u2010-\\u2015-]*');
+      body = body.replace(/\\'/g, "['\\u2019]").replace(/\\\./g, '\\.?');
+      out.push(body);
+    }
+    if (plural) {
+      // 복수형은 앞머리 명사(Burpees Over the KB)나 끝 명사(Box Jumps) 어느 쪽에 붙어도 받아 준다
+      out[0] += 's?';
+      if (out.length > 1) out[out.length - 1] += 's?';
+    }
+    return out.join('[\\s\\u00a0]+');
+  }
+
+  var DETECT_PATTERNS = null;
+  function detectPatterns() {
+    if (DETECT_PATTERNS) return DETECT_PATTERNS;
+    var arr = [];
+    CATALOG.forEach(function (e) {
+      arr.push({ name: e.name, src: namePattern(e.name, e.plural) });
+      (e.aliases || []).forEach(function (a) {
+        if (!a || /[()]/.test(a)) return; // 괄호 들어간 원문 변형은 정규식에서 특수문자로 오인하지 않게 건너뛴다
+        arr.push({ name: e.name, src: namePattern(a, e.plural) });
+      });
+    });
+    // 긴 표현부터 — 'BB Row'가 'Row'(에르그)보다 먼저 잡히고, 잡힌 구간은 가려서 짧은 이름이 중복으로 걸리지 않게 한다
+    arr.sort(function (a, b) { return b.src.length - a.src.length; });
+    arr.forEach(function (p) {
+      p.re = new RegExp(p.src, 'gi');
+    });
+    DETECT_PATTERNS = arr;
+    return arr;
+  }
+
+  // 한국어 동작 표현 → 동작명 (2월 시트의 한국어 줄: 'YGIG 버피 멸망전' 등)
+  var KO_DETECT = [
+    { ko: '슬레드 숄더 푸시', name: 'Sled Push' },
+    { ko: '슬레드 셔틀런', name: 'Sled Shuttle Run' },
+    { ko: '슬레드 푸시', name: 'Sled Push' },
+    { ko: '슬레드 풀', name: 'Sled Pull' },
+    { ko: '플레이트 스내치', name: 'Plate Snatch' },
+    { ko: '유산소 머신', name: 'Erg' },
+    { ko: '박스 점프', name: 'Box Jump' },
+    { ko: '셔틀런', name: 'Shuttle Run' },
+    { ko: '월볼', name: 'Wall Ball' },
+    { ko: '버피', name: 'Burpee' },
+    { ko: '런', name: 'Run' }
+  ];
+  var KO_DETECT_SORTED = KO_DETECT.slice().sort(function (a, b) { return b.ko.length - a.ko.length; });
+
+  function isWordChar(c) { return !!c && /[A-Za-z0-9]/.test(c); }
+  function isHangulChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
+
+  /**
+   * 본문에서 사전에 있는 동작을 모두 찾는다.
+   * @returns [{ name, index, count, lines:[문장…] }] — 본문에 처음 나온 순서
+   */
+  function detectMovements(text) {
+    var norm = normalizeText(text);
+    var len = norm.length;
+    var masked = new Uint8Array(len);
+    var found = {};   // name -> { name, index, count, lines:[] }
+    var order = [];
+
+    function record(name, start, end) {
+      if (!found[name]) {
+        found[name] = { name: name, index: start, count: 0, lines: [] };
+        order.push(found[name]);
+      }
+      var f = found[name];
+      f.count++;
+      if (f.index > start) f.index = start;
+      var ls = norm.lastIndexOf('\n', start - 1) + 1;
+      var le = norm.indexOf('\n', start);
+      if (le < 0) le = len;
+      var line = norm.slice(ls, le).replace(/[ \t]+/g, ' ').trim();
+      if (line && f.lines.indexOf(line) < 0 && f.lines.length < 3) f.lines.push(line);
+    }
+
+    function isFree(a, b) {
+      for (var k = a; k < b; k++) if (masked[k]) return false;
+      return true;
+    }
+    function mark(a, b) {
+      for (var k = a; k < b; k++) masked[k] = 1;
+    }
+
+    // 1) 영문 사전 (긴 이름 우선, 겹치면 건너뜀)
+    var pats = detectPatterns();
+    for (var i = 0; i < pats.length; i++) {
+      var p = pats[i];
+      p.re.lastIndex = 0;
+      var m;
+      while ((m = p.re.exec(norm))) {
+        if (!m[0]) { p.re.lastIndex++; continue; }
+        var s = m.index, e = s + m[0].length;
+        if (isWordChar(norm.charAt(s - 1)) || isWordChar(norm.charAt(e))) continue;
+        if (!isFree(s, e)) continue;
+        mark(s, e);
+        record(p.name, s, e);
+      }
+    }
+
+    // 2) 한국어 표현 (긴 표현 우선, 가려진 구간 건너뜀, 한글 글자 경계 확인)
+    for (var j = 0; j < KO_DETECT_SORTED.length; j++) {
+      var kd = KO_DETECT_SORTED[j];
+      var from = 0, idx;
+      while ((idx = norm.indexOf(kd.ko, from)) >= 0) {
+        var ks = idx, ke = idx + kd.ko.length;
+        from = idx + 1;
+        if (isHangulChar(norm.charAt(ks - 1)) || isHangulChar(norm.charAt(ke))) continue;
+        if (!isFree(ks, ke)) continue;
+        if (!CATALOG_BY_NAME[kd.name]) continue;
+        mark(ks, ke);
+        record(kd.name, ks, ke);
+      }
+    }
+
+    order.sort(function (a, b) { return a.index - b.index; });
+    return order;
+  }
+
+  /** 이름 하나가 텍스트에 나오는지 (테스트·디버그용) */
+  function hasMovement(text, name) {
+    var found = detectMovements(text);
+    for (var i = 0; i < found.length; i++) if (found[i].name === name) return true;
+    return false;
+  }
+
+  /** 표준 동작명 하나로 정리 (사전에 없으면 normalizeText 결과 그대로) */
+  function canonicalName(input) {
+    var norm = normalizeText(input).trim();
+    var c = compact(norm);
+    for (var i = 0; i < CATALOG.length; i++) {
+      var e = CATALOG[i];
+      if (compact(e.name) === c) return e.name;
+      for (var j = 0; j < (e.aliases || []).length; j++) {
+        if (compact(e.aliases[j]) === c) return e.name;
+      }
+      for (var k = 0; k < (e.ko || []).length; k++) {
+        if (compact(e.ko[k]) === c) return e.name;
+      }
+    }
+    return norm;
+  }
+
+  /* ───────────────────────── 3. 커서 위치 · 동작 토큰 ───────────────────────── */
+
+  function compact(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/[\s\u00a0\-_.'’\u2010-\u2015·]/g, '');
+  }
+  function wordList(s) {
+    return String(s == null ? '' : s).toLowerCase().split(/[\s\u00a0\/&]+/).filter(Boolean);
+  }
+  function hasHangul(s) { return /[\uAC00-\uD7A3\u3131-\u318E]/.test(String(s || '')); }
+
+  var HARD_SEP_RE = /<->|->|[|→↔•▪◦●/&]/g;
+
+  // 줄 맨 앞에 붙는 형식(헤더) — 이런 줄에서는 자동완성을 띄우지 않는다
+  var HEADER_LINE_RE = /^\s*(?:Team\s+of\s+\d|Each\s+Round\b|Time\s*Cap\b|AMRAP\b|EMOM\b|E\d+M(?:OM)?\b|Buy[\s-]?in\b|Cash[\s-]?(?:in|out)\b|Block\s+\d|BLOCK\s+\d|Rotate\s*:?\s*$|Rest\b|Score\s*point\b|Break\s*Penalty\b|IG\s+\d|YG\s+\d|포맷\s*:)/i;
+  var LIST_MARK_RE = /^\s*(?:\d+[.)]|[A-Za-z][.)]|[-–—•*·▪◦●])\s+/;
+  var ROLE_RE = /^\s*[A-D](?:\s*[&,/]\s*[A-D])*\s*:\s*/;
+
+  // 줄 앞 머리에서 떼어 낼 토큰들 (글자 수 추적용)
+  var PREFIX_RES = [
+    /^\s+/,
+    /^[-–—•*·▪◦●]\s*/,                                             // 줄머리 불릿(-6 BB …, • …)
+    /^(?:\d+[.)]|[A-Za-z][.)])\s+/,                                  // 1. / A) 목록 번호
+    /^(?:[A-D](?:\s*[&,/]\s*[A-D])*\s*:)\s*/,                        // A: / B&C: 역할
+    /^(?:\d+\s*(?:R|Round|Rounds?)|Part\s*[0-9A-Z]|[A-Z])\s*:\s*/i,   // 1R: / Part A:
+    /^(?:IGYG|YGIG|YG|IG)\b\.?\s*/i,                                 // YGIG / IGYG / YG / IG
+    /^(?:MAX|Max)\s+/,                                               // MAX BB Push Press
+    /^(?:cal|Cal)\s+/,                                               // cal Row
+    /^\d+(?:\.\d+)?(?:\s*[~\-–]\s*\d+(?:\.\d+)?)*(?:\s*\/\s*\d+(?:\.\d+)?)*(?:\s*(?:kcal|cal|km|m|kg|lbs?|sec|secs|s|min|mins|hr|hrs|h|R|Rounds?|rep|reps))?(?:\s*\+\s*)?(?=\s|$)/i
+  ];
+
+  /**
+   * 커서가 놓인 '지금 입력 중인 동작 토큰'의 범위를 찾는다.
+   * 줄 앞 번호·역할·개수·단위·IGYG·MAX 등은 토큰에 포함하지 않는다.
+   */
+  function getTokenContext(text, caret) {
+    text = String(text == null ? '' : text);
+    caret = Math.max(0, Math.min(text.length, caret == null ? text.length : caret));
+    var lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+    var lineEnd = text.indexOf('\n', caret);
+    if (lineEnd < 0) lineEnd = text.length;
+    var line = text.slice(lineStart, lineEnd);
+    var before = text.slice(lineStart, caret);
+    var trimmedLine = line.replace(/^\s+/, '');
+
+    function out(extra) {
+      var o = {
+        lineStart: lineStart, lineEnd: lineEnd, start: caret, end: caret, query: '',
+        prefix: before, suppressed: false, reason: ''
+      };
+      for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) o[k] = extra[k];
+      return o;
+    }
+
+    if (/^※/.test(trimmedLine)) return out({ suppressed: true, reason: 'note' });
+    if (/^\[/.test(trimmedLine)) return out({ suppressed: true, reason: 'block' });
+    // 괄호 설명·무게 메모 안에서는 띄우지 않는다
+    var open = (before.match(/\(/g) || []).length - (before.match(/\)/g) || []).length;
+    if (open > 0) return out({ suppressed: true, reason: 'paren' });
+    if (HEADER_LINE_RE.test(line) && !LIST_MARK_RE.test(line) && !ROLE_RE.test(line)) {
+      return out({ suppressed: true, reason: 'header' });
+    }
+
+    // 같은 줄에서 마지막 구분자 뒤가 지금 토큰 구간
+    var segStart = 0;
+    HARD_SEP_RE.lastIndex = 0;
+    var hm;
+    while ((hm = HARD_SEP_RE.exec(before))) {
+      segStart = hm.index + hm[0].length;
+      if (HARD_SEP_RE.lastIndex <= hm.index) HARD_SEP_RE.lastIndex = hm.index + 1;
+    }
+    var rest = before.slice(segStart);
+    var removed = 0;
+    for (var guard = 0; guard < 12; guard++) {
+      var changed = false;
+      for (var i = 0; i < PREFIX_RES.length; i++) {
+        var m = PREFIX_RES[i].exec(rest);
+        if (m && m[0].length > 0) {
+          removed += m[0].length;
+          rest = rest.slice(m[0].length);
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) break;
+    }
+    // 남은 앞 공백
+    var lead = /^\s*/.exec(rest)[0].length;
+    removed += lead;
+    rest = rest.slice(lead);
+
+    return out({
+      start: lineStart + segStart + removed,
+      query: rest,
+      prefix: text.slice(lineStart + segStart, lineStart + segStart + removed)
+    });
+  }
+
+  /* ───────────────────────── 4. 자동완성 후보 랭킹 ───────────────────────── */
+
+  function scoreName(qWords, qCompact, nameWords, nameCompact) {
+    if (nameCompact === qCompact) return 1000;
+    if (nameCompact.indexOf(qCompact) === 0) return 920 - Math.min(80, nameCompact.length - qCompact.length);
+    for (var i = 0; i + qWords.length <= nameWords.length; i++) {
+      var ok = true;
+      for (var j = 0; j < qWords.length; j++) {
+        if (nameWords[i + j].indexOf(qWords[j]) !== 0) { ok = false; break; }
+      }
+      if (ok) return (i === 0 ? 860 : 800) - Math.min(60, nameWords.length - qWords.length);
+    }
+    if (qCompact.length >= 2 && nameCompact.indexOf(qCompact) >= 0) return 640 - Math.min(40, nameCompact.length - qCompact.length);
+    return 0;
+  }
+
+  function rankCandidates(query, limit) {
+    var q = String(query == null ? '' : query).trim();
+    limit = limit || 8;
+    if (!q) return [];
+    var hangul = hasHangul(q);
+    var qc = compact(q);
+    var qw = wordList(q).map(compact).filter(Boolean);
+    var out = [];
+    for (var i = 0; i < CATALOG.length; i++) {
+      var e = CATALOG[i];
+      var best = 0, fromAlias = false, aliasText = '';
+      if (hangul) {
+        for (var k = 0; k < e.ko.length; k++) {
+          var key = e.ko[k];
+          var kc = compact(key);
+          var s = 0;
+          if (kc === qc) s = 1000;
+          else if (kc.indexOf(qc) === 0) s = 900 - Math.min(80, kc.length - qc.length);
+          else {
+            var kws = wordList(key).map(compact);
+            for (var w = 0; w < kws.length; w++) {
+              if (kws[w].indexOf(qc) === 0) { s = 780 - Math.min(40, kws.length - 1); break; }
+            }
+            if (!s && kc.indexOf(qc) >= 0) s = 660 - Math.min(40, kc.length - qc.length);
+          }
+          if (s > best) { best = s; fromAlias = true; aliasText = key; }
+        }
+      } else {
+        var nw = wordList(e.name);
+        var s1 = scoreName(qw, qc, nw, compact(e.name));
+        if (s1 > best) { best = s1; fromAlias = false; aliasText = ''; }
+        for (var a = 0; a < e.aliases.length; a++) {
+          var al = e.aliases[a];
+          var s2 = scoreName(qw, qc, wordList(al), compact(al));
+          if (s2 > 0) s2 -= 30; // 같은 점수면 표준 이름을 먼저
+          if (s2 > best) { best = s2; fromAlias = true; aliasText = al; }
+        }
+      }
+      if (best > 0) out.push({ name: e.name, group: e.group, score: best, fromAlias: fromAlias, alias: fromAlias ? aliasText : '', w: e.w, order: e.order });
+    }
+    out.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.w !== a.w) return b.w - a.w;
+      if (a.name.length !== b.name.length) return a.name.length - b.name.length;
+      return a.order - b.order;
+    });
+    return out.slice(0, limit);
+  }
+
+  function cmpCand(a, b) {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.w !== a.w) return b.w - a.w;
+    if (a.name.length !== b.name.length) return a.name.length - b.name.length;
+    return a.order - b.order;
+  }
+
+  function suggest(text, caret, opts) {
+    var ctx = getTokenContext(text, caret);
+    if (!ctx || ctx.suppressed) return { context: ctx, items: [] };
+    var q = ctx.query.trim();
+    if (!q) return { context: ctx, items: [] };
+    if (!hasHangul(q) && compact(q).length < 2) return { context: ctx, items: [] };
+    var limit = opts && opts.limit ? opts.limit : 8;
+    var items = rankCandidates(q, limit * 2);
+    // 'BB Clean & Jer' · 'DB Push/Be' 처럼 구분자 앞부분이 이미 같은 동작이면 그 후보를 위로
+    for (var i = 0; i < items.length; i++) {
+      if (expandCompoundStart(text, ctx.start, items[i].name) < ctx.start) items[i].score += 120;
+    }
+    items.sort(cmpCand);
+    return { context: ctx, query: q, items: items.slice(0, limit) };
+  }
+
+  /** 후보 이름을 고를 때 토큰 끝을 어디까지 덮을지 — 같은 동작의 뒷단어와 '/'·'&' 앞부분까지 한 번에 교체 */
+  function alignOffset(candWords, typedWords) {
+    for (var o = 0; o + typedWords.length <= candWords.length; o++) {
+      var ok = true;
+      for (var i = 0; i < typedWords.length; i++) {
+        var cw = compact(candWords[o + i]);
+        var tw = typedWords[i];
+        if (i === typedWords.length - 1) { if (!(cw === tw || cw.indexOf(tw) === 0)) ok = false; }
+        else if (cw !== tw) ok = false;
+        if (!ok) break;
+      }
+      if (ok) return o;
+    }
+    return 0;
+  }
+
+  function expandCompoundStart(text, start, candidate) {
+    var cand = String(candidate);
+    var seps = ['/', ' & '];
+    for (var si = 0; si < seps.length; si++) {
+      var sep = seps[si];
+      if (cand.indexOf(sep) < 0) continue;
+      var parts = cand.split(sep);
+      for (var k = parts.length - 1; k >= 1; k--) {
+        var prefix = parts.slice(0, k).join(sep) + sep;
+        var pre = text.slice(Math.max(0, start - prefix.length), start);
+        if (pre.toLowerCase() === prefix.toLowerCase()) {
+          return start - prefix.length;
+        }
+      }
+    }
+    return start;
+  }
+
+  /**
+   * 자동완성 후보를 고를 때 실제로 치환할 구간을 돌려준다.
+   * @returns { start, end, insert } 또는 null
+   */
+  function replacementFor(text, caret, candidate) {
+    text = String(text == null ? '' : text);
+    caret = Math.max(0, Math.min(text.length, caret == null ? text.length : caret));
+    var ctx = getTokenContext(text, caret);
+    if (!ctx || ctx.suppressed) return null;
+    var start = ctx.start;
+    var end = caret;
+    start = expandCompoundStart(text, start, candidate);
+
+    var typed = String(ctx.query || '').trim();
+    if (!typed) return null;
+    var typedWords = typed.split(/\s+/).filter(Boolean).map(compact);
+    var candWords = String(candidate).split(/\s+/).filter(Boolean);
+
+    // 커서가 단어 중간이면 그 단어의 나머지를 마저 덮는다
+    while (end < text.length && /[A-Za-z0-9'’.\-]/.test(text.charAt(end))) end++;
+
+    // 같은 동작의 뒷단어가 이미 뒤에 있으면 함께 덮는다 (중복 방지)
+    var off = alignOffset(candWords, typedWords);
+    var nextIdx = off + typedWords.length;
+    while (nextIdx < candWords.length) {
+      var tail = text.slice(end);
+      var sp = /^\s+/.exec(tail);
+      if (!sp) break;
+      var wm = /^([^\s|→↔•/&()]+)/.exec(tail.slice(sp[0].length));
+      if (!wm) break;
+      if (compact(wm[1]) === compact(candWords[nextIdx])) {
+        end += sp[0].length + wm[1].length;
+        nextIdx++;
+      } else break;
+    }
+    return { start: start, end: end, insert: candidate };
+  }
+
+  /* ───────────────────────── 5. 전후 등장 이력 (±4주) ───────────────────────── */
+
+  function isValidIso(s) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+    var p = s.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return dt.getUTCFullYear() === p[0] && dt.getUTCMonth() === p[1] - 1 && dt.getUTCDate() === p[2];
+  }
+  function shiftIso(date, delta) {
+    var p = String(date).split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta));
+    return dt.toISOString().slice(0, 10);
+  }
+  function isoDiff(a, b) {
+    var pa = String(a).split('-').map(Number);
+    var pb = String(b).split('-').map(Number);
+    return Math.round((Date.UTC(pa[0], pa[1] - 1, pa[2]) - Date.UTC(pb[0], pb[1] - 1, pb[2])) / 86400000);
+  }
+  function shortDate(iso) {
+    var p = String(iso).split('-').map(Number);
+    if (p.length < 3) return String(iso);
+    return p[1] + '/' + p[2];
+  }
+
+  /** 이 날짜를 기준으로 앞뒤 4주 범위 — 편집 중인 날짜 자신은 뺀다. (각 28일 ≤ 42일 상한) */
+  function historyWindows(date) {
+    var wins = [
+      { from: shiftIso(date, -WINDOW_DAYS), to: shiftIso(date, -1) },
+      { from: shiftIso(date, 1), to: shiftIso(date, WINDOW_DAYS) }
+    ];
+    return wins.filter(function (w) {
+      return isValidIso(w.from) && isValidIso(w.to) && isoDiff(w.to, w.from) + 1 <= RANGE_MAX_DAYS;
+    });
+  }
+
+  /**
+   * 이웃 날짜들의 와드 본문으로 동작별 등장 인덱스를 만든다.
+   * days: { 'YYYY-MM-DD': { date?, classType, title, body, holiday? } } 또는 배열
+   */
+  function buildOccurrenceIndex(days) {
+    var byMovement = {};
+    var list = [];
+    if (Array.isArray(days)) list = days.slice();
+    else {
+      var keys = Object.keys(days || {});
+      for (var i = 0; i < keys.length; i++) {
+        var v = days[keys[i]] || {};
+        var o = {};
+        for (var kk in v) if (Object.prototype.hasOwnProperty.call(v, kk)) o[kk] = v[kk];
+        if (!o.date) o.date = keys[i];
+        list.push(o);
+      }
+    }
+    list = list.filter(function (d) { return d && isValidIso(d.date) && !d.holiday; });
+    list.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    for (var j = 0; j < list.length; j++) {
+      var d = list[j];
+      var body = String(d.body != null && d.body !== '' ? d.body : (d.preview || ''));
+      if (!body.trim()) continue;
+      var found = detectMovements(body);
+      for (var f = 0; f < found.length; f++) {
+        var name = found[f].name;
+        var arr = byMovement[name] || (byMovement[name] = []);
+        arr.push({
+          date: d.date,
+          classType: d.classType || '',
+          title: d.title || '',
+          snippets: found[f].lines.slice(0, 2)
+        });
+      }
+    }
+    return { byMovement: byMovement, dayCount: list.length };
+  }
+
+  /**
+   * 날짜 기준 가장 가까운 이전/다음 등장.
+   * 현재 날짜(dateStr)는 이전/다음에서 제외한다.
+   */
+  function occurrenceFor(index, name, dateStr) {
+    var res = { movement: name, prev: null, next: null, warn: false, warnDays: WARN_DAYS };
+    if (!index || !index.byMovement || !name) return res;
+    var list = index.byMovement[name] || [];
+    var prev = null, next = null;
+    for (var i = 0; i < list.length; i++) {
+      var o = list[i];
+      if (o.date < dateStr) prev = o;
+      else if (o.date > dateStr && !next) next = o;
+    }
+    if (prev) {
+      res.prev = { date: prev.date, gap: isoDiff(dateStr, prev.date), classType: prev.classType, title: prev.title, snippets: prev.snippets };
+    }
+    if (next) {
+      res.next = { date: next.date, gap: isoDiff(next.date, dateStr), classType: next.classType, title: next.title, snippets: next.snippets };
+    }
+    res.warn = !!((res.prev && res.prev.gap <= WARN_DAYS) || (res.next && res.next.gap <= WARN_DAYS));
+    return res;
+  }
+
+  /** 자동완성 줄에 붙는 짧은 힌트: '이전 12/23 · 다음 1/6' / '±4주 없음' */
+  function formatOccurrenceHint(occ) {
+    if (!occ || (!occ.prev && !occ.next)) return '±4주 없음';
+    var a = occ.prev ? '이전 ' + shortDate(occ.prev.date) : '이전 없음';
+    var b = occ.next ? '다음 ' + shortDate(occ.next.date) : '다음 없음';
+    return a + ' · ' + b;
+  }
+
+  /** 이력 패널 배지 문구 — 3일 이내 재등장이면 문구, 아니면 '' */
+  function occurrenceWarning(occ) {
+    if (!occ || !occ.warn) return '';
+    var parts = [];
+    if (occ.prev && occ.prev.gap <= WARN_DAYS) parts.push(occ.prev.gap + '일 전 등장');
+    if (occ.next && occ.next.gap <= WARN_DAYS) parts.push(occ.next.gap + '일 뒤 재등장');
+    return parts.join(' · ');
+  }
+
+  function gapLabel(dir, gap) {
+    return dir === 'prev' ? gap + '일 전' : gap + '일 후';
+  }
+
+  return {
+    VERSION: VERSION,
+    ERG_NAMES: ERG_NAMES,
+    WINDOW_DAYS: WINDOW_DAYS,
+    WARN_DAYS: WARN_DAYS,
+    RANGE_MAX_DAYS: RANGE_MAX_DAYS,
+    CATALOG: CATALOG,
+    normalizeText: normalizeText,
+    normalizeWithChanges: normalizeWithChanges,
+    canonicalName: canonicalName,
+    detectMovements: detectMovements,
+    hasMovement: hasMovement,
+    compact: compact,
+    getTokenContext: getTokenContext,
+    rankCandidates: rankCandidates,
+    suggest: suggest,
+    replacementFor: replacementFor,
+    buildOccurrenceIndex: buildOccurrenceIndex,
+    occurrenceFor: occurrenceFor,
+    formatOccurrenceHint: formatOccurrenceHint,
+    occurrenceWarning: occurrenceWarning,
+    shortDate: shortDate,
+    shiftIso: shiftIso,
+    isoDiff: isoDiff,
+    historyWindows: historyWindows,
+    isValidIso: isValidIso,
+    gapLabel: gapLabel
+  };
+});

@@ -1,0 +1,153 @@
+/* eslint-disable no-console */
+/**
+ * /api/wod 범위 조회(?from=&to=&bodies=1) 테스트 — /edit '전후 등장 이력' 이 날짜별 와드 본문을 읽기 위한 선택 파라미터.
+ *
+ * 실행: python3 tests/run-tests.py (페이지에 api/wod.js 를 먼저 올리고 이 파일을 이어 붙인다)
+ *  - ?bodies 없음: 기존 응답 그대로 (body 필드 없음)
+ *  - ?bodies=1   : days[date].body 에 원문 본문 포함 (preview·holiday 등 기존 필드 유지)
+ */
+(function () {
+  'use strict';
+  var results = [];
+  function record(name, ok, detail) {
+    results.push({ name: name, ok: !!ok, detail: ok ? '' : String(detail == null ? '' : detail).slice(0, 500) });
+  }
+  function eq(actual, expected, name) {
+    var a = JSON.stringify(actual), b = JSON.stringify(expected);
+    record(name, a === b, 'expected ' + b + ' got ' + a);
+  }
+  function ok(cond, name, detail) { record(name, cond, detail); }
+
+  var handler = window.module && window.module.exports;
+  if (!handler) { results.push({ name: 'api/wod.js loaded', ok: false, detail: 'module.exports missing' }); finish(); return; }
+
+  /* ── 가짜 Apps Script 응답 ── */
+  var ALL_ENTRIES = [
+    { date: '2026-12-22', classType: '컨디셔닝', title: 'Team of 3 · 8min on / 1min off x 4', body: 'A: 250m Row | B&C: IGYG 10m Burpee Broad Jump & Shuttle Run\nA: 250m Ski' },
+    { date: '2026-12-25', classType: '휴강', title: '크리스마스 휴강', body: '' },
+    { date: '2026-12-29', classType: '컨디셔닝', title: 'Team of 2 · 50sec on / 5sec off x 36', body: 'BB Thruster\nRow\nBike\nSki\nRun' },
+    { date: '2027-01-02', classType: '하이브리드', title: 'Team of 3', body: '-6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n-6 BB Floor Press -> 30sec Tredmill Sprint' }
+  ];
+  var PROBE_ENTRY = { ok: true, entry: { classType: '하이브리드', title: 'Team of 3 For Time', body: 'Cash Out: 180cal Erg\n교대 시마다: 3명 모두 7 Burpee', tab: '12월 임시 스케줄', row: 5, col: 4 } };
+  var calls = [];
+
+  window.fetch = function (url) {
+    var u = String(url);
+    calls.push(u);
+    var qs = new URL(u).searchParams;
+    var mode = qs.get('mode');
+    var json;
+    if (mode === 'wod_all') {
+      json = { ok: true, mode: 'wod_all', count: ALL_ENTRIES.length, tabs: ['12월 임시 스케줄', '1-2월 통합 스케줄'], entries: ALL_ENTRIES };
+    } else if (mode === 'wod' && qs.get('date') === '2027-01-06') {
+      json = PROBE_ENTRY;
+    } else if (mode === 'wod' && qs.get('date') === '2026-12-22') {
+      json = { ok: true, mode: 'wod', date: '2026-12-22', classType: '컨디셔닝', title: 'Team of 3 · 8min on / 1min off x 4', subtitle: 'Team of 3 · 8min on / 1min off x 4', body: ALL_ENTRIES[0].body, tab: '12월 임시 스케줄', row: 4, col: 3, special: null };
+    } else if (mode === 'wod' && qs.get('date') === '2026-12-25') {
+      json = { ok: false, error: 'no_wod', holiday: true };
+    } else if (mode === 'wod') {
+      json = { ok: false, error: 'no_wod', holiday: false };
+    } else {
+      json = { ok: false, error: 'bad_request' };
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: function () { return 'application/json'; } },
+      text: function () { return Promise.resolve(JSON.stringify(json)); }
+    });
+  };
+
+  async function call(env, url) {
+    window.process.env = env;
+    var res = {
+      statusCode: 0,
+      headers: {},
+      setHeader: function (k, v) { this.headers[k] = v; },
+      end: function (b) { this.body = b; }
+    };
+    await handler({ method: 'GET', url: url }, res);
+    var parsed = null;
+    try { parsed = JSON.parse(res.body); } catch (e) {}
+    return { status: res.statusCode, json: parsed, headers: res.headers };
+  }
+
+  var ENV = { RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t' };
+
+  (async function () {
+    // 1) 기존 범위 조회 — bodies 없으면 예전 그대로 (body 필드 없음)
+    calls = [];
+    var r1 = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03');
+    var calls1 = calls.slice();
+    ok(r1.status === 200 && r1.json && r1.json.ok === true, 'range without bodies → 200 ok');
+    eq(r1.json.count, 4, 'range without bodies count=4');
+    ok(calls1.length >= 1 && calls1[0].indexOf('mode=wod_all') >= 0, 'long range uses wod_all once', calls1.join(' | '));
+    var d22 = r1.json.days['2026-12-22'];
+    ok(d22 && d22.hasBody === true && typeof d22.preview === 'string' && d22.preview.length > 0, 'summary keeps hasBody/preview');
+    ok(!('body' in d22), 'range without bodies omits body field');
+    ok(r1.json.days['2026-12-25'] && r1.json.days['2026-12-25'].holiday === true, 'holiday day flagged');
+    ok(r1.json.days['2026-12-25'] && !('body' in r1.json.days['2026-12-25']), 'holiday day has no body field without bodies');
+
+    // 2) ?bodies=1 — 날짜별 원문 본문 포함, 기존 필드는 그대로
+    calls = [];
+    var r2 = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1');
+    ok(r2.status === 200 && r2.json && r2.json.ok === true, 'range with bodies=1 → 200 ok');
+    var b22 = r2.json.days['2026-12-22'];
+    eq(b22.body, ALL_ENTRIES[0].body, 'bodies=1 returns full raw body for 12/22');
+    ok(b22.preview === d22.preview && b22.hasBody === true && b22.classType === '컨디셔닝' && b22.title === d22.title, 'bodies=1 keeps preview/classType/title fields identical');
+    ok(r2.json.days['2026-12-29'].body.indexOf('Row\nBike') >= 0, 'bodies=1 body keeps newlines');
+    ok(r2.json.days['2026-12-25'] && r2.json.days['2026-12-25'].holiday === true && r2.json.days['2026-12-25'].body === '', 'bodies=1 holiday day has empty body');
+    ok(/^s-maxage=120/.test(r2.headers['Cache-Control'] || ''), 'bodies=1 keeps range cache header');
+    eq(r2.json.count, r1.json.count, 'bodies=1 count equals bodies-less count');
+
+    // 3) bodies 플래그 표기
+    var rTrue = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=true');
+    eq(rTrue.json.days['2026-12-22'].body, ALL_ENTRIES[0].body, 'bodies=true works');
+    var rZero = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=0');
+    ok(!('body' in rZero.json.days['2026-12-22']), 'bodies=0 omits body');
+
+    // 4) 짧은 범위(≤10일) — 날짜별 조회 경로에서도 bodies=1 이 붙는다 + 요약 캐시가 본문 유무를 섞지 않는다
+    calls = [];
+    var rShort0 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08');
+    ok(rShort0.status === 200, 'short range without bodies → 200');
+    ok(rShort0.json.days['2027-01-06'] && rShort0.json.days['2027-01-06'].hasBody === true, 'short range probes per-day 1/6');
+    ok(!('body' in rShort0.json.days['2027-01-06']), 'short range without bodies has no body');
+    ok(calls.some(function (c) { return /mode=wod/.test(c) && /date=2027-01-06/.test(c); }), 'short range calls mode=wod&date=', calls.join(' | '));
+
+    var rShort1 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1');
+    eq(rShort1.json.days['2027-01-06'].body, PROBE_ENTRY.entry.body, 'short range with bodies=1 includes probed day body');
+    ok(rShort1.json.days['2027-01-09'] === undefined, 'out-of-range day not included');
+
+    // 캐시된 뒤에도 bodies 없이 부르면 body 가 없어야 한다 (캐시가 body 유무를 섞지 않음)
+    var rShort2 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08');
+    ok(!('body' in rShort2.json.days['2027-01-06']), 'after cache: without bodies still omits body');
+    var rShort3 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1');
+    eq(rShort3.json.days['2027-01-06'].body, PROBE_ENTRY.entry.body, 'after cache: with bodies still includes body');
+
+    // 5) 상한·오류 응답은 그대로
+    var rBad = await call(ENV, '/api/wod?from=2026-12-01&to=2027-01-20&bodies=1');
+    ok(rBad.status === 400 && rBad.json && rBad.json.error === 'bad_request', 'range over 42 days still 400 with bodies=1');
+    var rRev = await call(ENV, '/api/wod?from=2026-12-30&to=2026-12-20&bodies=1');
+    ok(rRev.status === 400, 'from>to still 400');
+
+    // 6) 단건 조회는 예전 그대로 (lines 포함, days 없음)
+    await call(ENV, '/api/wod?date=2026-12-22');
+    var rOne = await call(ENV, '/api/wod?date=2026-12-22');
+    ok(rOne.status === 200 && Array.isArray(rOne.json.lines) && !rOne.json.days, 'single date response unchanged');
+
+    finish();
+  })().catch(function (e) {
+    record('api-wod-range suite ran', false, e && e.stack || e);
+    finish();
+  });
+
+  function finish() {
+    var passed = results.filter(function (r) { return r.ok; }).length;
+    var failed = results.length - passed;
+    window.__DOT_API_TEST_RESULTS = { suite: 'api-wod-range', total: results.length, passed: passed, failed: failed, results: results };
+    if (typeof console !== 'undefined') {
+      results.forEach(function (r) { if (!r.ok) console.error('[FAIL] ' + r.name + (r.detail ? ' — ' + r.detail : '')); });
+      console.log('[api-wod-range] ' + passed + '/' + results.length + ' passed' + (failed ? ' · ' + failed + ' FAILED' : ''));
+    }
+  }
+})();

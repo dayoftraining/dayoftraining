@@ -438,6 +438,137 @@
   @media (max-width: 360px) {
     .wod-lines { font-size: 16px; }
   }
+
+  /* ══ 동작명 자동완성 · 표기 정리 · 전후 등장 이력 (/edit) ══ */
+  /* 모바일 순서: 종류 → 제목 → 본문 → 전후 이력 → 미리보기 → 저장/버튼 (기존 편집 흐름 유지) */
+  .form-fields { display: flex; flex-direction: column; gap: 12px; }
+  .col-main, .col-side { display: contents; }
+  #typeCard { order: 1; }
+  #titleCard { order: 2; }
+  #bodyCard { order: 3; }
+  #historyCard { order: 4; }
+  #previewCard { order: 5; }
+  #saveMsg { order: 6; }
+  #formFields > .col-main > .actions { order: 7; }
+  #savedBox { order: 8; }
+
+  .ta-wrap { position: relative; }
+  .ac-list {
+    position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 6px);
+    background: var(--surface); border: 1px solid var(--accent-35);
+    border-radius: 16px; padding: 6px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+    max-height: min(48vh, 350px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  html[data-theme="white"] .ac-list { box-shadow: 0 14px 34px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.08); }
+  .ac-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; min-height: 46px; padding: 8px 10px;
+    background: transparent; border: 0; border-radius: 11px;
+    color: var(--text); font-family: inherit; text-align: left; cursor: pointer;
+  }
+  .ac-item + .ac-item { margin-top: 2px; }
+  .ac-item.is-active { background: var(--accent-10); box-shadow: inset 0 0 0 1px var(--accent-40); }
+  .ac-main { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1 1 auto; }
+  .ac-name { font-size: 14.5px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; word-break: keep-all; }
+  .ac-alias {
+    display: inline-block; font-size: 10.5px; font-weight: 800; color: var(--accent);
+    border: 1px solid var(--accent-30); border-radius: 999px; padding: 1px 7px; line-height: 1.5;
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ac-hint {
+    flex: 0 0 auto; max-width: 52%; text-align: right;
+    font-size: 11px; font-weight: 700; color: var(--muted); line-height: 1.35;
+    font-variant-numeric: tabular-nums; word-break: keep-all;
+  }
+  .ac-hint.is-warn { color: var(--danger); }
+  .ac-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 8px 2px; margin-top: 4px; border-top: 1px solid var(--border);
+    font-size: 10.5px; font-weight: 700; color: var(--muted); word-break: keep-all;
+  }
+
+  .norm-banner {
+    display: flex; flex-direction: column; gap: 8px;
+    margin-top: 10px; padding: 11px 12px; border-radius: 14px;
+    background: var(--accent-08); border: 1px solid var(--accent-30);
+  }
+  .norm-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+  .norm-title { font-size: 12px; font-weight: 900; letter-spacing: 0.04em; color: var(--accent); }
+  .norm-summary { font-size: 12.5px; font-weight: 800; color: var(--text); word-break: keep-all; }
+  .norm-changes { display: flex; flex-wrap: wrap; gap: 5px; }
+  .norm-change {
+    font-size: 11px; font-weight: 800; color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 3px 7px; line-height: 1.4;
+    font-variant-numeric: tabular-nums; word-break: keep-all;
+  }
+  .norm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .norm-actions .chip-btn { padding: 7px 13px; font-size: 12.5px; }
+  .norm-undo { color: var(--text); border-color: var(--border); background: transparent; }
+  .norm-dismiss {
+    margin-left: auto; background: transparent; border: 0; color: var(--muted);
+    font-family: inherit; font-size: 12px; font-weight: 800; padding: 7px 6px; cursor: pointer;
+    text-decoration: underline; text-underline-offset: 2px;
+  }
+
+  .history-card { padding: 14px 16px 12px; }
+  .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .hist-head .field-label { margin: 0; }
+  .hist-meta { font-size: 11.5px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hist-tip { margin: 0 0 10px; font-size: 11.5px; line-height: 1.5; color: var(--muted); font-weight: 600; word-break: keep-all; }
+  .hist-state { display: flex; align-items: center; gap: 9px; padding: 4px 0 2px; font-size: 12.5px; font-weight: 700; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+  .hist-state .spinner { width: 14px; height: 14px; flex: 0 0 auto; }
+  .hist-retry { margin-left: auto; flex: 0 0 auto; font-family: inherit; font-size: 12px; font-weight: 800; color: var(--accent); background: transparent; border: 1px solid var(--accent-35); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .hist-empty { margin: 0; padding: 4px 0 4px; font-size: 12.5px; line-height: 1.55; color: var(--muted); font-weight: 700; word-break: keep-all; }
+  .hist-note { margin: 0 0 8px; font-size: 11.5px; line-height: 1.5; color: var(--danger); font-weight: 700; word-break: keep-all; }
+  .hist-row { padding: 9px 0 10px; border-top: 1px solid var(--border); }
+  .hist-row:first-child { border-top: 0; padding-top: 2px; }
+  .hist-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .hist-name { font-size: 14px; font-weight: 900; letter-spacing: -0.01em; word-break: keep-all; }
+  .hist-warn {
+    font-size: 10.5px; font-weight: 900; letter-spacing: 0.02em;
+    color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-border);
+    border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+  }
+  .hist-dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .hist-date {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 36px;
+    font-family: inherit; font-size: 12px; font-weight: 800; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .hist-date:active { transform: scale(0.98); }
+  .hist-date.is-warn { color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); }
+  .hist-gap { font-weight: 700; color: var(--muted); }
+  .hist-date.is-warn .hist-gap { color: var(--danger); }
+  .hist-caret { font-size: 9.5px; color: var(--muted); }
+  .hist-date[aria-expanded="true"] { border-color: var(--accent-40); background: var(--accent-10); }
+  .hist-none { display: inline-flex; align-items: center; min-height: 36px; font-size: 12px; font-weight: 700; color: var(--muted); padding: 5px 2px; }
+  .hist-detail {
+    margin-top: 8px; padding: 10px 12px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .hist-detail-head { font-size: 11.5px; font-weight: 800; color: var(--accent); margin-bottom: 4px; word-break: keep-all; }
+  .hist-detail-title { font-size: 12px; font-weight: 800; color: var(--text); margin-bottom: 6px; word-break: keep-all; }
+  .hist-snips { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .hist-snips li {
+    font-size: 12.5px; font-weight: 700; line-height: 1.5; color: var(--text);
+    padding-left: 10px; border-left: 2px solid var(--accent-35); word-break: break-word;
+  }
+  .hist-more { margin-top: 7px; font-size: 11.5px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .hist-jump { color: var(--accent); font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+  .hist-jump:active { opacity: 0.7; }
+
+  /* 넓은 화면: 왼쪽 편집 · 오른쪽 미리보기 + 전후 이력 */
+  @media (min-width: 960px) {
+    body { padding-top: 20px; }
+    .shell { max-width: 1060px; gap: 16px; }
+    .form-fields { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 14px 20px; align-items: start; }
+    .form-fields > .col-main, .form-fields > .col-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .col-main > * { order: initial !important; }
+    .col-side > #previewCard { order: 1; }
+    .col-side > #historyCard { order: 2; }
+  }
 </style>
 </head>
 <body>
@@ -503,6 +634,7 @@
     <div id="loadingCard" class="card loading-card" hidden><span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span></div>
 
     <div id="formFields" class="form-fields" hidden>
+      <div class="col-main">
       <div class="card field-card" id="typeCard">
         <label class="field-label" for="typeInput">수업 종류</label>
         <input id="typeInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="예: 컨디셔닝">
@@ -516,29 +648,32 @@
         <p class="hint">고치지 않으려면 그대로 두세요. 비워 두면 시트의 기존 수업 종류를 유지해요. ‘휴강’을 고르면 그 날짜 수업이 휴강으로 바뀌어요.</p>
       </div>
 
-      <div class="card field-card">
+      <div class="card field-card" id="titleCard">
         <label class="field-label" for="titleInput" id="titleLabel">제목 / 시간</label>
         <input id="titleInput" type="text" autocomplete="off" spellcheck="false" placeholder="예: Team of 3 · 8min on / 1min off x 4">
       </div>
 
-      <div class="card field-card">
+      <div class="card field-card" id="bodyCard">
         <label class="field-label" for="bodyInput">운동 본문</label>
-        <textarea id="bodyInput" rows="10" spellcheck="false" placeholder="운동 본문을 입력하세요" autocapitalize="off" autocorrect="off"></textarea>
-        <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
-      </div>
-
-      <div class="card preview-card" id="previewCard">
-        <div class="preview-head">
-          <span class="field-label">미리보기</span>
-          <button type="button" id="previewToggle" class="preview-toggle" aria-expanded="true" aria-controls="previewBody">접기</button>
+        <div class="ta-wrap">
+          <textarea id="bodyInput" rows="10" spellcheck="false" placeholder="운동 본문을 입력하세요" autocapitalize="off" autocorrect="off" aria-autocomplete="list" aria-controls="acList" aria-expanded="false"></textarea>
+          <!-- 동작명 자동완성 (movements.js) — 커서 위치의 동작 토큰만 바꿔 끼운다 -->
+          <div id="acList" class="ac-list" role="listbox" aria-label="동작명 자동완성" hidden></div>
         </div>
-        <div id="previewBody" class="preview-body">
-          <div class="pv-meta" id="previewMeta" hidden>
-            <div class="pv-plate"><img id="previewLogo" alt="" decoding="async"></div>
-            <span class="pv-class" id="previewClass"></span>
+        <!-- 표기 정리 제안 — 자동으로 고치지 않고, 코치가 누를 때만 바꾼다 -->
+        <div id="normalizeBanner" class="norm-banner" hidden>
+          <div class="norm-head">
+            <span class="norm-title">표기 정리</span>
+            <span id="normSummary" class="norm-summary"></span>
           </div>
-          <div id="previewLines" class="wod-lines" aria-live="polite"></div>
+          <div id="normChanges" class="norm-changes"></div>
+          <div class="norm-actions">
+            <button type="button" id="normApplyBtn" class="chip-btn">정리하기</button>
+            <button type="button" id="normUndoBtn" class="chip-btn norm-undo" hidden>되돌리기</button>
+            <button type="button" id="normDismissBtn" class="norm-dismiss">숨기기</button>
+          </div>
         </div>
+        <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 와드 화면에도 그대로 보여요.</p>
       </div>
 
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
@@ -553,11 +688,38 @@
         <p class="saved-title"><span id="savedLabel">저장됨</span><span id="savedTime" class="saved-time"></span></p>
         <a id="tvLink" class="tv-link" href="/tv?rotate=0" target="_blank" rel="noopener">TV에서 확인하기 →</a>
       </div>
+      </div>
+
+      <div class="col-side">
+      <div class="card preview-card" id="previewCard">
+        <div class="preview-head">
+          <span class="field-label">미리보기</span>
+          <button type="button" id="previewToggle" class="preview-toggle" aria-expanded="true" aria-controls="previewBody">접기</button>
+        </div>
+        <div id="previewBody" class="preview-body">
+          <div class="pv-meta" id="previewMeta" hidden>
+            <div class="pv-plate"><img id="previewLogo" alt="" decoding="async"></div>
+            <span class="pv-class" id="previewClass"></span>
+          </div>
+          <div id="previewLines" class="wod-lines" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card history-card" id="historyCard" role="region" aria-label="전후 등장 이력">
+        <div class="hist-head">
+          <span class="field-label">전후 등장 이력</span>
+          <span id="histMeta" class="hist-meta">±4주</span>
+        </div>
+        <p class="hist-tip">본문에 적은 동작이 앞뒤 4주 와드에 언제 나왔는지예요. 날짜를 누르면 그날 문장을 펼쳐요.</p>
+        <div id="historyBody" class="hist-body"></div>
+      </div>
+      </div>
     </div>
   </section>
 </div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
+<script src="/edit/movements.js"></script>
 <script>
 (function () {
   'use strict';
@@ -585,6 +747,10 @@
     formFields: $('formFields'), typeCard: $('typeCard'),
     typeInput: $('typeInput'), typeChips: $('typeChips'),
     titleLabel: $('titleLabel'), titleInput: $('titleInput'), bodyInput: $('bodyInput'), bodyHint: $('bodyHint'),
+    acList: $('acList'),
+    normalizeBanner: $('normalizeBanner'), normSummary: $('normSummary'), normChanges: $('normChanges'),
+    normApplyBtn: $('normApplyBtn'), normUndoBtn: $('normUndoBtn'), normDismissBtn: $('normDismissBtn'),
+    historyCard: $('historyCard'), histMeta: $('histMeta'), historyBody: $('historyBody'),
     previewToggle: $('previewToggle'), previewBody: $('previewBody'), previewMeta: $('previewMeta'),
     previewLogo: $('previewLogo'), previewClass: $('previewClass'), previewLines: $('previewLines'),
     saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), deleteBtn: $('deleteBtn'), reloadBtn: $('reloadBtn'),
@@ -599,7 +765,11 @@
     special: null,  // { date, tab, row, exists, title, body, updatedAt } (스페셜)
     dirty: false,
     loading: false,
-    saving: false
+    saving: false,
+    // 동작명 자동완성 · 표기 정리 · 전후 등장 이력
+    ac: { open: false, items: [], active: -1, context: null, muted: false, composing: false, pointerAt: 0 },
+    norm: { applied: null, dismissed: '' },
+    history: { key: '', status: 'idle', days: null, index: null, failed: 0, open: null, openDir: null }
   };
 
   /* ── 테마 전환 (브랜드 로고 클릭/탭) ──
@@ -882,6 +1052,8 @@
     state.dirty = false;
     state.loading = true;
     updateDateUI();
+    resetBodyHelpers();
+    loadHistory(date);
     el.formFields.hidden = true;
     el.savedBox.hidden = true;
     el.cellBadge.hidden = true;
@@ -917,6 +1089,7 @@
         el.saveBtn.disabled = false;
         updateTypeChips();
         renderPreview();
+        afterBodyLoaded();
         return;
       }
       if (out.status === 404) {
@@ -977,6 +1150,11 @@
         el.saveBtn.disabled = false;
         updateTypeChips();
         renderPreview();
+        // 저장한 날짜가 걸린 전후 4주 캐시만 버리고 다시 불러온다
+        invalidateHistoryForDate(state.date);
+        closeAutocomplete();
+        loadHistory(state.date);
+        updateNormalizeBanner();
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
@@ -998,6 +1176,8 @@
     state.dirty = false;
     state.loading = true;
     updateDateUI();
+    resetBodyHelpers();
+    loadHistory(date);
     el.formFields.hidden = true;
     el.savedBox.hidden = true;
     el.cellBadge.hidden = true;
@@ -1032,6 +1212,7 @@
         el.saveBtn.disabled = false;
         updateDeleteBtn();
         renderPreview();
+        afterBodyLoaded();
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '스페셜 클래스를 불러오지 못했어요.';
@@ -1061,6 +1242,10 @@
     setMsg(el.saveMsg, '');
     updateDeleteBtn();
     renderPreview();
+    invalidateHistoryForDate(state.date);
+    closeAutocomplete();
+    loadHistory(state.date);
+    updateNormalizeBanner();
   }
 
   function postSpecial(title, body) {
@@ -1741,6 +1926,489 @@
     relaxWideChunks(linesEl);
   }
 
+  function clearNode(node) {
+    if (!node) return;
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  /* ═════════════ 동작명 자동완성 · 표기 정리 · 전후 등장 이력 ═════════════
+   * 사전·표기 규칙·토큰 추출·전후 계산은 /edit/movements.js (window.DOT_MOVEMENTS)에 있다.
+   * 원칙: 코치가 치는 동안 본문을 몰래 고치지 않는다. 자동완성은 고른 후보를 누를 때,
+   * 표기 정리는 ‘정리하기’를 누를 때만 동작 토큰 범위를 바꾼다. */
+  var MOV = window.DOT_MOVEMENTS || null;
+  var RANGE_MAX = MOV ? MOV.RANGE_MAX_DAYS : 42;
+
+  /* ── 자동완성 ── */
+  function acSupports() { return !!(MOV && el.acList && el.bodyInput); }
+
+  function closeAutocomplete() {
+    state.ac.open = false;
+    state.ac.items = [];
+    state.ac.active = -1;
+    state.ac.context = null;
+    if (el.acList) { el.acList.hidden = true; clearNode(el.acList); }
+    if (el.bodyInput) {
+      el.bodyInput.setAttribute('aria-expanded', 'false');
+      el.bodyInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function acHintFor(name) {
+    var h = state.history;
+    if (h.status === 'loading') return { text: '이력 불러오는 중…', warn: false };
+    if (h.status === 'ready' && h.index) {
+      var occ = MOV.occurrenceFor(h.index, name, state.date);
+      return { text: MOV.formatOccurrenceHint(occ), warn: !!occ.warn };
+    }
+    return { text: '', warn: false };
+  }
+
+  function renderAutocomplete() {
+    var list = el.acList;
+    if (!list) return;
+    clearNode(list);
+    if (!state.ac.open || !state.ac.items.length) {
+      list.hidden = true;
+      el.bodyInput.setAttribute('aria-expanded', 'false');
+      el.bodyInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    state.ac.items.forEach(function (it, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ac-item' + (i === state.ac.active ? ' is-active' : '');
+      btn.id = 'acItem' + i;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', i === state.ac.active ? 'true' : 'false');
+      btn.setAttribute('data-index', String(i));
+      var main = document.createElement('span');
+      main.className = 'ac-main';
+      var nm = document.createElement('span');
+      nm.className = 'ac-name';
+      nm.textContent = it.name;
+      main.appendChild(nm);
+      if (it.fromAlias && it.alias) {
+        var al = document.createElement('span');
+        al.className = 'ac-alias';
+        al.textContent = it.alias;
+        main.appendChild(al);
+      }
+      btn.appendChild(main);
+      var hint = acHintFor(it.name);
+      var hs = document.createElement('span');
+      hs.className = 'ac-hint' + (hint.warn ? ' is-warn' : '');
+      hs.textContent = hint.text;
+      btn.appendChild(hs);
+      list.appendChild(btn);
+    });
+    var foot = document.createElement('div');
+    foot.className = 'ac-foot';
+    foot.setAttribute('role', 'presentation');
+    var f1 = document.createElement('span'); f1.textContent = '↑↓ 이동 · Enter/Tab 선택 · Esc 닫기';
+    var f2 = document.createElement('span'); f2.textContent = '동작명만 바뀌어요';
+    foot.appendChild(f1); foot.appendChild(f2);
+    list.appendChild(foot);
+    list.hidden = false;
+    el.bodyInput.setAttribute('aria-expanded', 'true');
+    if (state.ac.active >= 0) el.bodyInput.setAttribute('aria-activedescendant', 'acItem' + state.ac.active);
+    else el.bodyInput.removeAttribute('aria-activedescendant');
+  }
+
+  function updateAutocomplete() {
+    if (!acSupports()) return;
+    if (document.activeElement !== el.bodyInput) { if (state.ac.open) closeAutocomplete(); return; }
+    if (state.ac.muted) { if (state.ac.open) closeAutocomplete(); return; }
+    var ta = el.bodyInput;
+    var res = MOV.suggest(ta.value, ta.selectionStart, { limit: 8 });
+    if (!res || !res.items || !res.items.length) { if (state.ac.open) closeAutocomplete(); return; }
+    var keepName = (state.ac.open && state.ac.active >= 0 && state.ac.items[state.ac.active]) ? state.ac.items[state.ac.active].name : null;
+    state.ac.context = res.context;
+    state.ac.items = res.items;
+    state.ac.open = true;
+    var idx = -1;
+    if (keepName) {
+      for (var i = 0; i < res.items.length; i++) if (res.items[i].name === keepName) { idx = i; break; }
+    }
+    state.ac.active = idx;
+    renderAutocomplete();
+  }
+
+  function moveActive(delta) {
+    var n = state.ac.items.length;
+    if (!n) return;
+    var cur = state.ac.active;
+    state.ac.active = cur < 0 ? (delta > 0 ? 0 : n - 1) : (cur + delta + n) % n;
+    renderAutocomplete();
+    var act = el.acList.querySelector('.ac-item.is-active');
+    if (act && act.scrollIntoView) {
+      try { act.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+  }
+
+  function selectAutocomplete(index) {
+    var it = state.ac.items[index];
+    if (!it) return;
+    var ta = el.bodyInput;
+    var rep = MOV.replacementFor(ta.value, ta.selectionStart, it.name);
+    if (!rep) { closeAutocomplete(); return; }
+    var newCaret = rep.start + rep.insert.length;
+    try { ta.setRangeText(rep.insert, rep.start, rep.end, 'end'); }
+    catch (e) { ta.value = ta.value.slice(0, rep.start) + rep.insert + ta.value.slice(rep.end); }
+    try { ta.setSelectionRange(newCaret, newCaret); } catch (e2) {}
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+    try { ta.focus(); } catch (e3) {}
+  }
+
+  /* 선택·표기 정리처럼 스크립트로 본문을 바꾼 직후: 미리보기·이력·배너를 바로 다시 그린다 */
+  function refreshAfterBodyEdit() {
+    markDirty();
+    if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+    if (histTimer) { clearTimeout(histTimer); histTimer = null; }
+    renderPreview();
+    renderHistory();
+    updateNormalizeBanner();
+  }
+
+  /* ── 표기 정리 배너 (누를 때만 바꾼다) ── */
+  function hideNormBanner() { if (el.normalizeBanner) el.normalizeBanner.hidden = true; }
+
+  function updateNormalizeBanner() {
+    if (!MOV || !el.normalizeBanner) return;
+    var text = el.bodyInput.value || '';
+    var n = state.norm;
+    if (n.applied && n.applied.text === text) {
+      el.normalizeBanner.hidden = false;
+      el.normSummary.textContent = n.applied.count + '곳을 정리했어요';
+      clearNode(el.normChanges);
+      el.normChanges.hidden = true;
+      el.normApplyBtn.hidden = true;
+      el.normUndoBtn.hidden = false;
+      el.normDismissBtn.hidden = false;
+      return;
+    }
+    if (n.applied && n.applied.text !== text) n.applied = null;
+    if (n.dismissed === text) { hideNormBanner(); return; }
+    if (!String(text).trim()) { hideNormBanner(); return; }
+    var res = MOV.normalizeWithChanges(text);
+    if (!res.count) { hideNormBanner(); return; }
+    el.normalizeBanner.hidden = false;
+    el.normSummary.textContent = res.count + '곳을 통일할 수 있어요';
+    el.normChanges.hidden = false;
+    clearNode(el.normChanges);
+    var max = 4;
+    res.changes.slice(0, max).forEach(function (c) {
+      var sp = document.createElement('span');
+      sp.className = 'norm-change';
+      sp.textContent = c.label + (c.count > 1 ? ' ×' + c.count : '');
+      el.normChanges.appendChild(sp);
+    });
+    if (res.changes.length > max) {
+      var more = document.createElement('span');
+      more.className = 'norm-change';
+      more.textContent = '+' + (res.changes.length - max) + '종';
+      el.normChanges.appendChild(more);
+    }
+    el.normApplyBtn.hidden = false;
+    el.normUndoBtn.hidden = true;
+    el.normDismissBtn.hidden = false;
+  }
+
+  function applyNormalize() {
+    if (!MOV) return;
+    var ta = el.bodyInput;
+    var old = ta.value || '';
+    var res = MOV.normalizeWithChanges(old);
+    if (!res.count) return;
+    var caret = ta.selectionStart || 0;
+    var next = res.text;
+    var delta = next.length - old.length;
+    try { ta.setRangeText(next, 0, old.length, 'end'); }
+    catch (e) { ta.value = next; }
+    var pos = Math.max(0, Math.min(next.length, caret + delta));
+    try { ta.setSelectionRange(pos, pos); } catch (e2) {}
+    state.norm.applied = { text: next, count: res.count, undoText: old };
+    state.norm.dismissed = '';
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+  }
+
+  function undoNormalize() {
+    var a = state.norm.applied;
+    if (!a) return;
+    var ta = el.bodyInput;
+    var cur = ta.value || '';
+    try { ta.setRangeText(a.undoText, 0, cur.length, 'end'); }
+    catch (e) { ta.value = a.undoText; }
+    try { ta.setSelectionRange(a.undoText.length, a.undoText.length); } catch (e2) {}
+    state.norm.applied = null;
+    state.norm.dismissed = '';
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+  }
+
+  function dismissNormalize() {
+    var text = el.bodyInput.value || '';
+    state.norm.dismissed = text;
+    if (state.norm.applied && state.norm.applied.text === text) state.norm.applied = null;
+    hideNormBanner();
+  }
+
+  /* ── 전후 등장 이력 (±4주) ──
+   * /api/wod?from=&to=&bodies=1 로 앞뒤 4주(각 28일)를 한 번씩만 받아 메모리에 캐시한다.
+   * 저장하면 그 날짜가 걸린 범위만 버리고 다시 불러온다. 실패해도 편집·저장은 막지 않는다. */
+  var histTimer = null;
+  var rangeCache = {};
+
+  function scheduleHistory() {
+    if (histTimer) clearTimeout(histTimer);
+    histTimer = setTimeout(function () { histTimer = null; renderHistory(); }, 140);
+  }
+
+  function historyWindowsFor(date) {
+    if (MOV) return MOV.historyWindows(date);
+    return [
+      { from: addDays(date, -28), to: addDays(date, -1) },
+      { from: addDays(date, 1), to: addDays(date, 28) }
+    ];
+  }
+
+  function fetchHistoryRange(from, to) {
+    var key = from + '|' + to;
+    if (rangeCache[key]) return rangeCache[key];
+    var url = '/api/wod?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to) + '&bodies=1';
+    var p = fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+      .then(function (res) {
+        return parseJsonSafe(res).then(function (j) {
+          return { ok: !!(res.ok && j && j.ok), status: res.status, days: (j && j.ok && j.days) || {} };
+        });
+      })
+      .catch(function () { return { ok: false, status: 0, days: {} }; });
+    rangeCache[key] = p;
+    p.then(function (r) { if (!r.ok) { try { delete rangeCache[key]; } catch (e) {} } });
+    return p;
+  }
+
+  function invalidateHistoryForDate(date) {
+    Object.keys(rangeCache).forEach(function (k) {
+      var p = k.split('|');
+      if (p[0] <= date && date <= p[1]) { try { delete rangeCache[k]; } catch (e) {} }
+    });
+    if (state.history.key === date) {
+      state.history.key = '';
+      state.history.status = 'idle';
+      state.history.days = null;
+      state.history.index = null;
+    }
+  }
+
+  function loadHistory(date) {
+    if (!MOV) return;
+    if (state.history.key === date && (state.history.status === 'loading' || state.history.status === 'ready')) {
+      renderHistory();
+      return;
+    }
+    state.history = { key: date, status: 'loading', days: null, index: null, failed: 0, open: null, openDir: null };
+    renderHistory();
+    var wins = historyWindowsFor(date);
+    Promise.all(wins.map(function (w) { return fetchHistoryRange(w.from, w.to); })).then(function (results) {
+      if (state.history.key !== date) return; // 그새 다른 날짜로 옮겨감
+      var days = {};
+      var failed = 0;
+      results.forEach(function (r) {
+        if (!r || !r.ok) { failed++; return; }
+        var ds = r.days || {};
+        Object.keys(ds).forEach(function (k) {
+          if (k === date) return; // 편집 중인 날짜 자신은 이전/다음에서 뺀다
+          var x = ds[k];
+          if (!x || x.holiday) return;
+          var body = (x.body != null && x.body !== '') ? x.body : (x.preview || '');
+          if (!body || !String(body).trim()) return;
+          days[k] = { date: k, classType: x.classType || '', title: x.title || '', body: body };
+        });
+      });
+      if (state.history.key !== date) return;
+      state.history.failed = failed;
+      state.history.days = days;
+      state.history.status = (results.length && failed === results.length) ? 'error' : 'ready';
+      try { state.history.index = MOV.buildOccurrenceIndex(days); }
+      catch (e) { state.history.index = { byMovement: {}, dayCount: 0 }; }
+      renderHistory();
+      if (state.ac.open) renderAutocomplete(); // 열려 있는 자동완성의 이력 힌트 갱신
+    });
+  }
+
+  function historyDateLabel(date) {
+    var p = dateParts(date);
+    return p.m + '/' + p.d + ' (' + WEEK_KO[p.w] + ')';
+  }
+
+  function buildHistoryDetail(dir, o) {
+    var box = document.createElement('div');
+    box.className = 'hist-detail';
+    var head = document.createElement('div');
+    head.className = 'hist-detail-head';
+    head.textContent = (dir === 'prev' ? '이전 등장 · ' : '다음 등장 · ') + historyDateLabel(o.date) +
+      (o.classType ? ' · ' + o.classType : '') + ' · ' + (dir === 'prev' ? o.gap + '일 전' : o.gap + '일 후');
+    box.appendChild(head);
+    if (o.title) box.appendChild(pvEl('div', 'hist-detail-title', o.title));
+    var snips = Array.isArray(o.snippets) ? o.snippets : [];
+    if (!snips.length) {
+      box.appendChild(pvEl('div', 'hist-more', '그날 와드 본문에서 이 동작이 들어간 문장을 찾지 못했어요.'));
+    } else {
+      var ul = document.createElement('ul');
+      ul.className = 'hist-snips';
+      snips.forEach(function (s) { var li = document.createElement('li'); li.textContent = s; ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+    var more = document.createElement('div');
+    more.className = 'hist-more';
+    var a = document.createElement('a');
+    a.className = 'hist-jump';
+    a.href = '/wod?date=' + encodeURIComponent(o.date);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = '그날 와드 보기 →';
+    more.appendChild(a);
+    box.appendChild(more);
+    return box;
+  }
+
+  function buildHistoryRow(name, occ) {
+    var h = state.history;
+    var row = document.createElement('div');
+    row.className = 'hist-row';
+    row.setAttribute('data-movement', name);
+
+    var top = document.createElement('div');
+    top.className = 'hist-top';
+    top.appendChild(pvEl('span', 'hist-name', name));
+    var warnText = MOV.occurrenceWarning(occ);
+    if (warnText) top.appendChild(pvEl('span', 'hist-warn', warnText));
+    row.appendChild(top);
+
+    var dates = document.createElement('div');
+    dates.className = 'hist-dates';
+    ['prev', 'next'].forEach(function (dir) {
+      var o = occ[dir];
+      if (!o) {
+        dates.appendChild(pvEl('span', 'hist-none', dir === 'prev' ? '← 이전 없음' : '다음 없음 →'));
+        return;
+      }
+      var isOpen = (h.open === name && h.openDir === dir);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hist-date' + (o.gap <= MOV.WARN_DAYS ? ' is-warn' : '');
+      btn.setAttribute('data-dir', dir);
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      btn.appendChild(document.createTextNode((dir === 'prev' ? '← ' : '') + shortMD(o.date) + ' '));
+      btn.appendChild(pvEl('span', 'hist-gap', '· ' + (dir === 'prev' ? o.gap + '일 전' : o.gap + '일 후')));
+      btn.appendChild(document.createTextNode(dir === 'prev' ? ' ' : ' → '));
+      btn.appendChild(pvEl('span', 'hist-caret', isOpen ? '▲' : '▼'));
+      btn.addEventListener('click', function () {
+        if (state.history.open === name && state.history.openDir === dir) {
+          state.history.open = null; state.history.openDir = null;
+        } else {
+          state.history.open = name; state.history.openDir = dir;
+        }
+        renderHistory();
+      });
+      dates.appendChild(btn);
+    });
+    row.appendChild(dates);
+    if (h.open === name && h.openDir && occ[h.openDir]) {
+      row.appendChild(buildHistoryDetail(h.openDir, occ[h.openDir]));
+    }
+    return row;
+  }
+
+  function shortMD(iso) { return MOV ? MOV.shortDate(iso) : iso; }
+
+  function renderHistory() {
+    var body = el.historyBody;
+    if (!body) return;
+    clearNode(body);
+    if (!MOV) return;
+    var h = state.history;
+    if (h.status === 'loading') { el.histMeta.textContent = '±4주 · 불러오는 중'; }
+    else if (h.status === 'error') { el.histMeta.textContent = '±4주 · 불러오기 실패'; }
+    else { el.histMeta.textContent = '±4주'; }
+
+    if (h.status === 'loading') {
+      var st = document.createElement('div');
+      st.className = 'hist-state';
+      var sp = document.createElement('span');
+      sp.className = 'spinner';
+      sp.setAttribute('aria-hidden', 'true');
+      st.appendChild(sp);
+      st.appendChild(document.createTextNode('앞뒤 4주 와드를 불러오는 중…'));
+      body.appendChild(st);
+      return;
+    }
+    if (h.status === 'error') {
+      var st2 = document.createElement('div');
+      st2.className = 'hist-state';
+      st2.appendChild(document.createTextNode('전후 이력을 불러오지 못했어요. 편집·저장은 그대로 할 수 있어요.'));
+      var rb = document.createElement('button');
+      rb.type = 'button';
+      rb.className = 'hist-retry';
+      rb.textContent = '다시 시도';
+      rb.addEventListener('click', function () {
+        state.history.key = '';
+        state.history.status = 'idle';
+        loadHistory(state.date);
+      });
+      st2.appendChild(rb);
+      body.appendChild(st2);
+      return;
+    }
+    if (h.status === 'idle') {
+      body.appendChild(pvEl('p', 'hist-empty', '날짜를 불러오면 앞뒤 4주 등장 이력을 보여드려요.'));
+      return;
+    }
+
+    var found = MOV.detectMovements(el.bodyInput.value || '');
+    if (!found.length) {
+      body.appendChild(pvEl('p', 'hist-empty', '본문에 동작을 적으면 앞뒤 4주(±28일)에 언제 나왔는지 여기에 보여요.'));
+      return;
+    }
+    if (h.failed > 0) {
+      body.appendChild(pvEl('p', 'hist-note', '일부 기간을 불러오지 못해 비어 있는 이력이 있어요.'));
+    }
+    var warnCount = 0;
+    var frag = document.createDocumentFragment();
+    found.forEach(function (f) {
+      var occ = MOV.occurrenceFor(h.index, f.name, state.date);
+      if (occ.warn) warnCount++;
+      frag.appendChild(buildHistoryRow(f.name, occ));
+    });
+    body.appendChild(frag);
+    el.histMeta.textContent = '±4주 · 동작 ' + found.length + '개' + (warnCount ? ' · 3일 내 재등장 ' + warnCount : '');
+  }
+
+  /* 날짜·탭이 바뀔 때 본문 도우미 상태를 초기화 */
+  function resetBodyHelpers() {
+    if (histTimer) { clearTimeout(histTimer); histTimer = null; }
+    closeAutocomplete();
+    state.ac.muted = false;
+    state.ac.composing = false;
+    state.norm.applied = null;
+    state.norm.dismissed = '';
+    state.history.open = null;
+    state.history.openDir = null;
+    hideNormBanner();
+  }
+
+  /* 본문을 불러온 직후: 배너·이력을 지금 본문으로 다시 그린다 */
+  function afterBodyLoaded() {
+    closeAutocomplete();
+    updateNormalizeBanner();
+    renderHistory();
+  }
+
   /* ── 이벤트 ── */
   el.lockForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -1787,7 +2455,64 @@
 
   el.typeInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
   el.titleInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
-  el.bodyInput.addEventListener('input', function () { markDirty(); schedulePreview(); });
+
+  /* 본문 입력: 미리보기·전후 이력·표기 배너를 갱신하고 자동완성 후보를 띄운다. */
+  el.bodyInput.addEventListener('input', function () {
+    state.ac.muted = false;
+    markDirty();
+    schedulePreview();
+    scheduleHistory();
+    updateNormalizeBanner();
+    updateAutocomplete(); // 조합(IME) 중에도 목록만 갱신 — 키보드 가로채기는 아래 keydown 에서 막는다
+  });
+  el.bodyInput.addEventListener('compositionstart', function () { state.ac.composing = true; });
+  el.bodyInput.addEventListener('compositionend', function () {
+    state.ac.composing = false;
+    updateAutocomplete();
+    updateNormalizeBanner();
+  });
+  el.bodyInput.addEventListener('keydown', function (ev) {
+    // 한글 IME 조합 중 Enter·방향키는 조합 확정/커서 이동을 방해하지 않는다
+    if (ev.isComposing || state.ac.composing || ev.keyCode === 229) return;
+    if (!state.ac.open || !state.ac.items.length) return;
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); moveActive(1); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); moveActive(-1); }
+    else if (ev.key === 'Tab') { ev.preventDefault(); selectAutocomplete(state.ac.active >= 0 ? state.ac.active : 0); }
+    else if (ev.key === 'Enter') {
+      if (state.ac.active >= 0) { ev.preventDefault(); selectAutocomplete(state.ac.active); }
+      else closeAutocomplete(); // 고른 항목이 없으면 Enter 는 새 줄
+    }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeAutocomplete(); }
+  });
+  el.bodyInput.addEventListener('keyup', function (ev) {
+    if (ev.isComposing || state.ac.composing) return;
+    var k = ev.key;
+    if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'Enter' || k === 'Tab' || k === 'Escape') return;
+    updateAutocomplete();
+  });
+  el.bodyInput.addEventListener('click', function () { state.ac.muted = false; updateAutocomplete(); });
+  el.bodyInput.addEventListener('blur', function () {
+    setTimeout(function () { if (document.activeElement !== el.bodyInput) closeAutocomplete(); }, 0);
+  });
+  // 목록 항목: 포인터를 내릴 때 본문 포커스를 잃지 않게 막고 바로 선택한다 (탭·클릭 공통)
+  el.acList.addEventListener('pointerdown', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.ac-item') : null;
+    if (!btn) return;
+    ev.preventDefault();
+    state.ac.pointerAt = Date.now();
+    selectAutocomplete(Number(btn.getAttribute('data-index')));
+  });
+  el.acList.addEventListener('click', function (ev) {
+    if (Date.now() - state.ac.pointerAt < 600) return; // pointerdown 에서 이미 선택됨
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.ac-item') : null;
+    if (!btn) return;
+    selectAutocomplete(Number(btn.getAttribute('data-index')));
+  });
+
+  el.normApplyBtn.addEventListener('click', applyNormalize);
+  el.normUndoBtn.addEventListener('click', undoNormalize);
+  el.normDismissBtn.addEventListener('click', dismissNormalize);
+
   el.typeChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.chip') : null;
     if (!btn) return;
