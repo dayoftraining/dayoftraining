@@ -95,7 +95,7 @@
   STRENGTH_ROWS.forEach(function (s) {
     ok(!M.hasMovement(s, 'Row'), 'strength row is not erg Row: ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
   });
-  eq(M.detectMovements('10 DB Row → 12 DB Deadlift').map(function (x) { return x.name; }), ['DB Row', 'DB Deadlift'], 'DB Row detected as its own movement, not erg Row');
+  eq(M.detectMovements('10 DB Row → 12 DB Deadlift').map(function (x) { return x.name; }), ['DB Row', 'DB DL'], 'DB Row detected as its own movement, not erg Row');
   eq(M.detectMovements('12 Bent Over Row').map(function (x) { return x.name; }), ['BB Bent Over Row'], 'Bent Over Row detected as BB Bent Over Row');
   eq(M.detectMovements('8 Ring Row').map(function (x) { return x.name; }), ['Ring Row'], 'Ring Row detected as Ring Row');
   eq(M.detectMovements('10 TRX Row').map(function (x) { return x.name; }), ['TRX Row'], 'TRX Row detected as TRX Row');
@@ -137,7 +137,7 @@
     ['12 Trusters', '12 Thruster'],
     ['60 KB Russian Swings', '60 KB Russian Swing'],
     ['Kettlebell Swings', 'Kettlebell Swing'],
-    ['12 DB Deadlifts', '12 DB Deadlift'],
+    ['12 DB Deadlifts', '12 DB DL'],
     ['10 Box Jumps', '10 Box Jump'],
     ['10 Plate Jumps', '10 Plate Jump'],
     ['20 Wall Balls', '20 Wall Ball'],
@@ -226,6 +226,90 @@
   var oPlural = M.occurrenceFor(idxPlural, 'DB Thruster', '2026-12-24');
   eq([oPlural.prev && oPlural.prev.date, oPlural.next && oPlural.next.date], ['2026-12-20', '2026-12-28'], 'plural + singular days match the same movement in history');
 
+  /* ── 1d. 데드리프트 약어 통일 (DL · RDL) ── */
+  [
+    ['Romanian Deadlift', 'RDL'], ['Romanian Deadlifts', 'RDL'], ['Romanian DL', 'RDL'],
+    ['BB Romanian Deadlift', 'BB RDL'], ['BB Romanian Deadlifts', 'BB RDL'], ['BB Romanian DL', 'BB RDL'],
+    ['DB Romanian Deadlift', 'DB RDL'], ['KB Romanian Deadlift', 'KB RDL'],
+    ['10 BB Romanian Deadlift → 8 DB RDL', '10 BB RDL → 8 DB RDL'],
+    ['Deadlit', 'DL'], ['Deadlifts', 'DL'], ['Deadlift', 'DL'],
+    ['BB Deadlift', 'BB DL'], ['BB Deadlifts', 'BB DL'], ['BB Conventional Deadlift', 'BB Conventional DL'],
+    ['BB Deficit Deadlift', 'BB Deficit DL'], ['BB Sumo Deadlift', 'BB Sumo DL'],
+    ['DB Deadlift', 'DB DL'], ['DB Deadlifts', 'DB DL'], ['KB Deadlift', 'KB DL'],
+    ['10 Deadlifts', '10 DL'], ['6 BB SumoDL', '6 BB Sumo DL'],
+    ['1. 16 BB Sumo Deadlift → 12 BB Romanian Deadlift', '1. 16 BB Sumo DL → 12 BB RDL']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'DL/RDL abbreviation: ' + p[0] + ' → ' + p[1]);
+  });
+  // Romanian 규칙이 Deadlift → DL 보다 먼저 (BB Romanian Deadlift → BB RDL, BB DL 아님)
+  eq(M.normalizeText('BB Romanian Deadlift'), 'BB RDL', 'Romanian rule runs before Deadlift → DL');
+  ok(!/Deadlift/.test(M.normalizeText('Romanian Deadlift')), 'no Deadlift left after Romanian rule');
+  // 이미 약어인 표기는 그대로 (변경 0)
+  ['BB DL', 'BB RDL', 'DB RDL', 'BB Conventional DL', 'BB Deficit DL', 'BB Sumo DL', 'DB DL', 'KB DL',
+    'BB Sumo DL & High Pull', 'BB DL & Row', 'KB Staggered DL', 'RDL', 'DL'
+  ].forEach(function (s) {
+    eq(M.normalizeWithChanges(s).count, 0, 'abbreviation stays unchanged: ' + s);
+  });
+  // ※ 메모 줄은 데드리프트 약어도 건드리지 않는다
+  eq(M.normalizeText('10 BB Deadlift\n※ BB Romanian Deadlift → BB DL 메모'), '10 BB DL\n※ BB Romanian Deadlift → BB DL 메모', '※ note line skips DL/RDL rules');
+  eq(M.normalizeWithChanges('※ Deadlift · Romanian Deadlift').count, 0, '※ note DL/RDL changes not counted');
+  // 변경 요약에 rdl / deadlift-dl 규칙이 잡힌다
+  var dlRes = M.normalizeWithChanges('BB Romanian Deadlift\nDB Deadlift');
+  eq(dlRes.text, 'BB RDL\nDB DL', 'DL/RDL block normalization result');
+  eq(dlRes.changes.map(function (c) { return c.id; }), ['rdl', 'deadlift-dl'], 'DL/RDL change rule ids');
+  // 멱등성
+  var dlBlock = 'BB Romanian Deadlift\nBB Sumo Deadlift\nBB Deadlift\nBB Conventional Deadlift\nBB Deficit Deadlift\nDB Deadlift\nKB Deadlift\n10 Deadlit';
+  var dlOnce = M.normalizeWithChanges(dlBlock);
+  eq(dlOnce.text, 'BB RDL\nBB Sumo DL\nBB DL\nBB Conventional DL\nBB Deficit DL\nDB DL\nKB DL\n10 DL', 'DL/RDL block full normalization');
+  eq(M.normalizeWithChanges(dlOnce.text).count, 0, 'DL/RDL normalization is idempotent');
+  // 사전 표준명 · 별칭 · 한국어 키워드 · 빈도 합산
+  var dlNames = M.CATALOG.map(function (e) { return e.name; });
+  ['BB DL', 'BB Conventional DL', 'BB Deficit DL', 'BB RDL', 'BB Sumo DL', 'DB DL', 'KB DL',
+    'BB Sumo DL & High Pull', 'BB DL & Row', 'KB Staggered DL', 'DB RDL'
+  ].forEach(function (n) { includes(dlNames, n, 'catalog covers ' + n); });
+  ['BB Deadlift', 'BB Conventional Deadlift', 'BB Deficit Deadlift', 'BB Romanian Deadlift', 'BB Sumo Deadlift', 'DB Deadlift', 'KB Deadlift']
+    .forEach(function (n) { ok(dlNames.indexOf(n) < 0, 'old full name is not a catalog standard name: ' + n); });
+  function cat(name) { return M.CATALOG.filter(function (e) { return e.name === name; })[0]; }
+  ok(cat('BB DL') && cat('BB DL').aliases.indexOf('BB Deadlift') >= 0 && cat('BB DL').aliases.indexOf('Deadlift') >= 0, 'BB DL keeps Deadlift aliases');
+  ok(cat('BB RDL') && cat('BB RDL').aliases.indexOf('BB Romanian Deadlift') >= 0, 'BB RDL keeps BB Romanian Deadlift alias');
+  ok(cat('BB RDL') && cat('BB RDL').ko.indexOf('바벨 루마니안 데드리프트') >= 0 && cat('BB RDL').ko.indexOf('바벨 알디엘') >= 0, 'BB RDL keeps ko keywords');
+  ok(cat('BB RDL').w === 3, 'BB RDL frequency sums BB Romanian Deadlift(2) + BB RDL(1) = 3', 'w=' + cat('BB RDL').w);
+  ok(cat('BB Sumo DL').w === 3, 'BB Sumo DL keeps frequency 3', 'w=' + cat('BB Sumo DL').w);
+  ok(cat('DB RDL') && cat('DB RDL').aliases.indexOf('DB Romanian Deadlift') >= 0 && cat('DB RDL').ko.indexOf('덤벨 루마니안 데드리프트') >= 0, 'DB RDL keeps Romanian aliases/ko');
+  ok(cat('DB DL') && cat('DB DL').aliases.indexOf('DB Deadlift') >= 0 && cat('DB DL').ko.indexOf('덤벨 데드리프트') >= 0, 'DB DL keeps Deadlift alias/ko');
+  ok(cat('KB DL') && cat('KB DL').aliases.indexOf('KB Deadlift') >= 0 && cat('KB DL').ko.indexOf('케틀벨 데드리프트') >= 0, 'KB DL keeps Deadlift alias/ko');
+  ok(cat('BB Conventional DL') && cat('BB Conventional DL').ko.indexOf('바벨 컨벤셔널 데드리프트') >= 0, 'BB Conventional DL auto ko keyword kept');
+  ok(cat('BB Deficit DL') && cat('BB Deficit DL').ko.indexOf('바벨 디피싯 데드리프트') >= 0, 'BB Deficit DL auto ko keyword kept');
+  ok(cat('BB Sumo DL') && cat('BB Sumo DL').ko.indexOf('바벨 스모 데드리프트') >= 0, 'BB Sumo DL auto ko keyword kept');
+  eq(M.canonicalName('BB Romanian Deadlift'), 'BB RDL', 'canonicalName(BB Romanian Deadlift) → BB RDL');
+  eq(M.canonicalName('DB Romanian Deadlift'), 'DB RDL', 'canonicalName(DB Romanian Deadlift) → DB RDL');
+  eq(M.canonicalName('BB Sumo Deadlift'), 'BB Sumo DL', 'canonicalName(BB Sumo Deadlift) → BB Sumo DL');
+  eq(M.canonicalName('BB Deadlift'), 'BB DL', 'canonicalName(BB Deadlift) → BB DL');
+  eq(M.canonicalName('BB Conventional Deadlift'), 'BB Conventional DL', 'canonicalName(BB Conventional Deadlift) → BB Conventional DL');
+  eq(M.canonicalName('BB Deficit Deadlift'), 'BB Deficit DL', 'canonicalName(BB Deficit Deadlift) → BB Deficit DL');
+  eq(M.canonicalName('KB Deadlift'), 'KB DL', 'canonicalName(KB Deadlift) → KB DL');
+  // 자동완성 — 풀네임·약어·한글 타이핑 모두 동작
+  eq(top('Deadlift'), 'BB DL', 'autocomplete Deadlift → BB DL');
+  eq(top('Deadlifts'), 'BB DL', 'autocomplete Deadlifts → BB DL');
+  eq(top('BB Deadlift'), 'BB DL', 'autocomplete BB Deadlift → BB DL');
+  eq(top('Romanian Deadlift'), 'BB RDL', 'autocomplete Romanian Deadlift → BB RDL');
+  eq(top('BB Romanian Deadlift'), 'BB RDL', 'autocomplete BB Romanian Deadlift → BB RDL');
+  eq(top('BB Sumo Deadlift'), 'BB Sumo DL', 'autocomplete BB Sumo Deadlift → BB Sumo DL');
+  eq(top('DB Deadlift'), 'DB DL', 'autocomplete DB Deadlift → DB DL');
+  eq(top('KB Deadlift'), 'KB DL', 'autocomplete KB Deadlift → KB DL');
+  eq(top('데드리프트'), 'BB DL', 'ko autocomplete 데드리프트 → BB DL');
+  eq(top('루마니안 데드리프트'), 'BB RDL', 'ko autocomplete 루마니안 데드리프트 → BB RDL');
+  eq(top('덤벨 데드리프트'), 'DB DL', 'ko autocomplete 덤벨 데드리프트 → DB DL');
+  eq(top('케틀벨 데드리프트'), 'KB DL', 'ko autocomplete 케틀벨 데드리프트 → KB DL');
+  eq(top('BB RDL'), 'BB RDL', 'autocomplete BB RDL → BB RDL');
+  eq(top('DB RDL'), 'DB RDL', 'autocomplete DB RDL → DB RDL');
+  var dlCands = M.rankCandidates('Deadlift', 8).map(function (x) { return x.name; });
+  includes(dlCands, 'BB RDL', 'Deadlift candidates include BB RDL');
+  includes(dlCands, 'BB Sumo DL', 'Deadlift candidates include BB Sumo DL');
+  includes(dlCands, 'DB DL', 'Deadlift candidates include DB DL');
+  eq(apply('10 BB Roman', 11, 'BB RDL'), '10 BB RDL', 'autocomplete replace 10 BB Roman → 10 BB RDL');
+  eq(apply('10 BB Dead', 10, 'BB DL'), '10 BB DL', 'autocomplete replace 10 BB Dead → 10 BB DL');
+
   /* ── 2. 오타 · 변형 · 화살표 ── */
   [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate G2O'],
     ['12 BB FFE Reverse Lunge', '12 BB Deficit Reverse Lunge'],
@@ -235,7 +319,7 @@
     ['5 Hand Release Push-up', '5 Hand-Release Push-up'],
     ['10 Sit up', '10 Sit-up'], ['Box Step up', 'Box Step-up'], ['Box Step Up', 'Box Step-up'],
     ['10 V up', '10 V-up'], ['6 Pull up', '6 Pull-up'],
-    ['10 Deadlit', '10 Deadlift'], ['6/6 KB Staggerd DL', '6/6 KB Staggered DL'], ['Syncro Burpees', 'Synchro Burpee'],
+    ['10 Deadlit', '10 DL'], ['6/6 KB Staggerd DL', '6/6 KB Staggered DL'], ['Syncro Burpees', 'Synchro Burpee'],
     ['Heavy ChainSaw Row', 'Heavy Chainsaw Row'], ['6 BB SumoDL', '6 BB Sumo DL'], ['6 sumoDL', '6 BB Sumo DL'.replace('BB ', '')],
     ['BOX Jump', 'Box Jump'], ['Over head Squat', 'Overhead Squat'], ['hallow hold', 'Hollow hold'],
     ['Team of 2 1reps IGYG', 'Team of 2 1rep IGYG'],
@@ -273,10 +357,10 @@
   ].forEach(function (n) { includes(names, n, 'catalog covers ' + n); });
   ok(names.indexOf('Row Erg') < 0 && names.indexOf('Treadmill') < 0, 'no alias forms in canonical catalog');
   ok(!/GTO/.test(names.join('|')) && !/D-Ball|D-ball/.test(names.join('|')), 'no old typo spellings in catalog names');
-  ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Syncro|ChainSaw/.test(names.join('|')), 'catalog names are normalized forms');
+  ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Deadlift|Syncro|ChainSaw/.test(names.join('|')), 'catalog names are normalized forms');
   // 클로드 리뷰 반영 — 누락된 주요 크로스핏/센터 동작 추가
   ['DB Row', 'BB Bent Over Row', 'Ring Row', 'Upright Row', 'TRX Row', 'Front Squat', 'Overhead Squat',
-    'DB Deadlift', 'KB Deadlift', 'KB Row', 'Inverted Row', 'Renegade Row'
+    'DB DL', 'KB DL', 'KB Row', 'Inverted Row', 'Renegade Row'
   ].forEach(function (n) {
     includes(names, n, 'catalog covers review addition ' + n);
   });
@@ -288,16 +372,16 @@
   eq(M.canonicalName('trx row'), 'TRX Row', 'canonicalName(trx row) → TRX Row');
   eq(M.canonicalName('front squat'), 'Front Squat', 'canonicalName(front squat) → Front Squat');
   eq(M.canonicalName('overhead squat'), 'Overhead Squat', 'canonicalName(overhead squat) → Overhead Squat');
-  eq(M.canonicalName('db deadlift'), 'DB Deadlift', 'canonicalName(db deadlift) → DB Deadlift');
-  eq(M.canonicalName('kb deadlift'), 'KB Deadlift', 'canonicalName(kb deadlift) → KB Deadlift');
+  eq(M.canonicalName('db deadlift'), 'DB DL', 'canonicalName(db deadlift) → DB DL');
+  eq(M.canonicalName('kb deadlift'), 'KB DL', 'canonicalName(kb deadlift) → KB DL');
   ok(!/DB Row|Ring Row|TRX Row|Upright Row|Bent Over Row|Front Squat|Overhead Squat/.test(names.filter(function (n) { return /무동력/.test(n); }).join('|')), 'no added name contains (무동력)');
   eq(top('덤벨 로우'), 'DB Row', 'ko 덤벨 로우 → DB Row');
   eq(top('링 로우'), 'Ring Row', 'ko 링 로우 → Ring Row');
   eq(top('TRX 로우'), 'TRX Row', 'ko TRX 로우 → TRX Row');
   eq(top('오버헤드 스쿼트'), 'Overhead Squat', 'ko 오버헤드 스쿼트 → Overhead Squat');
   eq(top('프론트 스쿼트'), 'Front Squat', 'ko 프론트 스쿼트 → Front Squat');
-  eq(top('덤벨 데드리프트'), 'DB Deadlift', 'ko 덤벨 데드리프트 → DB Deadlift');
-  eq(top('케틀벨 데드리프트'), 'KB Deadlift', 'ko 케틀벨 데드리프트 → KB Deadlift');
+  eq(top('덤벨 데드리프트'), 'DB DL', 'ko 덤벨 데드리프트 → DB DL');
+  eq(top('케틀벨 데드리프트'), 'KB DL', 'ko 케틀벨 데드리프트 → KB DL');
   eq(top('벤트오버 로우'), 'BB Bent Over Row', 'ko 벤트오버 로우 → BB Bent Over Row');
   eq(top('업라이트 로우'), 'Upright Row', 'ko 업라이트 로우 → Upright Row');
 
@@ -501,6 +585,46 @@
   includes(Object.keys(idxOld.byMovement), 'DB Thruster', 'typo Truster indexed as DB Thruster');
   var oGap = M.occurrenceFor(idxOld, 'Run', '2026-12-26');
   eq(oGap.prev.gap, 6, 'Run prev 6 days ago (12/20)');
+
+  // 데드리프트 약어 통일 — 옛날 풀네임과 새 약어가 같은 동작으로 이력에 묶인다
+  var idxDl = M.buildOccurrenceIndex({
+    '2026-12-20': { body: '1. 10 BB Romanian Deadlift (70/50/35kg)' },
+    '2026-12-22': { body: '16~18 BB Sumo Deadlift' },
+    '2026-12-24': { body: '2. BB Deadlift' },
+    '2026-12-27': { body: '10→6 BB Deficit Deadlift\n3 BB Conventional Deadlift' },
+    '2026-12-28': { body: '16 DB Deadlift\n12 KB Deadlift' },
+    '2026-12-29': { body: 'A. 10 BB Back Squat → 10 BB RDL or Rest' },
+    '2026-12-31': { body: 'A. 16~18 BB Sumo DL' },
+    '2027-01-02': { body: '2. BB DL' },
+    '2027-01-03': { body: '16 DB RDL\n12 KB DL' },
+    '2027-01-04': { body: '6 BB DL & Row\n8 BB Sumo DL & High Pull' }
+  });
+  var dlKeys = Object.keys(idxDl.byMovement);
+  ['BB RDL', 'BB Sumo DL', 'BB DL', 'BB Deficit DL', 'BB Conventional DL', 'DB DL', 'KB DL', 'DB RDL', 'BB DL & Row', 'BB Sumo DL & High Pull']
+    .forEach(function (n) { includes(dlKeys, n, 'deadlift abbreviation index has ' + n); });
+  ok(dlKeys.indexOf('BB Romanian Deadlift') < 0 && dlKeys.indexOf('BB Deadlift') < 0 && dlKeys.indexOf('BB Sumo Deadlift') < 0, 'no old deadlift full names in index keys');
+  eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').prev.date, '2026-12-20', 'BB RDL: old BB Romanian Deadlift on 12/20 is prev');
+  eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').next.date, '2026-12-29', 'BB RDL: new BB RDL on 12/29 is next');
+  eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').prev.gap, 5, 'BB RDL prev gap 5 (12/20 → 12/25)');
+  eq(M.occurrenceFor(idxDl, 'BB Sumo DL', '2026-12-26').prev.date, '2026-12-22', 'BB Sumo DL: old BB Sumo Deadlift on 12/22 is prev');
+  eq(M.occurrenceFor(idxDl, 'BB Sumo DL', '2026-12-26').next.date, '2026-12-31', 'BB Sumo DL: new BB Sumo DL on 12/31 is next');
+  eq(M.occurrenceFor(idxDl, 'BB DL', '2026-12-26').prev.date, '2026-12-24', 'BB DL: old BB Deadlift on 12/24 is prev');
+  eq(M.occurrenceFor(idxDl, 'BB DL', '2026-12-26').next.date, '2027-01-02', 'BB DL: new BB DL on 1/2 is next');
+  eq(M.occurrenceFor(idxDl, 'DB DL', '2026-12-30').prev.date, '2026-12-28', 'DB DL: old DB Deadlift indexed');
+  eq(M.occurrenceFor(idxDl, 'KB DL', '2026-12-29').prev.date, '2026-12-28', 'KB DL: old KB Deadlift prev 12/28');
+  eq(M.occurrenceFor(idxDl, 'KB DL', '2026-12-29').next.date, '2027-01-03', 'KB DL: new KB DL next 1/3');
+  eq(M.occurrenceFor(idxDl, 'DB RDL', '2027-01-01').next.date, '2027-01-03', 'DB RDL: new DB RDL indexed');
+  eq(M.occurrenceFor(idxDl, 'BB Deficit DL', '2026-12-30').prev.date, '2026-12-27', 'BB Deficit DL: old BB Deficit Deadlift indexed');
+  eq(M.occurrenceFor(idxDl, 'BB Conventional DL', '2026-12-30').prev.date, '2026-12-27', 'BB Conventional DL: old BB Conventional Deadlift indexed');
+  // 합성 동작(&)은 따로 세지 않고 긴 이름으로만 잡는다
+  eq(M.detectMovements('6 BB DL & Row').map(function (x) { return x.name; }), ['BB DL & Row'], 'BB DL & Row not double-counted as BB DL');
+  eq(M.detectMovements('8 BB Sumo DL & High Pull').map(function (x) { return x.name; }), ['BB Sumo DL & High Pull'], 'BB Sumo DL & High Pull not double-counted as BB Sumo DL');
+  // 옛 표기가 한 문장에 섞여 있어도 같은 동작으로 잡힌다
+  ok(M.hasMovement('10 BB Romanian Deadlift', 'BB RDL'), 'old BB Romanian Deadlift detected as BB RDL');
+  ok(M.hasMovement('16~18 BB Sumo Deadlift', 'BB Sumo DL'), 'old BB Sumo Deadlift detected as BB Sumo DL');
+  ok(M.hasMovement('2. BB Deadlift', 'BB DL'), 'old BB Deadlift detected as BB DL');
+  ok(M.hasMovement('DB Romanian Deadlift', 'DB RDL'), 'DB Romanian Deadlift detected as DB RDL');
+  ok(!M.hasMovement('BB RDL', 'BB DL'), 'BB RDL is not counted as BB DL');
 
   // 부분 일치·오탐 방지
   ok(!M.hasMovement('Ring Rows and Band Upright Row', 'Row'), 'Row erg not matched inside Ring Rows/Upright Row');
