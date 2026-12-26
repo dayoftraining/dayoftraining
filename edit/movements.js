@@ -1,8 +1,8 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.2.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.3.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
- *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
+ *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
@@ -17,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
@@ -56,7 +56,11 @@
     { id: 'suttle', label: 'Suttle → Shuttle', re: /\bSuttle\b/gi, to: 'Shuttle' },
     { id: 'demper', label: 'Demper → Damper', re: /\bDemper\b/gi, to: 'Damper' },
     { id: 'abmat', label: 'Abmat → AbMat', re: /\bAbmat\b/gi, to: 'AbMat' },
-    { id: 'deadlit', label: 'Deadlit → Deadlift', re: /\bDeadlit\b/gi, to: 'Deadlift' },
+    // 데드리프트 약어 통일 — Romanian 규칙을 Deadlift → DL 보다 먼저 적용한다
+    // (BB Romanian Deadlift → BB RDL → 뒤의 Deadlift 규칙은 이미 RDL 이 된 부분을 건드리지 않는다)
+    { id: 'rdl', label: 'Romanian Deadlift(s) · Romanian DL → RDL', re: /\bRomanian\s+(?:Deadlifts?|Deadlit|DLs?|RDLs?)\b/gi, to: 'RDL' },
+    { id: 'deadlit', label: 'Deadlit → DL', re: /\bDeadlit\b/gi, to: 'DL' },
+    { id: 'deadlift-dl', label: 'Deadlift(s) → DL', re: /\bDeadlifts?\b/gi, to: 'DL' },
     { id: 'staggerd', label: 'Staggerd → Staggered', re: /\bStaggerd\b/gi, to: 'Staggered' },
     { id: 'syncro', label: 'Syncro → Synchro', re: /\bSyncro\b/gi, to: 'Synchro' },
     { id: 'chainsaw', label: 'ChainSaw → Chainsaw', re: /\bChain[\s-]?Saw\b/gi, to: 'Chainsaw' },
@@ -90,7 +94,6 @@
     { id: 'plural-squats', label: 'Squats → Squat', re: /\bSquats\b/gi, to: 'Squat' },
     { id: 'plural-thrusters', label: 'Thrusters → Thruster', re: /\bThrusters\b/gi, to: 'Thruster' },
     { id: 'plural-swings', label: 'Swings → Swing', re: /\bSwings\b/gi, to: 'Swing' },
-    { id: 'plural-deadlifts', label: 'Deadlifts → Deadlift', re: /\bDeadlifts\b/gi, to: 'Deadlift' },
     { id: 'plural-jumps', label: 'Jumps → Jump', re: /\bJumps\b/gi, to: 'Jump' },
     { id: 'plural-wall-balls', label: 'Wall Balls → Wall Ball', re: /\bWall\s+Balls\b/gi, to: 'Wall Ball' },
     { id: 'plural-rows', label: 'Rows → Row', re: /\bRows\b/gi, to: 'Row' },
@@ -217,12 +220,11 @@
     ['BB Thruster', 'bb', [], [], 0],
     ['BB Landmine Thruster', 'bb', [], ['랜드마인', '랜드마인 스러스터', '바벨 랜드마인 스러스터'], 0],
     ['BB Hip Thruster', 'bb', [], [], 0],
-    ['BB Deadlift', 'bb', [], [], 0],
-    ['BB Conventional Deadlift', 'bb', [], [], 0],
-    ['BB Deficit Deadlift', 'bb', [], [], 0],
-    ['BB Romanian Deadlift', 'bb', [], [], 0],
-    ['BB RDL', 'bb', [], ['바벨 알디엘', '비비 알디엘'], 0],
-    ['BB Sumo Deadlift', 'bb', [], [], 0],
+    ['BB DL', 'bb', ['Deadlift', 'Deadlifts', 'BB Deadlift', 'BB Deadlifts'], ['데드리프트'], 0],
+    ['BB Conventional DL', 'bb', ['BB Conventional Deadlift', 'BB Conventional Deadlifts'], [], 0],
+    ['BB Deficit DL', 'bb', ['BB Deficit Deadlift', 'BB Deficit Deadlifts'], [], 0],
+    ['BB RDL', 'bb', ['BB Romanian Deadlift', 'BB Romanian Deadlifts', 'BB Romanian DL'], ['바벨 알디엘', '비비 알디엘', '바벨 루마니안 데드리프트', '비비 루마니안 데드리프트'], 0],
+    ['BB Sumo DL', 'bb', ['BB Sumo Deadlift', 'BB Sumo Deadlifts'], [], 0],
     ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
     ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
     ['BB Row', 'bb', [], ['바벨 로우'], 0],
@@ -261,9 +263,9 @@
     ['DB Alternating Lunge', 'db', [], [], 1],
     ['DB Lunge', 'db', [], [], 1],
     ['DB Reverse Lunge', 'db', [], [], 1],
-    ['DB RDL', 'db', [], ['덤벨 알디엘'], 0],
+    ['DB RDL', 'db', ['DB Romanian Deadlift', 'DB Romanian Deadlifts', 'DB Romanian DL'], ['덤벨 알디엘', '덤벨 루마니안 데드리프트'], 0],
     ['DB Row', 'db', [], ['덤벨 로우'], 0],
-    ['DB Deadlift', 'db', [], ['덤벨 데드리프트'], 0],
+    ['DB DL', 'db', ['DB Deadlift', 'DB Deadlifts'], ['덤벨 데드리프트'], 0],
     ['Upright Row', 'bb', [], ['업라이트 로우'], 0],
     ['Renegade Row', 'db', [], ['레니게이드 로우'], 1],
     ['DB Box Step-up', 'db', [], [], 1],
@@ -292,7 +294,7 @@
     ['KB Narrow Squat', 'kb', [], [], 0],
     ['KB Bulgarian Split Squat', 'kb', [], [], 0],
     ['KB Staggered DL', 'kb', [], [], 0],
-    ['KB Deadlift', 'kb', [], ['케틀벨 데드리프트'], 0],
+    ['KB DL', 'kb', ['KB Deadlift', 'KB Deadlifts'], ['케틀벨 데드리프트'], 0],
     ['KB Row', 'kb', [], ['케틀벨 로우'], 0],
     ['KB Deficit Push-up', 'kb', [], [], 1],
     ['KB Box Step-up', 'kb', [], [], 1],
@@ -439,18 +441,18 @@
     "Ski": 30, "Erg": 27, "Bike": 23, "Row": 23, "Run": 21, "Box Jump": 7, "Burpee": 7, "DB Thruster": 6,
     "BB Push Press": 5, "Burpee on the Plate": 5, "DB Devil Press": 5, "Wall Ball": 5, "BB Back Squat": 4,
     "BB Bench Press": 4, "Burpee Broad Jump": 4, "DB Push Press": 4, "Deadball Over Shoulder": 4, "Plate G2O": 4,
-    "Push-up": 4, "Sled Push": 4, "BB Floor Press": 3, "BB Front Squat": 3, "BB Sumo Deadlift": 3,
+    "Push-up": 4, "Sled Push": 4, "BB Floor Press": 3, "BB Front Squat": 3, "BB Sumo DL": 3,
     "Burpee Bar Touch": 3, "DB Bulgarian Split Squat": 3, "DB Goblet Squat": 3, "Hand-Release Push-up": 3,
     "Heavy DB Clean": 3, "KB Gorilla Row": 3, "AbMat Sit-up": 2, "Air Squat": 2, "BB Hang Clean & Jerk": 2,
-    "BB Pendlay Row": 2, "BB Reverse Lunge": 2, "BB Romanian Deadlift": 2, "BB Row": 2, "BB S2O": 2,
+    "BB Pendlay Row": 2, "BB Reverse Lunge": 2, "BB Row": 2, "BB S2O": 2,
     "BB T-bar Row": 2, "BB Thruster": 2, "Band Pull-Apart": 2, "Box Jump Over": 2, "Burpee Over DB": 2,
     "DB Bench Press": 2, "DB Clean & Jerk": 2, "DB Incline Press": 2, "DB Lunge": 2, "DB Reverse Lunge": 2,
     "Dual DB G2O": 2, "Heavy Farmer's Carry": 2, "Heavy KB Swing": 2, "KB Box Step-up": 2, "KB Plate Step-up": 2,
     "Medball Slam": 2, "Shuttle Run": 2, "Single-arm DB Row": 2, "Sled Pull": 2, "Step-up": 2, "Synchro Air Squat": 2,
     "T2B": 2, "Tricep Dip": 2, "V-up": 2, "Wall Sit": 2, "Alt. Reverse Lunge": 1, "Alt. Single DB Snatch": 1,
-    "BB Clean & Jerk": 1, "BB Close Grip Bench Press": 1, "BB Conventional Deadlift": 1, "BB DL & Row": 1,
-    "BB Deadlift": 1, "BB Deficit Deadlift": 1, "BB Deficit Reverse Lunge": 1, "BB Hip Thruster": 1,
-    "BB Incline Bench Press": 1, "BB Landmine Thruster": 1, "BB OHP": 1, "BB RDL": 1, "BB Split Squat": 1,
+    "BB Clean & Jerk": 1, "BB Close Grip Bench Press": 1, "BB Conventional DL": 1, "BB DL": 1, "BB DL & Row": 1,
+    "BB Deficit DL": 1, "BB Deficit Reverse Lunge": 1, "BB Hip Thruster": 1,
+    "BB Incline Bench Press": 1, "BB Landmine Thruster": 1, "BB OHP": 1, "BB RDL": 3, "BB Split Squat": 1,
     "BB Sumo DL & High Pull": 1, "BB Zercher Lunge": 1, "BB Zercher Squat": 1, "Band Upright Row": 1,
     "Box Step-up": 1, "Broad Jump": 1, "Burpee Bench Hop": 1, "Burpee Box Jump": 1, "Burpee Over the KB": 1,
     "Cross Toe Touch": 1, "Cross V-up": 1, "DB Alternating Lunge": 1, "DB Box Step-up": 1, "DB Chest Fly": 1,
