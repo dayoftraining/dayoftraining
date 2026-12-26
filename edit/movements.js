@@ -1,8 +1,8 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.1.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.2.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
- *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)과 자주 나오는 오타·변형·화살표를 표준 표기로
+ *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
@@ -17,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
@@ -52,7 +52,7 @@
     { id: 'ffe', label: 'FFE Reverse Lunge → Deficit Reverse Lunge', re: /\bFFE\s+(Reverse\s+Lunges?)\b/gi, to: 'Deficit Reverse Lunge' },
     { id: 'gto', label: 'GTO → G2O', re: /\bGTO\b/g, to: 'G2O' },
     { id: 'goblot', label: 'Goblot → Goblet', re: /\bGoblot\b/gi, to: 'Goblet' },
-    { id: 'truster', label: 'Truster → Thruster', re: /\bTruster(s?)\b/gi, to: function (m, s) { return 'Thruster' + (s || ''); } },
+    { id: 'truster', label: 'Truster(s) → Thruster', re: /\bTrusters?\b/gi, to: 'Thruster' },
     { id: 'suttle', label: 'Suttle → Shuttle', re: /\bSuttle\b/gi, to: 'Shuttle' },
     { id: 'demper', label: 'Demper → Damper', re: /\bDemper\b/gi, to: 'Damper' },
     { id: 'abmat', label: 'Abmat → AbMat', re: /\bAbmat\b/gi, to: 'AbMat' },
@@ -68,23 +68,53 @@
     { id: 'dball', label: 'D-Ball → Deadball', re: /\bD[\s-]?Ball\b/gi, to: 'Deadball' },
 
     // 하이픈 붙임 통일
-    { id: 'hand-release', label: 'Hand Release Push-up → Hand-Release Push-up', re: /\bHand[\s-]?Release\s+Push[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'Hand-Release Push-ups' : 'Hand-Release Push-up'; } },
-    { id: 'pushup', label: 'Push up → Push-up', re: /\bPush[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'Push-ups' : 'Push-up'; } },
-    { id: 'situp', label: 'Sit up → Sit-up', re: /\bSit[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'Sit-ups' : 'Sit-up'; } },
-    { id: 'stepup', label: 'Step up → Step-up', re: /\bStep[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'Step-ups' : 'Step-up'; } },
-    { id: 'vup', label: 'V up → V-up', re: /\bV[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'V-ups' : 'V-up'; } },
-    { id: 'pullup', label: 'Pull up → Pull-up', re: /\bPull[\s-]?up(s?)\b/gi,
-      to: function (m, s) { return s ? 'Pull-ups' : 'Pull-up'; } },
+    // 하이픈 붙임과 함께 복수형도 항상 단수로 통일한다 (Push-ups → Push-up)
+    { id: 'hand-release', label: 'Hand Release Push-up(s) → Hand-Release Push-up', re: /\bHand[\s-]?Release\s+Push[\s-]?up(s?)\b/gi,
+      to: 'Hand-Release Push-up' },
+    { id: 'pushup', label: 'Push up(s) → Push-up', re: /\bPush[\s-]?up(s?)\b/gi, to: 'Push-up' },
+    { id: 'situp', label: 'Sit up(s) → Sit-up', re: /\bSit[\s-]?up(s?)\b/gi, to: 'Sit-up' },
+    { id: 'stepup', label: 'Step up(s) → Step-up', re: /\bStep[\s-]?up(s?)\b/gi, to: 'Step-up' },
+    { id: 'vup', label: 'V up(s) → V-up', re: /\bV[\s-]?up(s?)\b/gi, to: 'V-up' },
+    { id: 'pullup', label: 'Pull up(s) → Pull-up', re: /\bPull[\s-]?up(s?)\b/gi, to: 'Pull-up' },
 
     // 동작명 변형 통일 (센터 시트에서 같은 동작을 다르게 적던 것)
     { id: 'burpee-bar', label: 'Burpee Bar(chest) touch → Burpee Bar Touch', re: /\bBurpee\s+Bar\s*\(?\s*chest\s*\)?\s*touch\b/gi, to: 'Burpee Bar Touch' },
     { id: 'wallball', label: 'Wall Ball Shot → Wall Ball', re: /\bWall\s*Balls?\s+Shots?\b/gi, to: 'Wall Ball' },
-    { id: 'boxjumpover', label: 'Box Jump-over → Box Jump Over', re: /\bBox\s+Jumps?[\s-]+over\b/gi, to: 'Box Jump Over' }
+    { id: 'boxjumpover', label: 'Box Jump-over → Box Jump Over', re: /\bBox\s+Jumps?[\s-]+over\b/gi, to: 'Box Jump Over' },
+
+    // ── 동작 복수형 → 단수 ──
+    // 동작명의 복수형만 단수로 맞춘다. 단위·개수 복수형(20 reps · 3 Rounds · mins · secs · sets · meters · cals)과
+    // 고정 표현(Toes to Bar 의 Toes, Farmer's Carry 의 Farmer's, Hands · Feet)은 건드리지 않는다.
+    { id: 'plural-burpees', label: 'Burpees → Burpee', re: /\bBurpees\b/gi, to: 'Burpee' },
+    { id: 'plural-lunges', label: 'Lunges → Lunge', re: /\bLunges\b/gi, to: 'Lunge' },
+    { id: 'plural-squats', label: 'Squats → Squat', re: /\bSquats\b/gi, to: 'Squat' },
+    { id: 'plural-thrusters', label: 'Thrusters → Thruster', re: /\bThrusters\b/gi, to: 'Thruster' },
+    { id: 'plural-swings', label: 'Swings → Swing', re: /\bSwings\b/gi, to: 'Swing' },
+    { id: 'plural-deadlifts', label: 'Deadlifts → Deadlift', re: /\bDeadlifts\b/gi, to: 'Deadlift' },
+    { id: 'plural-jumps', label: 'Jumps → Jump', re: /\bJumps\b/gi, to: 'Jump' },
+    { id: 'plural-wall-balls', label: 'Wall Balls → Wall Ball', re: /\bWall\s+Balls\b/gi, to: 'Wall Ball' },
+    { id: 'plural-rows', label: 'Rows → Row', re: /\bRows\b/gi, to: 'Row' },
+    { id: 'plural-dips', label: 'Dips → Dip', re: /\bDips\b/gi, to: 'Dip' },
+    { id: 'plural-mountain-climbers', label: 'Mountain Climbers → Mountain Climber', re: /\bMountain\s+Climbers\b/gi, to: 'Mountain Climber' },
+    { id: 'plural-flutter-kicks', label: 'Flutter Kicks → Flutter Kick', re: /\bFlutter\s+Kicks\b/gi, to: 'Flutter Kick' },
+    { id: 'plural-hollow-rocks', label: 'Hollow Rocks → Hollow Rock', re: /\bHollow\s+Rocks\b/gi, to: 'Hollow Rock' },
+    { id: 'plural-jumping-jacks', label: 'Jumping Jacks → Jumping Jack', re: /\bJumping\s+Jacks\b/gi, to: 'Jumping Jack' },
+    { id: 'plural-muscle-ups', label: 'Muscle-ups → Muscle-up', re: /\bMuscle[\s-]?ups?\b/gi, to: 'Muscle-up' },
+    { id: 'plural-down-ups', label: 'Down-ups → Down-up', re: /\bDown[\s-]?ups?\b/gi, to: 'Down-up' },
+    { id: 'plural-toes-to-bars', label: 'Toes to Bars → Toes to Bar', re: /\bToes[\s-]+to[\s-]+Bars\b/gi, to: 'Toes to Bar' },
+    { id: 'plural-chest-to-bars', label: 'Chest to Bars → Chest to Bar', re: /\bChest[\s-]+to[\s-]+Bars\b/gi, to: 'Chest to Bar' },
+    { id: 'plural-carries', label: 'Carries → Carry', re: /\bCarries\b/gi, to: 'Carry' },
+    { id: 'plural-curls', label: 'Curls → Curl', re: /\bCurls\b/gi, to: 'Curl' },
+    { id: 'plural-raises', label: 'Raises → Raise', re: /\bRaises\b/gi, to: 'Raise' },
+    { id: 'plural-slams', label: 'Slams → Slam', re: /\bSlams\b/gi, to: 'Slam' },
+    { id: 'plural-holds', label: 'Holds → Hold', re: /\bHolds\b/gi, to: 'Hold' },
+    { id: 'plural-cleans', label: 'Cleans → Clean', re: /\bCleans\b/gi, to: 'Clean' },
+    { id: 'plural-jerks', label: 'Jerks → Jerk', re: /\bJerks\b/gi, to: 'Jerk' },
+    { id: 'plural-snatches', label: 'Snatches → Snatch', re: /\bSnatches\b/gi, to: 'Snatch' },
+    { id: 'plural-presses', label: 'Presses → Press', re: /\bPresses\b/gi, to: 'Press' },
+    { id: 'plural-taps', label: 'Taps → Tap', re: /\bTaps\b/gi, to: 'Tap' },
+    { id: 'plural-touches', label: 'Touches → Touch', re: /\bTouches\b/gi, to: 'Touch' },
+    { id: 'plural-steps', label: 'Steps → Step', re: /\bSteps\b/gi, to: 'Step' }
   ];
 
   function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
@@ -267,7 +297,7 @@
     ['KB Deficit Push-up', 'kb', [], [], 1],
     ['KB Box Step-up', 'kb', [], [], 1],
     ['Single KB Clean & Squat', 'kb', [], [], 0],
-    ['Single KB Lunges Thruster', 'kb', [], [], 0],
+    ['Single KB Lunge Thruster', 'kb', ['Single KB Lunges Thruster'], [], 0],
 
     // ── 메드볼 · 월볼 · 데드볼 · 플레이트 ──
     ['Medball Slam', 'medball', [], ['메드볼 슬램'], 0],
@@ -436,7 +466,7 @@
     "One-Leg T2B": 1, "Plank Hold": 1, "Plank Shoulder Tap": 1, "Plate In-Out Jump Squat": 1,
     "Plate OH Reverse Lunge": 1, "Plate Overhead Lunge": 1, "Plate Sit-up Press": 1, "Plate Snatch": 1,
     "Plate Snatch & Hold": 1, "Pull-up": 1, "Side Step": 1, "Single KB Clean & Squat": 1,
-    "Single KB Lunges Thruster": 1, "Single-arm DB OHP": 1, "Single-arm DB Press": 1, "Sit-up": 1,
+    "Single KB Lunge Thruster": 1, "Single-arm DB OHP": 1, "Single-arm DB Press": 1, "Sit-up": 1,
     "Sled Shuttle Run": 1, "Synchro Burpee": 1, "Synchro DB Lunge": 1, "Synchro DB Thruster": 1,
     "Synchro Devil Press": 1, "Synchro Speed Squat": 1, "Weighted Plank": 1
   };

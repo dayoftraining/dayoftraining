@@ -114,16 +114,128 @@
   eq(M.normalizeText('덤벨 로잉 10'), '덤벨 Row 10', 'ko 로잉 normalizes to Row text');
   ok(!M.hasMovement(M.normalizeText('덤벨 로잉 10'), 'Row'), 'normalized 덤벨 Row is not erg Row');
 
+  /* ── 1c. 동작 복수형 → 단수 통일 ── */
+  [
+    ['Hand-Release Push-ups', 'Hand-Release Push-up'],
+    ['Hand Release Push-ups', 'Hand-Release Push-up'],
+    ['10 Push-ups', '10 Push-up'],
+    ['10 push ups', '10 Push-up'],
+    ['12 Pushups', '12 Push-up'],
+    ['10 Sit-ups', '10 Sit-up'],
+    ['10 Step-ups', '10 Step-up'],
+    ['Box Step-ups', 'Box Step-up'],
+    ['10 V-ups', '10 V-up'],
+    ['6 Pull-ups', '6 Pull-up'],
+    ['60 Burpees', '60 Burpee'],
+    ['60 Burpees Over the KB', '60 Burpee Over the KB'],
+    ['12 DB Lunges', '12 DB Lunge'],
+    ['60 DB Alternating Lunges', '60 DB Alternating Lunge'],
+    ['60 Single KB Lunges Thruster', '60 Single KB Lunge Thruster'],
+    ['12 Air Squats', '12 Air Squat'],
+    ['10 BB Back Squats', '10 BB Back Squat'],
+    ['12 DB Thrusters', '12 DB Thruster'],
+    ['12 Trusters', '12 Thruster'],
+    ['60 KB Russian Swings', '60 KB Russian Swing'],
+    ['Kettlebell Swings', 'Kettlebell Swing'],
+    ['12 DB Deadlifts', '12 DB Deadlift'],
+    ['10 Box Jumps', '10 Box Jump'],
+    ['10 Plate Jumps', '10 Plate Jump'],
+    ['20 Wall Balls', '20 Wall Ball'],
+    ['15 Mountain Climbers', '15 Mountain Climber'],
+    ['20 Flutter Kicks', '20 Flutter Kick'],
+    ['20 Hollow Rocks', '20 Hollow Rock'],
+    ['30 Jumping Jacks', '30 Jumping Jack'],
+    ['10 Muscle-ups', '10 Muscle-up'],
+    ['12 Ring Dips', '12 Ring Dip'],
+    ['12 Tricep Dips', '12 Tricep Dip'],
+    ['12 DB Rows', '12 DB Row'],
+    ['12 Ring Rows', '12 Ring Row'],
+    ['12 Bent Over Rows', '12 Bent Over Row'],
+    ['10 Upright Rows', '10 Upright Row'],
+    ['10 Toes to Bars', '10 Toes to Bar'],
+    ['10 Toes-to-Bars', '10 Toes to Bar'],
+    ['10 Chest to Bars', '10 Chest to Bar'],
+    ['60 Deadball Squat Cleans', '60 Deadball Squat Clean'],
+    ['60 Down-ups (or Sit-ups)', '60 Down-up (or Sit-up)'],
+    ['10 KB Hammer Curls', '10 KB Hammer Curl'],
+    ['10 Floor Leg Raises', '10 Floor Leg Raise'],
+    ['10 Medball Slams', '10 Medball Slam'],
+    ["4 Heavy Farmer's Carries", "4 Heavy Farmer's Carry"],
+    ['10 Plate Snatches', '10 Plate Snatch'],
+    ['10 DB Bench Presses', '10 DB Bench Press'],
+    ['10 Plank Shoulder Taps', '10 Plank Shoulder Tap'],
+    ['10 Cross Toe Touches', '10 Cross Toe Touch'],
+    ['10 Side Steps', '10 Side Step']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'plural → singular: ' + p[0] + ' → ' + p[1]);
+  });
+  // 이미 단수인 표기는 그대로 (변경 0)
+  ['10 Push-up', '10 Sit-up', '10 V-up', '1 Burpee', '20 Wall Ball', '10 Box Jump', '10 DB Thruster',
+    '10 KB Swing', '60 Deadball Squat Clean', '10 Muscle-up', '10 Toes to Bar', "1 Heavy Farmer's Carry"
+  ].forEach(function (s) {
+    eq(M.normalizeWithChanges(s).count, 0, 'singular stays unchanged: ' + s);
+  });
+  // 단위·개수 복수형과 고정 표현은 절대 건드리지 않는다
+  [['20 reps', '20 reps'], ['3 Rounds', '3 Rounds'], ['10 mins', '10 mins'], ['30 secs', '30 secs'],
+    ['4 sets', '4 sets'], ['200 meters', '200 meters'], ['50 cals', '50 cals'],
+    ['10 Toes to Bar', '10 Toes to Bar'], ["4 Heavy Farmer's Carry", "4 Heavy Farmer's Carry"],
+    ['Hands off the bar', 'Hands off the bar'], ['Feet together', 'Feet together'],
+    ['Team of 3 | 8min ON / 1min OFF × 4R', 'Team of 3 | 8min ON / 1min OFF × 4R'],
+    ['20 reps Push-ups', '20 reps Push-up'], ['1reps', '1rep'], ['1reps Push-ups', '1rep Push-up']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'plural guards: ' + p[0] + ' → ' + p[1]);
+  });
+  eq(M.normalizeWithChanges('20 reps · 3 Rounds · 10 mins · 30 secs · 4 sets · 200 meters · 50 cals').count, 0,
+    'unit plurals produce zero plural changes');
+  // ※ 메모 줄은 복수형도 건드리지 않는다
+  eq(M.normalizeText('10 Push-ups\n※ 메모: Burpees · Lunges 참고'), '10 Push-up\n※ 메모: Burpees · Lunges 참고', 'plural rules skip ※ note line');
+  eq(M.normalizeWithChanges('※ Push-ups and Burpees').count, 0, '※ note plural changes not counted');
+  // 멱등성
+  var pluralBlock = '60 Burpees Over the KB\n12 DB Thrusters\n20 Box Jumps\n10 Push-ups\n60 Single KB Lunges Thruster\n16 Toes to Bars';
+  var pluralOnce = M.normalizeWithChanges(pluralBlock);
+  ok(pluralOnce.count >= 6, 'plural block counts changes', 'count=' + pluralOnce.count);
+  eq(pluralOnce.text, '60 Burpee Over the KB\n12 DB Thruster\n20 Box Jump\n10 Push-up\n60 Single KB Lunge Thruster\n16 Toes to Bar', 'plural block normalization result');
+  eq(M.normalizeWithChanges(pluralOnce.text).count, 0, 'plural normalization is idempotent');
+  // 표기 통일 결과도 사전 동작으로 매칭된다 (단/복수 같은 동작)
+  eq(M.detectMovements('60 Burpees Over the KB').map(function (x) { return x.name; }), ['Burpee Over the KB'], 'plural Burpees Over the KB detected after normalize');
+  eq(M.detectMovements('10 Push-ups → 10 DB Thrusters').map(function (x) { return x.name; }), ['Push-up', 'DB Thruster'], 'plural Push-ups/Thrusters detected');
+  eq(M.detectMovements('10 Box Jumps').map(function (x) { return x.name; }), ['Box Jump'], 'plural Box Jumps detected');
+  eq(M.detectMovements('10 KB Swings').map(function (x) { return x.name; }), ['KB Swing'], 'plural KB Swings detected');
+  eq(M.detectMovements('12 Ring Rows').map(function (x) { return x.name; }), ['Ring Row'], 'plural Ring Rows detected');
+  eq(M.detectMovements('10 Sit-ups').map(function (x) { return x.name; }), ['Sit-up'], 'plural Sit-ups detected');
+  eq(M.detectMovements('10 Step-ups').map(function (x) { return x.name; }), ['Step-up'], 'plural Step-ups detected');
+  eq(M.detectMovements('6 Pull-ups').map(function (x) { return x.name; }), ['Pull-up'], 'plural Pull-ups detected');
+  eq(M.detectMovements('6 V-ups').map(function (x) { return x.name; }), ['V-up'], 'plural V-ups detected');
+  eq(M.detectMovements('60 Down-ups (or Sit-ups)').map(function (x) { return x.name; }), ['Sit-up'], 'plural Down-ups/Sit-ups detects Sit-up');
+  eq(M.detectMovements('10 Toes to Bars').map(function (x) { return x.name; }), ['T2B'], 'plural Toes to Bars detected as T2B');
+  eq(M.canonicalName('Push-ups'), 'Push-up', 'canonicalName(Push-ups) → Push-up');
+  eq(M.canonicalName('Bent Over Rows'), 'BB Bent Over Row', 'canonicalName(Bent Over Rows) → BB Bent Over Row');
+  eq(M.canonicalName('Single KB Lunges Thruster'), 'Single KB Lunge Thruster', 'canonicalName(Single KB Lunges Thruster) → single');
+  eq(top('Single KB Lunges'), 'Single KB Lunge Thruster', 'plural typing Single KB Lunges → Single KB Lunge Thruster');
+  eq(M.detectMovements('60 Single KB Lunges Thruster').map(function (x) { return x.name; }), ['Single KB Lunge Thruster'], 'plural Single KB Lunges Thruster detected as singular catalog name');
+  eq(M.detectMovements('60 Single KB Lunge Thruster').map(function (x) { return x.name; }), ['Single KB Lunge Thruster'], 'singular Single KB Lunge Thruster detected');
+  ok(M.CATALOG.every(function (e) { return !/\bLunges\b/.test(e.name); }), 'catalog names are singular (no plural Lunges)');
+  // 이력 인덱스: 복수형으로 적힌 날과 단수형으로 적힌 날이 같은 동작으로 잡힌다
+  var idxPlural = M.buildOccurrenceIndex({
+    '2026-12-20': { body: '12 DB Thrusters\n20 Box Jumps\n60 Burpees Over the KB' },
+    '2026-12-28': { body: '12 DB Thruster\n20 Box Jump\n60 Burpee Over the KB' }
+  });
+  includes(Object.keys(idxPlural.byMovement), 'DB Thruster', 'plural DB Thrusters indexed as DB Thruster');
+  includes(Object.keys(idxPlural.byMovement), 'Box Jump', 'plural Box Jumps indexed as Box Jump');
+  includes(Object.keys(idxPlural.byMovement), 'Burpee Over the KB', 'plural Burpees Over the KB indexed as Burpee Over the KB');
+  var oPlural = M.occurrenceFor(idxPlural, 'DB Thruster', '2026-12-24');
+  eq([oPlural.prev && oPlural.prev.date, oPlural.next && oPlural.next.date], ['2026-12-20', '2026-12-28'], 'plural + singular days match the same movement in history');
+
   /* ── 2. 오타 · 변형 · 화살표 ── */
   [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate G2O'],
     ['12 BB FFE Reverse Lunge', '12 BB Deficit Reverse Lunge'],
-    ['DB Goblot Squat', 'DB Goblet Squat'], ['12 Truster', '12 Thruster'], ['12 Trusters', '12 Thrusters'],
+    ['DB Goblot Squat', 'DB Goblet Squat'], ['12 Truster', '12 Thruster'], ['12 Trusters', '12 Thruster'],
     ['Suttle run', 'Shuttle run'], ['10 Demper Sprint', '10 Damper Sprint'], ['Abmat Sit-up', 'AbMat Sit-up'],
-    ['10 Push up', '10 Push-up'], ['10 push up', '10 Push-up'], ['Push ups', 'Push-ups'],
+    ['10 Push up', '10 Push-up'], ['10 push up', '10 Push-up'], ['Push ups', 'Push-up'],
     ['5 Hand Release Push-up', '5 Hand-Release Push-up'],
     ['10 Sit up', '10 Sit-up'], ['Box Step up', 'Box Step-up'], ['Box Step Up', 'Box Step-up'],
     ['10 V up', '10 V-up'], ['6 Pull up', '6 Pull-up'],
-    ['10 Deadlit', '10 Deadlift'], ['6/6 KB Staggerd DL', '6/6 KB Staggered DL'], ['Syncro Burpees', 'Synchro Burpees'],
+    ['10 Deadlit', '10 Deadlift'], ['6/6 KB Staggerd DL', '6/6 KB Staggered DL'], ['Syncro Burpees', 'Synchro Burpee'],
     ['Heavy ChainSaw Row', 'Heavy Chainsaw Row'], ['6 BB SumoDL', '6 BB Sumo DL'], ['6 sumoDL', '6 BB Sumo DL'.replace('BB ', '')],
     ['BOX Jump', 'Box Jump'], ['Over head Squat', 'Overhead Squat'], ['hallow hold', 'Hollow hold'],
     ['Team of 2 1reps IGYG', 'Team of 2 1rep IGYG'],
