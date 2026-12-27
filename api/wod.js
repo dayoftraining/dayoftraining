@@ -5,8 +5,14 @@
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
  * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 63일 · 요약 목록)
- *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력·월간·8주 보기용)
+ *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력·월간 보기용)
  *     &fresh=1(또는 truthy 값)을 붙이면 서버 메모리 캐시(wod_all·날짜별 요약)를 건너뛰고 Cache-Control: no-store 로 응답한다 (/edit ↻ 새로고침)
+ *
+ * 범위 응답의 날짜별 요약에는 스페셜 클래스 정보도 함께 붙는다:
+ *   special(불리언) · specialTitle · specialInfo({ title, hasBody }) — 정규 와드와 겹치는 날·스페셜만 있는 날 모두.
+ *   &bodies=1 이면 스페셜 본문도 specialBody 로 내려준다.
+ *   새 Apps Script(v1.5.0+)의 mode=wod_all 응답(specials 배열)이 있으면 그것을 쓰고,
+ *   없으면(구버전) 기존처럼 빠진 날짜 일부를 날짜별로 추가 확인한다.
  *
  * 데이터 소스는 구글 시트 하나다 — 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」.
  * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
@@ -37,7 +43,7 @@ const DEFAULT_SHEET_GID = '101812731';
 const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
 const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
 
-const RANGE_MAX_DAYS = 63;        // from~to 포함 최대 일수 (9주 = 63일 · /edit 월간·8주 보기는 월~토 8주 = 55일)
+const RANGE_MAX_DAYS = 63;        // from~to 포함 최대 일수 (9주 = 63일 · /edit 월간 보기는 월~토 8주 = 55일)
 const BODY_MAX_CHARS = 4000;      // ?bodies=1 응답에 붙이는 원문 상한 (한 와드 분량)
 const RANGE_PROBE_LIMIT = 6;      // 긴 범위에서 누락 날짜 추가 조회 상한
 const SHORT_RANGE_DAYS = 10;      // 이 일수 이하면 모든 날짜를 날짜별로 조회 (스페셜·휴강 포함)
@@ -47,7 +53,8 @@ const DAY_SUMMARY_TTL_MS = 120 * 1000;
 const PROBE_TIMEOUT_MS = 6000;
 
 // 서버리스 인스턴스 메모리 캐시 (CDN 캐시와 함께 Apps Script 호출을 줄인다)
-let wodAllCache = { at: 0, entries: null };
+// wodAllCache.specials: 새 Apps Script(wod_all 의 specials 배열)면 배열, 구버전이면 null
+let wodAllCache = { at: 0, entries: null, specials: null };
 const daySummaryCache = new Map(); // date -> { at, summary }
 
 class ApiError extends Error {
@@ -577,6 +584,63 @@ function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
+/** '-', '(-)', 빈칸 같은 '없음' 표시가 아닌 실제 내용인지 (Apps Script isMeaningfulText_ 와 같은 규칙) */
+function meaningfulText(v) {
+  const s = cellValueText(v).trim();
+  if (!s) return false;
+  if (/^[-\u2013\u2014]+$/.test(s)) return false;
+  if (/^\(\s*-?\s*\)$/.test(s)) return false;
+  return true;
+}
+
+/** normalizeSpecial 결과({ title, body, lines }) → 요약용 { title, hasBody } */
+function specialInfoOf(sp) {
+  if (!sp) return null;
+  const hasBody = Array.isArray(sp.lines)
+    ? sp.lines.some((l) => l && l.kind !== 'blank' && String(l.text || '').trim())
+    : meaningfulText(sp.body);
+  return { title: sp.title || '', hasBody: hasBody };
+}
+
+/** wod_all specials 배열의 한 행({ date, title, body, hasBody? }) → { title, hasBody } (내용 없으면 null) */
+function specialInfoFrom(raw) {
+  if (!isPlainObject(raw)) return null;
+  const title = cellValueText(raw.title).trim();
+  const bodyRaw = cellValueText(raw.body);
+  const hasBody = meaningfulText(bodyRaw) || raw.hasBody === true;
+  if (!title && !hasBody) return null;
+  return { title: title, hasBody: hasBody };
+}
+
+/** 날짜 요약(days[d])에 스페셜 정보를 붙인다 — 정규 와드가 있는 날에도 specialInfo 가 붙는다 */
+function mergeSpecialIntoSummary(sum, info, withBodies, specialBodyRaw) {
+  sum.special = true;
+  sum.specialTitle = info.title || '';
+  sum.specialInfo = { title: info.title || '', hasBody: !!info.hasBody };
+  if (!sum.preview && info.title) sum.preview = info.title;
+  if (withBodies && meaningfulText(specialBodyRaw)) sum.specialBody = cellValueText(specialBodyRaw).slice(0, BODY_MAX_CHARS);
+  return sum;
+}
+
+/** 정규 와드 없이 스페셜만 있는 날의 요약 항목 */
+function specialOnlySummary(date, info, withBodies, specialBodyRaw) {
+  const out = {
+    ok: true,
+    date,
+    classType: '',
+    title: '',
+    holiday: false,
+    special: true,
+    specialTitle: info.title || '',
+    specialInfo: { title: info.title || '', hasBody: !!info.hasBody },
+    hasBody: false,
+    preview: info.title || '',
+  };
+  if (withBodies) out.body = '';
+  if (withBodies && meaningfulText(specialBodyRaw)) out.specialBody = cellValueText(specialBodyRaw).slice(0, BODY_MAX_CHARS);
+  return out;
+}
+
 /** Apps Script special({ tab, row, title, body }) → /tv 가 정규 와드와 같은 렌더러로 그릴 수 있는 모양(lines 포함). 없으면 null. */
 function normalizeSpecial(raw) {
   if (!isPlainObject(raw)) return null;
@@ -767,6 +831,7 @@ function summarizeScriptDay(json, date, includeBody) {
   if (sp) {
     base.special = true;
     base.specialTitle = sp.title || '';
+    base.specialInfo = specialInfoOf(sp);
     if (!base.preview) base.preview = sp.title || '';
   }
   if (!entry && !sp) return null;
@@ -784,7 +849,7 @@ async function probeScriptDay(src, env, date, includeBody) {
       const ex = err.extra || {};
       const sp = ex.special || null;
       if (sp) {
-        return { ok: true, date, classType: '', title: '', holiday: !!ex.holiday, special: true, specialTitle: sp.title || '', hasBody: false, preview: sp.title || '' };
+        return { ok: true, date, classType: '', title: '', holiday: !!ex.holiday, special: true, specialTitle: sp.title || '', specialInfo: specialInfoOf(sp), hasBody: false, preview: sp.title || '' };
       }
       if (ex.holiday) {
         return { ok: true, date, classType: '휴강', title: '휴강', holiday: true, special: false, specialTitle: '', hasBody: false, preview: '' };
@@ -847,14 +912,17 @@ async function fromSheetRange(env, from, to, opts) {
   // 1) 긴 범위(월간)만 전체 스케줄 목록(mode=wod_all)을 1번 호출해 한 번에 받는다.
   //    짧은 범위(주간)는 날짜별 조회로 스페셜·휴강까지 정확히 받으므로 wod_all 을 부르지 않는다.
   let entries = null;
+  let specials = null; // wod_all 응답의 specials 배열 — 구버전 Apps Script(필드 없음)면 null
   if (dates.length > SHORT_RANGE_DAYS) {
     if (!fresh && wodAllCache.entries && Date.now() - wodAllCache.at < WOD_ALL_TTL_MS) {
       entries = wodAllCache.entries;
+      specials = Array.isArray(wodAllCache.specials) ? wodAllCache.specials : null;
     } else {
       try {
         const json = await fetchScriptAll(src, env);
         entries = Array.isArray(json && json.entries) ? json.entries : [];
-        wodAllCache = { at: Date.now(), entries };
+        specials = Array.isArray(json && json.specials) ? json.specials : null;
+        wodAllCache = { at: Date.now(), entries, specials };
       } catch (err) {
         entries = null;
         throw err;
@@ -869,12 +937,29 @@ async function fromSheetRange(env, from, to, opts) {
     });
   }
 
-  // 2) 짧은 범위(주간)는 모든 날짜를 날짜별로 확인해 스페셜·휴강까지 정확히,
-  //    긴 범위(월간)는 스케줄이 있는 날 사이에 빈 평일이 있을 때만 몇 개 확인한다.
+  // 1-b) 새 Apps Script(v1.5.0+)가 내려준 specials 를 range 안 날짜별로 합친다.
+  //      정규 와드가 있는 날에도 붙고, 정규 와드 없이 스페셜만 있는 날도 항목을 만든다.
+  const hasSpecialsList = specials !== null;
+  if (hasSpecialsList) {
+    const seenSpecial = {};
+    specials.forEach((raw) => {
+      const d = cellValueText(raw && raw.date).trim();
+      if (!isValidDate(d) || d < from || d > to || seenSpecial[d]) return;
+      const info = specialInfoFrom(raw);
+      if (!info) return;
+      seenSpecial[d] = true;
+      const bodyRaw = cellValueText(raw.body);
+      if (days[d]) mergeSpecialIntoSummary(days[d], info, withBodies, bodyRaw);
+      else days[d] = specialOnlySummary(d, info, withBodies, bodyRaw);
+    });
+  }
+
+  // 2) 짧은 범위(주간)는 모든 날짜를 날짜별로 확인해 스페셜·휴강까지 정확히 받는다.
+  //    긴 범위(월간)는 specials 가 없는 구버전 Apps Script 응답일 때만 빈 평일 일부를 추가 확인한다.
   let probeDates = [];
   if (dates.length <= SHORT_RANGE_DAYS) {
     probeDates = dates.slice();
-  } else if (entries && Object.keys(days).length) {
+  } else if (!hasSpecialsList && entries && Object.keys(days).length) {
     const foundDates = Object.keys(days).sort();
     const minFound = foundDates[0];
     const maxFound = foundDates[foundDates.length - 1];
@@ -991,6 +1076,10 @@ module.exports._internals = {
   entryFromJson,
   entryFromScriptJson,
   normalizeSpecial,
+  specialInfoOf,
+  specialInfoFrom,
+  mergeSpecialIntoSummary,
+  specialOnlySummary,
   sheetSourceFromEnv,
   normalizeClassType,
   linesToBody,

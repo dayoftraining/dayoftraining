@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""/edit '월간·8주' 주기화 보기 탭 통합 테스트 (Playwright + 로컬 목 API)
+"""/edit '월간 보기' 주기화 보기 탭 통합 테스트 (Playwright + 로컬 목 API)
 
     python3 tests/edit-cycle.test.py
 
-실제 운영 시트/쓰기 API 는 부르지 않는다. 오늘(KST)을 기준으로 앞뒤 40주치 합성 와드를 만들어
+실제 운영 시트/쓰기 API 는 부르지 않는다. 오늘(KST)을 기준으로 앞뒤 40주치 합성 WOD를 만들어
 목 /api/wod · /api/wod-edit 로만 제공한다.
-  · 3번째 탭 '월간·8주' · 월~토 6열(일요일 제외) · 기본 4주(월간) / 8주 토글 · 기간 기억(localStorage)
-  · PC 가로폭 확장(월간·8주 탭에서만, 기존 정규 와드 탭은 1060px 그대로) · 1440px 컨테이너·셀 폭
+  · 3번째 탭 '월간 보기' (스페셜 1줄 배지) · 월~토 6열(일요일 제외) · 기본 4주(월간) / 8주 토글 · 기간 기억(localStorage)
+  · PC 가로폭 확장(월간 보기 탭에서만, 기존 정규 WOD 탭은 1060px 그대로) · 1440px 컨테이너·셀 폭
   · 4주 셀 가독성(제목 3줄·본문 5줄 클램프·넓은 패딩/폰트) vs 8주 콤팩트(제목 2줄·본문 3줄)
   · 320/390/820/1024/1366/1440/1920px 가로 넘침 없음
   · 이전/오늘/다음 이동, 이번 주·오늘 강조, 3~4월 미연동 안내
   · 수업 종류별 일수 칩 · 주요 동작 TOP 막대(movements.js buildOccurrenceIndex 재사용) · 칩/막대 클릭 강조
   · 동작 검색(정규화: Deadlift→DL) + 지우기 · 칩+검색 AND 조합 · 매칭 키워드 하이라이트
-  · 날짜 클릭 → 정규 와드 탭 + loadDate(date) · 빈 칸 클릭도 이동
+  · 스페셜: 정규 WOD와 겹치는 날·스페셜만 있는 날 모두 1줄 배지(+ 스페셜 · 제목) · 배지 클릭→스페셜 클래스 탭,
+    셀 본문 클릭→정규 WOD 탭 · 스페셜 칩은 실제 스페셜 보유 일수 전체 집계/강조 · 버튼 중첩 없음
+  · 날짜 클릭 → 정규 WOD 탭 + loadDate(date) · 빈 칸 클릭도 이동
   · 저장 직후 로컬 오버라이드로 캐시 범위에 즉시 반영 · 새로고침은 fresh 로 CDN 캐시 우회
   · 로딩/오류/빈 기간 · 모바일(<820px) 주별 세로 카드 · 다크/화이트 테마 · 금색/샴페인 미사용
 """
@@ -48,9 +50,16 @@ def monday_of(d):
 
 ANCHOR0 = monday_of(TODAY)   # 기본 보기의 첫 주 월요일 (오늘 기준)
 EMPTY_OFFSETS = {2 * 7 + 2, 5 * 7 + 3, 5 * 7 + 4, -2 * 7 + 1}  # 일부러 비워 둔 날짜 (기본 4주 안 1칸 + 8주 안 2칸 + 이전 주)
+EMPTY_OFFSETS_SET = set()   # DAYS 만든 뒤 iso 날짜로 채운다 (아래)
 
-# 합성 와드 — ANCHOR0 기준 -16주 ~ +40주, 월~토(일요일 없음)
+# 합성 WOD — ANCHOR0 기준 -16주 ~ +40주, 월~토(일요일 없음)
 DAYS = {}
+# 합성 스페셜 클래스 — 정규 WOD와 겹치는 날 2개 + 정규 WOD 없이 스페셜만 있는 날 1개
+# (검색 테스트의 동작 키워드와 겹치지 않는 문구만 쓴다)
+SPECIALS = {}
+SP_OVERLAP1 = ''
+SP_ONLY = ''
+SP_OVERLAP2 = ''
 
 
 def _movements_for(w, j):
@@ -85,6 +94,8 @@ for _w in range(-16, 41):
             continue
         _ct, _title, _body = _movements_for(_w, _j)
         DAYS[_dt.isoformat()] = {'classType': _ct, 'title': _title, 'body': _body}
+for _off in EMPTY_OFFSETS:
+    EMPTY_OFFSETS_SET.add((ANCHOR0 + timedelta(days=_off)).isoformat())
 
 
 def first_line(body):
@@ -95,14 +106,35 @@ def first_line(body):
     return ''
 
 
-def day_summary(d, with_body, src):
-    x = src[d]
-    return {
+def day_summary(d, with_body, src, sp=None):
+    x = src.get(d)
+    if not x:
+        # 정규 WOD 없이 스페셜만 있는 날
+        if not sp:
+            return None
+        out = {'ok': True, 'date': d, 'classType': '', 'title': '', 'holiday': False, 'special': True,
+               'specialTitle': sp['title'], 'specialInfo': {'title': sp['title'], 'hasBody': bool(str(sp.get('body') or '').strip())},
+               'hasBody': False, 'preview': sp['title']}
+        if with_body:
+            out['body'] = ''
+            if str(sp.get('body') or '').strip():
+                out['specialBody'] = sp['body']
+        return out
+    out = {
         'ok': True, 'date': d, 'classType': x['classType'], 'title': x['title'],
         'holiday': x['classType'] == '휴강', 'special': False, 'specialTitle': '',
         'hasBody': bool(str(x['body']).strip()), 'preview': first_line(x['body']) or x['title'],
         **({'body': x['body']} if with_body else {}),
     }
+    if sp:
+        out['special'] = True
+        out['specialTitle'] = sp['title']
+        out['specialInfo'] = {'title': sp['title'], 'hasBody': bool(str(sp.get('body') or '').strip())}
+        if not out['preview']:
+            out['preview'] = sp['title']
+        if with_body and str(sp.get('body') or '').strip():
+            out['specialBody'] = sp['body']
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -140,9 +172,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.server.empty_ranges:
                     src = {}
                 days = {}
-                for d in sorted(src):
+                sp_map = {} if (self.server.hide_specials or self.server.empty_ranges) else SPECIALS
+                for d in sorted(set(src) | set(sp_map)):
                     if frm <= d <= to:
-                        days[d] = day_summary(d, bodies, src)
+                        sp = None
+                        if not self.server.hide_specials and not self.server.empty_ranges:
+                            sp = self.server.specials.get(d) or SPECIALS.get(d)
+                        summary = day_summary(d, bodies, src, sp)
+                        if summary:
+                            days[d] = summary
                 return self._json(200, {'ok': True, 'source': 'mock', 'from': frm, 'to': to, 'count': len(days), 'days': days})
             d = (q.get('date') or [''])[0]
             if d not in DAYS:
@@ -158,14 +196,14 @@ class Handler(BaseHTTPRequestHandler):
             if dly:
                 time.sleep(dly)   # B1: 늦게 도착하는 응답 시나리오
             if (q.get('kind') or [''])[0] == 'special':
-                sp = self.server.specials.get(d)
+                sp = self.server.specials.get(d) or SPECIALS.get(d)
                 if sp:
                     return self._json(200, {'ok': True, 'kind': 'special', 'date': d, 'tab': '스페셜 클래스', 'exists': True,
                                             'row': 20, 'title': sp['title'], 'body': sp['body'], 'cleared': False, 'updatedAt': None})
                 return self._json(200, {'ok': True, 'kind': 'special', 'date': d, 'tab': '스페셜 클래스', 'exists': False,
                                         'row': None, 'title': '', 'body': '', 'cleared': False, 'updatedAt': None})
             if d not in DAYS:
-                return self._json(404, {'ok': False, 'error': 'no_wod', 'message': d + ' 에는 등록된 와드가 없어요.'})
+                return self._json(404, {'ok': False, 'error': 'no_wod', 'message': d + ' 에는 등록된 WOD가 없어요.'})
             x = DAYS[d]
             return self._json(200, {'ok': True, 'date': d, 'tab': '1-2월 통합 스케줄', 'row': 9, 'col': 3,
                                     'type': x['classType'], 'title': x['title'], 'body': x['body'], 'updatedAt': None})
@@ -245,34 +283,41 @@ def range_dates(frm, to):
 
 
 def expected_type_counts(frm, to, src=None):
+    """수업 종류별 일수 — '스페셜'은 정규 WOD와 겹치는 날까지 스페셜 보유 일수 전체"""
     src = src if src is not None else DAYS
     counts = {'스트렝스': 0, '컨디셔닝': 0, '하이브리드': 0, '스페셜': 0, '휴강': 0}
     for ds in range_dates(frm, to):
         x = src.get(ds)
-        if not x:
-            continue
-        ct = x['classType']
-        if ct in counts:
-            counts[ct] += 1
-        else:
-            counts[ct] = counts.get(ct, 0) + 1
+        if x and x['classType'] != '스페셜':
+            counts[x['classType']] = counts.get(x['classType'], 0) + 1
+        if SPECIALS.get(ds):
+            counts['스페셜'] += 1
     return counts
 
 
 def expected_dates_by_type(t, frm, to, src=None):
     src = src if src is not None else DAYS
+    if t == '스페셜':
+        return sorted(ds for ds in range_dates(frm, to)
+                      if SPECIALS.get(ds) or (src.get(ds) and src[ds]['classType'] == '스페셜'))
     return sorted(ds for ds in range_dates(frm, to) if src.get(ds) and src[ds]['classType'] == t)
 
 
 def expected_dates_by_text(q, frm, to, src=None):
-    """검색어 매칭 기대값 — 합성 데이터는 'Deadlift'(→DL 정규화) 와 'Squat' 만 쓰므로 그대로 부분검색"""
+    """검색어 매칭 기대값 — 합성 데이터는 'Deadlift'(→DL 정규화) 와 'Squat' 만 쓰므로 그대로 부분검색 (스페셜 제목·본문 포함)"""
     src = src if src is not None else DAYS
     out = []
     for ds in range_dates(frm, to):
         x = src.get(ds)
-        if not x:
+        sp = SPECIALS.get(ds)
+        if not x and not sp:
             continue
-        hay = (x['title'] + '\n' + x['body']).lower()
+        hay = ''
+        if x:
+            hay += x['title'] + '\n' + x['body']
+        if sp:
+            hay += '\n' + sp['title'] + '\n' + sp.get('body', '')
+        hay = hay.lower()
         if q == 'DL':
             if 'deadlift' in hay:
                 out.append(ds)
@@ -292,6 +337,7 @@ def main():
     srv.fail_wod = False
     srv.stale_ranges = False
     srv.empty_ranges = False
+    srv.hide_specials = False
     srv.snapshot = None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
@@ -299,6 +345,16 @@ def main():
     a0 = ANCHOR0
     f8, t8 = iso(a0), iso(a0 + timedelta(days=54))            # 8주 월~토 = 55일 (48칸)
     f4, t4 = iso(a0), iso(a0 + timedelta(days=26))            # 4주 월~토 = 27일 (24칸)
+
+    # 스페셜 클래스 — 1/23·2/6(토)은 정규 WOD와 겹치는 날, 2/3(수)은 빈 칸 + 스페셜만 있는 날
+    global SP_OVERLAP1, SP_ONLY, SP_OVERLAP2
+    SP_OVERLAP1 = iso(a0 + timedelta(days=26))   # 4주 범위의 토요일 (정규 WOD + 스페셜)
+    SP_ONLY = iso(a0 + timedelta(days=38))       # 8주 범위 W6 수요일 — EMPTY_OFFSETS 라 정규 WOD 없음
+    SP_OVERLAP2 = iso(a0 + timedelta(days=40))   # 8주 범위 W6 토요일 (정규 WOD + 스페셜)
+    assert SP_ONLY in EMPTY_OFFSETS_SET and SP_OVERLAP1 in DAYS and SP_OVERLAP2 in DAYS
+    SPECIALS[SP_OVERLAP1] = {'title': '불금 특별 세션', 'body': '팀으로 진행하는 특별 세션'}
+    SPECIALS[SP_ONLY] = {'title': '수요일 특별 세션', 'body': '개인 기록 도전'}
+    SPECIALS[SP_OVERLAP2] = {'title': '2월 특별 세션', 'body': '팀으로 진행하는 특별 세션'}
 
     def cycle_gets(frm, to):
         return [p for k, p in srv.log if k == 'GET' and p.startswith('/api/wod?') and ('from=%s' % frm) in p and ('to=%s' % to) in p]
@@ -314,11 +370,11 @@ def main():
 
         page.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
         page.wait_for_timeout(900)
-        check('editor opens on 정규 와드 tab', page.evaluate("() => !document.getElementById('editorScreen').hidden && !document.getElementById('formFields').hidden"))
+        check('editor opens on 정규 WOD tab', page.evaluate("() => !document.getElementById('editorScreen').hidden && !document.getElementById('formFields').hidden"))
 
-        # ── 0) 탭 3개 · 월간·8주 탭 진입 ──
+        # ── 0) 탭 3개 · 월간 보기 탭 진입 ──
         tabs = page.evaluate("() => [...document.querySelectorAll('.seg-tab')].map(b => b.textContent.trim())")
-        check('three mode tabs: 정규 와드 · 스페셜 클래스 · 월간·8주', tabs == ['정규 와드', '스페셜 클래스', '월간·8주'], tabs)
+        check('three mode tabs: 정규 WOD · 스페셜 클래스 · 월간 보기', tabs == ['정규 WOD', '스페셜 클래스', '월간 보기'], tabs)
         page.click('#tabCycleBtn')
         page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=8000)
         st = page.evaluate("""() => ({
@@ -441,7 +497,11 @@ def main():
         chips = page.evaluate("() => [...document.querySelectorAll('#cyTypeChips .cy-chip')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())")
         exp_chips = ['%s %d' % (t, exp_counts[t]) for t in ('스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강')]
         check('class chips: 스트렝스 · 컨디셔닝 · 하이브리드 · 스페셜 · 휴강 with day counts', chips == exp_chips, (chips, exp_chips))
-        check('chip counts sum to registered days', sum(exp_counts[t] for t in ('스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강')) == len([d for d in range_dates(f8, t8) if d in DAYS]) == 45, exp_counts)
+        check('chip counts: regular types + special-only days = registered cells; 스페셜 counts overlap days too',
+              sum(exp_counts[t] for t in ('스트렝스', '컨디셔닝', '하이브리드', '휴강'))
+              + len([d for d in range_dates(f8, t8) if d in SPECIALS and d not in DAYS])
+              == len([d for d in range_dates(f8, t8) if d in DAYS]) + len([d for d in range_dates(f8, t8) if d in SPECIALS and d not in DAYS]) == 46
+              and exp_counts['스페셜'] == 3, exp_counts)
 
         def expected_top(frm, to, src=None):
             src = src if src is not None else DAYS
@@ -476,15 +536,14 @@ def main():
         check('TOP has at most 12 bars, sorted desc, each with bar width and N일 label (Low)',
               len(dom_top) <= 12 and len(dom_top) >= 5 and all(dom_top[i]['count'] >= dom_top[i + 1]['count'] for i in range(len(dom_top) - 1)) and all(x['label'] == '%d일' % x['count'] and x['bar'].endswith('%') for x in dom_top), dom_top[:3])
         check('TOP first bar is 100% width', dom_top and dom_top[0]['bar'] == '100%', dom_top[0] if dom_top else None)
-        # H1 — 스페셜 칩 아래 안내 문구
+        # H1 — '※ 스페셜은 일부만 표시' 안내 문구 제거 (스페셜 전체 표시)
         spec_note = page.evaluate("""() => {
             const n = document.getElementById('cySpecialNote');
-            const r = n.getBoundingClientRect();
             const chip = document.querySelector('#cyTypeChips .cy-chip[data-type=\"스페셜\"]');
-            return {text: n.textContent.replace(/\\s+/g, ' ').trim(), shown: r.width > 0 && r.height > 0, chipTitle: chip ? (chip.title || '') : ''};
+            return {exists: !!n, chipText: chip ? chip.innerText.replace(/\\s+/g, ' ').trim() : '', chipTitle: chip ? (chip.title || '') : ''};
         }""")
-        check('H1: special notice visible near 스페셜 chip (일부만 표시 · 정규 와드와 겹치는 날 제외)',
-              '스페셜은 일부만 표시' in spec_note['text'] and '정규 와드와 겹치는 날 제외' in spec_note['text'] and spec_note['shown'] and '일부만' in spec_note['chipTitle'], spec_note)
+        check('H1: old partial-special notice removed and 스페셜 chip counts every special day (3)',
+              (not spec_note['exists']) and spec_note['chipText'] == '스페셜 3' and '일부만' not in spec_note['chipTitle'], spec_note)
         # Low — TOP 12 에르그 포함 | 에르그 제외 토글
         exp_no_erg = page.evaluate("""(args) => {
             const days = args.days, from = args.from, to = args.to;
@@ -525,7 +584,7 @@ def main():
         back_erg = page.evaluate("() => ({names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')), hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')})")
         check('에르그 포함으로 되돌리면 full TOP 12 복원', back_erg['names'] == [x['name'] for x in et['top']] and back_erg['hideP'] == 'false', (back_erg['names'][:4], [x['name'] for x in et['top']][:4]))
         # 접근성 — 날짜 셀 aria-label 에 날짜·수업 종류·제목·필터 일치 여부 포함
-        aria_idle = page.evaluate("""(d) => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]'); return c ? c.getAttribute('aria-label') : ''; }""", f8)
+        aria_idle = page.evaluate("""(d) => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"] .cy-main'); return c ? c.getAttribute('aria-label') : ''; }""", f8)
         check('aria-label: date + class type + title', ('월' in aria_idle and '요일' in aria_idle) and DAYS[f8]['classType'] in aria_idle and DAYS[f8]['title'].replace('\n', ' ')[:8] in aria_idle, aria_idle)
 
         # ── 3) 수업 종류 칩 클릭 → 해당 종류만 강조 / 다시 클릭 해제 ──
@@ -535,8 +594,8 @@ def main():
             match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
             dim: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length,
             dimOpacity: (() => { const c = document.querySelector('#cyGrid .cy-cell.is-dim'); return c ? getComputedStyle(c).opacity : null; })(),
-            matchAria: (() => { const c = document.querySelector('#cyGrid .cy-cell.is-match'); return c ? c.getAttribute('aria-label') : ''; })(),
-            dimAria: (() => { const c = document.querySelector('#cyGrid .cy-cell.is-dim'); return c ? c.getAttribute('aria-label') : ''; })(),
+            matchAria: (() => { const c = document.querySelector('#cyGrid .cy-cell.is-match .cy-main'); return c ? c.getAttribute('aria-label') : ''; })(),
+            dimAria: (() => { const c = document.querySelector('#cyGrid .cy-cell.is-dim .cy-main'); return c ? c.getAttribute('aria-label') : ''; })(),
             pressed: document.querySelector('#cyTypeChips .cy-chip[data-type="스트렝스"]').getAttribute('aria-pressed'),
             pressedFg: getComputedStyle(document.querySelector('#cyTypeChips .cy-chip[data-type="스트렝스"]')).color,
             pressedBg: getComputedStyle(document.querySelector('#cyTypeChips .cy-chip[data-type="스트렝스"]')).backgroundColor,
@@ -552,6 +611,142 @@ def main():
         page.wait_for_timeout(120)
         cleared = page.evaluate("() => ({m: document.querySelectorAll('#cyGrid .cy-cell.is-match').length, d: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length, p: document.querySelector('#cyTypeChips .cy-chip[data-type=\"스트렝스\"]').getAttribute('aria-pressed')})")
         check('click again clears type filter', cleared == {'m': 0, 'd': 0, 'p': 'false'}, cleared)
+
+        # ── 3-b) H1 스페셜 클래스 1줄 배지 · 전체 집계/강조 · 버튼 중첩 없음 ──
+        sp_badge = page.evaluate("""(a) => {
+            const cell = document.querySelector('#cyGrid .cy-cell[data-date="' + a.d + '"]');
+            const b = cell ? cell.querySelector('.cy-spbadge') : null;
+            const cs = b ? getComputedStyle(b) : null;
+            const cr = b ? b.getBoundingClientRect() : null;
+            const rr = cell ? cell.getBoundingClientRect() : null;
+            const body = cell ? cell.querySelector('.cy-body') : null;
+            const br = body ? body.getBoundingClientRect() : null;
+            return {
+                exists: !!b, tag: b ? b.tagName : '', type: b ? b.getAttribute('type') : '',
+                text: b ? b.textContent : '', aria: b ? (b.getAttribute('aria-label') || '') : '',
+                ws: cs ? cs.whiteSpace : '', ov: cs ? cs.overflow : '', to: cs ? cs.textOverflow : '',
+                color: cs ? cs.color : '', bg: cs ? cs.backgroundColor : '',
+                isLast: !!(b && cell && cell.lastElementChild === b),
+                belowBody: !!(cr && br && cr.top >= br.bottom - 1),
+                gapToBottom: (cr && rr) ? Math.round((rr.bottom - cr.bottom) * 10) / 10 : null,
+                title: cell && cell.querySelector('.cy-ctitle') ? cell.querySelector('.cy-ctitle').textContent : '',
+                snips: cell ? cell.querySelectorAll('.cy-snip').length : 0
+            };
+        }""", {'d': SP_OVERLAP1})
+        check('special badge: overlap day (정규 WOD + 스페셜) shows a 1-line "+ 스페셜 · 제목" button at the bottom',
+              sp_badge['exists'] and sp_badge['tag'] == 'BUTTON' and sp_badge['type'] == 'button'
+              and sp_badge['text'] == '+ 스페셜 · ' + SPECIALS[SP_OVERLAP1]['title']
+              and sp_badge['ws'] == 'nowrap' and sp_badge['ov'] == 'hidden' and sp_badge['to'] == 'ellipsis'
+              and sp_badge['isLast'] and sp_badge['belowBody'] and 2 <= sp_badge['gapToBottom'] <= 14
+              and sp_badge['title'] == DAYS[SP_OVERLAP1]['title'] and sp_badge['snips'] > 0,
+              sp_badge)
+        check('special badge: purple token (fg != bg) and descriptive aria-label',
+              sp_badge['color'] != sp_badge['bg'] and '스페셜' in sp_badge['aria'] and SPECIALS[SP_OVERLAP1]['title'] in sp_badge['aria'], (sp_badge['color'], sp_badge['bg'], sp_badge['aria']))
+        badge_counts = page.evaluate("""(a) => ({
+            grid: document.querySelectorAll('#cyGrid .cy-spbadge').length,
+            list: document.querySelectorAll('#cyList .cy-spbadge').length,
+            plainGrid: document.querySelectorAll('#cyGrid .cy-cell[data-date="' + a.plain + '"] .cy-spbadge').length,
+            plainSnips: document.querySelectorAll('#cyGrid .cy-cell[data-date="' + a.plain + '"] .cy-snip').length,
+            emptyBadge: document.querySelectorAll('#cyGrid .cy-cell.is-empty .cy-spbadge').length
+        })""", {'plain': iso(a0 + timedelta(days=7))})
+        check('special badge: only special days get a badge (3 grid / 3 list), plain & empty days have none',
+              badge_counts == {'grid': 3, 'list': 3, 'plainGrid': 0, 'plainSnips': 2, 'emptyBadge': 0}, badge_counts)
+        sp_only = page.evaluate("""(d) => {
+            const cell = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]');
+            const b = cell ? cell.querySelector('.cy-spbadge') : null;
+            return {
+                isEmpty: cell ? cell.classList.contains('is-empty') : null,
+                badge: cell && cell.querySelector('.cy-badge') ? cell.querySelector('.cy-badge').textContent : '',
+                spText: b ? b.textContent : '', snips: cell ? cell.querySelectorAll('.cy-snip').length : -1,
+                title: cell && cell.querySelector('.cy-ctitle') ? cell.querySelector('.cy-ctitle').textContent : '',
+                aria: cell && cell.querySelector('.cy-main') ? (cell.querySelector('.cy-main').getAttribute('aria-label') || '') : ''
+            };
+        }""", SP_ONLY)
+        check('special-only day (no regular WOD): not empty, 스페셜 type badge + single "+ 스페셜 · 제목" (no duplicate snippet)',
+              (not sp_only['isEmpty']) and sp_only['badge'] == '스페셜' and sp_only['spText'] == '+ 스페셜 · ' + SPECIALS[SP_ONLY]['title']
+              and sp_only['snips'] == 0 and sp_only['title'] == '' and '스페셜: ' + SPECIALS[SP_ONLY]['title'] in sp_only['aria'], sp_only)
+        nest = page.evaluate("""() => ({
+            nested: [...document.querySelectorAll('#cycleView button')].filter(b => b.parentElement && b.parentElement.closest('button')).length,
+            cellTag: document.querySelector('#cyGrid .cy-cell').tagName,
+            cardTag: document.querySelector('#cyList .cy-card').tagName,
+            main: (() => { const m = document.querySelector('#cyGrid .cy-cell .cy-main'); return m ? m.tagName + ':' + m.getAttribute('type') : ''; })(),
+            spTags: [...new Set([...document.querySelectorAll('#cyGrid .cy-spbadge')].map(b => b.tagName + ':' + b.getAttribute('type')))]
+        })""")
+        check('no nested <button> in #cycleView: cell wrapper is div, .cy-main and .cy-spbadge are sibling buttons',
+              nest['nested'] == 0 and nest['cellTag'] == 'DIV' and nest['cardTag'] == 'DIV' and nest['main'] == 'BUTTON:button' and nest['spTags'] == ['BUTTON:button'], nest)
+
+        # 스페셜 없는 행(W2)의 셀 높이는 스페셜 데이터 유무와 무관하게 0px 변화
+        row2_dates = [iso(a0 + timedelta(days=7 + j)) for j in range(6)]
+
+        def row2_heights():
+            return page.evaluate("""(ds) => ds.map(d => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]'); return c ? Math.round(c.getBoundingClientRect().height * 100) / 100 : null; })""", row2_dates)
+
+        h_with = row2_heights()
+        srv.hide_specials = True
+        page.click('#cyReload')
+        page.wait_for_function("() => document.getElementById('cyState').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+        h_without = row2_heights()
+        badge_off = page.evaluate("() => document.querySelectorAll('#cyGrid .cy-spbadge').length")
+        srv.hide_specials = False
+        page.click('#cyReload')
+        page.wait_for_function("() => document.getElementById('cyState').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+        badge_on = page.evaluate("() => document.querySelectorAll('#cyGrid .cy-spbadge').length")
+        check('special badge adds 0px height to non-special days (W2 row identical with/without specials)',
+              h_with == h_without and all(h is not None for h in h_with) and badge_off == 0 and badge_on == 3, (h_with, h_without, badge_off, badge_on))
+
+        # 스페셜 칩 클릭 → 정규 WOD와 겹치는 날까지 스페셜 보유 날짜 전체 강조
+        page.click('#cyTypeChips .cy-chip[data-type="스페셜"]')
+        page.wait_for_timeout(220)
+        spf = page.evaluate("""() => ({
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
+            dim: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length,
+            pressed: document.querySelector('#cyTypeChips .cy-chip[data-type="스페셜"]').getAttribute('aria-pressed'),
+            spMarks: document.querySelectorAll('#cyGrid .cy-cell.is-match .cy-spbadge').length
+        })""")
+        exp_sp = sorted([SP_OVERLAP1, SP_ONLY, SP_OVERLAP2])
+        check('click 스페셜 chip → highlights every day with a special class (overlap + special-only)',
+              spf['match'] == expected_dates_by_type('스페셜', f8, t8) == exp_sp and spf['pressed'] == 'true' and spf['dim'] == 48 - 3 and spf['spMarks'] == 3, (spf, exp_sp))
+        page.click('#cyTypeChips .cy-chip[data-type="스페셜"]')
+        page.wait_for_timeout(120)
+        check('clicking 스페셜 chip again clears the special filter',
+              page.evaluate("() => document.querySelectorAll('#cyGrid .cy-cell.is-match').length === 0 && document.querySelectorAll('#cyGrid .cy-cell.is-dim').length === 0"))
+
+        # 스페셜 배지 클릭 → 스페셜 클래스 탭 + loadSpecial(date) · 셀 본문 클릭 → 정규 WOD 탭 + loadDate(date)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-spbadge' % SP_OVERLAP1)
+        page.wait_for_function("() => document.getElementById('tabSpecialBtn').classList.contains('is-on') && !document.getElementById('formFields').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        sp_click = page.evaluate("""() => ({
+            tabSp: document.getElementById('tabSpecialBtn').classList.contains('is-on'),
+            tabWod: document.getElementById('tabWodBtn').classList.contains('is-on'),
+            cycHidden: document.getElementById('cycleView').hidden,
+            date: document.getElementById('dateInput').value,
+            title: document.getElementById('titleInput').value,
+            body: document.getElementById('bodyInput').value,
+            label: document.getElementById('titleLabel').textContent
+        })""")
+        check('clicking the special badge opens 스페셜 클래스 tab + loadSpecial(date) with special title/body',
+              sp_click['tabSp'] and (not sp_click['tabWod']) and sp_click['cycHidden'] and sp_click['date'] == SP_OVERLAP1
+              and sp_click['title'] == SPECIALS[SP_OVERLAP1]['title'] and sp_click['body'] == SPECIALS[SP_OVERLAP1]['body'] and sp_click['label'] == '제목', sp_click)
+        check('loadSpecial request sent for the badge date', any(k == 'GET' and ('/api/wod-edit?date=' + SP_OVERLAP1) in p and 'kind=special' in p for k, p in srv.log), srv.log[-4:])
+        page.click('#tabCycleBtn')
+        page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        body_click = page.evaluate("""() => ({
+            tabWod: document.getElementById('tabWodBtn').classList.contains('is-on'),
+            tabSp: document.getElementById('tabSpecialBtn').classList.contains('is-on'),
+            date: document.getElementById('dateInput').value,
+            title: document.getElementById('titleInput').value
+        })""")
+        check('clicking the cell body (not the badge) opens 정규 WOD tab + loadDate(date) with the regular WOD title',
+              body_click['tabWod'] and (not body_click['tabSp']) and body_click['date'] == SP_OVERLAP1 and body_click['title'] == DAYS[SP_OVERLAP1]['title'], body_click)
+        page.click('#tabCycleBtn')
+        page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
+        page.wait_for_timeout(150)
 
         # ── 4) 동작 검색 · 정규화(Deadlift→DL) · 하이라이트 · 지우기 ──
         page.fill('#cySearch', 'DL')
@@ -574,6 +769,21 @@ def main():
         page.wait_for_timeout(150)
         after_clear = page.evaluate("() => ({v: document.getElementById('cySearch').value, m: document.querySelectorAll('#cyGrid .cy-cell.is-match').length, d: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length, c: document.getElementById('cySearchClear').hidden})")
         check('× clears search, filter and highlight', after_clear == {'v': '', 'm': 0, 'd': 0, 'c': True}, after_clear)
+
+        # 스페셜 제목·본문도 검색 대상 (정규 WOD 본문과 함께 매칭 · TOP 12 통계는 정규 WOD만)
+        page.fill('#cySearch', '특별 세션')
+        page.wait_for_timeout(280)
+        sp_search = page.evaluate("""() => ({
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
+            marks: [...document.querySelectorAll('#cyGrid .cy-cell.is-match .cy-mark')].map(m => m.textContent),
+            hitLines: [...document.querySelectorAll('#cyGrid .cy-cell.is-match .cy-body .cy-snip')].map(m => m.textContent)
+        })""")
+        check('search also matches special title/body (특별 세션 → 3 special days) and highlights the special line',
+              sp_search['match'] == sorted([SP_OVERLAP1, SP_ONLY, SP_OVERLAP2])
+              and any('특별' in m for m in sp_search['marks']) and any('세션' in m for m in sp_search['marks'])
+              and any('특별' in l for l in sp_search['hitLines']), sp_search)
+        page.click('#cySearchClear')
+        page.wait_for_timeout(150)
 
         page.fill('#cySearch', 'squat')
         page.wait_for_timeout(280)
@@ -647,7 +857,7 @@ def main():
         baroff = page.evaluate("() => ({q: document.getElementById('cySearch').value, on: document.querySelectorAll('#cyTopMoves .cy-move.is-on').length, m: document.querySelectorAll('#cyGrid .cy-cell.is-match').length, d: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length})")
         check('clicking same TOP bar again clears search + highlight', baroff == {'q': '', 'on': 0, 'm': 0, 'd': 0}, baroff)
 
-        # ── 6) 날짜 클릭 → 정규 와드 탭 + loadDate(date) ──
+        # ── 6) 날짜 클릭 → 정규 WOD 탭 + loadDate(date) ──
         pick = None
         for ds in range_dates(f8, t8):
             if DAYS.get(ds) and DAYS[ds]['classType'] == '스트렝스':
@@ -665,7 +875,7 @@ def main():
             urlDate: new URL(location.href).searchParams.get('date'),
             cycleMode: document.body.classList.contains('cycle-mode')
         })""")
-        check('clicking a cell jumps to 정규 와드 tab with loadDate(date)',
+        check('clicking a cell jumps to 정규 WOD tab with loadDate(date)',
               after_click['tabWodOn'] and after_click['cycleHidden'] and after_click['dateNavShown'] and after_click['dateVal'] == pick and after_click['body'] == DAYS[pick]['body'] and after_click['urlDate'] == pick and not after_click['cycleMode'], after_click)
         check('loadDate request sent for clicked date', any(k == 'GET' and ('/api/wod-edit?date=' + pick) in p for k, p in srv.log), srv.log[-4:])
         page.wait_for_timeout(150)
@@ -737,6 +947,7 @@ def main():
         check('4주(월간): 4 rows · 24 cells · last date is 4th Saturday', m4['rows'] == 4 and m4['cells'] == 24 and m4['last'] == t4, (m4['rows'], m4['cells'], m4['last']))
         check('4주 range label + toggle state + localStorage dot_edit_cycle_weeks=4', '4주' in m4['range'] and m4['s4'] == 'true' and m4['s8'] == 'false' and m4['stored'] == '4', m4['stored'])
         check('4주 chips recalculated for 27-day range', m4['chips'][0] == '스트렝스 %d' % ec4['스트렝스'] and m4['chips'][1] == '컨디셔닝 %d' % ec4['컨디셔닝'], (m4['chips'][:2], ec4))
+        check('4주 chips: 스페셜 1 (only the overlap day inside the 4-week range)', m4['chips'][3] == '스페셜 1' and ec4['스페셜'] == 1, (m4['chips'], ec4))
 
         page.reload(wait_until='domcontentloaded')
         page.wait_for_timeout(900)
@@ -829,14 +1040,14 @@ def main():
         page.click('#cyToday')
         page.wait_for_timeout(300)
 
-        # ── 14) 빈 칸 클릭 → 그 날짜로 정규 와드 탭 이동 (404 안내) ──
+        # ── 14) 빈 칸 클릭 → 그 날짜로 정규 WOD 탭 이동 (404 안내) ──
         empty_dates = page.evaluate("() => [...document.querySelectorAll('#cyGrid .cy-cell.is-empty')].map(c => c.getAttribute('data-date'))")
         check('blank dates rendered as clickable empty cells', len(empty_dates) >= 2 and empty_dates == sorted(empty_dates), empty_dates)
         ed = empty_dates[0]
         page.click('#cyGrid .cy-cell[data-date="%s"]' % ed)
         page.wait_for_function("() => document.getElementById('cycleView').hidden && !document.getElementById('loadMsg').hidden", timeout=6000)
         ec = page.evaluate("() => ({dateVal: document.getElementById('dateInput').value, msg: document.getElementById('loadMsg').textContent, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
-        check('clicking an empty cell still opens 정규 와드 for that date (loadDate called)', ec['dateVal'] == ed and ec['tabOn'] and '등록된 와드가 없어요' in ec['msg'], ec)
+        check('clicking an empty cell still opens 정규 WOD for that date (loadDate called)', ec['dateVal'] == ed and ec['tabOn'] and '등록된 WOD가 없어요' in ec['msg'], ec)
 
         # ── 15) 기존 탭 동작 유지 ──
         page.click('#tabSpecialBtn')
@@ -845,7 +1056,7 @@ def main():
         check('스페셜 클래스 tab still works after cycle view', sp['note'] and sp['label'] == '제목' and (not sp['cyc']) and sp['tab'], sp)
         page.click('#tabWodBtn')
         page.wait_for_timeout(500)
-        check('정규 와드 tab still works', page.evaluate("() => document.getElementById('tabWodBtn').classList.contains('is-on') && document.getElementById('cycleView').hidden && !document.getElementById('dateNav').hidden"))
+        check('정규 WOD tab still works', page.evaluate("() => document.getElementById('tabWodBtn').classList.contains('is-on') && document.getElementById('cycleView').hidden && !document.getElementById('dateNav').hidden"))
 
         # ── 16) 화이트 테마 · 금색/샴페인 미사용 ──
         page.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
@@ -892,7 +1103,7 @@ def main():
         page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=8000)
         page.wait_for_timeout(150)
         spec_reqs = cycle_gets(f8, t8)[n_spec_before:]
-        check('Low: after special save, next 월간·8주 entry refetches range with fresh (cache cleared)', len(spec_reqs) == 1 and 'fresh=' in spec_reqs[0] and 'bodies=1' in spec_reqs[0], spec_reqs)
+        check('Low: after special save, next 월간 보기 entry refetches range with fresh (cache cleared)', len(spec_reqs) == 1 and 'fresh=' in spec_reqs[0] and 'bodies=1' in spec_reqs[0], spec_reqs)
 
         # ── 16-c) Low: 잠금 화면 표시 중에는 cycle-mode 해제되어 원래 폭을 사용한다 ──
         page.click('#lockNowBtn')
@@ -905,19 +1116,23 @@ def main():
         page.wait_for_function("() => !document.getElementById('editorScreen').hidden", timeout=6000)
         page.wait_for_timeout(200)
         unlocked = page.evaluate("() => ({cycleMode: document.body.classList.contains('cycle-mode'), shell: Math.round(document.querySelector('.shell').getBoundingClientRect().width), cyc: !document.getElementById('cycleView').hidden})")
-        check('Low: unlocking back on 월간·8주 restores cycle-mode width', unlocked['cycleMode'] and unlocked['shell'] >= 1340 and unlocked['cyc'], unlocked)
+        check('Low: unlocking back on 월간 보기 restores cycle-mode width', unlocked['cycleMode'] and unlocked['shell'] >= 1340 and unlocked['cyc'], unlocked)
 
         # 정적 검사: 주기화 CSS 에 샴페인(--accent·e6d5b8)·금색 없음, 주기화 JS 에 innerHTML 없음
         html = open(os.path.join(ROOT, 'edit/index.html'), encoding='utf-8').read()
-        cy_css = html[html.index('/edit 월간·8주 주기화 보기'):html.index('</style>')]
-        cy_js = html[html.index('월간·8주 주기화 보기 (3번째 탭)'):html.index('날짜·탭이 바뀔 때 본문 도우미 상태를 초기화')]
+        cy_css = html[html.index('/edit 월간 보기 주기화 보기'):html.index('</style>')]
+        cy_js = html[html.index('월간 보기 (3번째 탭, 주기화)'):html.index('날짜·탭이 바뀔 때 본문 도우미 상태를 초기화')]
         bad = [tok for tok in ('--accent', 'e6d5b8', 'E6D5B8', 'gold', '#d4af37', 'champagne') if tok in cy_css]
         check('new cycle CSS uses no champagne/gold accent tokens', not bad, bad)
         check('new cycle JS builds DOM without innerHTML', 'innerHTML' not in cy_js, 'innerHTML found')
+        check('edit page uses WOD wording only (no 와드) and 월간 보기 tab (no 월간·8주)',
+              html.count('와드') == 0 and '와드' not in cy_js and '<title>코치 WOD 편집' in html and 'name="description"' in html
+              and '정규 WOD' in html and '월간 보기' in html and '월간·8주' not in html and '일부만' not in html,
+              (html.count('와드'), html.count('월간·8주')))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
-        # ── 18) PC 가로폭 확장 — 월간·8주 탭에서만, 1440px 기준 ──
+        # ── 18) PC 가로폭 확장 — 월간 보기 탭에서만, 1440px 기준 ──
         ctxw = browser.new_context(viewport={'width': 1440, 'height': 900})
         ctxw.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
         pw = ctxw.new_page()
@@ -953,9 +1168,9 @@ def main():
         pw.wait_for_timeout(250)
         w_back = pw.evaluate(W_JS)
         check('1440px: normal tab container stays at the original 1060px', w_norm['shell'] == 1060, w_norm)
-        check('1440px: 월간·8주 tab widens container past the normal tab (>= 1400px, margins <= 16px)', w_c4['shell'] >= 1400 and w_c4['shell'] > w_norm['shell'] + 200 and w_c4['left'] <= 16 and w_c4['right'] >= 1424, (w_norm['shell'], w_c4))
+        check('1440px: 월간 보기 tab widens container past the normal tab (>= 1400px, margins <= 16px)', w_c4['shell'] >= 1400 and w_c4['shell'] > w_norm['shell'] + 200 and w_c4['left'] <= 16 and w_c4['right'] >= 1424, (w_norm['shell'], w_c4))
         check('1440px: width stays expanded in 8주 mode', w_c8['shell'] == w_c4['shell'] and w_c8['rows'] == 8, (w_c8, w_c4))
-        check('1440px: switching back to 정규 와드 restores the original width', w_back['shell'] == w_norm['shell'] and w_back['shell'] == 1060, (w_back, w_norm))
+        check('1440px: switching back to 정규 WOD restores the original width', w_back['shell'] == w_norm['shell'] and w_back['shell'] == 1060, (w_back, w_norm))
         check('1440px: 6-column cell fills the wider container (>= 220px, matches grid math)', w_c4['cell'] >= 220 and abs(w_c4['cell'] - (w_c4['shell'] - 58 - 36) / 6) <= 1.5 and w_c8['cell'] == w_c4['cell'], (w_c4['cell'], w_c8['cell'], w_c4['shell']))
         check('1440px: no horizontal overflow in cycle mode', w_c4['overflow'] <= 1 and w_c8['overflow'] <= 1, (w_c4['overflow'], w_c8['overflow']))
         check('1440px context: no page errors', len(werr) == 0, werr[:3])
@@ -1084,6 +1299,31 @@ def main():
         ms_closed = pm.evaluate("() => ({disp: getComputedStyle(document.getElementById('cySummary')).display, text: document.getElementById('cySummaryToggle').textContent.trim()})")
         check('M4: 요약 접기 collapses summary again', ms_closed['disp'] == 'none' and ms_closed['text'] == '요약 보기', ms_closed)
         check('mobile 4주: readable card body (clamp 5, >= 12.5px, 6-line day shows 4–5 lines)', mo['bodyClamp'] == 5 and mo['titleClamp'] == 3 and mo['snipFont'] >= 12.5 and mo['titleFont'] >= 13 and mo['longSnips'] == 5 and mo['longVisible'] >= 4, (mo['bodyClamp'], mo['snipFont'], mo['titleFont'], mo['longSnips'], mo['longVisible']))
+        # 모바일 카드의 스페셜 1줄 배지 — 배지를 탭하면 스페셜 클래스 탭으로 이동
+        mo_sp = pm.evaluate("""(a) => {
+            const card = document.querySelector('#cyList .cy-card[data-date="' + a.d + '"]');
+            const b = card ? card.querySelector('.cy-spbadge') : null;
+            const cs = b ? getComputedStyle(b) : null;
+            const plain = document.querySelector('#cyList .cy-card[data-date="' + a.plain + '"]');
+            return {exists: !!b, text: b ? b.textContent : '', tag: b ? b.tagName : '', type: b ? b.getAttribute('type') : '',
+                    ws: cs ? cs.whiteSpace : '', ov: cs ? cs.overflow : '', to: cs ? cs.textOverflow : '',
+                    isLast: !!(b && card && card.lastElementChild === b),
+                    plainBadge: plain ? plain.querySelectorAll('.cy-spbadge').length : -1,
+                    cardTag: card ? card.tagName : '', main: card && card.querySelector('.cy-main') ? card.querySelector('.cy-main').tagName : ''};
+        }""", {'d': SP_OVERLAP1, 'plain': iso(a0 + timedelta(days=1))})
+        check('mobile card: special day shows 1-line "+ 스페셜 · 제목" badge button at the bottom; plain card has none',
+              mo_sp['exists'] and mo_sp['tag'] == 'BUTTON' and mo_sp['type'] == 'button'
+              and mo_sp['text'] == '+ 스페셜 · ' + SPECIALS[SP_OVERLAP1]['title']
+              and mo_sp['ws'] == 'nowrap' and mo_sp['ov'] == 'hidden' and mo_sp['to'] == 'ellipsis'
+              and mo_sp['isLast'] and mo_sp['plainBadge'] == 0 and mo_sp['cardTag'] == 'DIV' and mo_sp['main'] == 'BUTTON', mo_sp)
+        pm.click('#cyList .cy-card[data-date="%s"] .cy-spbadge' % SP_OVERLAP1)
+        pm.wait_for_function("() => document.getElementById('tabSpecialBtn').classList.contains('is-on') && !document.getElementById('formFields').hidden", timeout=6000)
+        msp = pm.evaluate("() => ({date: document.getElementById('dateInput').value, title: document.getElementById('titleInput').value, body: document.getElementById('bodyInput').value, cyc: document.getElementById('cycleView').hidden})")
+        check('mobile: tapping the special badge opens 스페셜 클래스 for that date with its special title/body',
+              msp['date'] == SP_OVERLAP1 and msp['title'] == SPECIALS[SP_OVERLAP1]['title'] and msp['body'] == SPECIALS[SP_OVERLAP1]['body'] and msp['cyc'], msp)
+        pm.click('#tabCycleBtn')
+        pm.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
+        pm.wait_for_timeout(150)
         mobile_pick = None
         for ds in range_dates(f4, t4):
             if DAYS.get(ds):
@@ -1092,7 +1332,7 @@ def main():
         pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick)
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
-        check('mobile: tapping a day card opens that date in 정규 와드', mv['dateVal'] == mobile_pick and mv['tabOn'], mv)
+        check('mobile: tapping a day card opens that date in 정규 WOD', mv['dateVal'] == mobile_pick and mv['tabOn'], mv)
 
         # 모바일 8주 전환: 8주 × 6일 · 본문 3줄 · 넘침 없음
         pm.click('#tabCycleBtn')
@@ -1103,6 +1343,8 @@ def main():
         mo8 = pm.evaluate(MO_JS, six_d)
         check('mobile 8주: 8 week sections × 6 cards, compact body clamp 3 / title 2', mo8['weeks'] == 8 and mo8['cards'] == 48 and mo8['bodyClamp'] == 3 and mo8['titleClamp'] == 2 and mo8['longVisible'] <= 3, (mo8['weeks'], mo8['cards'], mo8['bodyClamp'], mo8['titleClamp'], mo8['longVisible']))
         check('mobile 8주: no horizontal overflow', not mo8['overflow'], mo8['overflow'])
+        mo8b = pm.evaluate("(d) => { const b = document.querySelector('#cyList .cy-card[data-date=\"' + d + '\"] .cy-spbadge'); return {exists: !!b, text: b ? b.textContent : ''}; }", SP_OVERLAP2)
+        check('mobile 8주: overlap day badge still shown in compact cards', mo8b['exists'] and mo8b['text'] == '+ 스페셜 · ' + SPECIALS[SP_OVERLAP2]['title'], mo8b)
         mobile_pick8 = None
         for ds in range_dates(f8, t8):
             if DAYS.get(ds):
@@ -1111,7 +1353,7 @@ def main():
         pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick8)
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv8 = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
-        check('mobile 8주: tapping a day card opens that date in 정규 와드', mv8['dateVal'] == mobile_pick8 and mv8['tabOn'], mv8)
+        check('mobile 8주: tapping a day card opens that date in 정규 WOD', mv8['dateVal'] == mobile_pick8 and mv8['tabOn'], mv8)
         # M4 — '오늘' 클릭 시 모바일에서 이번 주 카드로 부드럽게 스크롤
         pm.click('#tabCycleBtn')
         pm.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=6000)
@@ -1196,7 +1438,7 @@ def main():
         srv.post_delays.pop(dA_b1, None)
         ctxB2.close()
 
-        # 3) loadDate 로딩 중 월간·8주 탭 이동 시 편집 폼이 아래에 노출되지 않음
+        # 3) loadDate 로딩 중 월간 보기 탭 이동 시 편집 폼이 아래에 노출되지 않음
         ctxB3 = browser.new_context(viewport={'width': 1366, 'height': 900})
         ctxB3.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
         pb3 = b1_page(ctxB3, dB_b1)
@@ -1209,7 +1451,7 @@ def main():
         pb3.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=6000)
         pb3.wait_for_timeout(1400)   # 지연된 loadDate 응답 도착
         s3 = pb3.evaluate("""() => ({formHidden: document.getElementById('formFields').hidden, loadingHidden: document.getElementById('loadingCard').hidden, cycShown: !document.getElementById('cycleView').hidden, formVisible: !!document.getElementById('bodyInput').offsetParent, saveVisible: !!document.getElementById('saveBtn').offsetParent, navVisible: !!document.getElementById('dateNav').offsetParent, cycleMode: document.body.classList.contains('cycle-mode')})""")
-        check('B1-3: switching to 월간·8주 while loadDate is pending never exposes the edit form', s3['formHidden'] and s3['loadingHidden'] and s3['cycShown'] and (not s3['formVisible']) and (not s3['saveVisible']) and (not s3['navVisible']) and s3['cycleMode'], s3)
+        check('B1-3: switching to 월간 보기 while loadDate is pending never exposes the edit form', s3['formHidden'] and s3['loadingHidden'] and s3['cycShown'] and (not s3['formVisible']) and (not s3['saveVisible']) and (not s3['navVisible']) and s3['cycleMode'], s3)
         srv.get_delays.pop(dA_b1, None)
         ctxB3.close()
         check('B1 contexts: no page errors', len(b1_errs) == 0, b1_errs[:3])
