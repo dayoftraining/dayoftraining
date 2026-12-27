@@ -5,7 +5,10 @@
 
 실제 운영 시트/쓰기 API 는 부르지 않는다. 오늘(KST)을 기준으로 앞뒤 40주치 합성 와드를 만들어
 목 /api/wod · /api/wod-edit 로만 제공한다.
-  · 3번째 탭 '월간·8주' · 월~토 6열(일요일 제외) · 기본 8주 / 4주(월간) 토글 · 기간 기억(localStorage)
+  · 3번째 탭 '월간·8주' · 월~토 6열(일요일 제외) · 기본 4주(월간) / 8주 토글 · 기간 기억(localStorage)
+  · PC 가로폭 확장(월간·8주 탭에서만, 기존 정규 와드 탭은 1060px 그대로) · 1440px 컨테이너·셀 폭
+  · 4주 셀 가독성(제목 3줄·본문 5줄 클램프·넓은 패딩/폰트) vs 8주 콤팩트(제목 2줄·본문 3줄)
+  · 320/390/820/1024/1366/1440/1920px 가로 넘침 없음
   · 이전/오늘/다음 이동, 이번 주·오늘 강조, 3~4월 미연동 안내
   · 수업 종류별 일수 칩 · 주요 동작 TOP 막대(movements.js buildOccurrenceIndex 재사용) · 칩/막대 클릭 강조
   · 동작 검색(정규화: Deadlift→DL) + 지우기 · 칩+검색 AND 조합 · 매칭 키워드 하이라이트
@@ -43,7 +46,7 @@ def monday_of(d):
 
 
 ANCHOR0 = monday_of(TODAY)   # 기본 보기의 첫 주 월요일 (오늘 기준)
-EMPTY_OFFSETS = {5 * 7 + 3, 5 * 7 + 4, -2 * 7 + 1}  # 일부러 비워 둔 날짜 (기본 8주 안 빈 칸 + 이전 주)
+EMPTY_OFFSETS = {2 * 7 + 2, 5 * 7 + 3, 5 * 7 + 4, -2 * 7 + 1}  # 일부러 비워 둔 날짜 (기본 4주 안 1칸 + 8주 안 2칸 + 이전 주)
 
 # 합성 와드 — ANCHOR0 기준 -16주 ~ +40주, 월~토(일요일 없음)
 DAYS = {}
@@ -70,7 +73,8 @@ def _movements_for(w, j):
         return ct, 'EMOM 20min', '1. 10 BB Bench Press\n2. 10 Pull-up'
     if j == 4:
         return ct, 'Team of 2 · 50sec on / 5sec off', '1. 300m Row\n2. 20 Burpee'
-    return ct, 'Team of 3 · 8min on', '1. 10 BB Push Press\n2. 30sec Bike'
+    # 토요일은 6줄 본문 — 4주(본문 5줄) vs 8주(본문 3줄) 클램프 차이를 실제 줄 수로 검증한다
+    return ct, 'Team of 3 · 8min on', '1. 10 BB Push Press\n2. 30sec Bike\n3. 10 KB Swing\n4. 15 Box Step-up\n5. 20 Cal Row\n6. 10 Ring Row'
 
 
 for _w in range(-16, 41):
@@ -300,9 +304,75 @@ def main():
             wodOn: document.getElementById('tabWodBtn').classList.contains('is-on'),
         })""")
         check('cycle tab shows cycle view and hides edit-only parts', all([st['view'], st['dateNavHidden'], st['toolsHidden'], st['metaHidden'], st['formHidden'], st['cycleMode'], st['tabOn'], st['tabSel'] == 'true', not st['wodOn']]), st)
-        check('cycle tab requests rangefrom Monday to 8th Saturday bodies=1', bool(cycle_gets(f8, t8)) and any('bodies=1' in p for p in cycle_gets(f8, t8)), cycle_gets(f8, t8))
+        # ── 0-b) 최초 진입 기본 기간은 4주(월간) ──
+        d4 = page.evaluate("""() => ({
+            stored: localStorage.getItem('dot_edit_cycle_weeks'),
+            dataWeeks: document.getElementById('cycleView').getAttribute('data-weeks'),
+            span4: document.getElementById('cySpan4').getAttribute('aria-pressed'),
+            span8: document.getElementById('cySpan8').getAttribute('aria-pressed'),
+            rows: document.querySelectorAll('#cyGrid .cy-row').length,
+            cells: document.querySelectorAll('#cyGrid .cy-cell').length,
+            dates: [...document.querySelectorAll('#cyGrid .cy-cell')].map(c => c.getAttribute('data-date')),
+            weeks: [...document.querySelectorAll('#cyGrid .cy-weeklab')].map(c => c.innerText.replace(/\\s+/g, ' ').trim()),
+            range: document.getElementById('cyRange').innerText.replace(/\\s+/g, ' ').trim(),
+            gridDisp: getComputedStyle(document.getElementById('cyGrid')).display,
+            listDisp: getComputedStyle(document.getElementById('cyList')).display,
+            thisWeek: [...document.querySelectorAll('#cyGrid .cy-row.is-thisweek')].map(r => r.getAttribute('data-week')),
+            today: [...document.querySelectorAll('#cyGrid .cy-cell.is-today')].map(c => c.getAttribute('data-date')),
+        })""")
+        check('first entry with no saved span defaults to 4주(월간)', d4['stored'] is None and d4['span4'] == 'true' and d4['span8'] == 'false' and d4['dataWeeks'] == '4', (d4['stored'], d4['span4'], d4['span8'], d4['dataWeeks']))
+        check('default 4주 grid: 4 rows · 24 cells, Monday start ~ 4th Saturday (no Sunday)', d4['rows'] == 4 and d4['cells'] == 24 and d4['dates'][0] == f4 and d4['dates'][-1] == t4 and all(date.fromisoformat(x).weekday() != 6 for x in d4['dates']), (d4['rows'], d4['cells'], d4['dates'][0], d4['dates'][-1]))
+        check('default 4주 requests the 27-day range with bodies=1 (no 55-day request)', bool(cycle_gets(f4, t4)) and any('bodies=1' in p for p in cycle_gets(f4, t4)) and not cycle_gets(f8, t8), (cycle_gets(f4, t4), cycle_gets(f8, t8)))
+        check('default 4주 week labels W1..W4 and range label says 4주 월~토', d4['weeks'][0].startswith('W1 ') and d4['weeks'][-1].startswith('W4 ') and len(d4['weeks']) == 4 and '4주' in d4['range'] and '(월)' in d4['range'] and '(토)' in d4['range'] and '(일)' not in d4['range'], (d4['weeks'][:2], d4['range']))
+        check('default 4주 desktop shows grid, hides mobile list', d4['gridDisp'] == 'flex' and d4['listDisp'] == 'none', (d4['gridDisp'], d4['listDisp']))
+        check('default 4주 current week row highlighted (W1)', d4['thisWeek'] == ['1'], d4['thisWeek'])
+        if TODAY.weekday() == 6:
+            check('today is Sunday → no is-today cell in 4주 grid (Sunday excluded)', d4['today'] == [], d4['today'])
+        else:
+            check('today cell highlighted with is-today in 4주 grid', d4['today'] == [TODAY.isoformat()], d4['today'])
 
-        # ── 1) 8주 기본 격자: 월~토 6열, 일요일 없음 ──
+        # ── 0-c) 4주 셀 가독성: 제목 3줄 · 본문 5줄 클램프 · 넓은 패딩/폰트 ──
+        # 토요일 셀(6줄 본문)로 4주(5줄)와 8주(3줄)에서 실제로 보이는 줄 수를 비교한다
+        six_d = [iso(a0 + timedelta(days=w * 7 + 5)) for w in range(4) if iso(a0 + timedelta(days=w * 7 + 5)) in DAYS][0]
+        READ_CELL_JS = """(d) => {
+            const cell = document.querySelector('#cyGrid .cy-cell:not(.is-empty)');
+            const title = cell.querySelector('.cy-ctitle');
+            const body = cell.querySelector('.cy-body');
+            const snip = cell.querySelector('.cy-snip');
+            const longCell = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]');
+            const longBody = longCell.querySelector('.cy-body');
+            const longSnip = longCell.querySelector('.cy-snip');
+            const longLineH = parseFloat(getComputedStyle(longSnip).lineHeight);
+            return {
+                titleClamp: parseInt(getComputedStyle(title).webkitLineClamp, 10),
+                bodyClamp: parseInt(getComputedStyle(body).webkitLineClamp, 10),
+                snipFont: parseFloat(getComputedStyle(snip).fontSize),
+                titleFont: parseFloat(getComputedStyle(title).fontSize),
+                cellPad: getComputedStyle(cell).padding,
+                cellMinH: parseFloat(getComputedStyle(cell).minHeight),
+                longSnips: longCell.querySelectorAll('.cy-snip').length,
+                longBodyH: Math.round(longBody.getBoundingClientRect().height * 10) / 10,
+                longLineH,
+                longVisible: Math.round(longBody.clientHeight / longLineH)
+            };
+        }"""
+        rd4 = page.evaluate(READ_CELL_JS, six_d)
+        check('4주 mode: title clamp 3 and body line-clamp >= 4 (5)', rd4['titleClamp'] == 3 and rd4['bodyClamp'] >= 4, (rd4['titleClamp'], rd4['bodyClamp']))
+        check('4주 mode: larger title/body font and roomier cell padding/min-height', rd4['titleFont'] >= 13 and rd4['snipFont'] >= 12 and rd4['cellMinH'] >= 132 and rd4['cellPad'].startswith('10px'), rd4)
+        check('4주 mode: 6-line day renders 5 snippet lines and shows 4–5 lines', rd4['longSnips'] == 5 and rd4['longVisible'] >= 4, (rd4['longSnips'], rd4['longVisible'], rd4['longBodyH'], rd4['longLineH']))
+
+        # ── 0-d) 8주로 전환 — 이어지는 8주 격자·기능 검증은 8주 모드에서 진행 ──
+        page.click('#cySpan8')
+        page.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 8 && document.getElementById('cyState').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+        sw = page.evaluate("() => ({stored: localStorage.getItem('dot_edit_cycle_weeks'), dataWeeks: document.getElementById('cycleView').getAttribute('data-weeks'), s8: document.getElementById('cySpan8').getAttribute('aria-pressed'), s4: document.getElementById('cySpan4').getAttribute('aria-pressed')})")
+        check('8주 toggle switches range to 8 weeks and stores dot_edit_cycle_weeks=8', sw == {'stored': '8', 'dataWeeks': '8', 's8': 'true', 's4': 'false'}, sw)
+        check('8주 toggle requests rangefrom Monday to 8th Saturday bodies=1', bool(cycle_gets(f8, t8)) and any('bodies=1' in p for p in cycle_gets(f8, t8)), cycle_gets(f8, t8))
+        rd8 = page.evaluate(READ_CELL_JS, six_d)
+        check('8주 mode compact: title clamp 2, body clamp 3, smaller font/padding than 4주', rd8['titleClamp'] == 2 and rd8['bodyClamp'] == 3 and rd8['titleFont'] < rd4['titleFont'] and rd8['snipFont'] < rd4['snipFont'] and rd8['cellMinH'] < rd4['cellMinH'] and rd8['cellPad'] != rd4['cellPad'], (rd8, {k: rd4[k] for k in ('titleClamp', 'bodyClamp', 'titleFont', 'snipFont', 'cellMinH', 'cellPad')}))
+        check('8주 mode: 6-line day still has 5 snippets but only 3 lines are visible', rd8['longSnips'] == 5 and rd8['longVisible'] == 3, (rd8['longSnips'], rd8['longVisible'], rd8['longBodyH'], rd8['longLineH']))
+
+        # ── 1) 8주 격자: 월~토 6열, 일요일 없음 ──
         g = page.evaluate("""() => ({
             rows: document.querySelectorAll('#cyGrid .cy-row').length,
             cells: document.querySelectorAll('#cyGrid .cy-cell').length,
@@ -319,12 +389,12 @@ def main():
             listDisp: getComputedStyle(document.getElementById('cyList')).display,
             headDisp: getComputedStyle(document.getElementById('cyHead')).display,
         })""")
-        check('8-week default: 8 rows · 48 cells (Mon–Sat)', g['rows'] == 8 and g['cells'] == 48, (g['rows'], g['cells']))
+        check('8주 mode: 8 rows · 48 cells (Mon–Sat)', g['rows'] == 8 and g['cells'] == 48, (g['rows'], g['cells']))
         check('cell dates start Monday and end Saturday, no Sunday', g['dates'][0] == f8 and g['dates'][-1] == t8 and all(date.fromisoformat(x).weekday() != 6 for x in g['dates']), (g['dates'][0], g['dates'][-1]))
         check('weekday header is 월 화 수 목 금 토', g['head'] == ['', '월', '화', '수', '목', '금', '토'], g['head'])
         check('week labels W1 12/28 ... W8', g['weeks'][0].startswith('W1 ') and g['weeks'][-1].startswith('W8 ') and len(g['weeks']) == 8, g['weeks'][:2])
         check('range label shows Monday ~ Saturday', '(월)' in g['range'] and '(토)' in g['range'] and '(일)' not in g['range'] and '8주' in g['range'], g['range'])
-        check('default span toggle is 8주 (4주 off)', g['span8'] == 'true' and g['span4'] == 'false', (g['span4'], g['span8']))
+        check('8주 span toggle pressed (4주 off)', g['span8'] == 'true' and g['span4'] == 'false', (g['span4'], g['span8']))
         check('desktop shows grid, hides mobile list', g['gridDisp'] == 'flex' and g['listDisp'] == 'none' and g['headDisp'] == 'grid', (g['gridDisp'], g['listDisp'], g['headDisp']))
         check('current week row highlighted (W1)', g['thisWeek'] == ['1'], g['thisWeek'])
         if TODAY.weekday() == 6:
@@ -342,7 +412,7 @@ def main():
         chips = page.evaluate("() => [...document.querySelectorAll('#cyTypeChips .cy-chip')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())")
         exp_chips = ['%s %d' % (t, exp_counts[t]) for t in ('스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강')]
         check('class chips: 스트렝스 · 컨디셔닝 · 하이브리드 · 스페셜 · 휴강 with day counts', chips == exp_chips, (chips, exp_chips))
-        check('chip counts sum to registered days', sum(exp_counts[t] for t in ('스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강')) == len([d for d in range_dates(f8, t8) if d in DAYS]) == 46, exp_counts)
+        check('chip counts sum to registered days', sum(exp_counts[t] for t in ('스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강')) == len([d for d in range_dates(f8, t8) if d in DAYS]) == 45, exp_counts)
 
         def expected_top(frm, to, src=None):
             src = src if src is not None else DAYS
@@ -699,6 +769,114 @@ def main():
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
+        # ── 18) PC 가로폭 확장 — 월간·8주 탭에서만, 1440px 기준 ──
+        ctxw = browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctxw.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        pw = ctxw.new_page()
+        werr = []
+        pw.on('pageerror', lambda e: werr.append(str(e)))
+        pw.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        pw.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
+        pw.wait_for_timeout(800)
+        W_JS = """() => {
+            const shell = document.querySelector('.shell').getBoundingClientRect();
+            const cell = document.querySelector('#cyGrid .cy-cell');
+            const r = cell ? cell.getBoundingClientRect() : null;
+            return {
+                shell: Math.round(shell.width * 10) / 10,
+                left: Math.round(shell.left * 10) / 10,
+                right: Math.round(shell.right * 10) / 10,
+                cell: r ? Math.round(r.width * 10) / 10 : null,
+                rows: document.querySelectorAll('#cyGrid .cy-row').length,
+                overflow: document.documentElement.scrollWidth - window.innerWidth
+            };
+        }"""
+        w_norm = pw.evaluate(W_JS)
+        pw.click('#tabCycleBtn')
+        pw.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        pw.wait_for_timeout(200)
+        w_c4 = pw.evaluate(W_JS)
+        pw.click('#cySpan8')
+        pw.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 8 && document.getElementById('cyState').hidden", timeout=8000)
+        pw.wait_for_timeout(200)
+        w_c8 = pw.evaluate(W_JS)
+        pw.click('#tabWodBtn')
+        pw.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=8000)
+        pw.wait_for_timeout(250)
+        w_back = pw.evaluate(W_JS)
+        check('1440px: normal tab container stays at the original 1060px', w_norm['shell'] == 1060, w_norm)
+        check('1440px: 월간·8주 tab widens container past the normal tab (>= 1400px, margins <= 16px)', w_c4['shell'] >= 1400 and w_c4['shell'] > w_norm['shell'] + 200 and w_c4['left'] <= 16 and w_c4['right'] >= 1424, (w_norm['shell'], w_c4))
+        check('1440px: width stays expanded in 8주 mode', w_c8['shell'] == w_c4['shell'] and w_c8['rows'] == 8, (w_c8, w_c4))
+        check('1440px: switching back to 정규 와드 restores the original width', w_back['shell'] == w_norm['shell'] and w_back['shell'] == 1060, (w_back, w_norm))
+        check('1440px: 6-column cell fills the wider container (>= 220px, matches grid math)', w_c4['cell'] >= 220 and abs(w_c4['cell'] - (w_c4['shell'] - 58 - 36) / 6) <= 1.5 and w_c8['cell'] == w_c4['cell'], (w_c4['cell'], w_c8['cell'], w_c4['shell']))
+        check('1440px: no horizontal overflow in cycle mode', w_c4['overflow'] <= 1 and w_c8['overflow'] <= 1, (w_c4['overflow'], w_c8['overflow']))
+        check('1440px context: no page errors', len(werr) == 0, werr[:3])
+        ctxw.close()
+
+        # ── 19) 320 / 390 / 820 / 1024 / 1366 / 1440 / 1920px — 가로 넘침 없음 ──
+        OV_JS = """(d) => {
+            const vis = getComputedStyle(document.getElementById('cyGrid')).display !== 'none' ? '#cyGrid' : '#cyList';
+            const body = document.querySelector(vis + ' .cy-body');
+            const title = document.querySelector(vis + ' .cy-ctitle');
+            const lb = document.querySelector(vis + ' .cy-card[data-date="' + d + '"] .cy-body, ' + vis + ' .cy-cell[data-date="' + d + '"] .cy-body');
+            const ln = lb ? lb.querySelector('.cy-snip') : null;
+            return {
+                w: window.innerWidth,
+                overflow: document.documentElement.scrollWidth - window.innerWidth,
+                cellOver: [...document.querySelectorAll('#cyGrid .cy-cell')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
+                cardOver: [...document.querySelectorAll('#cyList .cy-card')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
+                weeklabOver: [...document.querySelectorAll('.cy-weeklab')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
+                badgeTrunc: [...document.querySelectorAll('#cyGrid .cy-badge')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
+                gridDisp: getComputedStyle(document.getElementById('cyGrid')).display,
+                listDisp: getComputedStyle(document.getElementById('cyList')).display,
+                rows: document.querySelectorAll('#cyGrid .cy-row').length,
+                bodyClamp: body ? parseInt(getComputedStyle(body).webkitLineClamp, 10) : null,
+                titleClamp: title ? parseInt(getComputedStyle(title).webkitLineClamp, 10) : null,
+                cellW: (() => { const c = document.querySelector(vis + ' .cy-cell, ' + vis + ' .cy-card'); return c ? Math.round(c.getBoundingClientRect().width * 10) / 10 : null; })(),
+                longVisible: (lb && ln) ? Math.round(lb.clientHeight / parseFloat(getComputedStyle(ln).lineHeight)) : null
+            };
+        }"""
+        widths = [320, 390, 820, 1024, 1366, 1440, 1920]
+        ov_results = []
+        for wv in widths:
+            cx = browser.new_context(viewport={'width': wv, 'height': 900})
+            cx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+            px = cx.new_page()
+            px.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+            px.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
+            px.wait_for_timeout(700)
+            px.click('#tabCycleBtn')
+            px.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=8000)
+            px.wait_for_timeout(150)
+            r4 = px.evaluate(OV_JS, six_d)
+            px.click('#cySpan8')
+            px.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 8 && document.getElementById('cyState').hidden", timeout=8000)
+            px.wait_for_timeout(150)
+            r8 = px.evaluate(OV_JS, six_d)
+            ov_results.append((wv, r4, r8))
+            cx.close()
+        ov_bad = []
+        for wv, r4, r8 in ov_results:
+            if r4['overflow'] > 1 or r8['overflow'] > 1: ov_bad.append((wv, 'page', r4['overflow'], r8['overflow']))
+            for tag, r in (('4주', r4), ('8주', r8)):
+                if r['cellOver'] or r['cardOver'] or r['weeklabOver']: ov_bad.append((wv, tag, 'elem', r['cellOver'], r['cardOver'], r['weeklabOver']))
+                if wv >= 820 and r['badgeTrunc']: ov_bad.append((wv, tag, 'badge truncated', r['badgeTrunc']))
+        check('no horizontal overflow at 320/390/820/1024/1366/1440/1920px (4주 & 8주)', not ov_bad, ov_bad)
+        bp_bad = []
+        for wv, r4, r8 in ov_results:
+            for r in (r4, r8):
+                if wv < 820 and not (r['gridDisp'] == 'none' and r['listDisp'] == 'flex'): bp_bad.append((wv, 'list?', r['gridDisp'], r['listDisp']))
+                if wv >= 820 and not (r['gridDisp'] == 'flex' and r['listDisp'] == 'none'): bp_bad.append((wv, 'grid?', r['gridDisp'], r['listDisp']))
+        check('breakpoint 820px: weekly cards below, 6-column grid at/above', not bp_bad, bp_bad)
+        clamp_bad = [(wv, r4['bodyClamp'], r8['bodyClamp'], r4['titleClamp'], r8['titleClamp']) for wv, r4, r8 in ov_results
+                     if not (r4['bodyClamp'] is not None and r4['bodyClamp'] >= 4 and r8['bodyClamp'] == 3 and r4['titleClamp'] == 3 and r8['titleClamp'] == 2)]
+        check('every width: 4주 body clamp >= 4 · title 3 / 8주 body 3 · title 2', not clamp_bad, clamp_bad)
+        line_bad = [(wv, '4주', r4['longVisible'], '8주', r8['longVisible']) for wv, r4, r8 in ov_results
+                    if not (r4['longVisible'] is not None and r4['longVisible'] >= 4 and r8['longVisible'] is not None and r8['longVisible'] <= 3)]
+        check('every width: 6-line day shows 4–5 lines in 4주, <= 3 lines in 8주', not line_bad, line_bad)
+        tab820 = next(r4 for wv, r4, r8 in ov_results if wv == 820)
+        check('820px tablet: 6-column grid fits with usable cells (>= 118px) and no label overflow', tab820['gridDisp'] == 'flex' and tab820['cellW'] >= 118 and tab820['weeklabOver'] == 0 and tab820['overflow'] <= 1, (tab820['cellW'], tab820['weeklabOver'], tab820['overflow']))
+
         # ── 17) 모바일 (<820px): 주별 세로 카드 리스트 ──
         ctxm = browser.new_context(viewport={'width': 390, 'height': 844})
         ctxm.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
@@ -710,24 +888,36 @@ def main():
         pm.wait_for_timeout(800)
         pm.click('#tabCycleBtn')
         pm.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
-        mo = pm.evaluate("""() => ({
-            grid: getComputedStyle(document.getElementById('cyGrid')).display,
-            list: getComputedStyle(document.getElementById('cyList')).display,
-            head: getComputedStyle(document.getElementById('cyHead')).display,
-            weeks: document.querySelectorAll('#cyList .cy-week').length,
-            cards: document.querySelectorAll('#cyList .cy-card').length,
-            week0cards: document.querySelectorAll('#cyList .cy-week[data-week="1"] .cy-card').length,
-            head0: (document.querySelector('#cyList .cy-week .cy-weekhead') || {}).innerText || '',
-            head1: (document.querySelector('#cyList .cy-week[data-week="1"] .cy-weekhead') || {}).innerText || '',
-            overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-            tabFits: document.getElementById('tabCycleBtn').getBoundingClientRect().right <= window.innerWidth
-        })""")
+        MO_JS = """(d) => {
+            const lb = document.querySelector('#cyList .cy-card[data-date="' + d + '"] .cy-body');
+            const ls = lb ? lb.querySelector('.cy-snip') : null;
+            return {
+                grid: getComputedStyle(document.getElementById('cyGrid')).display,
+                list: getComputedStyle(document.getElementById('cyList')).display,
+                head: getComputedStyle(document.getElementById('cyHead')).display,
+                weeks: document.querySelectorAll('#cyList .cy-week').length,
+                cards: document.querySelectorAll('#cyList .cy-card').length,
+                week0cards: document.querySelectorAll('#cyList .cy-week[data-week="1"] .cy-card').length,
+                head1: (document.querySelector('#cyList .cy-week[data-week="1"] .cy-weekhead') || {}).innerText || '',
+                overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+                tabFits: document.getElementById('tabCycleBtn').getBoundingClientRect().right <= window.innerWidth,
+                span4: document.getElementById('cySpan4').getAttribute('aria-pressed'),
+                bodyClamp: parseInt(getComputedStyle(document.querySelector('#cyList .cy-body')).webkitLineClamp, 10),
+                titleClamp: parseInt(getComputedStyle(document.querySelector('#cyList .cy-ctitle')).webkitLineClamp, 10),
+                titleFont: parseFloat(getComputedStyle(document.querySelector('#cyList .cy-ctitle')).fontSize),
+                snipFont: parseFloat(getComputedStyle(document.querySelector('#cyList .cy-body .cy-snip')).fontSize),
+                longSnips: lb ? lb.querySelectorAll('.cy-snip').length : 0,
+                longVisible: (lb && ls) ? Math.round(lb.clientHeight / parseFloat(getComputedStyle(ls).lineHeight)) : null
+            };
+        }"""
+        mo = pm.evaluate(MO_JS, six_d)
         check('mobile: list shown, grid + weekday header hidden', mo['grid'] == 'none' and mo['list'] == 'flex' and mo['head'] == 'none', (mo['grid'], mo['list'], mo['head']))
-        check('mobile: 8 week sections × 6 day cards', mo['weeks'] == 8 and mo['cards'] == 48 and mo['week0cards'] == 6, (mo['weeks'], mo['cards'], mo['week0cards']))
+        check('mobile: default 4주 — 4 week sections × 6 day cards', mo['span4'] == 'true' and mo['weeks'] == 4 and mo['cards'] == 24 and mo['week0cards'] == 6, (mo['span4'], mo['weeks'], mo['cards'], mo['week0cards']))
         check('mobile: week header shows W1 and Mon ~ Sat range', 'W1' in mo['head1'] and '(월)' in mo['head1'] and '(토)' in mo['head1'], mo['head1'])
         check('mobile: no horizontal overflow and 3 tabs fit', (not mo['overflow']) and mo['tabFits'], mo)
+        check('mobile 4주: readable card body (clamp 5, >= 12.5px, 6-line day shows 4–5 lines)', mo['bodyClamp'] == 5 and mo['titleClamp'] == 3 and mo['snipFont'] >= 12.5 and mo['titleFont'] >= 13 and mo['longSnips'] == 5 and mo['longVisible'] >= 4, (mo['bodyClamp'], mo['snipFont'], mo['titleFont'], mo['longSnips'], mo['longVisible']))
         mobile_pick = None
-        for ds in range_dates(f8, t8):
+        for ds in range_dates(f4, t4):
             if DAYS.get(ds):
                 mobile_pick = ds
                 break
@@ -735,6 +925,25 @@ def main():
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
         check('mobile: tapping a day card opens that date in 정규 와드', mv['dateVal'] == mobile_pick and mv['tabOn'], mv)
+
+        # 모바일 8주 전환: 8주 × 6일 · 본문 3줄 · 넘침 없음
+        pm.click('#tabCycleBtn')
+        pm.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
+        pm.click('#cySpan8')
+        pm.wait_for_function("() => document.querySelectorAll('#cyList .cy-week').length === 8 && document.getElementById('cyState').hidden", timeout=6000)
+        pm.wait_for_timeout(150)
+        mo8 = pm.evaluate(MO_JS, six_d)
+        check('mobile 8주: 8 week sections × 6 cards, compact body clamp 3 / title 2', mo8['weeks'] == 8 and mo8['cards'] == 48 and mo8['bodyClamp'] == 3 and mo8['titleClamp'] == 2 and mo8['longVisible'] <= 3, (mo8['weeks'], mo8['cards'], mo8['bodyClamp'], mo8['titleClamp'], mo8['longVisible']))
+        check('mobile 8주: no horizontal overflow', not mo8['overflow'], mo8['overflow'])
+        mobile_pick8 = None
+        for ds in range_dates(f8, t8):
+            if DAYS.get(ds):
+                mobile_pick8 = ds
+                break
+        pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick8)
+        pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
+        mv8 = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
+        check('mobile 8주: tapping a day card opens that date in 정규 와드', mv8['dateVal'] == mobile_pick8 and mv8['tabOn'], mv8)
         check('mobile context: no page errors', len(merr) == 0, merr[:3])
         ctxm.close()
         browser.close()
