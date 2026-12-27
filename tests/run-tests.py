@@ -59,6 +59,26 @@ def run_api_suite(browser):
     return out
 
 
+def run_wod_edit_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.evaluate("""() => {
+      window.module = { exports: {} };
+      window.process = { env: {} };
+      window.require = function () { return { createHash: function () { return { update: function () { return this; }, digest: function () { return Buffer.alloc ? Buffer.alloc(32) : new Uint8Array(32); } }; }, timingSafeEqual: function () { return true; } }; };
+      window.Buffer = window.Buffer || { byteLength: function (s) { return String(s).length; } };
+    }""")
+    page.add_script_tag(content=read('api/wod-edit.js'))
+    page.add_script_tag(content=read('tests/wod-edit-rules.test.js'))
+    out = page.evaluate('() => window.__DOT_WOD_EDIT_TEST_RESULTS || null')
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('wod-edit-rules suite crashed: ' + '; '.join(errors))
+    return out
+
+
 def print_suite(res):
     if not res:
         print('  (no result)')
@@ -75,7 +95,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            for fn in (run_movements_suite, run_api_suite):
+            for fn in (run_movements_suite, run_api_suite, run_wod_edit_suite):
                 try:
                     failures += print_suite(fn(browser))
                 except Exception as e:  # noqa: BLE001

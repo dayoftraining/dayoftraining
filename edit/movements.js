@@ -1,5 +1,5 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.4.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.5.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
@@ -17,8 +17,11 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
+  var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
+  var RULE_TO_MAX = 80;
+  var RULE_MAX_CUSTOM = 100; // 코치 추가 규칙 개수 상한
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
   var RANGE_MAX_DAYS = 63;   // /api/wod?from=&to= 한 번 조회 상한(api/wod.js RANGE_MAX_DAYS 와 동일 · 월간·8주 55일 포함)
@@ -33,10 +36,10 @@
     { id: 'arrow-both', label: '<-> 화살표를 ↔ 로', re: /<->/g, to: '↔' },
     { id: 'arrow-right', label: '-> 화살표를 → 로', re: /->/g, to: '→' },
 
-    // 오타 — Tredmill 은 철자를 먼저 바로잡는다 (뒤의 erg-run 이 Treadmill → Run 으로 이어 받는다)
+    // 오타 — Tredmill 은 철자를 바로잡는다 (Treadmill 은 2026-12-27 확정 표기 규칙에 따라 그대로 둔다)
     { id: 'tredmill', label: 'Tredmill → Treadmill', re: /\bTredmill\b/gi, to: 'Treadmill' },
 
-    // 에르그 4종 — 이름을 Row · Ski · Run · Bike 로 통일
+    // 에르그 — Row · Ski · Run · Bike 로 통일 (Treadmill 은 확정 표기 규칙에 따라 Treadmill 유지 · 2026-12-27)
     // 한국어 규칙은 koBoundary: true — 앞뒤에 다른 한글 음절이 붙은 합성어(러닝화·스키니·스키점프 …)는 건드리지 않는다.
     { id: 'erg-row', label: 'Row Erg → Row', re: /\bRow\s*Erg\b|\bRowing\b|\bRower\b/gi, to: 'Row' },
     { id: 'erg-row-ko', label: '로잉 → Row', re: /로잉\s*에르그|로잉\s*머신|로잉/g, to: 'Row', koBoundary: true },
@@ -45,11 +48,12 @@
     { id: 'erg-bike', label: 'Bike Erg → Bike', re: /\bBike\s*Erg\b|\bAssault\s+Bike\b|\bEcho\s+Bike\b|\bAir\s+Bike\b/gi, to: 'Bike' },
     // '사이클' → Bike 규칙은 뺐다 (사이클링·1 사이클 같은 일반 표기를 오탐하므로). 안전한 표기만 받는다.
     { id: 'erg-bike-ko', label: '바이크 → Bike', re: /바이크\s*에르그|에어\s*바이크|어썰트\s*바이크|어설트\s*바이크|바이크/g, to: 'Bike', koBoundary: true },
-    // 무동력 표시는 쓰지 않는다 — 무동력 트레드밀도 Run 하나 (센터에는 무동력만 있음, 2026-12-26 대표)
-    // 러닝(무동력)·런닝(무동력)·런(무동력)·Run(무동력)·Treadmill(무동력)·Tredmill(무동력) 모두 괄호 앞 공백 0개 이상으로 Run
-    { id: 'erg-run-nomotor', label: '(무동력)를 뺀 Run', re: /(?:Run\s*Erg|\bRun\b|\bTreadmill\b|\bTredmill\b|런닝|러닝|런|트레드밀)\s*\(\s*무동력\s*\)|무동력\s*(?:트레드밀|런닝|러닝|런)/gi, to: 'Run', koBoundary: true },
-    { id: 'erg-run', label: 'Treadmill → Run', re: /\bRun\s*Erg\b|\bTreadmill\b|\bTredmill\b/gi, to: 'Run' },
-    { id: 'erg-run-ko', label: '트레드밀 → Run', re: /트레드밀|런닝|러닝/g, to: 'Run', koBoundary: true },
+    // 무동력 표시는 쓰지 않는다 — 괄호 앞 공백 0개 이상, 괄호를 빼고 Run 은 Run · Treadmill 은 Treadmill 로 둔다
+    { id: 'erg-run-nomotor', label: '(무동력)를 뺀 Run', re: /(?:Run\s*Erg|\bRun\b|런닝|러닝|런)\s*\(\s*무동력\s*\)|무동력\s*(?:런닝|러닝|런)/gi, to: 'Run', koBoundary: true },
+    { id: 'treadmill-nomotor', label: '(무동력)를 뺀 Treadmill', re: /(?:\bTreadmill\b|\bTredmill\b|트레드밀)\s*\(\s*무동력\s*\)|무동력\s*트레드밀/gi, to: 'Treadmill', koBoundary: true },
+    { id: 'erg-run', label: 'Run Erg → Run', re: /\bRun\s*Erg\b/gi, to: 'Run' },
+    { id: 'erg-run-ko', label: '런닝 · 러닝 → Run', re: /런닝|러닝/g, to: 'Run', koBoundary: true },
+    { id: 'treadmill-ko', label: '트레드밀 → Treadmill', re: /트레드밀/g, to: 'Treadmill', koBoundary: true },
 
     // 자주 나오는 오타·표기 변형
     { id: 'ffe', label: 'FFE Reverse Lunge → Deficit Reverse Lunge', re: /\bFFE\s+(Reverse\s+Lunges?)\b/gi, to: 'Deficit Reverse Lunge' },
@@ -133,6 +137,73 @@
 
   function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
 
+  /* ───────── 코치 표기 규칙 설정 (구글 시트 '표기 규칙' 탭 ↔ /edit) ─────────
+   *   · 내장 규칙 ON/OFF — rows[].id === 'builtin:<id>' 이면 enabled 로 끄고 켠다
+   *   · 코치 추가 규칙 — 평문 찾기/바꾸기. from 을 escapeRegex 로 이스케이프해 정규식 인젝션·ReDoS 를 막는다
+   *     (정규식 문법을 해석하지 않고 글자 그대로 찾는다 · 치환 결과의 $ 도 해석하지 않는다)
+   */
+  var ruleSettings = { disabled: {}, custom: [] };
+
+  function escapeRegex(s) {
+    return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * 규칙 설정을 적용한다.
+   * @param {{disabled?: string[], custom?: Array<{id?:string, from:string, to:string, enabled?:boolean}>}} settings
+   *   settings 는 시트 '표기 규칙' 행 배열을 그대로 넘겨도 된다(disabled 로 바꾸려면 disabled, custom 만 따로).
+   */
+  function setRuleSettings(settings) {
+    var s = settings || {};
+    var disabled = {};
+    var disabledList = s.disabled || [];
+    for (var di = 0; di < disabledList.length; di++) {
+      var did = String(disabledList[di] == null ? '' : disabledList[di]).trim();
+      if (did) disabled[did] = 1;
+    }
+    var custom = [];
+    var rawList = s.custom || [];
+    for (var ci = 0; ci < rawList.length && custom.length < RULE_MAX_CUSTOM; ci++) {
+      var r = rawList[ci] || {};
+      if (r.enabled === false) continue;
+      var from = String(r.from == null ? '' : r.from).replace(/\s+/g, ' ').trim();
+      var to = String(r.to == null ? '' : r.to).replace(/\s+/g, ' ').trim();
+      if (!from || !to || from === to) continue;
+      if (from.length > RULE_FROM_MAX || to.length > RULE_TO_MAX) continue;
+      var re;
+      try { re = new RegExp(escapeRegex(from), 'gi'); } catch (e) { continue; }
+      var toText = to;
+      custom.push({
+        id: String(r.id || ('custom:' + ci)),
+        label: from + ' → ' + to,
+        re: re,
+        koBoundary: false,
+        custom: true,
+        to: function () { return toText; }
+      });
+    }
+    ruleSettings = { disabled: disabled, custom: custom };
+  }
+
+  /** 내장 기본 규칙 목록 (표기 규칙 팝업용) — { id, label } */
+  function getBuiltinRules() {
+    var out = [];
+    for (var i = 0; i < NORMALIZE_RULES.length; i++) {
+      out.push({ id: NORMALIZE_RULES[i].id, label: NORMALIZE_RULES[i].label });
+    }
+    return out;
+  }
+
+  /** 지금 적용되는 규칙 순서 — 내장(켜진 것만) → 코치 추가 규칙 */
+  function activeRules() {
+    var out = [];
+    for (var i = 0; i < NORMALIZE_RULES.length; i++) {
+      if (!ruleSettings.disabled[NORMALIZE_RULES[i].id]) out.push(NORMALIZE_RULES[i]);
+    }
+    for (var j = 0; j < ruleSettings.custom.length; j++) out.push(ruleSettings.custom[j]);
+    return out;
+  }
+
   function applyRules(text, rules) {
     var s = String(text == null ? '' : text);
     var lines = s.split('\n');
@@ -187,12 +258,12 @@
 
   /** 텍스트의 표기만 표준으로 통일한다 (변경 목록은 normalizeWithChanges). */
   function normalizeText(text) {
-    return applyRules(text, NORMALIZE_RULES).text;
+    return applyRules(text, activeRules()).text;
   }
 
   /** { text, count, changes:[{id,label,from,to,count}] } — '표기 정리' 배너 미리보기용 */
   function normalizeWithChanges(text) {
-    return applyRules(text, NORMALIZE_RULES);
+    return applyRules(text, activeRules());
   }
 
   /* ───────────────────────── 2. 동작명 사전 ─────────────────────────
@@ -1173,6 +1244,9 @@
     CATALOG: CATALOG,
     normalizeText: normalizeText,
     normalizeWithChanges: normalizeWithChanges,
+    escapeRegex: escapeRegex,
+    setRuleSettings: setRuleSettings,
+    getBuiltinRules: getBuiltinRules,
     canonicalName: canonicalName,
     detectMovements: detectMovements,
     hasMovement: hasMovement,

@@ -6,9 +6,13 @@
  * 코치 전용 페이지(/edit)가 운영 시트의 와드 스케줄을 읽고 고칠 때 쓰는 프록시다.
  *   GET  /api/wod-edit?date=YYYY-MM-DD            → Apps Script mode=wod_raw (그 날짜 셀 원문) + special
  *   GET  /api/wod-edit?date=YYYY-MM-DD&kind=special → Apps Script mode=special_raw (그 날짜 스페셜 클래스 1건)
+ *   GET  /api/wod-edit?kind=rules                 → Apps Script mode=rules (시트 '표기 규칙' 탭 전체)
  *   POST /api/wod-edit  { date, tab?, type?, title, body } → Apps Script action=update_wod
  *   POST /api/wod-edit  { kind:'special', date, title, body } → Apps Script action=update_special
  *        (title·body 둘 다 비우면 그 날짜 스페셜 클래스 행 삭제)
+ *   POST /api/wod-edit  { kind:'rule', action:'save_rule', id?, from?, to?, enabled?, note? } → action=save_rule
+ *   POST /api/wod-edit  { kind:'rule', action:'delete_rule', id } → action=delete_rule
+ *        (builtin:<id> 행은 내장 규칙 ON/OFF · custom:<id> 행은 코치 추가 규칙)
  *
  * 인증: 요청 헤더 x-coach-pin 이 Vercel 환경변수 COACH_EDIT_PIN 과 같아야 한다.
  *   양쪽을 SHA-256 으로 해시한 뒤 crypto.timingSafeEqual 로 비교한다(길이가 달라도 안전).
@@ -30,6 +34,11 @@ const BODY_MAX = 5000;
 const TYPE_MAX = 30;
 const SPECIAL_TITLE_MAX = 240;
 const SPECIAL_BODY_MAX = 5000;
+const RULE_ID_RE = /^(?:builtin|custom):[A-Za-z0-9_-]{1,64}$/;
+const RULE_FROM_MAX = 80;
+const RULE_TO_MAX = 80;
+const RULE_NOTE_MAX = 120;
+const RULE_TAB_DEFAULT = '표기 규칙';
 const MAX_BODY_BYTES = 32 * 1024;
 const UPSTREAM_TIMEOUT_MS = 12000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -330,6 +339,98 @@ function failField(field, message) {
   return { ok: false, field, message };
 }
 
+/* ───────────────────────── 표기 규칙 검증·정리 ───────────────────────── */
+
+function boolValue(v, fallback) {
+  if (v === true || v === false) return v;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === 'true' || s === '1' || s === 'on' || s === 'y' || s === 'yes') return true;
+    if (s === 'false' || s === '0' || s === 'off' || s === 'n' || s === 'no') return false;
+  }
+  return fallback;
+}
+
+function pickRule(raw) {
+  if (!isPlainObject(raw)) return null;
+  const id = cleanText(raw.id);
+  if (!RULE_ID_RE.test(id)) return null;
+  return {
+    id,
+    from: cleanText(raw.from).slice(0, RULE_FROM_MAX),
+    to: cleanText(raw.to).slice(0, RULE_TO_MAX),
+    enabled: boolValue(raw.enabled, true),
+    note: cleanText(raw.note).slice(0, RULE_NOTE_MAX),
+    updatedAt: cleanText(raw.updatedAt),
+  };
+}
+
+/** Apps Script mode=rules / save_rule / delete_rule 응답 → { ok, kind:'rules', tab, rules } */
+function pickRulesResult(json) {
+  const src = isPlainObject(json) ? json : {};
+  const list = Array.isArray(src.rules) ? src.rules : [];
+  const rules = list.map(pickRule).filter(Boolean);
+  return {
+    ok: true,
+    kind: 'rules',
+    tab: cleanText(src.tab) || RULE_TAB_DEFAULT,
+    exists: src.exists !== false,
+    count: rules.length,
+    rules,
+    ...(isPlainObject(src.saved) ? { saved: pickRule(src.saved) } : {}),
+    ...(src.deleted ? { deleted: cleanText(src.deleted) } : {}),
+    ...(typeof src.removed === 'number' ? { removed: src.removed } : {}),
+  };
+}
+
+/** 표기 규칙 저장 입력 — builtin:<id> 는 enabled 만, custom(또는 새 규칙)은 from·to 필수 */
+function validateSaveRule(input) {
+  let id = '';
+  if (input.id != null && input.id !== '') {
+    if (typeof input.id !== 'string') return failField('id', '규칙 id 가 올바르지 않습니다.');
+    id = input.id.trim();
+    if (!RULE_ID_RE.test(id)) return failField('id', '규칙 id 형식이 올바르지 않습니다.');
+  }
+  const isBuiltin = id.indexOf('builtin:') === 0;
+  let enabled = true;
+  if (input.enabled != null) {
+    const b = boolValue(input.enabled, null);
+    if (b === null) return failField('enabled', 'enabled 는 true/false 여야 합니다.');
+    enabled = b;
+  }
+  let note = '';
+  if (input.note != null) {
+    if (typeof input.note !== 'string') return failField('note', '메모는 문자열이어야 합니다.');
+    note = cleanText(input.note);
+    if (charLen(note) > RULE_NOTE_MAX) return failField('note', '메모는 ' + RULE_NOTE_MAX + '자 이하로 입력해 주세요.');
+  }
+  let from = '';
+  let to = '';
+  if (!isBuiltin) {
+    if (typeof input.from !== 'string' || !cleanText(input.from)) return failField('from', '바꿀 표기(from)를 입력해 주세요.');
+    if (typeof input.to !== 'string' || !cleanText(input.to)) return failField('to', '바뀔 표기(to)를 입력해 주세요.');
+    from = cleanText(input.from);
+    to = cleanText(input.to);
+    if (from === to) return failField('to', '바꿀 표기와 바뀔 표기가 같습니다.');
+    if (charLen(from) > RULE_FROM_MAX) return failField('from', '바꿀 표기는 ' + RULE_FROM_MAX + '자 이하로 입력해 주세요.');
+    if (charLen(to) > RULE_TO_MAX) return failField('to', '바뀔 표기는 ' + RULE_TO_MAX + '자 이하로 입력해 주세요.');
+  } else {
+    if (input.from != null && typeof input.from !== 'string') return failField('from', '형식이 올바르지 않습니다.');
+    if (input.to != null && typeof input.to !== 'string') return failField('to', '형식이 올바르지 않습니다.');
+  }
+  const data = { from, to, enabled, note };
+  if (id) data.id = id;
+  return { ok: true, data };
+}
+
+/** 표기 규칙 삭제 입력 — id 필수 */
+function validateDeleteRule(input) {
+  if (typeof input.id !== 'string' || !input.id.trim()) return failField('id', '삭제할 규칙 id 를 보내 주세요.');
+  const id = input.id.trim();
+  if (!RULE_ID_RE.test(id)) return failField('id', '규칙 id 형식이 올바르지 않습니다.');
+  return { ok: true, data: { id } };
+}
+
 function failPayload(field, message) {
   return { ok: false, error: 'bad_request', field, message };
 }
@@ -485,6 +586,10 @@ module.exports = async function handler(req, res) {
         const sp = await callUpstream(env, { method: 'GET', params: { mode: 'special_raw', date } });
         return send(res, 200, pickSpecialResult(sp, date));
       }
+      if (String(q.get('kind') || '').trim().toLowerCase() === 'rules') {
+        const rl = await callUpstream(env, { method: 'GET', params: { mode: 'rules' } });
+        return send(res, 200, pickRulesResult(rl));
+      }
       const up = await callUpstream(env, { method: 'GET', params: { mode: 'wod_raw', date } });
       const out = pickWodResult(up, date);
       out.special = pickSpecial(up.special);
@@ -514,6 +619,24 @@ module.exports = async function handler(req, res) {
       return send(res, 200, pickSpecialResult(spUp, sv.data.date));
     }
 
+    const kindIn = String(input.kind || '').trim().toLowerCase();
+    const actIn = String(input.action || '').trim().toLowerCase();
+    if (kindIn === 'rule' || kindIn === 'rules' || actIn === 'save_rule' || actIn === 'delete_rule') {
+      if (actIn === 'delete_rule') {
+        const dv = validateDeleteRule(input);
+        if (!dv.ok) return send(res, 400, failPayload(dv.field, dv.message));
+        const delUp = await callUpstream(env, { method: 'POST', body: { action: 'delete_rule', id: dv.data.id } });
+        return send(res, 200, pickRulesResult(delUp));
+      }
+      const rv = validateSaveRule(input);
+      if (!rv.ok) return send(res, 400, failPayload(rv.field, rv.message));
+      const rlUp = await callUpstream(env, {
+        method: 'POST',
+        body: Object.assign({ action: 'save_rule' }, rv.data),
+      });
+      return send(res, 200, pickRulesResult(rlUp));
+    }
+
     const v = validateUpdate(input);
     if (!v.ok) return send(res, 400, failPayload(v.field, v.message));
 
@@ -540,11 +663,19 @@ module.exports._internals = {
   TYPE_MAX,
   SPECIAL_TITLE_MAX,
   SPECIAL_BODY_MAX,
+  RULE_ID_RE,
+  RULE_FROM_MAX,
+  RULE_TO_MAX,
+  RULE_NOTE_MAX,
   kstToday,
   isValidDate,
   pinMatches,
   validateUpdate,
   validateSpecial,
+  validateSaveRule,
+  validateDeleteRule,
+  pickRule,
+  pickRulesResult,
   pickWodResult,
   pickSpecial,
   pickSpecialResult,

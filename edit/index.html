@@ -632,10 +632,16 @@
   .cycle-view { display: flex; flex-direction: column; gap: 12px; }
   .cy-panel { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; }
   .cy-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .cy-toolbar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; }
   .cy-period { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; }
-  .cy-seg { font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--muted); background: transparent; border: 0; border-radius: 9px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+  .cy-seg { font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--muted); background: transparent; border: 0; border-radius: 9px; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
   .cy-seg[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 900; }
   .cy-seg:active { transform: scale(0.98); }
+  .cy-toolbtn { font-family: inherit; font-size: 12px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: 34px; cursor: pointer; white-space: nowrap; }
+  .cy-toolbtn[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 900; }
+  .cy-toolbtn:active { transform: scale(0.97); }
+  .cy-toolbtn.cy-toolbtn-sm { min-height: 30px; padding: 5px 9px; font-size: 11.5px; }
+  .cy-blocktools { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .cy-nav { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
   .cy-navbtn { font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; cursor: pointer; white-space: nowrap; }
   .cy-navbtn:active { transform: scale(0.97); }
@@ -810,6 +816,10 @@
    * 날짜 범위/요약 메타는 의미 단위로 두 줄(날짜 범위 / 8주 · 월~토 48일 · 등록 48일)로 떨어뜨린다. */
   @media (max-width: 819.98px) {
     .cy-top { flex-direction: column; align-items: stretch; gap: 8px; }
+    .cy-toolbar { width: 100%; justify-content: space-between; gap: 5px; }
+    .cy-period { flex: 0 0 auto; }
+    .cy-seg { padding: 8px 9px; font-size: 12px; }
+    .cy-toolbtn { flex: 0 1 auto; padding: 8px 9px; font-size: 12px; min-height: 34px; }
     .cy-nav { width: 100%; margin-left: 0; flex-wrap: nowrap; justify-content: space-between; }
     .cy-nav .cy-navbtn { flex: 1 1 auto; min-width: 0; padding-left: 6px; padding-right: 6px; text-align: center; }
     .cy-range small { display: block; margin-left: 0; margin-top: 2px; white-space: nowrap; }
@@ -817,7 +827,68 @@
   @media (max-width: 360px) {
     .seg-tab { font-size: 12px; }
     .cy-nav .cy-navbtn { font-size: 11.5px; padding-left: 4px; padding-right: 4px; }
+    .cy-seg { padding: 7px 7px; font-size: 11.5px; }
+    .cy-toolbtn { padding: 7px 7px; font-size: 11.5px; }
   }
+
+  /* ══ /edit 플로팅 팝업 3종 — PC 센터 모달 · 모바일(<820px) 바텀시트 ══
+   * 배경을 눌러도 닫히고 × · Esc · 뒤로가기로 닫힌다.열려 있는 동안에도 달력·필터·스크롤 상태는 그대로다. */
+  body.popup-open { overflow: hidden; }
+  .popup-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(0, 0, 0, 0.58); }
+  html[data-theme="white"] .popup-backdrop { background: rgba(17, 17, 17, 0.38); }
+  .popup-sheet { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(86vh, 860px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); overflow: hidden; }
+  .popup-sheet:focus { outline: none; }
+  .popup-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+  .popup-title { margin: 0; font-size: 16px; font-weight: 900; letter-spacing: -0.01em; word-break: keep-all; }
+  .popup-close { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer; }
+  .popup-close:active { transform: scale(0.95); }
+  .popup-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  @media (max-width: 819.98px) {
+    .popup-backdrop { align-items: flex-end; padding: 0; }
+    .popup-sheet { width: 100%; max-width: 100%; max-height: 88dvh; border-radius: 18px 18px 0 0; border-left: 0; border-right: 0; border-bottom: 0; }
+    .popup-body { padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+  }
+  .pop-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pop-title { font-size: 14.5px; font-weight: 900; line-height: 1.4; word-break: keep-all; }
+  .pop-empty { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .pop-bodytext { margin: 0; padding: 12px 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13.5px; font-weight: 600; line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+  .pop-special { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px; border-radius: 12px; background: var(--cy-special-bg); border: 1px solid var(--cy-special); }
+  .pop-special-head { font-size: 10.5px; font-weight: 900; letter-spacing: 0.05em; color: var(--cy-special); }
+  .pop-special-title { font-size: 14px; font-weight: 900; line-height: 1.4; color: var(--text); word-break: keep-all; }
+  .pop-special-body { background: transparent; border: 0; padding: 0; font-size: 12.5px; }
+  .pop-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .pop-btn { flex: 1 1 auto; min-height: 44px; font-family: inherit; font-size: 13.5px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; cursor: pointer; white-space: nowrap; }
+  .pop-btn:active { transform: scale(0.98); }
+  .pop-btn-primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 900; }
+  .pop-btn-danger { color: var(--danger); border-color: var(--danger-border); }
+  .pop-btn-sm { flex: 0 0 auto; min-height: 36px; padding: 6px 10px; font-size: 11.5px; border-radius: 9px; }
+  .pop-searchwrap { position: relative; display: flex; align-items: center; }
+  .pop-searchwrap input[type="text"] { padding: 11px 40px 11px 13px; font-size: 15px; font-weight: 700; width: 100%; }
+  .pop-moves-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .pop-moves-count { font-size: 11.5px; font-weight: 800; color: var(--muted); }
+  .pop-moves { display: flex; flex-direction: column; gap: 2px; }
+  .pop-moves .cy-move { grid-template-columns: minmax(96px, 42%) minmax(0, 1fr) auto; }
+  .pop-desc { margin: 0; font-size: 12.5px; font-weight: 700; line-height: 1.55; color: var(--muted); word-break: keep-all; }
+  .rule-sec { display: flex; flex-direction: column; gap: 6px; }
+  .rule-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 900; letter-spacing: 0.04em; color: var(--muted); padding-top: 2px; }
+  .rule-list { display: flex; flex-direction: column; gap: 4px; }
+  .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
+  .rule-rowtext { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .rule-label { font-size: 12.5px; font-weight: 700; line-height: 1.4; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
+  .rule-label.is-off { color: var(--muted); text-decoration: line-through; }
+  .rule-sub { font-size: 10.5px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .rule-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+  .rule-toggle { min-width: 48px; min-height: 32px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 11px; font-weight: 900; cursor: pointer; white-space: nowrap; }
+  .rule-toggle[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .rule-toggle:disabled { opacity: 0.45; cursor: default; }
+  .rule-form { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+  .rule-form-head { font-size: 12px; font-weight: 900; color: var(--text); }
+  .rule-field { display: flex; align-items: center; gap: 8px; }
+  .rule-field label { flex: 0 0 66px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
+  .rule-field input { flex: 1 1 auto; min-width: 0; padding: 9px 10px; font-size: 13.5px; font-weight: 700; }
+  .rule-form-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rule-msg { margin: 0; font-size: 12px; font-weight: 800; color: var(--danger); word-break: keep-all; }
+  .rule-msg[hidden] { display: none; }
   /* 편집 화면 위 '← 월간 보기' 복귀 버튼 — 월간 보기에서 날짜/배지를 눌러 들어왔을 때만 보인다 */
   .back-cycle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin: 0; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   .back-cycle:active { transform: scale(0.97); }
@@ -891,9 +962,14 @@
     <section id="cycleView" class="cycle-view" data-weeks="4" aria-label="월간 보기" hidden>
       <div class="card cy-panel">
         <div class="cy-top">
-          <div class="cy-period" role="group" aria-label="기간 선택">
-            <button type="button" id="cySpan4" class="cy-seg" aria-pressed="true" data-weeks="4">4주(월간)</button>
-            <button type="button" id="cySpan8" class="cy-seg" aria-pressed="false" data-weeks="8">8주</button>
+          <div class="cy-toolbar" role="group" aria-label="월간 보기 도구">
+            <div class="cy-period" role="group" aria-label="기간 선택">
+              <button type="button" id="cySpan1" class="cy-seg" aria-pressed="false" data-weeks="1">1주</button>
+              <button type="button" id="cySpan4" class="cy-seg" aria-pressed="true" data-weeks="4">4주</button>
+              <button type="button" id="cySpan8" class="cy-seg" aria-pressed="false" data-weeks="8">8주</button>
+            </div>
+            <button type="button" id="cySpecialToggle" class="cy-toolbtn" aria-pressed="false" title="스페셜 클래스가 있는 날만 강조">스페셜</button>
+            <button type="button" id="cyRulesBtn" class="cy-toolbtn" title="표기 규칙 관리">표기 규칙</button>
           </div>
           <div class="cy-nav" role="group" aria-label="기간 이동">
             <button type="button" id="cyPrev" class="cy-navbtn">◀ 이전</button>
@@ -920,9 +996,12 @@
           <div class="cy-block">
             <div class="cy-blockhead">
               <div class="cy-label" id="cyMovesLabel">주요 동작 등장 (TOP 12 · 일수 기준)</div>
-              <div class="cy-ergage" role="group" aria-label="에르그 동작 표시">
-                <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="false" data-erg="0">에르그 포함</button>
-                <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="true" data-erg="1">에르그 제외</button>
+              <div class="cy-blocktools">
+                <button type="button" id="cyAllMovesBtn" class="cy-toolbtn cy-toolbtn-sm" title="전체 동작을 검색하고 달력에서 강조">전체 동작 보기</button>
+                <div class="cy-ergage" role="group" aria-label="에르그 동작 표시">
+                  <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="false" data-erg="0">에르그 포함</button>
+                  <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="true" data-erg="1">에르그 제외</button>
+                </div>
               </div>
             </div>
             <div id="cyTopMoves" class="cy-moves" role="group" aria-label="주요 동작 등장 횟수 (누르면 해당 동작이 든 날짜만 강조)"></div>
@@ -1041,13 +1120,22 @@
     </div>
   </section>
 </div>
+<div id="cyPopup" class="popup-backdrop" hidden>
+  <div id="cyPopupSheet" class="popup-sheet" role="dialog" aria-modal="true" aria-labelledby="cyPopupTitle" tabindex="-1">
+    <div class="popup-head">
+      <h2 id="cyPopupTitle" class="popup-title"></h2>
+      <button type="button" id="cyPopupClose" class="popup-close" aria-label="닫기">×</button>
+    </div>
+    <div id="cyPopupBody" class="popup-body"></div>
+  </div>
+</div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
 <script src="/edit/movements.js"></script>
 <script>
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.5.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 전체 동작 펼치기 · 에르그 제외 기본) */
+  /* 코치 WOD 편집 v1.6.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -1069,7 +1157,8 @@
     prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
     dateLabel: $('dateLabel'), dayBadge: $('dayBadge'), dayAgo: $('dayAgo'), dateInput: $('dateInput'),
     tabWodBtn: $('tabWodBtn'), tabSpecialBtn: $('tabSpecialBtn'), tabCycleBtn: $('tabCycleBtn'), specialNote: $('specialNote'),
-    cycleView: $('cycleView'), cySpan4: $('cySpan4'), cySpan8: $('cySpan8'),
+    cycleView: $('cycleView'), cySpan1: $('cySpan1'), cySpan4: $('cySpan4'), cySpan8: $('cySpan8'),
+    cySpecialToggle: $('cySpecialToggle'), cyRulesBtn: $('cyRulesBtn'), cyAllMovesBtn: $('cyAllMovesBtn'),
     cyPrev: $('cyPrev'), cyToday: $('cyToday'), cyNext: $('cyNext'), cyReload: $('cyReload'),
     cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
     cySummary: $('cySummary'), cySummaryToggle: $('cySummaryToggle'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
@@ -1077,6 +1166,7 @@
     cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
+    cyPopup: $('cyPopup'), cyPopupSheet: $('cyPopupSheet'), cyPopupTitle: $('cyPopupTitle'), cyPopupClose: $('cyPopupClose'), cyPopupBody: $('cyPopupBody'),
     cellBadge: $('cellBadge'), updated: $('updated'),
     loadMsg: $('loadMsg'), loadingCard: $('loadingCard'),
     formFields: $('formFields'), typeCard: $('typeCard'),
@@ -1251,6 +1341,7 @@
   /* ── 화면 전환 ── */
   function showLock(message) {
     // 진행 중인 편집 로드는 버리고, 잠금 화면은 항상 원래 폭(cycle-mode 해제)으로 보여 준다
+    if (popupIsOpen()) closePopup(true);
     dateReqSeq++;
     specialReqSeq++;
     document.body.classList.remove('cycle-mode');
@@ -1269,6 +1360,7 @@
     el.lockNowBtn.hidden = false;
     el.lockError.hidden = true;
     applyTabUI();
+    loadRules(false); // 표기 규칙(시트 '표기 규칙' 탭)을 켜 둔다 — 실패해도 편집은 그대로 된다
   }
 
   /* ── PIN 기억하기 ──
@@ -3094,7 +3186,7 @@
   (function () {
     try {
       var savedWeeks = parseInt(localStorage.getItem(CYCLE_SPAN_KEY), 10);
-      if (savedWeeks === 4 || savedWeeks === 8) cycle.weeks = savedWeeks;
+      if (savedWeeks === 1 || savedWeeks === 4 || savedWeeks === 8) cycle.weeks = savedWeeks;
     } catch (e) {}
   })();
 
@@ -3542,6 +3634,7 @@
     var r = cycleRangeFor(cycle.anchor, cycle.weeks);
     // 4주(기본)는 넉넉한 셀, 8주는 콤팩트한 셀 — CSS 가 [data-weeks] 로 분기한다
     if (el.cycleView) el.cycleView.setAttribute('data-weeks', String(cycle.weeks));
+    if (el.cySpan1) el.cySpan1.setAttribute('aria-pressed', cycle.weeks === 1 ? 'true' : 'false');
     el.cySpan4.setAttribute('aria-pressed', cycle.weeks === 4 ? 'true' : 'false');
     el.cySpan8.setAttribute('aria-pressed', cycle.weeks === 8 ? 'true' : 'false');
     clearNode(el.cyRange);
@@ -3624,6 +3717,7 @@
       });
       el.cyTopMoves.appendChild(btn);
     });
+    syncCycleFilterUI();
   }
 
   function syncCycleFilterUI() {
@@ -3631,6 +3725,7 @@
     for (var i = 0; i < chips.length; i++) {
       chips[i].setAttribute('aria-pressed', chips[i].getAttribute('data-type') === cycle.filterType ? 'true' : 'false');
     }
+    if (el.cySpecialToggle) el.cySpecialToggle.setAttribute('aria-pressed', cycle.filterType === '스페셜' ? 'true' : 'false');
     var moves = el.cyTopMoves.querySelectorAll('.cy-move');
     for (var j = 0; j < moves.length; j++) {
       var on = moves[j].getAttribute('data-movement') === cycle.movement;
@@ -3756,7 +3851,7 @@
       }
       // 스페셜만 있는 날(정규 WOD 없음)은 제목을 아래 배지가 보여 주므로 본문 미리보기를 중복 표시하지 않는다
     }
-    main.addEventListener('click', function () { openCycleDate(date); });
+    main.addEventListener('click', function () { openDatePopup(date); });
     cell.appendChild(main);
 
     // 스페셜 1줄 배지 — 정규 WOD 유무와 무관하게 스페셜이 있는 날만 셀 맨 아래에 붙는다
@@ -3830,12 +3925,634 @@
     cycleScrollToThisWeek();
   }
 
+  /* ═════════════ 플로팅 팝업 3종 (날짜 · 전체 동작 · 표기 규칙) ═════════════
+   * PC 는 화면 가운데 모달, 모바일(<820px)은 아래에서 올라오는 바텀시트(CSS).
+   * 새 창·새 탭을 열지 않고, × · 바깥 터치 · Esc · 뒤로가기로 닫힌다.
+   * 열고 닫을 때 달력의 검색어·필터·기간·스크롤·데이터 상태는 그대로 둔다.
+   * 내용은 모두 DOM API(textContent)로만 그린다 — HTML 문자열 주입 없음(XSS 안전). */
+  var popupState = { kind: '', date: '', pushed: false, lastFocus: null, suppressPop: false, movesQuery: '' };
+  var ruleState = {
+    loaded: false, loading: false, error: '', saving: false,
+    disabled: {},        // builtin id → true (꺼짐)
+    custom: [],          // [{ id, from, to, enabled, note, updatedAt }]
+    editingId: '',
+    draft: { from: '', to: '', note: '' },
+    formMsg: ''
+  };
+
+  /* ── 표기 규칙 (시트 '표기 규칙' 탭 ↔ movements.js) ── */
+  function applyRulesFromRows(rows) {
+    var disabled = {};
+    var custom = [];
+    (rows || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      if (r.id.indexOf('builtin:') === 0) {
+        if (r.enabled === false) disabled[r.id.slice(8)] = true;
+      } else {
+        custom.push({
+          id: r.id,
+          from: String(r.from || ''),
+          to: String(r.to || ''),
+          enabled: r.enabled !== false,
+          note: String(r.note || ''),
+          updatedAt: String(r.updatedAt || '')
+        });
+      }
+    });
+    ruleState.disabled = disabled;
+    ruleState.custom = custom;
+    ruleState.loaded = true;
+    if (MOV && MOV.setRuleSettings) {
+      try {
+        MOV.setRuleSettings({
+          disabled: Object.keys(disabled),
+          custom: custom.map(function (r) { return { id: r.id, from: r.from, to: r.to, enabled: r.enabled }; })
+        });
+      } catch (e) {}
+    }
+    try { updateNormalizeBanner(); } catch (e) {}
+  }
+
+  function loadRules(force) {
+    if (!state.pin) return Promise.resolve();
+    if (ruleState.loading) return Promise.resolve();
+    if (ruleState.loaded && !force) return Promise.resolve();
+    ruleState.loading = true;
+    ruleState.error = '';
+    if (popupState.kind === 'rules') renderRulesPopup();
+    return fetch('/api/wod-edit?kind=rules&_=' + Date.now(), {
+      method: 'GET',
+      headers: apiHeaders(),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      ruleState.loading = false;
+      if (!out) { if (popupState.kind === 'rules') renderRulesPopup(); return; }
+      if (out.status === 200 && out.json && out.json.ok) {
+        applyRulesFromRows(out.json.rules || []);
+        ruleState.error = '';
+        if (popupState.kind === 'rules') renderRulesPopup();
+        return;
+      }
+      ruleState.error = (out.json && out.json.message) || ('표기 규칙을 불러오지 못했어요. (' + out.status + ')');
+      if (popupState.kind === 'rules') renderRulesPopup();
+    }).catch(function () {
+      ruleState.loading = false;
+      ruleState.error = '네트워크 오류로 표기 규칙을 불러오지 못했어요.';
+      if (popupState.kind === 'rules') renderRulesPopup();
+    });
+  }
+
+  function postRule(body, done) {
+    if (ruleState.saving) return;
+    ruleState.saving = true;
+    ruleState.error = '';
+    if (popupState.kind === 'rules') renderRulesPopup();
+    fetch('/api/wod-edit', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, apiHeaders()),
+      body: JSON.stringify(body),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      ruleState.saving = false;
+      if (!out) { if (popupState.kind === 'rules') renderRulesPopup(); return; }
+      if (out.status === 200 && out.json && out.json.ok) {
+        applyRulesFromRows(out.json.rules || []);
+        if (done) done(null, out.json);
+        if (popupState.kind === 'rules') renderRulesPopup();
+        return;
+      }
+      var msg = (out.json && out.json.message) ? out.json.message : ('규칙을 저장하지 못했어요. (' + out.status + ')');
+      if (done) done(msg, out.json);
+      if (popupState.kind === 'rules') renderRulesPopup();
+    }).catch(function () {
+      ruleState.saving = false;
+      var msg = '네트워크 오류로 규칙을 저장하지 못했어요.';
+      if (done) done(msg, null);
+      if (popupState.kind === 'rules') renderRulesPopup();
+    });
+  }
+
+  function builtinLabelOf(id) {
+    var list = (MOV && MOV.getBuiltinRules) ? MOV.getBuiltinRules() : [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].label;
+    return id;
+  }
+  function toggleBuiltinRule(id) {
+    if (ruleState.saving) return;
+    var curEnabled = !ruleState.disabled[id];
+    ruleState.formMsg = '';
+    postRule({ kind: 'rule', action: 'save_rule', id: 'builtin:' + id, enabled: !curEnabled, note: builtinLabelOf(id) }, function (err) {
+      if (err) ruleState.formMsg = err;
+    });
+  }
+  function toggleCustomRule(id) {
+    if (ruleState.saving) return;
+    var r = null;
+    for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === id) r = ruleState.custom[i];
+    if (!r) return;
+    ruleState.formMsg = '';
+    postRule({ kind: 'rule', action: 'save_rule', id: r.id, from: r.from, to: r.to, enabled: !r.enabled, note: r.note }, function (err) {
+      if (err) ruleState.formMsg = err;
+    });
+  }
+  function submitRuleForm() {
+    if (ruleState.saving) return;
+    var from = String(ruleState.draft.from || '').replace(/\s+/g, ' ').trim();
+    var to = String(ruleState.draft.to || '').replace(/\s+/g, ' ').trim();
+    var note = String(ruleState.draft.note || '').replace(/\s+/g, ' ').trim();
+    if (!from) { ruleState.formMsg = '바꿀 표기(from)를 입력해 주세요.'; renderRulesPopup(); return; }
+    if (!to) { ruleState.formMsg = '바뀔 표기(to)를 입력해 주세요.'; renderRulesPopup(); return; }
+    if (from === to) { ruleState.formMsg = '바꿀 표기와 바뀔 표기가 같아요.'; renderRulesPopup(); return; }
+    if (from.length > 80) { ruleState.formMsg = '바꿀 표기는 80자 이하로 입력해 주세요.'; renderRulesPopup(); return; }
+    if (to.length > 80) { ruleState.formMsg = '바뀔 표기는 80자 이하로 입력해 주세요.'; renderRulesPopup(); return; }
+    if (note.length > 120) { ruleState.formMsg = '메모는 120자 이하로 입력해 주세요.'; renderRulesPopup(); return; }
+    var editingId = ruleState.editingId;
+    var payload = { kind: 'rule', action: 'save_rule', from: from, to: to, note: note };
+    if (editingId) {
+      var cur = null;
+      for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === editingId) cur = ruleState.custom[i];
+      payload.id = editingId;
+      payload.enabled = cur ? cur.enabled !== false : true;
+    } else {
+      payload.enabled = true;
+    }
+    ruleState.formMsg = '';
+    postRule(payload, function (err) {
+      if (err) { ruleState.formMsg = err; return; }
+      ruleState.editingId = '';
+      ruleState.draft = { from: '', to: '', note: '' };
+    });
+  }
+  function deleteCustomRule(id) {
+    if (ruleState.saving) return;
+    if (!window.confirm('이 표기 규칙을 삭제할까요?')) return;
+    ruleState.formMsg = '';
+    postRule({ kind: 'rule', action: 'delete_rule', id: id }, function (err) {
+      if (err) { ruleState.formMsg = err; return; }
+      if (ruleState.editingId === id) {
+        ruleState.editingId = '';
+        ruleState.draft = { from: '', to: '', note: '' };
+      }
+    });
+  }
+  function startEditRule(id) {
+    var r = null;
+    for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === id) r = ruleState.custom[i];
+    if (!r) return;
+    ruleState.editingId = id;
+    ruleState.draft = { from: r.from || '', to: r.to || '', note: r.note || '' };
+    ruleState.formMsg = '';
+    renderRulesPopup();
+    var inp = $('popRuleFrom');
+    if (inp) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function cancelEditRule() {
+    ruleState.editingId = '';
+    ruleState.draft = { from: '', to: '', note: '' };
+    ruleState.formMsg = '';
+    renderRulesPopup();
+  }
+
+  /* ── 팝업 열기/닫기 (뒤로가기로 닫히도록 history 항목을 하나 쌓는다) ── */
+  function popupIsOpen() { return !!popupState.kind; }
+  function openPopup(kind, opts) {
+    if (!el.cyPopup) return;
+    opts = opts || {};
+    if (popupState.kind === kind) return;
+    popupState.lastFocus = document.activeElement;
+    popupState.kind = kind;
+    if (kind === 'date') popupState.date = opts.date || '';
+    if (kind === 'moves') popupState.movesQuery = '';
+    el.cyPopup.hidden = false;
+    document.body.classList.add('popup-open');
+    try {
+      history.pushState(Object.assign({}, history.state || {}, { popup: kind }), '', location.href);
+      popupState.pushed = true;
+    } catch (e) { popupState.pushed = false; }
+    if (el.cyPopupBody) el.cyPopupBody.scrollTop = 0;
+    renderPopup();
+    if (kind === 'rules') loadRules(true);
+    try { el.cyPopupSheet.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function openDatePopup(date) {
+    if (!isValidDate(date)) return;
+    openPopup('date', { date: date });
+  }
+  function closePopup(fromHistory) {
+    if (!popupState.kind) return;
+    var wasPushed = popupState.pushed;
+    popupState.kind = '';
+    popupState.pushed = false;
+    if (el.cyPopup) el.cyPopup.hidden = true;
+    document.body.classList.remove('popup-open');
+    var lf = popupState.lastFocus;
+    popupState.lastFocus = null;
+    if (lf && lf.focus) { try { lf.focus({ preventScroll: true }); } catch (e) {} }
+    if (!fromHistory && wasPushed) {
+      popupState.suppressPop = true;
+      try { history.back(); } catch (e) { popupState.suppressPop = false; }
+      setTimeout(function () { popupState.suppressPop = false; }, 800);
+    }
+  }
+  /** 팝업의 '전체 편집 열기' / '스페셜 편집' — 팝업이 쌓은 history 항목을 편집 화면 항목으로 바꿔 끼운다 */
+  function leavePopupToEdit(kind, date) {
+    if (!isValidDate(date)) return;
+    popupState.kind = '';
+    popupState.pushed = false;
+    if (el.cyPopup) el.cyPopup.hidden = true;
+    document.body.classList.remove('popup-open');
+    popupState.lastFocus = null;
+    if (kind === 'special') openCycleSpecial(date, true);
+    else openCycleDate(date, true);
+  }
+  function renderPopup() {
+    if (!popupState.kind || !el.cyPopupBody) return;
+    clearNode(el.cyPopupBody);
+    el.cyPopup.setAttribute('data-popup', popupState.kind);
+    if (popupState.kind === 'date') renderDatePopup();
+    else if (popupState.kind === 'moves') renderMovesPopup();
+    else if (popupState.kind === 'rules') renderRulesPopup();
+  }
+
+  /* ① 날짜 클릭 팝업 — 전체 본문 + 스페셜 + 전체 편집 열기 / 스페셜 편집 */
+  function cycleDayFullBody(info) {
+    var d = (info && info.day) || {};
+    var body = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+    return String(body || '');
+  }
+  function renderDatePopup() {
+    if (popupState.kind !== 'date' || !el.cyPopupBody) return;
+    var date = popupState.date;
+    var p = dateParts(date);
+    el.cyPopupTitle.textContent = p.m + '월 ' + p.d + '일 (' + CYCLE_DOW[p.w] + ')';
+    var wrap = el.cyPopupBody;
+    clearNode(wrap);
+    var m = cycle.model;
+    var info = (m && m.dayInfo) ? (m.dayInfo[date] || null) : null;
+    var d = info && info.day ? info.day : null;
+    var isEmpty = !info || !info.type || !info.day;
+    if (info && info.type) {
+      var head = pvEl('div', 'pop-meta');
+      head.appendChild(pvEl('span', 'cy-badge ' + cycleTypeClass(info.type), info.type));
+      var titleTxt = d && d.title ? String(d.title) : (info.specialOnly ? String(info.specialTitle || '') : '');
+      if (titleTxt) head.appendChild(pvEl('span', 'pop-title', titleTxt));
+      wrap.appendChild(head);
+    }
+    if (isEmpty) {
+      wrap.appendChild(pvEl('p', 'pop-empty', '이 날짜에는 등록된 WOD가 없어요.'));
+    } else if (!info.specialOnly) {
+      var bodyText = cycleDayFullBody(info);
+      if (bodyText.trim()) wrap.appendChild(pvEl('div', 'pop-bodytext', bodyText));
+      else wrap.appendChild(pvEl('p', 'pop-empty', '본문이 비어 있어요.'));
+    }
+    if (info && info.special) {
+      var sp = pvEl('div', 'pop-special');
+      sp.appendChild(pvEl('div', 'pop-special-head', '스페셜 클래스'));
+      var spTitle = info.specialTitle || (d && d.specialTitle) || '';
+      if (spTitle) sp.appendChild(pvEl('div', 'pop-special-title', String(spTitle)));
+      var spBody = d && d.specialBody ? String(d.specialBody) : '';
+      if (spBody.trim()) sp.appendChild(pvEl('div', 'pop-bodytext pop-special-body', spBody));
+      wrap.appendChild(sp);
+    }
+    var actions = pvEl('div', 'pop-actions');
+    var editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.id = 'popOpenEdit';
+    editBtn.className = 'pop-btn pop-btn-primary';
+    editBtn.textContent = '전체 편집 열기';
+    editBtn.addEventListener('click', function () { leavePopupToEdit('wod', date); });
+    actions.appendChild(editBtn);
+    if (info && info.special) {
+      var spBtn = document.createElement('button');
+      spBtn.type = 'button';
+      spBtn.id = 'popOpenSpecial';
+      spBtn.className = 'pop-btn';
+      spBtn.textContent = '스페셜 편집';
+      spBtn.addEventListener('click', function () { leavePopupToEdit('special', date); });
+      actions.appendChild(spBtn);
+    }
+    wrap.appendChild(actions);
+  }
+
+  /* ② 전체 동작 보기 팝업 — 검색 + 에르그 포함/제외 + 전체 막대 (클릭 시 팝업 닫히며 달력 강조) */
+  function popMovesTokens() {
+    var q = String(popupState.movesQuery || '').trim();
+    if (!q) return [];
+    return q.split(/\s+/).map(function (t) {
+      return t.replace(/^[^0-9A-Za-z\uAC00-\uD7A3]+|[^0-9A-Za-z\uAC00-\uD7A3]+$/g, '');
+    }).filter(Boolean);
+  }
+  function popMovesMatch(name, toks) {
+    if (!toks.length) return true;
+    var low = String(name || '').toLowerCase();
+    var words = low.match(/[a-z0-9]+/g) || [];
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i];
+      var tlow = tok.toLowerCase();
+      if (/^[a-z0-9]+$/.test(tlow)) {
+        var hit = false;
+        for (var w = 0; w < words.length; w++) if (words[w].indexOf(tlow) === 0) { hit = true; break; }
+        if (!hit) return false;
+      } else {
+        var kws = cycleKoTerms(tok);
+        var hit2 = false;
+        if (kws) {
+          for (var k = 0; k < kws.length; k++) if (low.indexOf(kws[k]) >= 0) { hit2 = true; break; }
+        }
+        if (!hit2 && low.indexOf(tlow) < 0) return false;
+      }
+    }
+    return true;
+  }
+  function renderMovesPopup() {
+    if (popupState.kind !== 'moves' || !el.cyPopupBody) return;
+    var st = el.cyPopupBody.scrollTop;
+    el.cyPopupTitle.textContent = '전체 동작 보기';
+    var wrap = el.cyPopupBody;
+    clearNode(wrap);
+    var sw = pvEl('div', 'pop-searchwrap');
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.id = 'popMovesSearch';
+    inp.placeholder = '동작 검색 (예: DL, Squat, 월볼)';
+    inp.autocomplete = 'off';
+    inp.autocapitalize = 'off';
+    inp.autocorrect = 'off';
+    inp.spellcheck = false;
+    inp.setAttribute('aria-label', '전체 동작 검색');
+    inp.value = popupState.movesQuery || '';
+    inp.addEventListener('input', function () {
+      popupState.movesQuery = inp.value;
+      renderMovesList();
+    });
+    sw.appendChild(inp);
+    wrap.appendChild(sw);
+
+    var head = pvEl('div', 'pop-moves-head');
+    var cnt = pvEl('span', 'pop-moves-count', '');
+    cnt.id = 'popMovesCount';
+    head.appendChild(cnt);
+    var erg = pvEl('div', 'cy-ergage');
+    erg.setAttribute('role', 'group');
+    erg.setAttribute('aria-label', '에르그 동작 표시');
+    var bShow = document.createElement('button');
+    bShow.type = 'button';
+    bShow.id = 'popErgShow';
+    bShow.className = 'cy-ergbtn';
+    bShow.textContent = '에르그 포함';
+    bShow.setAttribute('aria-pressed', cycle.hideErg ? 'false' : 'true');
+    var bHide = document.createElement('button');
+    bHide.type = 'button';
+    bHide.id = 'popErgHide';
+    bHide.className = 'cy-ergbtn';
+    bHide.textContent = '에르그 제외';
+    bHide.setAttribute('aria-pressed', cycle.hideErg ? 'true' : 'false');
+    bShow.addEventListener('click', function () { setCycleHideErg(false); renderMovesPopup(); });
+    bHide.addEventListener('click', function () { setCycleHideErg(true); renderMovesPopup(); });
+    erg.appendChild(bShow);
+    erg.appendChild(bHide);
+    head.appendChild(erg);
+    wrap.appendChild(head);
+
+    var list = pvEl('div', 'pop-moves cy-moves');
+    list.id = 'popMovesList';
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', '전체 동작 목록 — 누르면 팝업을 닫고 달력에서 강조');
+    wrap.appendChild(list);
+    renderMovesList();
+    el.cyPopupBody.scrollTop = st;
+  }
+  function renderMovesList() {
+    var list = $('popMovesList');
+    if (!list) return;
+    var cnt = $('popMovesCount');
+    clearNode(list);
+    var items = cycleTopList(cycle.index, 0, cycle.hideErg);
+    var toks = popMovesTokens();
+    var shown = items.filter(function (it) { return popMovesMatch(it.name, toks); });
+    var maxCount = 0;
+    items.forEach(function (it) { if (it.count > maxCount) maxCount = it.count; });
+    if (cnt) {
+      cnt.textContent = (toks.length ? '검색 ' + shown.length + '개 / ' : '') + '전체 ' + items.length + '개' + (cycle.hideErg ? ' · 에르그 제외' : ' · 에르그 포함');
+    }
+    if (!shown.length) {
+      list.appendChild(pvEl('p', 'cy-moveempty', toks.length ? '검색과 맞는 동작이 없어요.' : (cycle.hideErg ? '에르그를 뺀 동작이 없어요.' : '이 기간 본문에서 찾은 동작이 없어요.')));
+      return;
+    }
+    shown.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cy-move' + (cycle.movement === item.name ? ' is-on' : '');
+      btn.setAttribute('data-movement', item.name);
+      btn.setAttribute('aria-pressed', cycle.movement === item.name ? 'true' : 'false');
+      btn.appendChild(pvEl('span', 'cy-move-name', item.name));
+      var track = pvEl('span', 'cy-move-track');
+      var bar = pvEl('span', 'cy-move-bar');
+      bar.style.width = (maxCount ? Math.max(4, Math.round(item.count / maxCount * 100)) : 0) + '%';
+      track.appendChild(bar);
+      btn.appendChild(track);
+      btn.appendChild(pvEl('span', 'cy-move-count', item.count + '일'));
+      btn.addEventListener('click', function () {
+        cycle.movement = item.name;
+        cycle.query = item.name;
+        el.cySearch.value = item.name;
+        closePopup(false);
+        renderCycleHead();
+        renderCycleSummary();
+        syncCycleFilterUI();
+        renderCycleGrid();
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  /* ③ 표기 규칙 관리 팝업 — 내장 규칙 ON/OFF(builtin:<id>) + 코치 추가 규칙 CRUD (PIN 보호 · 모든 폰 동기화) */
+  function renderRulesPopup() {
+    if (popupState.kind !== 'rules' || !el.cyPopupBody) return;
+    var st = el.cyPopupBody.scrollTop;
+    el.cyPopupTitle.textContent = '표기 규칙';
+    var wrap = el.cyPopupBody;
+    clearNode(wrap);
+    wrap.appendChild(pvEl('p', 'pop-desc', "/edit '표기 정리'에 쓰는 규칙이에요. 변경은 시트에 저장돼 모든 기기에 바로 적용돼요. 추가 규칙은 글자 그대로 찾아 바꿔요(정규식 아님)."));
+
+    if (ruleState.loading && !ruleState.loaded) {
+      wrap.appendChild(pvEl('p', 'pop-empty', '표기 규칙을 불러오는 중…'));
+    }
+    if (ruleState.error) {
+      var errP = pvEl('p', 'rule-msg', ruleState.error);
+      errP.setAttribute('role', 'alert');
+      wrap.appendChild(errP);
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.id = 'popRulesRetry';
+      retry.className = 'pop-btn pop-btn-sm';
+      retry.textContent = '다시 불러오기';
+      retry.addEventListener('click', function () { loadRules(true); });
+      wrap.appendChild(retry);
+    }
+
+    var builtins = (MOV && MOV.getBuiltinRules) ? MOV.getBuiltinRules() : [];
+    var secB = pvEl('div', 'rule-sec');
+    var bh = pvEl('div', 'rule-sec-head');
+    bh.appendChild(pvEl('span', null, '내장 기본 규칙'));
+    var offCount = Object.keys(ruleState.disabled).length;
+    bh.appendChild(pvEl('span', null, builtins.length + '개' + (offCount ? ' · 끔 ' + offCount : '')));
+    secB.appendChild(bh);
+    var blist = pvEl('div', 'rule-list');
+    blist.id = 'popBuiltinList';
+    builtins.forEach(function (b) {
+      var enabled = !ruleState.disabled[b.id];
+      var row = pvEl('div', 'rule-row');
+      row.setAttribute('data-rule-id', 'builtin:' + b.id);
+      var txt = pvEl('div', 'rule-rowtext');
+      txt.appendChild(pvEl('span', 'rule-label' + (enabled ? '' : ' is-off'), b.label));
+      row.appendChild(txt);
+      var tog = document.createElement('button');
+      tog.type = 'button';
+      tog.className = 'rule-toggle';
+      tog.setAttribute('data-builtin-id', b.id);
+      tog.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      tog.setAttribute('aria-label', b.label + ' 규칙 ' + (enabled ? '끄기' : '켜기'));
+      tog.textContent = enabled ? 'ON' : 'OFF';
+      tog.disabled = !!ruleState.saving;
+      tog.addEventListener('click', function () { toggleBuiltinRule(b.id); });
+      row.appendChild(tog);
+      blist.appendChild(row);
+    });
+    secB.appendChild(blist);
+
+    var secC = pvEl('div', 'rule-sec');
+    var ch = pvEl('div', 'rule-sec-head');
+    ch.appendChild(pvEl('span', null, '코치 추가 규칙'));
+    ch.appendChild(pvEl('span', null, ruleState.custom.length + '개'));
+    secC.appendChild(ch);
+    if (!ruleState.custom.length) {
+      secC.appendChild(pvEl('p', 'pop-empty', '아직 추가한 규칙이 없어요.'));
+    } else {
+      var clist = pvEl('div', 'rule-list');
+      clist.id = 'popCustomList';
+      ruleState.custom.forEach(function (r) {
+        var row = pvEl('div', 'rule-row');
+        row.setAttribute('data-rule-id', r.id);
+        var txt = pvEl('div', 'rule-rowtext');
+        txt.appendChild(pvEl('span', 'rule-label' + (r.enabled ? '' : ' is-off'), r.from + ' → ' + r.to));
+        if (r.note) txt.appendChild(pvEl('span', 'rule-sub', r.note));
+        row.appendChild(txt);
+        var acts = pvEl('div', 'rule-actions');
+        var tog = document.createElement('button');
+        tog.type = 'button';
+        tog.className = 'rule-toggle';
+        tog.setAttribute('data-custom-toggle', r.id);
+        tog.setAttribute('aria-pressed', r.enabled ? 'true' : 'false');
+        tog.setAttribute('aria-label', r.from + ' → ' + r.to + ' 규칙 ' + (r.enabled ? '끄기' : '켜기'));
+        tog.textContent = r.enabled ? 'ON' : 'OFF';
+        tog.disabled = !!ruleState.saving;
+        tog.addEventListener('click', function () { toggleCustomRule(r.id); });
+        acts.appendChild(tog);
+        var edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'pop-btn pop-btn-sm';
+        edit.setAttribute('data-custom-edit', r.id);
+        edit.textContent = '수정';
+        edit.disabled = !!ruleState.saving;
+        edit.addEventListener('click', function () { startEditRule(r.id); });
+        acts.appendChild(edit);
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'pop-btn pop-btn-sm pop-btn-danger';
+        del.setAttribute('data-custom-delete', r.id);
+        del.textContent = '삭제';
+        del.disabled = !!ruleState.saving;
+        del.addEventListener('click', function () { deleteCustomRule(r.id); });
+        acts.appendChild(del);
+        row.appendChild(acts);
+        clist.appendChild(row);
+      });
+      secC.appendChild(clist);
+    }
+    wrap.appendChild(secC);
+
+    var editing = ruleState.editingId;
+    if (editing && !ruleState.custom.some(function (r) { return r.id === editing; })) {
+      editing = '';
+      ruleState.editingId = '';
+    }
+    var form = pvEl('div', 'rule-form');
+    form.id = 'popRuleForm';
+    form.appendChild(pvEl('div', 'rule-form-head', editing ? '규칙 수정' : '규칙 추가'));
+    function makeField(id, key, label, ph, max) {
+      var f = pvEl('div', 'rule-field');
+      var lb = document.createElement('label');
+      lb.setAttribute('for', id);
+      lb.textContent = label;
+      var inpt = document.createElement('input');
+      inpt.type = 'text';
+      inpt.id = id;
+      inpt.maxLength = max;
+      inpt.placeholder = ph;
+      inpt.autocomplete = 'off';
+      inpt.autocapitalize = 'off';
+      inpt.autocorrect = 'off';
+      inpt.spellcheck = false;
+      inpt.value = ruleState.draft[key] || '';
+      inpt.disabled = !!ruleState.saving;
+      inpt.addEventListener('input', function () {
+        ruleState.draft[key] = inpt.value;
+        if (ruleState.formMsg) {
+          ruleState.formMsg = '';
+          var mm = $('popRuleMsg');
+          if (mm) { mm.hidden = true; mm.textContent = ''; }
+        }
+      });
+      f.appendChild(lb);
+      f.appendChild(inpt);
+      return f;
+    }
+    form.appendChild(makeField('popRuleFrom', 'from', '바꿀 표기', '예: Wall Ball', 80));
+    form.appendChild(makeField('popRuleTo', 'to', '바뀔 표기', '예: WBS', 80));
+    form.appendChild(makeField('popRuleNote', 'note', '메모 (선택)', '예: 2026-12-28 합의', 120));
+    var msg = pvEl('p', 'rule-msg', ruleState.formMsg || '');
+    msg.id = 'popRuleMsg';
+    msg.setAttribute('role', 'alert');
+    msg.hidden = !ruleState.formMsg;
+    form.appendChild(msg);
+    var fact = pvEl('div', 'rule-form-actions');
+    var saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.id = 'popRuleSave';
+    saveBtn.className = 'pop-btn pop-btn-primary pop-btn-sm';
+    saveBtn.textContent = ruleState.saving ? '저장 중…' : (editing ? '수정 저장' : '규칙 추가');
+    saveBtn.disabled = !!ruleState.saving;
+    saveBtn.addEventListener('click', submitRuleForm);
+    fact.appendChild(saveBtn);
+    if (editing) {
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.id = 'popRuleCancel';
+      cancelBtn.className = 'pop-btn pop-btn-sm';
+      cancelBtn.textContent = '수정 취소';
+      cancelBtn.disabled = !!ruleState.saving;
+      cancelBtn.addEventListener('click', cancelEditRule);
+      fact.appendChild(cancelBtn);
+    }
+    form.appendChild(fact);
+    wrap.appendChild(form);
+    wrap.appendChild(secB); // 내장 기본 규칙 목록은 접근 빈도가 낮아 추가/수정 폼 아래에 둔다
+    el.cyPopupBody.scrollTop = st;
+  }
+
   /* ── 조작 ── */
   function enterCycleView() {
     if (!isValidDate(cycle.anchor)) cycle.anchor = cycleWeekStart(kstToday());
     ensureCycleData(false);
   }
-  function openCycleDate(date) {
+  function openCycleDate(date, replaceHist) {
     if (!isValidDate(date)) return;
     histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'wod';
@@ -3843,7 +4560,11 @@
     state.dirty = false;
     state.date = date;
     applyTabUI();
-    histPush('wod', date, true);
+    if (replaceHist) {
+      try { history.replaceState(histState('wod', date, true), '', histUrl('wod', date)); } catch (e) {}
+    } else {
+      histPush('wod', date, true);
+    }
     try { window.scrollTo(0, 0); } catch (e) {}
     // 셀 클릭 → 정규 WOD로 이동하면 편집기 입력(로드 살패 시 안내 문구)으로 포커스를 옮긴다
     var p = loadDate(date);
@@ -3857,7 +4578,7 @@
     });
   }
   /** 스페셜 배지 클릭 → 스페셜 클래스 탭으로 전환하고 그 날짜의 스페셜을 불러온다 */
-  function openCycleSpecial(date) {
+  function openCycleSpecial(date, replaceHist) {
     if (!isValidDate(date)) return;
     histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'special';
@@ -3865,7 +4586,11 @@
     state.dirty = false;
     state.date = date;
     applyTabUI();
-    histPush('special', date, true);
+    if (replaceHist) {
+      try { history.replaceState(histState('special', date, true), '', histUrl('special', date)); } catch (e) {}
+    } else {
+      histPush('special', date, true);
+    }
     try { window.scrollTo(0, 0); } catch (e) {}
     var p = loadSpecial(date);
     if (p && p.then) p.then(function () {
@@ -3878,7 +4603,7 @@
     });
   }
   function setCycleWeeks(w) {
-    if (w !== 4 && w !== 8) return;
+    if (w !== 1 && w !== 4 && w !== 8) return;
     if (cycle.weeks === w) return;
     cycle.weeks = w;
     try { localStorage.setItem(CYCLE_SPAN_KEY, String(w)); } catch (e) {}
@@ -3906,8 +4631,23 @@
   function bindCycleEvents() {
     if (!el.cycleView) return;
     el.tabCycleBtn.addEventListener('click', function () { setTab('cycle'); });
+    if (el.cySpan1) el.cySpan1.addEventListener('click', function () { setCycleWeeks(1); });
     el.cySpan4.addEventListener('click', function () { setCycleWeeks(4); });
     el.cySpan8.addEventListener('click', function () { setCycleWeeks(8); });
+    if (el.cySpecialToggle) el.cySpecialToggle.addEventListener('click', function () {
+      cycle.filterType = cycle.filterType === '스페셜' ? '' : '스페셜';
+      syncCycleFilterUI();
+      renderCycleGrid();
+    });
+    if (el.cyRulesBtn) el.cyRulesBtn.addEventListener('click', function () { openPopup('rules'); });
+    if (el.cyAllMovesBtn) el.cyAllMovesBtn.addEventListener('click', function () { openPopup('moves'); });
+    if (el.cyPopupClose) el.cyPopupClose.addEventListener('click', function () { closePopup(false); });
+    if (el.cyPopup) el.cyPopup.addEventListener('click', function (ev) {
+      if (ev.target === el.cyPopup) closePopup(false); // 바깥(어두운 배경) 터치로 닫기
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && popupState.kind) { closePopup(false); }
+    });
     el.cyPrev.addEventListener('click', function () { shiftCycle(-1); });
     el.cyNext.addEventListener('click', function () { shiftCycle(1); });
     el.cyToday.addEventListener('click', function () {
@@ -3991,7 +4731,11 @@
     histRestoring = true;     // loadDate/loadSpecial 안의 updateDateUI 가 replaceState 하지 않게
     try { loadCurrent(date); } finally { histRestoring = false; }
   }
-  window.addEventListener('popstate', function (ev) { applyHistoryState(ev.state); });
+  window.addEventListener('popstate', function (ev) {
+    if (popupState.suppressPop) { popupState.suppressPop = false; return; } // closePopup 의 history.back() 되돌림
+    if (popupState.kind) { closePopup(true); return; } // 뒤로가기 → 열려 있는 팝업만 닫는다
+    applyHistoryState(ev.state);
+  });
   if (el.backToCycleBtn) el.backToCycleBtn.addEventListener('click', function () {
     // 월간 보기에서 날짜/배지를 눌러 들어온 항목이면 history.back() 으로 자연스럽게 되돌아간다
     if (history.state && history.state.fromCycle) {

@@ -24,10 +24,13 @@
  *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 + specials('스페셜 클래스' 전체, 읽기 전용)
  *   GET  ?mode=wod_raw&date=YYYY-MM-DD    → 그 날짜 스케줄 셀 원문 1건 (코치 /edit 편집용) + special
  *   GET  ?mode=special_raw&date=YYYY-MM-DD → '스페셜 클래스' 탭의 그 날짜 행 원문 (없으면 exists:false)
+ *   GET  ?mode=rules                      → '표기 규칙' 탭 전체 (내장 규칙 ON/OFF · 코치 추가 규칙)
  *   POST { action:"add", date, classType, name, last4, nickname?, exercise, value, unit, note }
  *   POST { action:"delete", id, name, last4 }   → 삭제여부 = "Y" (soft delete)
  *   POST { action:"update_wod", date, tab?, type?, title, body } → 와드 스케줄 셀 수정 (코치 /edit)
  *   POST { action:"update_special", date, title, body } → '스페셜 클래스' 탭 그 날짜 행 저장 (둘 다 비우면 행 삭제)
+ *   POST { action:"save_rule", id?, from?, to?, enabled?, note? } → '표기 규칙' 탭 규칙 추가/수정 (코치 /edit)
+ *   POST { action:"delete_rule", id } → '표기 규칙' 탭 규칙 삭제
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *
  * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
@@ -39,6 +42,9 @@
  * 스페셜 전체(v1.5.0): mode=wod_all 응답에 specials([{ date, title, body, hasBody }]) 를 함께 내려준다.
  *   /edit 월간 보기가 정규 와드와 겹치는 날·스페셜만 있는 날까지 스페셜을 모두 표시할 때 쓴다.
  *   읽는 탭은 SPECIAL_TAB_NAME 하나뿐이고, 기존 응답 필드(count·tabs·entries)는 그대로 유지한다.
+ * 표기 규칙(v1.6.0): '표기 규칙' 탭(A id · B from · C to · D enabled · E note · F updatedAt)을
+ *   mode=rules 로 읽고 action=save_rule · delete_rule 로 저장·삭제한다. 이 탭 하나만 읽고 쓴다.
+ *   id 'builtin:<id>' 는 /edit 내장 규칙 ON/OFF, 'custom:<id>' 는 코치 추가 규칙(평문 찾기/바꾸기)이다.
  */
 
 var TAB_NAME = '회원기록';
@@ -47,12 +53,21 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.5.0';
+var VERSION = '1.6.0';
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
 var SPECIAL_TITLE_MAX = 240;
 var SPECIAL_BODY_MAX = 5000;
+
+// 표기 규칙 탭 — /edit '표기 규칙' 팝업의 내장 규칙 ON/OFF(builtin:<id>) · 코치 추가 규칙(custom:<id>) (v1.6.0)
+var RULES_TAB_NAME = '표기 규칙';
+var RULES_HEADER = ['id', 'from', 'to', 'enabled', 'note', 'updatedAt'];
+var RULE_ID_RE = /^(?:builtin|custom):[A-Za-z0-9_-]{1,64}$/;
+var RULE_FROM_MAX = 80;
+var RULE_TO_MAX = 80;
+var RULE_NOTE_MAX = 120;
+var RULE_MAX_ROWS = 500;
 
 // 와드 스케줄 탭 — 허용 목록. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합 → 3-4월 통합).
 var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄'];
@@ -106,7 +121,8 @@ function handle_(e, method) {
       if (mode === 'wod_all') return json_(wodAll_());
       if (mode === 'wod_raw') return json_(wodRaw_(params.date));
       if (mode === 'special_raw') return json_(specialRaw_(params.date));
-      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw, special_raw 중 하나여야 합니다.' });
+      if (mode === 'rules') return json_(rulesList_());
+      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw, special_raw, rules 중 하나여야 합니다.' });
     }
 
     var body = parseBody_(e);
@@ -115,7 +131,9 @@ function handle_(e, method) {
     if (action === 'delete') return json_(remove_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
     if (action === 'update_special') return json_(updateSpecial_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special 중 하나여야 합니다.' });
+    if (action === 'save_rule') return json_(saveRule_(body));
+    if (action === 'delete_rule') return json_(deleteRule_(body));
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -716,6 +734,169 @@ function rebuildWodDateCell_(raw, newType, want) {
   var head = (idx >= 0 ? first.slice(0, idx) : first).replace(/\s+$/, '');
   if (!head) head = fallbackHead;
   return head + ' | ' + newType + rest;
+}
+
+/* ───────────────────────── 표기 규칙 (코치 /edit · v1.6.0) ───────────────────────── */
+
+function rulesSheet_() {
+  return activeSpreadsheetOrThrow_().getSheetByName(RULES_TAB_NAME);
+}
+
+function enabledFromCell_(v) {
+  if (v === true) return true;
+  if (v === false) return false;
+  var s = str_(v).toLowerCase();
+  if (!s) return true; // 빈 칸은 켜짐으로 본다
+  return !(s === 'false' || s === '0' || s === 'off' || s === 'n' || s === 'no' || s === '꺼짐' || s === '끄기');
+}
+
+/** '표기 규칙' 탭 A..F 행을 응답 모양으로 읽는다. id 가 형식에 맞지 않는 행은 건너뛴다. */
+function readRuleRows_(sh) {
+  if (!sh) return [];
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var lastCol = Math.max(sh.getLastColumn(), RULES_HEADER.length);
+  var values = sh.getRange(2, 1, lastRow - 1, Math.min(lastCol, 12)).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i] || [];
+    var id = str_(row[0]);
+    if (!RULE_ID_RE.test(id)) continue;
+    out.push({
+      id: id,
+      from: cleanText_(row[1]),
+      to: cleanText_(row[2]),
+      enabled: enabledFromCell_(row[3]),
+      note: cleanText_(row[4]),
+      updatedAt: isoString_(row[5])
+    });
+  }
+  return out;
+}
+
+/** GET ?mode=rules — '표기 규칙' 탭 전체. 탭이 없어도 오류가 아니라 exists:false · rules:[] */
+function rulesList_() {
+  var sh = rulesSheet_();
+  var rules = readRuleRows_(sh);
+  return { ok: true, mode: 'rules', tab: RULES_TAB_NAME, exists: !!sh, count: rules.length, rules: rules };
+}
+
+function ensureRulesSheet_() {
+  var ss = activeSpreadsheetOrThrow_();
+  var sh = ss.getSheetByName(RULES_TAB_NAME);
+  if (!sh) sh = ss.insertSheet(RULES_TAB_NAME);
+  if (sh.getLastRow() < 1 || !str_(sh.getRange(1, 1).getValue())) {
+    sh.getRange(1, 1, 1, RULES_HEADER.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, RULES_HEADER.length).setValues([RULES_HEADER]);
+  }
+  return sh;
+}
+
+function parseBoolInput_(v, fallback) {
+  if (v === true || v === false) return v;
+  if (v == null || v === '') return fallback;
+  var s = String(v).trim().toLowerCase();
+  if (s === 'true' || s === '1' || s === 'on' || s === 'y' || s === 'yes') return true;
+  if (s === 'false' || s === '0' || s === 'off' || s === 'n' || s === 'no') return false;
+  return fallback;
+}
+
+/**
+ * POST action=save_rule — 규칙 1건 추가(id 없으면 새 custom id) 또는 수정.
+ *   builtin:<id> 는 내장 규칙 ON/OFF 행 — from/to 없이 enabled 만 바꾼다.
+ *   custom:<id> · 새 규칙은 from · to 가 있어야 한다(평문 찾기/바꾸기 · /edit 에서 escapeRegex 로 처리).
+ * 저장 뒤 '표기 규칙' 탭 전체 목록을 함께 돌려주어 모든 폰이 바로 같은 상태를 본다.
+ */
+function saveRule_(body) {
+  var id = str_(body.id);
+  if (id && !RULE_ID_RE.test(id)) throw apiErr_('bad_request', '규칙 id 형식이 올바르지 않습니다.');
+  var isBuiltin = id.indexOf('builtin:') === 0;
+  var from = cleanText_(body.from);
+  var to = cleanText_(body.to);
+  var note = clean_optional_(body.note, RULE_NOTE_MAX);
+  if (!isBuiltin) {
+    if (!from) throw apiErr_('bad_request', '바꿀 표기(from)를 입력해 주세요.');
+    if (!to) throw apiErr_('bad_request', '바뀔 표기(to)를 입력해 주세요.');
+    if (from === to) throw apiErr_('bad_request', '바꿀 표기와 바뀔 표기가 같습니다.');
+    if (Array.from(from).length > RULE_FROM_MAX) throw apiErr_('bad_request', '바꿀 표기는 ' + RULE_FROM_MAX + '자 이하로 입력해 주세요.');
+    if (Array.from(to).length > RULE_TO_MAX) throw apiErr_('bad_request', '바뀔 표기는 ' + RULE_TO_MAX + '자 이하로 입력해 주세요.');
+  }
+  var enabled = parseBoolInput_(body.enabled, true);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = ensureRulesSheet_();
+    var lastRow = sh.getLastRow();
+    var values = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, RULES_HEADER.length).getValues() : [];
+    var target = -1;
+    var existing = {};
+    for (var i = 0; i < values.length; i++) {
+      var rid = str_((values[i] || [])[0]);
+      if (!rid) continue;
+      existing[rid] = true;
+      if (rid === id) target = i + 2;
+    }
+    if (!id) {
+      if (values.length >= RULE_MAX_ROWS) throw apiErr_('bad_request', '표기 규칙이 너무 많습니다.');
+      var tries = 0;
+      do {
+        id = 'custom:' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+        tries++;
+      } while (existing[id] && tries < 20);
+    }
+    var nowIso = new Date().toISOString();
+    if (target > 0) {
+      // 바뀐 셀만 쓴다
+      var cur = values[target - 2] || [];
+      if (str_(cur[0]) !== id) writeWodText_(sh.getRange(target, 1), id);
+      if (cleanText_(cur[1]) !== from) writeWodText_(sh.getRange(target, 2), from);
+      if (cleanText_(cur[2]) !== to) writeWodText_(sh.getRange(target, 3), to);
+      if (enabledFromCell_(cur[3]) !== enabled) sh.getRange(target, 4).setValue(enabled);
+      if (cleanText_(cur[4]) !== note) writeWodText_(sh.getRange(target, 5), note);
+      writeWodText_(sh.getRange(target, 6), nowIso);
+    } else {
+      target = Math.max(lastRow, 1) + 1;
+      sh.getRange(target, 1, 1, RULES_HEADER.length).setNumberFormat('@');
+      sh.getRange(target, 1, 1, RULES_HEADER.length).setValues([[id, from, to, enabled, note, nowIso]]);
+    }
+    var rules = readRuleRows_(sh);
+    return {
+      ok: true, mode: 'rules', row: target,
+      saved: { id: id, from: from, to: to, enabled: enabled, note: note, updatedAt: nowIso },
+      count: rules.length, rules: rules
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** POST action=delete_rule — id 가 같은 행을 지운다. 없어도 오류가 아니다(removed:0). */
+function deleteRule_(body) {
+  var id = str_(body.id);
+  if (!RULE_ID_RE.test(id)) throw apiErr_('bad_request', '규칙 id 형식이 올바르지 않습니다.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = rulesSheet_();
+    var removed = 0;
+    if (sh) {
+      var lastRow = sh.getLastRow();
+      if (lastRow >= 2) {
+        var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var i = ids.length - 1; i >= 0; i--) {
+          if (str_((ids[i] || [])[0]) === id) {
+            sh.deleteRow(i + 2);
+            removed++;
+          }
+        }
+      }
+    }
+    var rules = readRuleRows_(sh);
+    return { ok: true, mode: 'rules', deleted: id, removed: removed, count: rules.length, rules: rules };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function wodTabs_() {

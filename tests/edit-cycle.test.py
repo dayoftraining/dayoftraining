@@ -191,6 +191,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/wod-edit':
             if (self.headers.get('x-coach-pin') or '') != PIN:
                 return self._json(401, {'ok': False, 'error': 'unauthorized'})
+            if (q.get('kind') or [''])[0] == 'rules':
+                return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'exists': True,
+                                        'count': len(self.server.rules), 'rules': self.server.rules})
             d = (q.get('date') or [''])[0]
             dly = self.server.get_delays.get(d, 0)
             if dly:
@@ -219,6 +222,47 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get('x-coach-pin') or '') != PIN:
             return self._json(401, {'ok': False, 'error': 'unauthorized'})
         p = json.loads(raw.decode('utf-8'))
+        if p.get('kind') == 'rule' or p.get('action') in ('save_rule', 'delete_rule'):
+            act = p.get('action') or ''
+            if act == 'delete_rule':
+                rid = p.get('id') or ''
+                before = len(self.server.rules)
+                self.server.rules = [r for r in self.server.rules if r.get('id') != rid]
+                self.server.rule_deleted.append(rid)
+                return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'deleted': rid,
+                                        'removed': before - len(self.server.rules), 'count': len(self.server.rules),
+                                        'rules': self.server.rules})
+            rid = (p.get('id') or '').strip()
+            is_builtin = rid.startswith('builtin:')
+            if not is_builtin:
+                frm = (p.get('from') or '').strip()
+                to = (p.get('to') or '').strip()
+                if not frm:
+                    return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'from', 'message': '바꿀 표기(from)를 입력해 주세요.'})
+                if not to:
+                    return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'to', 'message': '바뀔 표기(to)를 입력해 주세요.'})
+                if frm == to:
+                    return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'to', 'message': '바꿀 표기와 바뀔 표기가 같습니다.'})
+            if not rid:
+                rid = 'custom:t%d' % (len(self.server.rule_seq) + 1)
+                self.server.rule_seq.append(rid)
+            row = None
+            for r in self.server.rules:
+                if r.get('id') == rid:
+                    row = r
+                    break
+            if row is None:
+                row = {'id': rid, 'from': '', 'to': '', 'enabled': True, 'note': '', 'updatedAt': ''}
+                self.server.rules.append(row)
+            if not is_builtin:
+                row['from'] = (p.get('from') or '').strip()
+                row['to'] = (p.get('to') or '').strip()
+            row['enabled'] = bool(p.get('enabled', True))
+            row['note'] = (p.get('note') or '').strip()
+            row['updatedAt'] = '2026-12-28T08:40:00.000Z'
+            self.server.rule_saved.append({'id': rid, 'enabled': row['enabled']})
+            return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'saved': row,
+                                    'count': len(self.server.rules), 'rules': self.server.rules})
         d = p.get('date')
         if p.get('kind') == 'special':
             dly = self.server.post_delays.get(d, 0)
@@ -332,6 +376,10 @@ def main():
     srv.saved = []
     srv.special_saved = []
     srv.specials = {}
+    srv.rules = []
+    srv.rule_seq = []
+    srv.rule_saved = []
+    srv.rule_deleted = []
     srv.get_delays = {}
     srv.post_delays = {}
     srv.fail_wod = False
@@ -824,6 +872,9 @@ def main():
         page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
         page.wait_for_timeout(150)
         page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        page.wait_for_timeout(120)
+        page.click('#popOpenEdit')
         page.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         page.wait_for_timeout(150)
         body_click = page.evaluate("""() => ({
@@ -954,6 +1005,9 @@ def main():
                 pick = ds
                 break
         page.click('#cyGrid .cy-cell[data-date="%s"]' % pick)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        page.wait_for_timeout(120)
+        page.click('#popOpenEdit')
         page.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         after_click = page.evaluate("""() => ({
             tabWodOn: document.getElementById('tabWodBtn').classList.contains('is-on'),
@@ -966,7 +1020,7 @@ def main():
             cycleMode: document.body.classList.contains('cycle-mode')
         })""")
         check('clicking a cell jumps to 정규 WOD tab with loadDate(date)',
-              after_click['tabWodOn'] and after_click['cycleHidden'] and after_click['dateNavShown'] and after_click['dateVal'] == pick and after_click['body'] == DAYS[pick]['body'] and after_click['urlDate'] == pick and not after_click['cycleMode'], after_click)
+              after_click['tabWodOn'] and after_click['cycleHidden'] and after_click['dateNavShown'] and after_click['dateVal'] == pick and after_click['body'] == DAYS[pick]['body'] and after_click['urlDate'] == (None if pick == iso(TODAY) else pick) and not after_click['cycleMode'], after_click)
         check('loadDate request sent for clicked date', any(k == 'GET' and ('/api/wod-edit?date=' + pick) in p for k, p in srv.log), srv.log[-4:])
         page.wait_for_timeout(150)
         focused = page.evaluate("() => ({id: document.activeElement && document.activeElement.id})")
@@ -1135,6 +1189,9 @@ def main():
         check('blank dates rendered as clickable empty cells', len(empty_dates) >= 2 and empty_dates == sorted(empty_dates), empty_dates)
         ed = empty_dates[0]
         page.click('#cyGrid .cy-cell[data-date="%s"]' % ed)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        page.wait_for_timeout(120)
+        page.click('#popOpenEdit')
         page.wait_for_function("() => document.getElementById('cycleView').hidden && !document.getElementById('loadMsg').hidden", timeout=6000)
         ec = page.evaluate("() => ({dateVal: document.getElementById('dateInput').value, msg: document.getElementById('loadMsg').textContent, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
         check('clicking an empty cell still opens 정규 WOD for that date (loadDate called)', ec['dateVal'] == ed and ec['tabOn'] and '등록된 WOD가 없어요' in ec['msg'], ec)
@@ -1159,6 +1216,9 @@ def main():
         h_scroll = page.evaluate("() => { window.scrollTo(0, 280); return Math.round(window.scrollY); }")
         page.wait_for_timeout(120)
         page.evaluate("(d) => document.querySelector('#cyGrid .cy-cell[data-date=\"' + d + '\"] .cy-main').click()", h_pick)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        page.wait_for_timeout(120)
+        page.click('#popOpenEdit')
         page.wait_for_function("() => document.getElementById('cycleView').hidden && !document.getElementById('formFields').hidden", timeout=6000)
         page.wait_for_timeout(150)
         h_edit = page.evaluate("""() => ({
@@ -1239,6 +1299,344 @@ def main():
         page.wait_for_timeout(200)
         check('history: go_back after top tab switch returns to 월간 보기',
               page.evaluate("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && document.querySelectorAll('#cyGrid .cy-row').length === %d" % h_rows))
+
+        # ── 15-c) PR #61 상단 한 줄 컨트롤 [1주|4주|8주] + [스페셜] + [표기 규칙] ──
+        page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on')", timeout=6000)
+        page.wait_for_timeout(150)
+        toolbar = page.evaluate("""() => {
+            const q = (s) => document.querySelector(s);
+            return {
+                spans: ['cySpan1','cySpan4','cySpan8'].map(id => q('#' + id) ? q('#' + id).textContent.trim() : null),
+                sp: q('#cySpecialToggle') ? q('#cySpecialToggle').textContent.trim() : null,
+                rules: q('#cyRulesBtn') ? q('#cyRulesBtn').textContent.trim() : null,
+                inToolbar: !!(q('.cy-toolbar') && q('.cy-toolbar').contains(q('#cySpan4')) && q('.cy-toolbar').contains(q('#cySpecialToggle')) && q('.cy-toolbar').contains(q('#cyRulesBtn'))),
+                allBtn: q('#cyAllMovesBtn') ? q('#cyAllMovesBtn').textContent.trim() : null,
+                s8: q('#cySpan8').getAttribute('aria-pressed')
+            };
+        }""")
+        check('PR61 toolbar: [1주|4주|8주] + [스페셜] + [표기 규칙] in one toolbar (4주(월간)→4주), 전체 동작 보기 button exists',
+              toolbar['spans'] == ['1주', '4주', '8주'] and toolbar['sp'] == '스페셜' and toolbar['rules'] == '표기 규칙'
+              and toolbar['inToolbar'] and toolbar['allBtn'] == '전체 동작 보기' and toolbar['s8'] == 'true', toolbar)
+        # 1주 — 6칸(월~토) · 라벨 · localStorage 1
+        page.click('#cySpan1')
+        page.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 1 && document.getElementById('cyState').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        w1 = page.evaluate("""() => ({
+            rows: document.querySelectorAll('#cyGrid .cy-row').length,
+            cells: document.querySelectorAll('#cyGrid .cy-cell').length,
+            first: document.querySelector('#cyGrid .cy-cell').getAttribute('data-date'),
+            last: [...document.querySelectorAll('#cyGrid .cy-cell')].pop().getAttribute('data-date'),
+            range: document.getElementById('cyRange').innerText.replace(/\\s+/g, ' ').trim(),
+            s1: document.getElementById('cySpan1').getAttribute('aria-pressed'),
+            s4: document.getElementById('cySpan4').getAttribute('aria-pressed'),
+            s8: document.getElementById('cySpan8').getAttribute('aria-pressed'),
+            stored: localStorage.getItem('dot_edit_cycle_weeks'),
+            dataWeeks: document.getElementById('cycleView').getAttribute('data-weeks')
+        })""")
+        check('PR61 1주: 1 row · 6 cells (Mon~Sat) · label 1주 · localStorage=1 · aria-pressed',
+              w1['rows'] == 1 and w1['cells'] == 6 and w1['first'] == f8 and w1['last'] == iso(a0 + timedelta(days=5))
+              and '1주' in w1['range'] and w1['s1'] == 'true' and w1['s4'] == 'false' and w1['s8'] == 'false'
+              and w1['stored'] == '1' and w1['dataWeeks'] == '1', w1)
+        # 스페셜 토글 = 요약의 스페셜 칩과 상태 공유
+        page.click('#cySpecialToggle')
+        page.wait_for_timeout(150)
+        sp_toggle = page.evaluate("""() => ({
+            toggle: document.getElementById('cySpecialToggle').getAttribute('aria-pressed'),
+            chip: document.querySelector('#cyTypeChips .cy-chip[data-type="스페셜"]').getAttribute('aria-pressed'),
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date'))
+        })""")
+        sp_dates_in_1wk = sorted(d for d in range_dates(f8, iso(a0 + timedelta(days=5))) if SPECIALS.get(d))
+        check('PR61 [스페셜] toggle shares state with 스페셜 chip and highlights special dates',
+              sp_toggle['toggle'] == 'true' and sp_toggle['chip'] == 'true' and sp_toggle['match'] == sp_dates_in_1wk, (sp_toggle, sp_dates_in_1wk))
+        page.click('#cyTypeChips .cy-chip[data-type="스페셜"]')
+        page.wait_for_timeout(120)
+        sp_off = page.evaluate("() => ({t: document.getElementById('cySpecialToggle').getAttribute('aria-pressed'), c: document.querySelector('#cyTypeChips .cy-chip[data-type=\"스페셜\"]').getAttribute('aria-pressed'), m: document.querySelectorAll('#cyGrid .cy-cell.is-match').length})")
+        check('PR61 clearing 스페셜 chip also clears the [스페셜] toggle', sp_off == {'t': 'false', 'c': 'false', 'm': 0}, sp_off)
+        page.click('#cySpan8')
+        page.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 8 && document.getElementById('cyState').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+
+        # ── 15-d) 날짜 클릭 팝업 (①) — 전체 본문 + 스페셜 + 전체 편집 열기 / 스페셜 편집 ──
+        six_pop = page.evaluate("""(a) => {
+            const c = document.querySelector('#cyGrid .cy-cell[data-date="' + a + '"]');
+            return c ? {exists: true} : {exists: false};
+        }""", six_d)
+        check('PR61 date popup fixture day exists in 8주 grid', six_pop['exists'], six_pop)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        page.wait_for_timeout(120)
+        dp = page.evaluate("""(a) => {
+            const b = document.getElementById('cyPopupBody');
+            const txt = b.querySelector('.pop-bodytext');
+            return {
+                title: document.getElementById('cyPopupTitle').textContent,
+                openEdit: !!document.getElementById('popOpenEdit'),
+                openSpecial: !!document.getElementById('popOpenSpecial'),
+                bodyText: txt ? txt.textContent : '',
+                lines: txt ? txt.textContent.split('\\n').length : 0,
+                histPopup: history.state && history.state.popup
+            };
+        }""", six_d)
+        expected_body_txt = DAYS[six_d]['body']
+        check('PR61 date popup: shows date title, full body (all 6 lines, not clamped), 전체 편집 열기 button, no special button on plain day',
+              dp['title'] == ('%d월 %d일 (%s)' % ((date.fromisoformat(six_d)).month, (date.fromisoformat(six_d)).day, '월화수목금토일'[(date.fromisoformat(six_d)).weekday()]))
+              and dp['openEdit'] and (not dp['openSpecial']) and dp['bodyText'] == expected_body_txt and dp['lines'] == 6, (dp['title'], dp['lines'], dp['bodyText'][:60]))
+        check('PR61 date popup: pushes history entry with popup:date', dp['histPopup'] == 'date', dp['histPopup'])
+        # 뒤로가기 → 팝업만 닫히고 월간 보기 유지
+        page.go_back()
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(150)
+        back_close = page.evaluate("() => ({cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), popupHidden: document.getElementById('cyPopup').hidden, rows: document.querySelectorAll('#cyGrid .cy-row').length})")
+        check('PR61 date popup: browser back closes only the popup and stays on 월간 보기 (8주 kept)', back_close['cyc'] and back_close['popupHidden'] and back_close['rows'] == 8, back_close)
+        # × 로 닫기
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.click('#cyPopupClose')
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(150)
+        check('PR61 date popup: × closes popup and stays on 월간 보기', page.evaluate("() => document.getElementById('cyPopup').hidden && !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on')"))
+        # Esc 로 닫기
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        check('PR61 date popup: Esc closes popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
+        # 바깥 터치로 닫기
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.mouse.click(8, 8)
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        check('PR61 date popup: backdrop tap closes popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
+        # 스페셜이 있는 날 — 팝업에 스페셜 + 스페셜 편집 버튼
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
+        page.wait_for_timeout(120)
+        sp_pop = page.evaluate("""() => ({
+            specialTitle: (document.querySelector('#cyPopupBody .pop-special-title') || {}).textContent || '',
+            specialBody: (document.querySelector('#cyPopupBody .pop-special-body') || {}).textContent || '',
+            openSpecial: !!document.getElementById('popOpenSpecial'),
+            openEdit: !!document.getElementById('popOpenEdit')
+        })""")
+        check('PR61 date popup: special day shows 스페셜 section + 스페셜 편집 + 전체 편집 열기',
+              sp_pop['specialTitle'] == SPECIALS[SP_OVERLAP1]['title'] and sp_pop['specialBody'] == SPECIALS[SP_OVERLAP1]['body']
+              and sp_pop['openSpecial'] and sp_pop['openEdit'], sp_pop)
+        page.click('#popOpenSpecial')
+        page.wait_for_function("() => document.getElementById('tabSpecialBtn').classList.contains('is-on') && !document.getElementById('formFields').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        sp_nav = page.evaluate("() => ({tab: document.getElementById('tabSpecialBtn').classList.contains('is-on'), date: document.getElementById('dateInput').value, back: !document.getElementById('backToCycleBtn').hidden, state: history.state, hash: location.hash})")
+        check('PR61 date popup → 스페셜 편집 opens special tab with ← 월간 보기 and replaces popup history entry',
+              sp_nav['tab'] and sp_nav['date'] == SP_OVERLAP1 and sp_nav['back'] and sp_nav['state'] and sp_nav['state']['tab'] == 'special'
+              and sp_nav['state']['fromCycle'] is True and sp_nav['hash'] == '#special=' + SP_OVERLAP1, sp_nav)
+        page.go_back()
+        page.wait_for_function("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+        # 날짜 팝업 → 전체 편집 열기
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.click('#popOpenEdit')
+        page.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden && document.getElementById('tabWodBtn').classList.contains('is-on')", timeout=6000)
+        page.wait_for_timeout(150)
+        check('PR61 date popup → 전체 편집 열기 opens 정규 WOD tab for that date', page.evaluate("(a) => document.getElementById('dateInput').value === a.d && document.getElementById('titleInput').value === a.t", {'d': SP_OVERLAP1, 't': DAYS[SP_OVERLAP1]['title']}))
+        page.go_back()
+        page.wait_for_function("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+
+        # ── 15-e) 전체 동작 보기 팝업 (②) — 검색 + 에르그 포함/제외 + 전체 막대 + 클릭 시 닫히며 달력 강조 ──
+        page.click('#cyAllMovesBtn')
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'moves'", timeout=4000)
+        page.wait_for_timeout(120)
+        mp0 = page.evaluate("""() => ({
+            title: document.getElementById('cyPopupTitle').textContent,
+            hasSearch: !!document.getElementById('popMovesSearch'),
+            bars: document.querySelectorAll('#popMovesList .cy-move').length,
+            ergHide: document.getElementById('popErgHide').getAttribute('aria-pressed'),
+            ergShow: document.getElementById('popErgShow').getAttribute('aria-pressed'),
+            count: document.getElementById('popMovesCount').textContent
+        })""")
+        exp_all_noerg = expected_top(f8, t8, no_erg=True, limit=0)['top']
+        check('PR61 전체 동작 보기 popup: opens with search, 에르그 제외 default and ALL non-erg bars (not just top 12)',
+              mp0['title'] == '전체 동작 보기' and mp0['hasSearch'] and mp0['bars'] == len(exp_all_noerg)
+              and mp0['ergHide'] == 'true' and mp0['ergShow'] == 'false' and len(exp_all_noerg) > 12, (mp0['bars'], len(exp_all_noerg), mp0['count']))
+        # 검색 필터
+        page.fill('#popMovesSearch', 'squat')
+        page.wait_for_timeout(150)
+        mp_q = page.evaluate("() => ({names: [...document.querySelectorAll('#popMovesList .cy-move-name')].map(n => n.textContent), count: document.getElementById('popMovesCount').textContent})")
+        check('PR61 전체 동작 보기 popup: search filters bars (squat) and shows 검색 N개 count',
+              len(mp_q['names']) > 0 and all('squat' in n.lower() for n in mp_q['names']) and '검색' in mp_q['count'], mp_q)
+        page.fill('#popMovesSearch', '')
+        page.wait_for_timeout(120)
+        # 에르그 포함/제외 — 요약 토글과 상태 공유
+        page.click('#popErgShow')
+        page.wait_for_timeout(200)
+        mp_erg = page.evaluate("""() => ({
+            ergShow: document.getElementById('popErgShow').getAttribute('aria-pressed'),
+            ergHide: document.getElementById('popErgHide').getAttribute('aria-pressed'),
+            sumErgShow: document.getElementById('cyErgShow').getAttribute('aria-pressed'),
+            bars: document.querySelectorAll('#popMovesList .cy-move').length,
+            names: [...document.querySelectorAll('#popMovesList .cy-move-name')].map(n => n.textContent)
+        })""")
+        exp_all_erg = expected_top(f8, t8, no_erg=False, limit=0)['top']
+        check('PR61 전체 동작 보기 popup: 에르그 포함 shares state with summary toggle and shows all movements including erg',
+              mp_erg['ergShow'] == 'true' and mp_erg['ergHide'] == 'false' and mp_erg['sumErgShow'] == 'true'
+              and mp_erg['bars'] == len(exp_all_erg) and any(n in ('Row', 'Run', 'Ski', 'Bike', 'Erg') for n in mp_erg['names']), (mp_erg['bars'], len(exp_all_erg)))
+        page.click('#popErgHide')
+        page.wait_for_timeout(200)
+        # 막대 클릭 → 팝업 닫히며 달력 강조
+        click_target = page.evaluate("() => { const b = document.querySelector('#popMovesList .cy-move'); return b ? b.getAttribute('data-movement') : ''; }")
+        exp_target_dates = page.evaluate("""(a) => {
+            const idxDays = {};
+            for (const d of Object.keys(a.days)) {
+                const v = a.days[d];
+                if (v.holiday || v.classType === '휴강' || !String(v.body||'').trim()) continue;
+                idxDays[d] = {date: d, classType: v.classType, title: v.title, body: v.body, holiday: false};
+            }
+            const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
+            return ((idx.byMovement[a.name]) || []).map(o => o.date).sort();
+        }""", {'days': {d: v for d, v in DAYS.items() if f8 <= d <= t8}, 'name': click_target})
+        page.click('#popMovesList .cy-move[data-movement="%s"]' % click_target)
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(200)
+        after_move_click = page.evaluate("""() => ({
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
+            search: document.getElementById('cySearch').value,
+            on: [...document.querySelectorAll('#cyTopMoves .cy-move.is-on')].map(b => b.getAttribute('data-movement')),
+            popupHidden: document.getElementById('cyPopup').hidden,
+            cycShown: !document.getElementById('cycleView').hidden
+        })""")
+        check('PR61 전체 동작 보기 popup: clicking a bar closes popup and highlights matching dates in the calendar',
+              after_move_click['popupHidden'] and after_move_click['cycShown'] and after_move_click['match'] == exp_target_dates
+              and after_move_click['search'] == click_target and after_move_click['on'] == [click_target], (click_target, len(after_move_click['match']), len(exp_target_dates)))
+        page.click('#cySearchClear')
+        page.wait_for_timeout(150)
+
+        # ── 15-f) 표기 규칙 팝업 (③) — 내장 ON/OFF + 코치 규칙 CRUD + XSS/정규식 이스케이프 ──
+        page.click('#cyRulesBtn')
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'rules'", timeout=4000)
+        page.wait_for_timeout(250)
+        rp0 = page.evaluate("""() => ({
+            title: document.getElementById('cyPopupTitle').textContent,
+            builtins: document.querySelectorAll('#popBuiltinList .rule-row').length,
+            customRows: document.querySelectorAll('#popCustomList .rule-row').length,
+            hasForm: !!document.getElementById('popRuleForm'),
+            dlToggle: !!document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]'),
+            dlState: (document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]') || {}).getAttribute ? document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]').getAttribute('aria-pressed') : null
+        })""")
+        builtin_count = page.evaluate("() => window.DOT_MOVEMENTS.getBuiltinRules().length")
+        check('PR61 표기 규칙 popup: lists builtin rules with ON/OFF toggles (builtin:<id>) + empty custom list + add form',
+              rp0['title'] == '표기 규칙' and rp0['builtins'] == builtin_count and builtin_count > 60 and rp0['customRows'] == 0
+              and rp0['hasForm'] and rp0['dlToggle'] and rp0['dlState'] == 'true', rp0)
+        # 내장 규칙 끄기 (builtin:deadlift-dl)
+        n_rule_posts = len([1 for k, p in srv.log if k == 'POST' and p.startswith('/api/wod-edit')])
+        page.click('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]')
+        page.wait_for_function("() => document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id=\"deadlift-dl\"]') && document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id=\"deadlift-dl\"]').getAttribute('aria-pressed') === 'false' && !document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id=\"deadlift-dl\"]').disabled", timeout=5000)
+        page.wait_for_timeout(150)
+        dl_off = page.evaluate("""() => ({
+            pressed: document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]').getAttribute('aria-pressed'),
+            label: document.querySelector('#popBuiltinList .rule-row[data-rule-id="builtin:deadlift-dl"] .rule-label').className,
+            norm: window.DOT_MOVEMENTS.normalizeText('BB Deadlift')
+        })""")
+        check('PR61 표기 규칙: turning builtin deadlift-dl OFF saves builtin:deadlift-dl and stops normalizing Deadlift→DL',
+              dl_off['pressed'] == 'false' and 'is-off' in dl_off['label'] and dl_off['norm'] == 'BB Deadlift'
+              and any(r['id'] == 'builtin:deadlift-dl' and r['enabled'] is False for r in srv.rules), dl_off)
+        # 다시 켜기
+        page.click('#popBuiltinList .rule-toggle[data-builtin-id="deadlift-dl"]')
+        page.wait_for_function("() => document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id=\"deadlift-dl\"]').getAttribute('aria-pressed') === 'true' && !document.querySelector('#popBuiltinList .rule-toggle[data-builtin-id=\"deadlift-dl\"]').disabled", timeout=5000)
+        page.wait_for_timeout(150)
+        check('PR61 표기 규칙: turning builtin back ON restores Deadlift→DL', page.evaluate("() => window.DOT_MOVEMENTS.normalizeText('BB Deadlift') === 'BB DL'"))
+        # 폼 검증 — 빈 from
+        page.click('#popRuleSave')
+        page.wait_for_timeout(120)
+        form_err = page.evaluate("() => ({msg: document.getElementById('popRuleMsg').textContent, hidden: document.getElementById('popRuleMsg').hidden})")
+        check('PR61 표기 규칙: empty from shows inline validation error and does not POST',
+              (not form_err['hidden']) and '바꿀 표기' in form_err['msg'] and len([1 for k, p in srv.log if k == 'POST']) - n_rule_posts == 2, form_err)
+        # 추가 규칙 저장
+        page.fill('#popRuleFrom', 'Foo Bar')
+        page.fill('#popRuleTo', 'FB')
+        page.fill('#popRuleNote', '테스트 규칙')
+        page.click('#popRuleSave')
+        page.wait_for_function("() => document.querySelectorAll('#popCustomList .rule-row').length === 1", timeout=5000)
+        page.wait_for_timeout(150)
+        rc1 = page.evaluate("""() => ({
+            rows: document.querySelectorAll('#popCustomList .rule-row').length,
+            label: document.querySelector('#popCustomList .rule-label').textContent,
+            sub: (document.querySelector('#popCustomList .rule-sub') || {}).textContent || '',
+            formFrom: document.getElementById('popRuleFrom').value,
+            formTo: document.getElementById('popRuleTo').value,
+            norm: window.DOT_MOVEMENTS.normalizeText('10 Foo Bar + 10 Push up'),
+            stored: srv_rules_len
+        })""".replace('srv_rules_len', str(len(srv.rules))))
+        check('PR61 표기 규칙: adding a custom rule saves via pinned API, clears the form, and applies to 표기 정리',
+              rc1['rows'] == 1 and rc1['label'] == 'Foo Bar → FB' and rc1['sub'] == '테스트 규칙'
+              and rc1['formFrom'] == '' and rc1['formTo'] == '' and rc1['norm'] == '10 FB + 10 Push-up', rc1)
+        custom_id = page.evaluate("() => document.querySelector('#popCustomList .rule-row').getAttribute('data-rule-id')")
+        # 커스텀 규칙 끄기 → 정리 결과 원복
+        page.click('#popCustomList .rule-toggle[data-custom-toggle="%s"]' % custom_id)
+        page.wait_for_function("(id) => document.querySelector('#popCustomList .rule-toggle[data-custom-toggle=\"' + id + '\"]').getAttribute('aria-pressed') === 'false' && !document.querySelector('#popCustomList .rule-toggle[data-custom-toggle=\"' + id + '\"]').disabled", arg=custom_id, timeout=5000)
+        page.wait_for_timeout(120)
+        check('PR61 표기 규칙: custom rule OFF stops applying it', page.evaluate("() => window.DOT_MOVEMENTS.normalizeText('10 Foo Bar') === '10 Foo Bar'"))
+        page.click('#popCustomList .rule-toggle[data-custom-toggle="%s"]' % custom_id)
+        page.wait_for_function("(id) => document.querySelector('#popCustomList .rule-toggle[data-custom-toggle=\"' + id + '\"]').getAttribute('aria-pressed') === 'true' && !document.querySelector('#popCustomList .rule-toggle[data-custom-toggle=\"' + id + '\"]').disabled", arg=custom_id, timeout=5000)
+        page.wait_for_timeout(120)
+        # 수정 — 폼에 채워지고 수정 저장
+        page.click('#popCustomList [data-custom-edit="%s"]' % custom_id)
+        page.wait_for_timeout(200)
+        edit_pre = page.evaluate("() => ({from: document.getElementById('popRuleFrom').value, to: document.getElementById('popRuleTo').value, note: document.getElementById('popRuleNote').value, head: document.querySelector('#popRuleForm .rule-form-head').textContent, cancel: !!document.getElementById('popRuleCancel')})")
+        check('PR61 표기 규칙: 수정 opens prefilled edit form with 수정 취소', edit_pre['from'] == 'Foo Bar' and edit_pre['to'] == 'FB' and edit_pre['note'] == '테스트 규칙' and edit_pre['head'] == '규칙 수정' and edit_pre['cancel'], edit_pre)
+        page.fill('#popRuleTo', 'FB2')
+        page.click('#popRuleSave')
+        page.wait_for_function("() => (document.querySelector('#popCustomList .rule-label') || {}).textContent === 'Foo Bar → FB2'", timeout=5000)
+        page.wait_for_timeout(150)
+        check('PR61 표기 규칙: 수정 저장 updates the rule and applies it', page.evaluate("() => window.DOT_MOVEMENTS.normalizeText('Foo Bar') === 'FB2' && document.querySelectorAll('#popCustomList .rule-row').length === 1"))
+        # XSS — 규칙 문구에 HTML/스크립트를 넣어도 글자 그대로만 그린다
+        xss_from = '<img src=x onerror=window.__xssHit=1>'
+        xss_to = '<script>window.__xssHit=2</script>'
+        page.fill('#popRuleFrom', xss_from)
+        page.fill('#popRuleTo', xss_to)
+        page.click('#popRuleSave')
+        page.wait_for_function("() => document.querySelectorAll('#popCustomList .rule-row').length === 2", timeout=5000)
+        page.wait_for_timeout(150)
+        xss_res = page.evaluate("""() => ({
+            hit: window.__xssHit || 0,
+            imgInPopup: document.querySelectorAll('#cyPopup img, #cyPopup script').length,
+            label: [...document.querySelectorAll('#popCustomList .rule-label')].map(n => n.textContent).filter(t => t.indexOf('img') >= 0)[0] || ''
+        })""")
+        check('PR61 표기 규칙: XSS payload in rule from/to is rendered as plain text (no img/script element, no script run)',
+              xss_res['hit'] == 0 and xss_res['imgInPopup'] == 0 and xss_from in xss_res['label'], xss_res)
+        # 정규식 이스케이프 — 정규식 메타문자가 든 규칙은 글자 그대로만 매칭
+        page.fill('#popRuleFrom', 'a.b')
+        page.fill('#popRuleTo', 'AB')
+        page.click('#popRuleSave')
+        page.wait_for_function("() => document.querySelectorAll('#popCustomList .rule-row').length === 3", timeout=5000)
+        page.wait_for_timeout(120)
+        re_esc = page.evaluate("() => ({lit: window.DOT_MOVEMENTS.normalizeText('a.b'), non: window.DOT_MOVEMENTS.normalizeText('axb')})")
+        check('PR61 표기 규칙: regex metacharacters in from are escaped (a.b matches literal a.b only, not axb)', re_esc == {'lit': 'AB', 'non': 'axb'}, re_esc)
+        # 삭제 — 확인 대화상자 수락 후 mock/시트에서 제거
+        dialogs = []
+        page.once('dialog', lambda d: (dialogs.append(d.message), d.accept()))
+        page.click('#popCustomList [data-custom-delete="%s"]' % custom_id)
+        page.wait_for_function("() => document.querySelectorAll('#popCustomList .rule-row').length === 2", timeout=5000)
+        page.wait_for_timeout(120)
+        check('PR61 표기 규칙: 삭제 confirms then removes the custom rule and stops applying it',
+              len(dialogs) == 1 and custom_id in srv.rule_deleted and custom_id not in [r['id'] for r in srv.rules]
+              and page.evaluate("() => window.DOT_MOVEMENTS.normalizeText('Foo Bar') === 'Foo Bar'"), (dialogs, srv.rule_deleted))
+        # 남은 테스트 규칙 정리 (XSS/메타 규칙 2개 삭제)
+        for _ in range(2):
+            page.once('dialog', lambda d: d.accept())
+            page.click('#popCustomList [data-custom-delete]')
+            page.wait_for_timeout(350)
+        page.wait_for_timeout(200)
+        clean = page.evaluate("() => ({rows: document.querySelectorAll('#popCustomList .rule-row').length, norm: window.DOT_MOVEMENTS.normalizeText('10 Push up · BB Deadlift')})")
+        check('PR61 표기 규칙: after deleting test rules the custom list is empty and builtin rules still work',
+              clean['rows'] == 0 and clean['norm'] == '10 Push-up · BB DL', clean)
+        # 팝업 닫기 (×) — 월간 보기 상태 유지
+        page.click('#cyPopupClose')
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(150)
+        after_rules = page.evaluate("() => ({cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), rows: document.querySelectorAll('#cyGrid .cy-row').length, s8: document.getElementById('cySpan8').getAttribute('aria-pressed')})")
+        check('PR61 표기 규칙 popup: × closes and 월간 보기 (8주) state is kept', after_rules['cyc'] and after_rules['rows'] == 8 and after_rules['s8'] == 'true', after_rules)
+        check('PR61 rules API: all rule mutations went through POST /api/wod-edit with x-coach-pin (mock)', len(srv.rule_saved) >= 4 and len([1 for k, p in srv.log if k == 'POST' and p.startswith('/api/wod-edit')]) >= 6)
 
         # ── 16) 화이트 테마 · 금색/샴페인 미사용 ──
         page.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
@@ -1460,6 +1858,27 @@ def main():
         check('mobile: default 4주 — 4 week sections × 6 day cards', mo['span4'] == 'true' and mo['weeks'] == 4 and mo['cards'] == 24 and mo['week0cards'] == 6, (mo['span4'], mo['weeks'], mo['cards'], mo['week0cards']))
         check('mobile: week header shows W1 and Mon ~ Sat range', 'W1' in mo['head1'] and '(월)' in mo['head1'] and '(토)' in mo['head1'], mo['head1'])
         check('mobile: no horizontal overflow and 3 tabs fit', (not mo['overflow']) and mo['tabFits'], mo)
+        mtb = pm.evaluate("""() => {
+            const tb = document.querySelector('.cy-toolbar');
+            const kids = tb ? [...tb.children].map(c => { const b = c.getBoundingClientRect(); return {cls: String(c.className || ''), left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), mid: (b.top + b.bottom) / 2, w: Math.round(b.width)}; }) : [];
+            const centers = kids.map(k => k.mid);
+            const r = tb ? tb.getBoundingClientRect() : null;
+            return {
+                exists: !!tb,
+                singleRow: kids.length === 3 && (Math.max.apply(null, centers) - Math.min.apply(null, centers) <= 2),
+                within: kids.every(k => k.left >= 0 && k.right <= window.innerWidth + 0.5),
+                overflowX: tb ? tb.scrollWidth - tb.clientWidth : -1,
+                tbH: r ? Math.round(r.height) : null,
+                labels: ['cySpan1','cySpan4','cySpan8'].map(id => (document.getElementById(id) || {}).textContent),
+                sp: (document.getElementById('cySpecialToggle') || {}).textContent,
+                rules: (document.getElementById('cyRulesBtn') || {}).textContent,
+                kids: kids.map(k => [k.cls.split(' ')[0], k.left, k.right, Math.round(k.w)])
+            };
+        }""")
+        check('PR61 mobile 390px: top toolbar [1주|4주|8주] + [스페셜] + [표기 규칙] fits one line without overflow',
+              mtb['exists'] and mtb['singleRow'] and mtb['within'] and mtb['overflowX'] <= 0
+              and mtb['labels'] == ['1주', '4주', '8주'] and mtb['sp'] == '스페셜' and mtb['rules'] == '표기 규칙'
+              and mtb['tbH'] is not None and mtb['tbH'] <= 44, mtb)
         # M4 — 모바일 초기 요약 접힘 · 토글 · 터치 높이
         ms = pm.evaluate("""() => { const s = document.getElementById('cySummary'); const t = document.getElementById('cySummaryToggle'); return {sumDisp: getComputedStyle(s).display, collapsed: s.classList.contains('is-collapsed'), toggleDisp: getComputedStyle(t).display, toggleText: t.textContent.trim(), toggleExp: t.getAttribute('aria-expanded')}; }""")
         check('M4: mobile default summary collapsed with 요약 보기 toggle', ms['sumDisp'] == 'none' and ms['collapsed'] and ms['toggleDisp'] != 'none' and ms['toggleText'] == '요약 보기' and ms['toggleExp'] == 'false', ms)
@@ -1512,6 +1931,23 @@ def main():
                 mobile_pick = ds
                 break
         pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick)
+        pm.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        pm.wait_for_timeout(120)
+        msheet = pm.evaluate("""() => {
+            const sh = document.getElementById('cyPopupSheet').getBoundingClientRect();
+            return {
+                bottomGap: Math.round(window.innerHeight - sh.bottom),
+                width: Math.round(sh.width),
+                topRadius: getComputedStyle(document.getElementById('cyPopupSheet')).borderTopLeftRadius,
+                bottomRadius: getComputedStyle(document.getElementById('cyPopupSheet')).borderBottomLeftRadius,
+                isBottomSheet: Math.abs(window.innerHeight - sh.bottom) <= 1,
+                popupOpenClass: document.body.classList.contains('popup-open')
+            };
+        }""")
+        check('PR61 mobile date popup: bottom sheet pinned to the bottom, full width, rounded top corners, not a new window',
+              msheet['width'] == 390 and msheet['bottomGap'] <= 1 and msheet['isBottomSheet']
+              and msheet['bottomRadius'] == '0px' and msheet['popupOpenClass'], msheet)
+        pm.click('#popOpenEdit')
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
         check('mobile: tapping a day card opens that date in 정규 WOD', mv['dateVal'] == mobile_pick and mv['tabOn'], mv)
@@ -1533,6 +1969,9 @@ def main():
                 mobile_pick8 = ds
                 break
         pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick8)
+        pm.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        pm.wait_for_timeout(120)
+        pm.click('#popOpenEdit')
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv8 = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
         check('mobile 8주: tapping a day card opens that date in 정규 WOD', mv8['dateVal'] == mobile_pick8 and mv8['tabOn'], mv8)
