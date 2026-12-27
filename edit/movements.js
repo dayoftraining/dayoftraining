@@ -1,8 +1,8 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.3.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.4.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
- *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
+ *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
@@ -17,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
@@ -32,6 +32,9 @@
     // 화살표
     { id: 'arrow-both', label: '<-> 화살표를 ↔ 로', re: /<->/g, to: '↔' },
     { id: 'arrow-right', label: '-> 화살표를 → 로', re: /->/g, to: '→' },
+
+    // 오타 — Tredmill 은 철자를 먼저 바로잡는다 (뒤의 erg-run 이 Treadmill → Run 으로 이어 받는다)
+    { id: 'tredmill', label: 'Tredmill → Treadmill', re: /\bTredmill\b/gi, to: 'Treadmill' },
 
     // 에르그 4종 — 이름을 Row · Ski · Run · Bike 로 통일
     // 한국어 규칙은 koBoundary: true — 앞뒤에 다른 한글 음절이 붙은 합성어(러닝화·스키니·스키점프 …)는 건드리지 않는다.
@@ -72,7 +75,8 @@
     { id: 'overhead', label: 'Over head → Overhead', re: /\bOver\s+head\b/gi, to: 'Overhead' },
     { id: 'hallow', label: 'Hallow → Hollow', re: /\bHallow\b/gi, to: 'Hollow' },
     { id: 'reps', label: '1reps → 1rep', re: /\b(\d+)reps\b/gi, to: '$1rep' },
-    { id: 'dball', label: 'D-Ball → Deadball', re: /\bD[\s-]?Ball\b/gi, to: 'Deadball' },
+    // 메드볼 · 데드볼 · 디볼 → MB (2026-12-27 대표: "D-ball도 사실 걍 다 MB인걸로")
+    { id: 'mb', label: 'Deadball · Dead Ball · D-Ball · Medball · Med Ball → MB', re: /\b(?:Dead[\s-]?Balls?|Med[\s-]?Balls?|D[\s-]?Balls?)\b/gi, to: 'MB' },
 
     // 하이픈 붙임 통일
     // 하이픈 붙임과 함께 복수형도 항상 단수로 통일한다 (Push-ups → Push-up)
@@ -86,7 +90,13 @@
 
     // 동작명 변형 통일 (센터 시트에서 같은 동작을 다르게 적던 것)
     { id: 'burpee-bar', label: 'Burpee Bar(chest) touch → Burpee Bar Touch', re: /\bBurpee\s+Bar\s*\(?\s*chest\s*\)?\s*touch\b/gi, to: 'Burpee Bar Touch' },
-    { id: 'wallball', label: 'Wall Ball Shot → Wall Ball', re: /\bWall\s*Balls?\s+Shots?\b/gi, to: 'Wall Ball' },
+    // 플레이트 · 월볼 · 싱글 덤벨 · 토투바 · Cash-out 통일 (2026-12-27 대표 확정)
+    { id: 'plate-snatch', label: 'Plate G2O · Plate G2OH → Plate Snatch', re: /\bPlate\s+G2OH?\b/gi, to: 'Plate Snatch' },
+    { id: 'burpee-to-plate', label: 'Burpee(s) on the Plate → Burpee to Plate', re: /\bBurpees?\s+on\s+the\s+Plate\b/gi, to: 'Burpee to Plate' },
+    { id: 'wallball', label: 'Wall Ball Shot · Wall Ball · Wallball → WBS', re: /\bWall[\s-]?Balls?(?:[\s-]+Shots?)?\b/gi, to: 'WBS' },
+    { id: 'single-db', label: 'Single-arm DB · Single Arm DB · OA DB · DB OA → Single DB', re: /\b(?:Single[\s-]?arm\s+DB|OA\s+DB|DB\s+OA)\b/gi, to: 'Single DB' },
+    { id: 'toes-to-bar', label: 'Toes to Bar · Toes-to-bar → T2B', re: /\bToes[\s-]+to[\s-]+Bars?\b/gi, to: 'T2B' },
+    { id: 'cash-out', label: 'Cash Out · Cash out → Cash-out', re: /\bCash[\s-]?out\b/gi, to: 'Cash-out' },
     { id: 'boxjumpover', label: 'Box Jump-over → Box Jump Over', re: /\bBox\s+Jumps?[\s-]+over\b/gi, to: 'Box Jump Over' },
 
     // ── 동작 복수형 → 단수 ──
@@ -98,7 +108,6 @@
     { id: 'plural-thrusters', label: 'Thrusters → Thruster', re: /\bThrusters\b/gi, to: 'Thruster' },
     { id: 'plural-swings', label: 'Swings → Swing', re: /\bSwings\b/gi, to: 'Swing' },
     { id: 'plural-jumps', label: 'Jumps → Jump', re: /\bJumps\b/gi, to: 'Jump' },
-    { id: 'plural-wall-balls', label: 'Wall Balls → Wall Ball', re: /\bWall\s+Balls\b/gi, to: 'Wall Ball' },
     { id: 'plural-rows', label: 'Rows → Row', re: /\bRows\b/gi, to: 'Row' },
     { id: 'plural-dips', label: 'Dips → Dip', re: /\bDips\b/gi, to: 'Dip' },
     { id: 'plural-mountain-climbers', label: 'Mountain Climbers → Mountain Climber', re: /\bMountain\s+Climbers\b/gi, to: 'Mountain Climber' },
@@ -107,7 +116,6 @@
     { id: 'plural-jumping-jacks', label: 'Jumping Jacks → Jumping Jack', re: /\bJumping\s+Jacks\b/gi, to: 'Jumping Jack' },
     { id: 'plural-muscle-ups', label: 'Muscle-ups → Muscle-up', re: /\bMuscle[\s-]?ups?\b/gi, to: 'Muscle-up' },
     { id: 'plural-down-ups', label: 'Down-ups → Down-up', re: /\bDown[\s-]?ups?\b/gi, to: 'Down-up' },
-    { id: 'plural-toes-to-bars', label: 'Toes to Bars → Toes to Bar', re: /\bToes[\s-]+to[\s-]+Bars\b/gi, to: 'Toes to Bar' },
     { id: 'plural-chest-to-bars', label: 'Chest to Bars → Chest to Bar', re: /\bChest[\s-]+to[\s-]+Bars\b/gi, to: 'Chest to Bar' },
     { id: 'plural-carries', label: 'Carries → Carry', re: /\bCarries\b/gi, to: 'Carry' },
     { id: 'plural-curls', label: 'Curls → Curl', re: /\bCurls\b/gi, to: 'Curl' },
@@ -264,7 +272,7 @@
     ['DB Snatch', 'db', [], [], 0],
     ['Alt. Single DB Snatch', 'db', ['Alt Single DB Snatch'], [], 0],
     ['DB Devil Press', 'db', [], [], 0],
-    ['DB OA Devil Press', 'db', [], [], 0],
+    ['Single DB Devil Press', 'db', ['DB OA Devil Press', 'OA DB Devil Press', 'Single-arm DB Devil Press', 'Single Arm DB Devil Press'], ['싱글 덤벨 데빌 프레스', '싱글암 덤벨 데빌 프레스'], 0],
     ['DB Curl-Press-Extension', 'db', [], ['덤벨 컬 프레스 익스텐션'], 0],
     ['DB Alternating Lunge', 'db', [], [], 1],
     ['DB Lunge', 'db', [], [], 1],
@@ -277,9 +285,9 @@
     ['DB Box Step-up', 'db', [], [], 1],
     ['Dual DB G2O', 'db', ['Dual DB GTO'], ['듀얼 덤벨 지투오'], 0],
     ['Dual DB Push Press', 'db', [], [], 0],
-    ['Single-arm DB Press', 'db', ['Single Arm DB Press'], [], 0],
-    ['Single-arm DB Row', 'db', ['Single Arm DB Row'], [], 0],
-    ['Single-arm DB OHP', 'db', ['Single Arm DB OHP'], [], 0],
+    ['Single DB Press', 'db', ['Single-arm DB Press', 'Single Arm DB Press', 'OA DB Press', 'DB OA Press'], ['싱글 덤벨 프레스', '싱글암 덤벨 프레스'], 0],
+    ['Single DB Row', 'db', ['Single-arm DB Row', 'Single Arm DB Row', 'OA DB Row', 'DB OA Row'], ['싱글 덤벨 로우', '싱글암 덤벨 로우'], 0],
+    ['Single DB OHP', 'db', ['Single-arm DB OHP', 'Single Arm DB OHP', 'OA DB OHP', 'DB OA OHP'], ['싱글 덤벨 오버헤드프레스', '싱글암 덤벨 오하'], 0],
     ['Alt. Reverse Lunge', 'db', ['Alt Reverse Lunge'], [], 1],
     ['Heavy DB Clean', 'db', [], [], 0],
     ['Heavy DB Thruster', 'db', [], [], 0],
@@ -308,23 +316,23 @@
     ['Single KB Lunge Thruster', 'kb', ['Single KB Lunges Thruster'], [], 0],
 
     // ── 메드볼 · 월볼 · 데드볼 · 플레이트 ──
-    ['Medball Slam', 'medball', [], ['메드볼 슬램'], 0],
+    ['MB', 'medball', ['Deadball', 'D-Ball', 'Medball', 'Med Ball'], ['메드볼', '데드볼', '디볼'], 0],
+    ['MB Slam', 'medball', ['Medball Slam'], ['메드볼 슬램'], 0],
     ['MB G2S', 'medball', [], ['메드볼 지투에스'], 0],
-    ['MB L-sit Press', 'medball', [], [], 0],
-    ['Wall Ball', 'medball', ['Wall Ball Shot', 'WBS'], ['월볼', '월 볼', '월볼샷', '월볼 샷'], 1],
-    ['Deadball Squat', 'deadball', [], [], 0],
-    ['Deadball Clean & Squat', 'deadball', [], [], 0],
-    ['Deadball Lunge', 'deadball', [], [], 1],
-    ['Deadball Over Shoulder', 'deadball', ['Deadball Shoulder'], [], 0],
-    ['Deadball Clean & Press', 'deadball', [], [], 0],
-    ['Deadball Clean to Lunge', 'deadball', [], [], 0],
-    ['Deadball Over Shoulder & Half Burpee', 'deadball', [], [], 0],
-    ['Plate G2O', 'plate', ['Plate GTO', 'Plate Ground to Overhead'], ['플레이트 지투오', '플레이트 겟투오버헤드'], 0],
+    ['MB L-sit Press', 'medball', [], ['메드볼 엘싯 프레스'], 0],
+    ['WBS', 'medball', ['Wall Ball', 'Wall Ball Shot', 'Wall Ball Shots'], ['월볼', '월 볼', '월볼샷', '월볼 샷', '더블유비에스'], 0],
+    ['MB Squat', 'medball', ['Deadball Squat'], ['메드볼 스쿼트', '데드볼 스쿼트'], 0],
+    ['MB Clean & Squat', 'medball', ['Deadball Clean & Squat'], ['메드볼 클린 앤 스쿼트', '데드볼 클린 앤 스쿼트'], 0],
+    ['MB Lunge', 'medball', ['Deadball Lunge'], ['메드볼 런지', '데드볼 런지'], 1],
+    ['MB Over Shoulder', 'medball', ['Deadball Over Shoulder', 'MB Shoulder'], ['메드볼 오버 숄더', '데드볼 오버 숄더'], 0],
+    ['MB Clean & Press', 'medball', ['Deadball Clean & Press'], ['메드볼 클린 앤 프레스', '데드볼 클린 앤 프레스'], 0],
+    ['MB Clean to Lunge', 'medball', ['Deadball Clean to Lunge'], ['메드볼 클린 투 런지', '데드볼 클린 투 런지'], 0],
+    ['MB Over Shoulder & Half Burpee', 'medball', ['Deadball Over Shoulder & Half Burpee'], ['메드볼 오버 숄더 앤 하프 버피'], 0],
     ['Plate In-Out Jump Squat', 'plate', [], [], 0],
     ['Plate OH Reverse Lunge', 'plate', [], [], 1],
     ['Plate Overhead Lunge', 'plate', [], [], 1],
     ['Plate Sit-up Press', 'plate', [], [], 0],
-    ['Plate Snatch', 'plate', [], ['플레이트 스내치'], 0],
+    ['Plate Snatch', 'plate', ['Plate G2O', 'Plate G2OH', 'Plate GTO', 'Plate Ground to Overhead'], ['플레이트 스내치', '플레이트 지투오', '플레이트 겟투오버헤드'], 0],
     ['Plate Snatch & Hold', 'plate', [], ['플레이트 스내치 앤 홀드'], 0],
 
     // ── 맨몸 · 짐네스틱 ──
@@ -335,7 +343,7 @@
     ['Burpee Bar Touch', 'body', ['Burpee Bar(chest) touch', 'Burpee Chest Bar Touch'], ['버피 바 터치'], 1],
     ['Burpee Over DB', 'body', [], ['버피 오버 덤벨'], 1],
     ['Burpee Over the KB', 'body', [], ['버피 오버 케틀벨'], 1],
-    ['Burpee on the Plate', 'body', ['Burpee Over Plate'], ['플레이트 버피', '버피 온 더 플레이트'], 1],
+    ['Burpee to Plate', 'body', ['Burpee on the Plate', 'Burpee Over Plate'], ['플레이트 버피', '버피 투 플레이트', '버피 온 더 플레이트'], 1],
     ['Burpee Bench Hop', 'body', [], ['버피 벤치 홉'], 1],
     ['Synchro Burpee', 'synchro', [], [], 1],
     ['Pull-up', 'body', [], ['풀업', '턱걸이', '풀 업'], 1],
@@ -347,7 +355,7 @@
     ['AbMat Sit-up', 'body', [], ['앱매트 싯업', '앱맷 싯업', '어브매트 싯업'], 1],
     ['V-up', 'body', [], ['브이업', '브이 업'], 1],
     ['Cross V-up', 'body', [], ['크로스 브이업'], 1],
-    ['T2B', 'body', ['Toes to Bar', 'Toes-to-Bar'], ['투투비', '토즈투바', '발끝치기'], 0],
+    ['T2B', 'body', ['Toes to Bar', 'Toes-to-Bar'], ['투투비', '토즈투바', '토투바', 'T투비', '발끝치기'], 0],
     ['One-Leg T2B', 'body', [], ['원레그 투투비', '한발 투투비'], 0],
     ['K2C', 'body', ['Knees to Chest'], ['니투체스트', '무릎가슴'], 0],
     ['Air Squat', 'body', [], ['에어 스쿼트', '맨몸 스쿼트'], 1],
@@ -391,7 +399,7 @@
     'Row': '로우', 'Swing': '스윙', 'Lunge': '런지', 'Lunges': '런지', 'Burpee': '버피', 'Clean': '클린', 'Jerk': '저크',
     'Snatch': '스내치', 'Thruster': '스러스터', 'Step-up': '스텝업', 'Step': '스텝', 'Jump': '점프', 'Jumps': '점프',
     'Over': '오버', 'Box': '박스', 'Wall': '월', 'Ball': '볼', 'Carry': '캐리', 'Slam': '슬램', 'Dip': '딥',
-    'T2B': '투투비', 'K2C': '케이투씨', 'Devil': '데빌', 'Plank': '플랭크', 'Hollow': '할로우', 'Hold': '홀드',
+    'T2B': '투투비', 'WBS': '월볼', 'Single': '싱글', 'MB': '메드볼', 'K2C': '케이투씨', 'Devil': '데빌', 'Plank': '플랭크', 'Hollow': '할로우', 'Hold': '홀드',
     'Air': '에어', 'Front': '프론트', 'Back': '백', 'Goblet': '고블렛', 'Bulgarian': '불가리안', 'Split': '스플릿',
     'Landmine': '랜드마인', 'T-bar': '티바', 'Pendlay': '펜들레이', 'Deficit': '디피싯', 'Reverse': '리버스',
     'Romanian': '루마니안', 'Sumo': '스모', 'Conventional': '컨벤셔널', 'Shoulder': '숄더', 'Tap': '탭',
@@ -445,8 +453,8 @@
   // 실제 12월·1~2월 스케줄에서 잰 등장 빈도 (자동완성 동점 정렬용)
   var FREQ = {
     "Ski": 30, "Erg": 27, "Bike": 23, "Row": 23, "Run": 21, "Box Jump": 7, "Burpee": 7, "DB Thruster": 6,
-    "BB Push Press": 5, "Burpee on the Plate": 5, "DB Devil Press": 5, "Wall Ball": 5, "BB Back Squat": 4,
-    "BB Bench Press": 4, "Burpee Broad Jump": 4, "DB Push Press": 4, "Deadball Over Shoulder": 4, "Plate G2O": 4,
+    "BB Push Press": 5, "Burpee to Plate": 5, "DB Devil Press": 5, "WBS": 5, "BB Back Squat": 4,
+    "BB Bench Press": 4, "Burpee Broad Jump": 4, "DB Push Press": 4, "MB Over Shoulder": 4, "Plate Snatch": 5,
     "Push-up": 4, "Sled Push": 4, "BB Floor Press": 3, "BB Front Squat": 3, "BB Sumo DL": 3,
     "Burpee Bar Touch": 3, "DB Bulgarian Split Squat": 3, "DB Goblet Squat": 3, "Hand-Release Push-up": 3,
     "Heavy DB Clean": 3, "KB Gorilla Row": 3, "AbMat Sit-up": 2, "Air Squat": 2, "BB Hang Clean & Jerk": 2,
@@ -454,7 +462,7 @@
     "BB T-bar Row": 2, "BB Thruster": 2, "Band Pull-Apart": 2, "Box Jump Over": 2, "Burpee Over DB": 2,
     "DB Bench Press": 2, "DB Clean & Jerk": 2, "DB Incline Press": 2, "DB Lunge": 2, "DB Reverse Lunge": 2,
     "Dual DB G2O": 2, "Heavy Farmer's Carry": 2, "Heavy KB Swing": 2, "KB Box Step-up": 2, "KB Plate Step-up": 2,
-    "Medball Slam": 2, "Shuttle Run": 2, "Single-arm DB Row": 2, "Sled Pull": 2, "Step-up": 2, "Synchro Air Squat": 2,
+    "MB Slam": 2, "Shuttle Run": 2, "Single DB Row": 2, "Sled Pull": 2, "Step-up": 2, "Synchro Air Squat": 2,
     "T2B": 2, "Tricep Dip": 2, "V-up": 2, "Wall Sit": 2, "Alt. Reverse Lunge": 1, "Alt. Single DB Snatch": 1,
     "BB Clean & Jerk": 1, "BB Close Grip Bench Press": 1, "BB Conventional DL": 1, "BB DL": 1, "BB DL & Row": 1,
     "BB Deficit DL": 1, "BB Deficit Reverse Lunge": 1, "BB Hip Thruster": 1,
@@ -463,18 +471,17 @@
     "Box Step-up": 1, "Broad Jump": 1, "Burpee Bench Hop": 1, "Burpee Box Jump": 1, "Burpee Over the KB": 1,
     "Cross Toe Touch": 1, "Cross V-up": 1, "DB Alternating Lunge": 1, "DB Box Step-up": 1, "DB Chest Fly": 1,
     "DB Curl-Press-Extension": 1, "DB Goblet Lunge": 1, "DB Hang Clean & Press": 1, "DB Hang Squat Clean": 1,
-    "DB Narrow Squat": 1, "DB OA Devil Press": 1, "DB Push/Bench Press": 1, "DB RDL": 1, "DB Snatch": 1,
-    "DB Strict Press": 1, "Deadball Clean & Press": 1, "Deadball Clean & Squat": 1, "Deadball Clean to Lunge": 1,
-    "Deadball Lunge": 1, "Deadball Over Shoulder & Half Burpee": 1, "Deadball Squat": 1, "Decline/Incline Push-up": 1,
+    "DB Narrow Squat": 1, "Single DB Devil Press": 1, "DB Push/Bench Press": 1, "DB RDL": 1, "DB Snatch": 1,
+    "DB Strict Press": 1, "MB Clean & Press": 1, "MB Clean & Squat": 1, "MB Clean to Lunge": 1,
+    "MB Lunge": 1, "MB Over Shoulder & Half Burpee": 1, "MB Squat": 1, "Decline/Incline Push-up": 1,
     "Dual DB Push Press": 1, "Floor Leg Raise": 1, "Hanging Hollow": 1, "Heavy Chainsaw Row": 1,
     "Heavy DB Thruster": 1, "Hollow Hold": 1, "Jump Squat": 1, "Jumping Lunge": 1, "K2C": 1, "KB Alt Gorilla Row": 1,
     "KB Bulgarian Split Squat": 1, "KB Carry": 1, "KB Chainsaw Row": 1, "KB Deficit Push-up": 1, "KB Double Swing": 1,
     "KB Hammer Curl": 1, "KB Narrow Squat": 1, "KB Plate Step over": 1, "KB Russian Swing": 1, "KB Seesaw Row": 1,
     "KB Staggered DL": 1, "KB Sumo Row": 1, "KB Swing": 1, "KB Thruster": 1, "MB G2S": 1, "MB L-sit Press": 1,
     "One-Leg T2B": 1, "Plank Hold": 1, "Plank Shoulder Tap": 1, "Plate In-Out Jump Squat": 1,
-    "Plate OH Reverse Lunge": 1, "Plate Overhead Lunge": 1, "Plate Sit-up Press": 1, "Plate Snatch": 1,
-    "Plate Snatch & Hold": 1, "Pull-up": 1, "Side Step": 1, "Single KB Clean & Squat": 1,
-    "Single KB Lunge Thruster": 1, "Single-arm DB OHP": 1, "Single-arm DB Press": 1, "Sit-up": 1,
+    "Plate OH Reverse Lunge": 1, "Plate Overhead Lunge": 1, "Plate Sit-up Press": 1, "Plate Snatch & Hold": 1, "Pull-up": 1, "Side Step": 1, "Single KB Clean & Squat": 1,
+    "Single KB Lunge Thruster": 1, "Single DB OHP": 1, "Single DB Press": 1, "Sit-up": 1,
     "Sled Shuttle Run": 1, "Synchro Burpee": 1, "Synchro DB Lunge": 1, "Synchro DB Thruster": 1,
     "Synchro Devil Press": 1, "Synchro Speed Squat": 1, "Weighted Plank": 1
   };
@@ -539,7 +546,11 @@
     { ko: '유산소 머신', name: 'Erg' },
     { ko: '박스 점프', name: 'Box Jump' },
     { ko: '셔틀런', name: 'Shuttle Run' },
-    { ko: '월볼', name: 'Wall Ball' },
+    { ko: '월볼', name: 'WBS' },
+    { ko: '토투바', name: 'T2B' },
+    { ko: '메드볼', name: 'MB' },
+    { ko: '데드볼', name: 'MB' },
+    { ko: '디볼', name: 'MB' },
     { ko: '버피', name: 'Burpee' },
     { ko: '런', name: 'Run' }
   ];

@@ -682,6 +682,8 @@
   .cy-move-count { font-size: 11.5px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cy-move.is-on .cy-move-count { color: var(--text); }
   .cy-moveempty { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .cy-movemore { display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-height: 38px; margin-top: 2px; padding: 8px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .cy-movemore:active { transform: scale(0.97); }
 
   .cy-state { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px 16px; color: var(--muted); font-size: 13.5px; font-weight: 700; }
   .cy-spinner { border-color: var(--border); border-top-color: var(--text); }
@@ -804,9 +806,21 @@
     .cy-chip { min-height: 32px; padding: 6px 11px; }
     .cy-move { min-height: 32px; padding: 5px 6px; }
   }
+  /* 모바일( < 820px ) 컨트롤 정렬 — 기간 선택(4주|8주)과 이동 버튼 줄을 좌측 기준선에 맞추고,
+   * 날짜 범위/요약 메타는 의미 단위로 두 줄(날짜 범위 / 8주 · 월~토 48일 · 등록 48일)로 떨어뜨린다. */
+  @media (max-width: 819.98px) {
+    .cy-top { flex-direction: column; align-items: stretch; gap: 8px; }
+    .cy-nav { width: 100%; margin-left: 0; flex-wrap: nowrap; justify-content: space-between; }
+    .cy-nav .cy-navbtn { flex: 1 1 auto; min-width: 0; padding-left: 6px; padding-right: 6px; text-align: center; }
+    .cy-range small { display: block; margin-left: 0; margin-top: 2px; white-space: nowrap; }
+  }
   @media (max-width: 360px) {
     .seg-tab { font-size: 12px; }
+    .cy-nav .cy-navbtn { font-size: 11.5px; padding-left: 4px; padding-right: 4px; }
   }
+  /* 편집 화면 위 '← 월간 보기' 복귀 버튼 — 월간 보기에서 날짜/배지를 눌러 들어왔을 때만 보인다 */
+  .back-cycle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin: 0; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .back-cycle:active { transform: scale(0.97); }
 </style>
 </head>
 <body>
@@ -841,6 +855,7 @@
 
   <!-- 편집 화면 -->
   <section id="editorScreen" class="screen" hidden aria-label="WOD 편집">
+    <button type="button" id="backToCycleBtn" class="back-cycle" hidden aria-label="월간 보기로 돌아가기">← 월간 보기</button>
     <div class="date-nav" id="dateNav">
       <button type="button" id="prevBtn" class="date-arrow" aria-label="이전 날" title="이전 날">‹</button>
       <div class="date-center">
@@ -904,13 +919,14 @@
           </div>
           <div class="cy-block">
             <div class="cy-blockhead">
-              <div class="cy-label">주요 동작 등장 (TOP 12 · 일수 기준)</div>
+              <div class="cy-label" id="cyMovesLabel">주요 동작 등장 (TOP 12 · 일수 기준)</div>
               <div class="cy-ergage" role="group" aria-label="에르그 동작 표시">
-                <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="true" data-erg="0">에르그 포함</button>
-                <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="false" data-erg="1">에르그 제외</button>
+                <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="false" data-erg="0">에르그 포함</button>
+                <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="true" data-erg="1">에르그 제외</button>
               </div>
             </div>
             <div id="cyTopMoves" class="cy-moves" role="group" aria-label="주요 동작 등장 횟수 (누르면 해당 동작이 든 날짜만 강조)"></div>
+            <button type="button" id="cyMovesMore" class="cy-movemore" aria-expanded="false" hidden>나머지 0개 더 보기 (전체 0개)</button>
           </div>
         </div>
       </div>
@@ -1031,7 +1047,7 @@
 <script>
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.4.3 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 클로드 검수 반영: 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성) */
+  /* 코치 WOD 편집 v1.5.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 전체 동작 펼치기 · 에르그 제외 기본) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -1049,6 +1065,7 @@
     lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
     editorScreen: $('editorScreen'),
     dateNav: $('dateNav'), dateTools: $('dateTools'), metaCard: $('metaCard'),
+    backToCycleBtn: $('backToCycleBtn'),
     prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
     dateLabel: $('dateLabel'), dayBadge: $('dayBadge'), dayAgo: $('dayAgo'), dateInput: $('dateInput'),
     tabWodBtn: $('tabWodBtn'), tabSpecialBtn: $('tabSpecialBtn'), tabCycleBtn: $('tabCycleBtn'), specialNote: $('specialNote'),
@@ -1056,6 +1073,7 @@
     cyPrev: $('cyPrev'), cyToday: $('cyToday'), cyNext: $('cyNext'), cyReload: $('cyReload'),
     cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
     cySummary: $('cySummary'), cySummaryToggle: $('cySummaryToggle'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
+    cyMovesLabel: $('cyMovesLabel'), cyMovesMore: $('cyMovesMore'),
     cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
@@ -1080,6 +1098,7 @@
     pin: '',
     date: '',
     tab: 'wod',     // 'wod' 정규 WOD | 'special' 스페셜 클래스 | 'cycle' 월간 보기
+    fromCycle: false, // 월간 보기에서 날짜/스페셜 배지를 눌러 들어온 화면인지 (← 월간 보기 버튼 표시)
     loaded: null,   // { date, tab, row, col, type, title, body, updatedAt } (정규)
     special: null,  // { date, tab, row, exists, title, body, updatedAt } (스페셜)
     dirty: false,
@@ -1126,7 +1145,7 @@
       var q = new URLSearchParams(location.search);
       q.set('theme', theme);
       var qs = q.toString();
-      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+      history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
     } catch (e) {}
     showThemeToast(THEME_LABELS[theme] || theme);
   }
@@ -1188,6 +1207,45 @@
     var k = new Date(t + KST_OFFSET_MS);
     function p(n) { return n < 10 ? '0' + n : '' + n; }
     return p(k.getUTCHours()) + ':' + p(k.getUTCMinutes()) + ':' + p(k.getUTCSeconds());
+  }
+
+  /* ── 브라우저 히스토리 연동 (뒤로가기로 월간 보기 복귀) ──
+   * 같은 문서 안에서 탭·날짜를 옮길 때 히스토리 항목을 하나씩 쌓는다.
+   *   history.state = { tab, date, fromCycle } — fromCycle 이면 편집 화면 위 '← 월간 보기' 버튼을 보여 준다.
+   *   URL = 기존 ?date= 는 그대로 두고(북마크·기존 링크 호환) 탭은 해시로 남긴다 (#cycle · #wod=YYYY-MM-DD · #special=YYYY-MM-DD).
+   * popstate 로 복원하는 동안에는 histRestoring 으로 다시 pushState/replaceState 하지 않는다. */
+  var histRestoring = false;
+  var histCycleScroll = null;   // 월간 보기를 떠날 때 기억해 둔 스크롤 위치 (뒤로가기로 돌아오면 되돌린다)
+
+  function histState(tab, date, fromCycle) {
+    return { tab: tab || 'wod', date: date || '', fromCycle: !!fromCycle };
+  }
+  function histHash(tab, date) {
+    if (tab === 'cycle') return '#cycle';
+    if (tab === 'special') return '#special=' + (date || '');
+    return '#wod=' + (date || '');
+  }
+  function histUrl(tab, date) {
+    var u = new URL(location.href);
+    var today = kstToday();
+    if (date && isValidDate(date) && date !== today) u.searchParams.set('date', date);
+    else u.searchParams.delete('date');
+    u.hash = histHash(tab, date);
+    return u.pathname + (u.search ? u.search : '') + u.hash;
+  }
+  function histReplace() {
+    if (histRestoring) return;
+    try { history.replaceState(histState(state.tab, state.date, state.fromCycle), '', histUrl(state.tab, state.date)); } catch (e) {}
+  }
+  function histPush(tab, date, fromCycle) {
+    try { history.pushState(histState(tab, date, fromCycle), '', histUrl(tab, date)); } catch (e) {}
+  }
+  function parseHistHash() {
+    var h = String(location.hash || '');
+    if (h === '#cycle') return { tab: 'cycle', date: '' };
+    var m = /^#(wod|special)=(\d{4}-\d{2}-\d{2})$/.exec(h);
+    if (m) return { tab: m[1], date: m[2] };
+    return null;
   }
 
   /* ── 화면 전환 ── */
@@ -1271,12 +1329,7 @@
     else if (diff < 0) { el.dayAgo.hidden = false; el.dayAgo.textContent = Math.abs(diff) + '일 전'; }
     else el.dayAgo.hidden = true;
 
-    try {
-      var u = new URL(location.href);
-      if (state.date === today) u.searchParams.delete('date');
-      else u.searchParams.set('date', state.date);
-      history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
-    } catch (e) {}
+    histReplace();
   }
 
   function markDirty() {
@@ -1311,6 +1364,7 @@
       el.tabCycleBtn.setAttribute('aria-selected', cy ? 'true' : 'false');
     }
     document.body.classList.toggle('cycle-mode', cy && !!el.editorScreen && !el.editorScreen.hidden);
+    if (el.backToCycleBtn) el.backToCycleBtn.hidden = !(state.fromCycle && !cy);
     if (el.dateNav) el.dateNav.hidden = cy;
     if (el.dateTools) el.dateTools.hidden = cy;
     if (el.metaCard) el.metaCard.hidden = cy;
@@ -1335,9 +1389,12 @@
     if (tab !== 'wod' && tab !== 'special' && tab !== 'cycle') tab = 'wod';
     if (state.tab === tab) return;
     if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) return;
+    if (state.tab === 'cycle') histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = tab;
+    state.fromCycle = false; // 상단 탭으로 직접 전환한 화면
     state.dirty = false;
     applyTabUI();
+    histPush(state.tab, state.date, false);
     loadCurrent();
   }
 
@@ -3020,7 +3077,8 @@
     filterType: '',
     query: '',
     movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
-    hideErg: false,  // TOP 12 에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부
+    hideErg: true,   // 주요 동작에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부 — 2026-12-27 대표: 기본값 에르그 제외
+    movesOpen: false, // 주요 동작 '나머지 N개 더 보기' 펼침 여부 (기본 TOP 12)
     summaryOpen: false, // 모바일에서 요약 펼침 여부 (기본 접힘 · 데스크톱은 CSS 로 항상 펼침)
     freshNext: false,   // 다음 주기화 조회를 fresh 로 강제할지 (스페셜 저장 직후)
     scrollThisWeek: false, // '오늘' 클릭 후 모바일에서 이번 주 카드로 스크롤할지
@@ -3184,7 +3242,7 @@
       if (b.count !== a.count) return b.count - a.count;
       return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
     });
-    return out.slice(0, limit);
+    return limit > 0 ? out.slice(0, limit) : out;
   }
 
   function cycleBuildModel() {
@@ -3237,17 +3295,20 @@
     if (MOV && MOV.buildOccurrenceIndex) {
       try { index = MOV.buildOccurrenceIndex(indexDays); } catch (e) { index = { byMovement: {}, dayCount: 0 }; }
     }
-    var topAll = cycleTopList(index, CYCLE_TOP_N, false);
-    var topNoErg = cycleTopList(index, CYCLE_TOP_N, true);
-    var top = cycle.hideErg ? topNoErg : topAll;
+    var fullAll = cycleTopList(index, 0, false);     // 전체 동작 (에르그 포함)
+    var fullNoErg = cycleTopList(index, 0, true);    // 전체 동작 (에르그 제외)
+    var full = cycle.hideErg ? fullNoErg : fullAll;  // 지금 필터 기준 전체 목록 — '나머지 N개 더 보기' 용
+    var topAll = fullAll.slice(0, CYCLE_TOP_N);
+    var topNoErg = fullNoErg.slice(0, CYCLE_TOP_N);
+    var top = full.slice(0, CYCLE_TOP_N);
     var today = kstToday();
     cycle.index = index;
     cycle.koCache = {};
     cycle.model = {
       from: r.from, to: r.to, dates: dates, dayInfo: dayInfo, days: days,
       typeCounts: typeCounts, extraTypes: extraTypes, withData: withData,
-      index: index, top: top, topAll: topAll, topNoErg: topNoErg, hideErg: cycle.hideErg,
-      maxCount: top.length ? top[0].count : 0,
+      index: index, top: top, topAll: topAll, topNoErg: topNoErg, full: full, fullCount: full.length, hideErg: cycle.hideErg,
+      maxCount: full.length ? full[0].count : 0,
       today: today, thisWeek: cycleWeekStart(today)
     };
     return cycle.model;
@@ -3300,7 +3361,7 @@
     '클린': ['clean'],
     '쓰러스터': ['thruster'],
     '스러스터': ['thruster'],
-    '월볼': ['wall ball'],
+    '월볼': ['wbs', 'wall ball'],
     '박스점프': ['box jump'],
     '박스': ['box'],
     '점프': ['jump'],
@@ -3311,7 +3372,10 @@
     '슬램': ['slam'],
     '캐리': ['carry'],
     '딥': ['dip'],
-    '데드볼': ['deadball'],
+    '데드볼': ['mb'],
+    '메드볼': ['mb'],
+    '디볼': ['mb'],
+    '싱글': ['single'],
     '오버헤드': ['overhead']
   };
   function cycleKoTerms(tok) {
@@ -3517,11 +3581,21 @@
 
     syncCycleErgUI();
     clearNode(el.cyTopMoves);
-    if (!m.top.length) {
+    var full = (m.full && m.full.length != null) ? m.full : (m.top || []);
+    var total = full.length;
+    var expanded = !!cycle.movesOpen && total > CYCLE_TOP_N;
+    var visible = expanded ? full : full.slice(0, CYCLE_TOP_N);
+    if (el.cyMovesLabel) el.cyMovesLabel.textContent = '주요 동작 등장 (' + (expanded ? '전체 ' + total + '개' : 'TOP ' + CYCLE_TOP_N) + ' · 일수 기준)';
+    if (el.cyMovesMore) {
+      el.cyMovesMore.hidden = !(total > CYCLE_TOP_N);
+      el.cyMovesMore.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      el.cyMovesMore.textContent = expanded ? 'TOP ' + CYCLE_TOP_N + '로 접기' : '나머지 ' + (total - CYCLE_TOP_N) + '개 더 보기 (전체 ' + total + '개)';
+    }
+    if (!total) {
       el.cyTopMoves.appendChild(pvEl('p', 'cy-moveempty', cycle.hideErg ? '에르그를 뺀 동작이 없어요.' : '이 기간 본문에서 찾은 동작이 없어요.'));
       return;
     }
-    m.top.forEach(function (item) {
+    visible.forEach(function (item) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cy-move' + (cycle.movement === item.name ? ' is-on' : '');
@@ -3763,10 +3837,13 @@
   }
   function openCycleDate(date) {
     if (!isValidDate(date)) return;
+    histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'wod';
+    state.fromCycle = true;
     state.dirty = false;
     state.date = date;
     applyTabUI();
+    histPush('wod', date, true);
     try { window.scrollTo(0, 0); } catch (e) {}
     // 셀 클릭 → 정규 WOD로 이동하면 편집기 입력(로드 살패 시 안내 문구)으로 포커스를 옮긴다
     var p = loadDate(date);
@@ -3782,10 +3859,13 @@
   /** 스페셜 배지 클릭 → 스페셜 클래스 탭으로 전환하고 그 날짜의 스페셜을 불러온다 */
   function openCycleSpecial(date) {
     if (!isValidDate(date)) return;
+    histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'special';
+    state.fromCycle = true;
     state.dirty = false;
     state.date = date;
     applyTabUI();
+    histPush('special', date, true);
     try { window.scrollTo(0, 0); } catch (e) {}
     var p = loadSpecial(date);
     if (p && p.then) p.then(function () {
@@ -3860,7 +3940,65 @@
     });
     if (el.cyErgShow) el.cyErgShow.addEventListener('click', function () { setCycleHideErg(false); });
     if (el.cyErgHide) el.cyErgHide.addEventListener('click', function () { setCycleHideErg(true); });
+    if (el.cyMovesMore) el.cyMovesMore.addEventListener('click', function () {
+      cycle.movesOpen = !cycle.movesOpen;
+      renderCycleSummary();
+    });
   }
+
+  /* ── 히스토리 복원 · '← 월간 보기' 복귀 ── */
+  function restoreCycleScroll() {
+    var y = histCycleScroll;
+    histCycleScroll = null;
+    if (y == null) return;
+    try { window.scrollTo(0, y); } catch (e) {}
+    try {
+      if (window.requestAnimationFrame) window.requestAnimationFrame(function () { try { window.scrollTo(0, y); } catch (e) {} });
+    } catch (e) {}
+  }
+  /** popstate 로 돌아온 history.state 에 맞춰 탭·날짜를 복원한다 (다시 pushState 하지 않는다) */
+  function applyHistoryState(st) {
+    if (!st || typeof st !== 'object') return;
+    var tab = st.tab === 'special' ? 'special' : (st.tab === 'cycle' ? 'cycle' : 'wod');
+    var date = isValidDate(st.date) ? st.date : state.date;
+    var fromCycle = !!st.fromCycle;
+    if (el.editorScreen.hidden) {
+      // 잠금 화면에서는 상태만 맞춰 둔다 (PIN 을 풀면 loadCurrent 가 그 화면을 연다)
+      state.tab = tab; state.date = date; state.fromCycle = fromCycle;
+      applyTabUI();
+      return;
+    }
+    if (tab === 'cycle') {
+      state.tab = 'cycle';
+      state.dirty = false;
+      state.fromCycle = false;
+      applyTabUI();
+      enterCycleView();       // 캐시·검색어·4/8주·에르그 제외 선택은 메모리에 그대로 남아 있다
+      restoreCycleScroll();
+      return;
+    }
+    if (state.tab === tab && state.date === date && ((tab === 'special' && state.special) || (tab === 'wod' && state.loaded))) {
+      state.fromCycle = fromCycle;
+      applyTabUI();
+      return;
+    }
+    state.tab = tab;
+    state.date = date;
+    state.fromCycle = fromCycle;
+    state.dirty = false;
+    applyTabUI();
+    try { window.scrollTo(0, 0); } catch (e) {}
+    histRestoring = true;     // loadDate/loadSpecial 안의 updateDateUI 가 replaceState 하지 않게
+    try { loadCurrent(date); } finally { histRestoring = false; }
+  }
+  window.addEventListener('popstate', function (ev) { applyHistoryState(ev.state); });
+  if (el.backToCycleBtn) el.backToCycleBtn.addEventListener('click', function () {
+    // 월간 보기에서 날짜/배지를 눌러 들어온 항목이면 history.back() 으로 자연스럽게 되돌아간다
+    if (history.state && history.state.fromCycle) {
+      try { history.back(); return; } catch (e) {}
+    }
+    setTab('cycle');
+  });
 
   /* 날짜·탭이 바뀔 때 본문 도우미 상태를 초기화 */
   function resetBodyHelpers() {
@@ -4095,9 +4233,15 @@
   (function init() {
     var qDate = '';
     try { qDate = new URLSearchParams(location.search).get('date') || ''; } catch (e) {}
-    state.date = isValidDate(qDate) ? qDate : kstToday();
+    var hashNav = parseHistHash();   // #cycle · #wod=YYYY-MM-DD · #special=YYYY-MM-DD (새로고침·공유 링크 복원)
+    var initDate = (hashNav && isValidDate(hashNav.date)) ? hashNav.date : '';
+    if (isValidDate(qDate)) initDate = qDate;
+    state.date = initDate || kstToday();
+    state.tab = hashNav ? hashNav.tab : 'wod';
+    state.fromCycle = false;
     el.dateInput.value = state.date;
     applyTabUI();
+    try { history.replaceState(histState(state.tab, state.date, false), '', histUrl(state.tab, state.date)); } catch (e) {}
 
     var savedPin = readSavedPin();
     if (savedPin) {

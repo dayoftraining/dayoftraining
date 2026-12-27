@@ -153,7 +153,7 @@
     ['12 DB Deadlifts', '12 DB DL'],
     ['10 Box Jumps', '10 Box Jump'],
     ['10 Plate Jumps', '10 Plate Jump'],
-    ['20 Wall Balls', '20 Wall Ball'],
+    ['20 Wall Balls', '20 WBS'],
     ['15 Mountain Climbers', '15 Mountain Climber'],
     ['20 Flutter Kicks', '20 Flutter Kick'],
     ['20 Hollow Rocks', '20 Hollow Rock'],
@@ -165,14 +165,14 @@
     ['12 Ring Rows', '12 Ring Row'],
     ['12 Bent Over Rows', '12 Bent Over Row'],
     ['10 Upright Rows', '10 Upright Row'],
-    ['10 Toes to Bars', '10 Toes to Bar'],
-    ['10 Toes-to-Bars', '10 Toes to Bar'],
+    ['10 Toes to Bars', '10 T2B'],
+    ['10 Toes-to-Bars', '10 T2B'],
     ['10 Chest to Bars', '10 Chest to Bar'],
-    ['60 Deadball Squat Cleans', '60 Deadball Squat Clean'],
+    ['60 Deadball Squat Cleans', '60 MB Squat Clean'],
     ['60 Down-ups (or Sit-ups)', '60 Down-up (or Sit-up)'],
     ['10 KB Hammer Curls', '10 KB Hammer Curl'],
     ['10 Floor Leg Raises', '10 Floor Leg Raise'],
-    ['10 Medball Slams', '10 Medball Slam'],
+    ['10 Medball Slams', '10 MB Slam'],
     ["4 Heavy Farmer's Carries", "4 Heavy Farmer's Carry"],
     ['10 Plate Snatches', '10 Plate Snatch'],
     ['10 DB Bench Presses', '10 DB Bench Press'],
@@ -183,15 +183,15 @@
     eq(M.normalizeText(p[0]), p[1], 'plural → singular: ' + p[0] + ' → ' + p[1]);
   });
   // 이미 단수인 표기는 그대로 (변경 0)
-  ['10 Push-up', '10 Sit-up', '10 V-up', '1 Burpee', '20 Wall Ball', '10 Box Jump', '10 DB Thruster',
-    '10 KB Swing', '60 Deadball Squat Clean', '10 Muscle-up', '10 Toes to Bar', "1 Heavy Farmer's Carry"
+  ['10 Push-up', '10 Sit-up', '10 V-up', '1 Burpee', '20 WBS', '10 Box Jump', '10 DB Thruster',
+    '10 KB Swing', '60 MB Squat Clean', '10 Muscle-up', '10 T2B', "1 Heavy Farmer's Carry"
   ].forEach(function (s) {
     eq(M.normalizeWithChanges(s).count, 0, 'singular stays unchanged: ' + s);
   });
   // 단위·개수 복수형과 고정 표현은 절대 건드리지 않는다
   [['20 reps', '20 reps'], ['3 Rounds', '3 Rounds'], ['10 mins', '10 mins'], ['30 secs', '30 secs'],
     ['4 sets', '4 sets'], ['200 meters', '200 meters'], ['50 cals', '50 cals'],
-    ['10 Toes to Bar', '10 Toes to Bar'], ["4 Heavy Farmer's Carry", "4 Heavy Farmer's Carry"],
+    ['10 T2B', '10 T2B'], ["4 Heavy Farmer's Carry", "4 Heavy Farmer's Carry"],
     ['Hands off the bar', 'Hands off the bar'], ['Feet together', 'Feet together'],
     ['Team of 3 | 8min ON / 1min OFF × 4R', 'Team of 3 | 8min ON / 1min OFF × 4R'],
     ['20 reps Push-ups', '20 reps Push-up'], ['1reps', '1rep'], ['1reps Push-ups', '1rep Push-up']
@@ -207,7 +207,7 @@
   var pluralBlock = '60 Burpees Over the KB\n12 DB Thrusters\n20 Box Jumps\n10 Push-ups\n60 Single KB Lunges Thruster\n16 Toes to Bars';
   var pluralOnce = M.normalizeWithChanges(pluralBlock);
   ok(pluralOnce.count >= 6, 'plural block counts changes', 'count=' + pluralOnce.count);
-  eq(pluralOnce.text, '60 Burpee Over the KB\n12 DB Thruster\n20 Box Jump\n10 Push-up\n60 Single KB Lunge Thruster\n16 Toes to Bar', 'plural block normalization result');
+  eq(pluralOnce.text, '60 Burpee Over the KB\n12 DB Thruster\n20 Box Jump\n10 Push-up\n60 Single KB Lunge Thruster\n16 T2B', 'plural block normalization result');
   eq(M.normalizeWithChanges(pluralOnce.text).count, 0, 'plural normalization is idempotent');
   // 표기 통일 결과도 사전 동작으로 매칭된다 (단/복수 같은 동작)
   eq(M.detectMovements('60 Burpees Over the KB').map(function (x) { return x.name; }), ['Burpee Over the KB'], 'plural Burpees Over the KB detected after normalize');
@@ -363,8 +363,96 @@
   eq(M.RANGE_MAX_DAYS, 63, 'RANGE_MAX_DAYS matches api/wod.js 63 (covers 8-week 55-day range)');
   ok(M.historyWindows('2027-01-06').every(function (w) { return M.isoDiff(w.to, w.from) + 1 <= 63; }), 'history windows fit the 63-day cap');
 
+  /* ── 1f. 표기 통일 v1.4 — Plate Snatch · Burpee to Plate · MB · WBS · Single DB · T2B · Cash-out · Tredmill ── */
+  [
+    ['Plate G2O', 'Plate Snatch'], ['200 Plate G2O', '200 Plate Snatch'], ['Plate G2OH', 'Plate Snatch'], ['Plate GTO', 'Plate Snatch'], ['Plate Snatch', 'Plate Snatch'],
+    ['150 Burpee on the Plate', '150 Burpee to Plate'], ['Burpees on the Plate', 'Burpee to Plate'], ['Burpee to Plate', 'Burpee to Plate'],
+    ['Deadball', 'MB'], ['Dead Ball', 'MB'], ['D-Ball', 'MB'], ['D-ball', 'MB'], ['Medball', 'MB'], ['Med Ball', 'MB'],
+    ['10 Deadball Over Shoulder', '10 MB Over Shoulder'], ['D-ball Lunge', 'MB Lunge'], ['15 Medball Slam', '15 MB Slam'], ['60 Deadball Squat Cleans', '60 MB Squat Clean'],
+    ['10 DB Deadlift', '10 DB DL'], ['BB Sumo Deadlift', 'BB Sumo DL'], ['BB Deficit Deadlift', 'BB Deficit DL'], ['BB Romanian Deadlift', 'BB RDL'],
+    ['KB Box Step up', 'KB Box Step-up'], ['KB Plate Step Up', 'KB Plate Step-up'], ['10 Push up', '10 Push-up'], ['Decline/Incline Push up', 'Decline/Incline Push-up'],
+    ['Wall Ball Shot', 'WBS'], ['20 Wall Ball', '20 WBS'], ['20 Wall Balls', '20 WBS'], ['Wallball', 'WBS'], ['Wall-Ball Shot', 'WBS'],
+    ['Single-arm DB OHP', 'Single DB OHP'], ['Single Arm DB Press', 'Single DB Press'], ['OA DB Devil Press', 'Single DB Devil Press'], ['DB OA Devil Press', 'Single DB Devil Press'], ['6/6 Single-arm DB Row', '6/6 Single DB Row'],
+    ['10 Toes to Bar', '10 T2B'], ['10 Toes-to-bar', '10 T2B'], ['10 Toes to Bars', '10 T2B'], ['10 One-Leg T2B', '10 One-Leg T2B'], ['T2B/K2C', 'T2B/K2C'],
+    ['• Cash Out: 180cal Erg', '• Cash-out: 180cal Erg'], ['Cash out: MAX Erg', 'Cash-out: MAX Erg'], ['Cash-out: MAX Erg', 'Cash-out: MAX Erg'],
+    ['Single KB Clean & Squat', 'Single KB Clean & Squat'], ['Dual DB G2O', 'Dual DB G2O'], ['20 D-Ball Squat', '20 MB Squat']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'naming v1.4: ' + p[0] + ' → ' + p[1]);
+  });
+  // 규칙 순서 — GTO→G2O 뒤에 Plate G2O→Plate Snatch · Romanian Deadlift→RDL 이 Deadlift→DL 보다 먼저 · Wall Ball Shot 이 Wall Ball 보다 먼저
+  eq(M.normalizeWithChanges('200 Plate GTO').changes.map(function (c) { return c.id; }), ['gto', 'plate-snatch'], 'order: GTO → G2O → Plate Snatch');
+  eq(M.normalizeWithChanges('BB Romanian Deadlift').changes.map(function (c) { return c.id; }), ['rdl'], 'order: Romanian Deadlift → RDL before Deadlift → DL');
+  eq(M.normalizeWithChanges('20 Wall Ball Shot').changes.map(function (c) { return c.id; }), ['wallball'], 'order: Wall Ball Shot → WBS in one rule');
+  eq(M.normalizeWithChanges('60 Deadball Squat Cleans').changes.map(function (c) { return c.id; }), ['mb', 'plural-cleans'], 'order: Deadball → MB then plural Cleans → Clean');
+  // 오타 Tredmill — 철자 규칙이 먼저 잡고(change id tredmill, from Tredmill to Treadmill) 기존 erg-run 이어 Run 으로 (PR #55 유지)
+  var tmRes = M.normalizeWithChanges('30sec Tredmill Sprint');
+  eq(tmRes.text, '30sec Run Sprint', 'Tredmill typo rule then Treadmill → Run (existing erg rule kept)');
+  eq(tmRes.changes.map(function (c) { return c.id; }), ['tredmill', 'erg-run'], 'Tredmill rule id counted before erg-run');
+  eq([tmRes.changes[0].from, tmRes.changes[0].to], ['Tredmill', 'Treadmill'], 'Tredmill → Treadmill change summary');
+  eq(M.normalizeText('Tredmill'), 'Run', 'Tredmill alone still ends as Run');
+  // ※ 메모 줄은 새 규칙도 건드리지 않는다
+  eq(M.normalizeText('※ Wall Ball · Deadball · Plate G2O · Toes to Bar · Cash Out · Tredmill'), '※ Wall Ball · Deadball · Plate G2O · Toes to Bar · Cash Out · Tredmill', '※ note line skips v1.4 naming rules');
+  eq(M.normalizeWithChanges('※ Wall Ball Shot · D-Ball · Burpee on the Plate · OA DB Devil Press').count, 0, '※ note v1.4 changes not counted');
+  // 한글은 표기 정리에서 건드리지 않고, 한글 검색/감지는 사전으로 이어진다
+  eq(M.normalizeText('월볼은 WBS · 토투바는 T2B'), '월볼은 WBS · 토투바는 T2B', 'korean words untouched by normalize');
+  eq(M.detectMovements('20 월볼').map(function (x) { return x.name; }), ['WBS'], 'ko 월볼 detected as WBS');
+  eq(M.detectMovements('10 토투바').map(function (x) { return x.name; }), ['T2B'], 'ko 토투바 detected as T2B');
+  eq(M.detectMovements('메드볼 10').map(function (x) { return x.name; }), ['MB'], 'ko 메드볼 detected as MB');
+  eq(M.detectMovements('데드볼 10').map(function (x) { return x.name; }), ['MB'], 'ko 데드볼 detected as MB');
+  eq(M.detectMovements('디볼 10').map(function (x) { return x.name; }), ['MB'], 'ko 디볼 detected as MB');
+  // 멱등성 — 새 규칙 결과를 다시 돌려도 변경 0
+  var v14Block = '200 Plate G2O\n150 Burpee on the Plate\n10 Deadball Over Shoulder\nD-ball Lunge\n15 Medball Slam\nBB Romanian Deadlift\nKB Box Step up\nDecline/Incline Push up\n20 Wall Ball Shot\n6 OA DB Devil Press\n6/6 Single-arm DB OHP\n10 Toes to Bar\nCash Out: 180cal Erg\n30sec Tredmill Sprint';
+  var v14Once = M.normalizeWithChanges(v14Block);
+  eq(v14Once.text, '200 Plate Snatch\n150 Burpee to Plate\n10 MB Over Shoulder\nMB Lunge\n15 MB Slam\nBB RDL\nKB Box Step-up\nDecline/Incline Push-up\n20 WBS\n6 Single DB Devil Press\n6/6 Single DB OHP\n10 T2B\nCash-out: 180cal Erg\n30sec Run Sprint', 'v1.4 block normalization result');
+  ok(v14Once.count >= 14, 'v1.4 block counts changes', 'count=' + v14Once.count);
+  eq(M.normalizeWithChanges(v14Once.text).count, 0, 'v1.4 normalization is idempotent');
+  // 사전 인식 — 옛 표기 본문도 표준 이름으로 잡힌다
+  eq(M.detectMovements('1. 10 MB Over Shoulder\n2. 20 WBS\n3. 12 T2B\n4. 8 Single DB Press\n5. 200 Plate Snatch\n6. 150 Burpee to Plate').map(function (x) { return x.name; }),
+    ['MB Over Shoulder', 'WBS', 'T2B', 'Single DB Press', 'Plate Snatch', 'Burpee to Plate'], 'v1.4 canonical names detected in order');
+  eq(M.detectMovements('8 Deadball Over Shoulder\n15 Wall Ball\nD-ball Lunge\n10 Toes to Bar\n6 OA DB Devil Press\n200 Plate G2O').map(function (x) { return x.name; }),
+    ['MB Over Shoulder', 'WBS', 'MB Lunge', 'T2B', 'Single DB Devil Press', 'Plate Snatch'], 'old spellings detected as v1.4 canonical names');
+  eq(M.detectMovements('30 MB\n6 Medball Slam\n12 Single-arm DB Row').map(function (x) { return x.name; }),
+    ['MB', 'MB Slam', 'Single DB Row'], 'bare MB · MB Slam · Single DB Row detected');
+  eq(M.detectMovements('10 Plate Snatch & Hold').map(function (x) { return x.name; }), ['Plate Snatch & Hold'], 'Plate Snatch & Hold stays its own movement');
+  eq(M.detectMovements('6/6 Single-arm DB OHP').map(function (x) { return x.name; }), ['Single DB OHP'], 'Single-arm DB OHP detected as Single DB OHP');
+  eq(M.detectMovements('10 One-Leg T2B').map(function (x) { return x.name; }), ['One-Leg T2B'], 'One-Leg T2B kept');
+  eq(M.detectMovements('10 T2B/K2C').map(function (x) { return x.name; }), ['T2B', 'K2C'], 'T2B/K2C detects T2B + K2C');
+  eq(M.detectMovements('60 Single KB Clean & Squat').map(function (x) { return x.name; }), ['Single KB Clean & Squat'], 'Single KB stays Single KB');
+  // 이력 인덱스 — 옛 표기와 새 표기가 같은 동작으로 묶인다
+  var idxV14 = M.buildOccurrenceIndex({
+    '2027-01-07': { body: '5. D-ball Clean & Squat' },
+    '2027-02-02': { body: '- 150 Burpee on the Plate\n- 200 Plate G2O' },
+    '2027-02-20': { body: '120 DB OA Devil Press\n15 Wall Ball MAX\n12 Toes to Bar' }
+  });
+  var k14 = Object.keys(idxV14.byMovement);
+  ['MB Clean & Squat', 'Burpee to Plate', 'Plate Snatch', 'Single DB Devil Press', 'WBS', 'T2B'].forEach(function (n) { includes(k14, n, 'v1.4 index has ' + n); });
+  ok(k14.indexOf('Plate G2O') < 0 && k14.indexOf('Burpee on the Plate') < 0 && k14.indexOf('Single-arm DB OHP') < 0 && k14.indexOf('Wall Ball') < 0 && k14.indexOf('Toes to Bar') < 0 && k14.indexOf('Deadball') < 0, 'v1.4 index has no old names', k14.join(','));
+  // canonicalName · 자동완성 · 빈도
+  eq(M.canonicalName('Deadball Over Shoulder'), 'MB Over Shoulder', 'canonicalName(Deadball Over Shoulder) → MB Over Shoulder');
+  eq(M.canonicalName('Wall Ball'), 'WBS', 'canonicalName(Wall Ball) → WBS');
+  eq(M.canonicalName('Toes to Bar'), 'T2B', 'canonicalName(Toes to Bar) → T2B');
+  eq(M.canonicalName('OA DB Devil Press'), 'Single DB Devil Press', 'canonicalName(OA DB Devil Press) → Single DB Devil Press');
+  eq(M.canonicalName('Plate G2O'), 'Plate Snatch', 'canonicalName(Plate G2O) → Plate Snatch');
+  eq(M.canonicalName('Burpee on the Plate'), 'Burpee to Plate', 'canonicalName(Burpee on the Plate) → Burpee to Plate');
+  eq(top('월볼'), 'WBS', 'ko autocomplete 월볼 → WBS');
+  eq(top('토투바'), 'T2B', 'ko autocomplete 토투바 → T2B');
+  eq(top('메드볼'), 'MB', 'ko autocomplete 메드볼 → MB');
+  eq(top('데드볼'), 'MB', 'ko autocomplete 데드볼 → MB');
+  eq(top('Wall Ball'), 'WBS', 'autocomplete Wall Ball → WBS');
+  eq(top('WBS'), 'WBS', 'autocomplete WBS → WBS');
+  eq(top('T2B'), 'T2B', 'autocomplete T2B → T2B');
+  eq(top('Plate G2O'), 'Plate Snatch', 'autocomplete Plate G2O → Plate Snatch');
+  eq(top('Deadball Over Shoulder'), 'MB Over Shoulder', 'autocomplete Deadball Over Shoulder → MB Over Shoulder');
+  eq(top('Single-arm DB Press'), 'Single DB Press', 'autocomplete Single-arm DB Press → Single DB Press');
+  includes(M.rankCandidates('월볼', 8).map(function (x) { return x.name; }), 'WBS', '월볼 candidates include WBS');
+  ok(cat('WBS').w === 5, 'WBS frequency 5 (Wall Ball 5)', 'w=' + cat('WBS').w);
+  ok(cat('Plate Snatch').w === 5, 'Plate Snatch frequency 5 (Plate Snatch 1 + Plate G2O 4)', 'w=' + cat('Plate Snatch').w);
+  ok(cat('Burpee to Plate').w === 5, 'Burpee to Plate frequency 5 (old Burpee on the Plate)', 'w=' + cat('Burpee to Plate').w);
+  ok(cat('MB Over Shoulder').w === 4, 'MB Over Shoulder frequency 4', 'w=' + cat('MB Over Shoulder').w);
+  ok(cat('Single DB Row').w === 2, 'Single DB Row frequency 2', 'w=' + cat('Single DB Row').w);
+
   /* ── 2. 오타 · 변형 · 화살표 ── */
-  [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate G2O'],
+  [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate Snatch'],
     ['12 BB FFE Reverse Lunge', '12 BB Deficit Reverse Lunge'],
     ['DB Goblot Squat', 'DB Goblet Squat'], ['12 Truster', '12 Thruster'], ['12 Trusters', '12 Thruster'],
     ['Suttle run', 'Shuttle run'], ['10 Demper Sprint', '10 Damper Sprint'], ['Abmat Sit-up', 'AbMat Sit-up'],
@@ -378,8 +466,8 @@
     ['Team of 2 1reps IGYG', 'Team of 2 1rep IGYG'],
     ['6 BB Floor Press -> 30sec Tredmill Sprint', '6 BB Floor Press → 30sec Run Sprint'],
     ['20 <-> 30', '20 ↔ 30'],
-    ['D-ball Squat', 'Deadball Squat'], ['D-Ball Over Shoulder', 'Deadball Over Shoulder'],
-    ['20 Wall Ball Shot', '20 Wall Ball'], ['Burpee Bar(chest) touch', 'Burpee Bar Touch'],
+    ['D-ball Squat', 'MB Squat'], ['D-Ball Over Shoulder', 'MB Over Shoulder'],
+    ['20 Wall Ball Shot', '20 WBS'], ['Burpee Bar(chest) touch', 'Burpee Bar Touch'],
     ['Box Jump-over MAX', 'Box Jump Over MAX']
   ].forEach(function (p) {
     eq(M.normalizeText(p[0]), p[1], 'normalize variant: ' + p[0] + ' → ' + p[1]);
@@ -405,12 +493,13 @@
   var dup = names.filter(function (n, i) { return names.indexOf(n) !== i; });
   eq(dup, [], 'catalog has no duplicate names');
   ['Row', 'Ski', 'Run', 'Bike'].forEach(function (n) { includes(names, n, 'catalog has erg entry ' + n); });
-  ['BB Back Squat', 'DB Thruster', 'KB Gorilla Row', 'Deadball Over Shoulder', 'Plate G2O', 'Burpee Broad Jump',
-    'Wall Ball', 'Sled Push', "Heavy Farmer's Carry", 'T2B', 'Hand-Release Push-up', 'Dual DB G2O', 'BB T-bar Row'
+  ['BB Back Squat', 'DB Thruster', 'KB Gorilla Row', 'MB Over Shoulder', 'Plate Snatch', 'Burpee Broad Jump',
+    'WBS', 'Sled Push', "Heavy Farmer's Carry", 'T2B', 'Hand-Release Push-up', 'Dual DB G2O', 'BB T-bar Row',
+    'MB', 'MB Slam', 'MB Squat', 'MB Clean & Squat', 'Burpee to Plate', 'Single DB Press', 'Single DB Row', 'Single DB OHP', 'Single DB Devil Press'
   ].forEach(function (n) { includes(names, n, 'catalog covers ' + n); });
   ok(names.indexOf('Row Erg') < 0 && names.indexOf('Treadmill') < 0, 'no alias forms in canonical catalog');
   ok(!/GTO/.test(names.join('|')) && !/D-Ball|D-ball/.test(names.join('|')), 'no old typo spellings in catalog names');
-  ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Deadlift|Syncro|ChainSaw/.test(names.join('|')), 'catalog names are normalized forms');
+  ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Deadlift|Syncro|ChainSaw|Deadball|Medball|Wall Ball|Single-arm|Plate G2O|Toes to Bar|Burpee on the Plate/.test(names.join('|')), 'catalog names are normalized forms');
   // 클로드 리뷰 반영 — 누락된 주요 크로스핏/센터 동작 추가
   ['DB Row', 'BB Bent Over Row', 'Ring Row', 'Upright Row', 'TRX Row', 'Front Squat', 'Overhead Squat',
     'DB DL', 'KB DL', 'KB Row', 'Inverted Row', 'Renegade Row'
@@ -470,7 +559,7 @@
   ok(tm && tm.name === 'Run' && tm.fromAlias === true && tm.alias === 'Treadmill', 'alias cue fromAlias + alias text', JSON.stringify(tm));
   var pf = M.rankCandidates('pull up', 3)[0];
   ok(pf && pf.name === 'Pull-up', 'pull up → Pull-up via alias/word', JSON.stringify(pf));
-  eq(top('GTO'), 'Plate G2O', 'GTO alias ranks Plate G2O top');
+  eq(top('GTO'), 'Plate Snatch', 'GTO alias ranks Plate Snatch top');
   includes(M.rankCandidates('GTO', 8).map(function (x) { return x.name; }), 'Dual DB G2O', 'GTO alias also lists Dual DB G2O');
 
   /* ── 6. 토큰 추출 (줄 앞 번호·개수·역할·유닛) ── */
