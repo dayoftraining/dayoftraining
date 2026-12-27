@@ -132,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             if (q.get('kind') or [''])[0] == 'special':
                 return self._json(200, {'ok': True, 'kind': 'special', 'date': date, 'tab': '스페셜 클래스', 'exists': False, 'row': None, 'title': '', 'body': '', 'cleared': False, 'updatedAt': None})
             if date not in DAYS:
-                return self._json(404, {'ok': False, 'error': 'no_wod', 'message': date + ' 에는 등록된 와드가 없어요.'})
+                return self._json(404, {'ok': False, 'error': 'no_wod', 'message': date + ' 에는 등록된 WOD가 없어요.'})
             x = DAYS[date]
             return self._json(200, {'ok': True, 'date': date, 'tab': '12월 임시 스케줄', 'row': 9, 'col': 3,
                                     'type': x['classType'], 'title': x['title'], 'body': x['body'], 'updatedAt': None})
@@ -464,7 +464,7 @@ def main():
         # 404 날짜
         p3.evaluate("() => { const i = document.getElementById('dateInput'); i.value = '2027-03-01'; i.dispatchEvent(new Event('change', {bubbles:true})); }")
         p3.wait_for_timeout(600)
-        check('empty date shows friendly message', '등록된 와드가 없어요' in p3.inner_text('#loadMsg'), p3.inner_text('#loadMsg'))
+        check('empty date shows friendly message', '등록된 WOD가 없어요' in p3.inner_text('#loadMsg'), p3.inner_text('#loadMsg'))
         ctx3.close()
 
         # ── 8) 번호 매기기: 표기 정리와 분리된 배너 · 변경 전/후 미리보기 · 적용/되돌리기 ──

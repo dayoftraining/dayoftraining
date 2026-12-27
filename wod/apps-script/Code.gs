@@ -21,7 +21,7 @@
  *   GET  ?mode=board&date=YYYY-MM-DD      → 뒷4자리·메모 절대 제외. memberKey·nickname·displayName 포함
  *   GET  ?mode=me&name=…&last4=1234       → nickname(최근에 쓴 보드 닉네임) 포함
  *   GET  ?mode=wod&date=YYYY-MM-DD        → 그 날짜의 스케줄 3행 블록 (읽기 전용) + special(있으면)
- *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 (읽기 전용)
+ *   GET  ?mode=wod_all                    → 스케줄 탭 전체 목록 + specials('스페셜 클래스' 전체, 읽기 전용)
  *   GET  ?mode=wod_raw&date=YYYY-MM-DD    → 그 날짜 스케줄 셀 원문 1건 (코치 /edit 편집용) + special
  *   GET  ?mode=special_raw&date=YYYY-MM-DD → '스페셜 클래스' 탭의 그 날짜 행 원문 (없으면 exists:false)
  *   POST { action:"add", date, classType, name, last4, nickname?, exercise, value, unit, note }
@@ -36,6 +36,9 @@
  *   허용 탭(WOD_TAB_NAMES)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 고친다. 다른 셀·탭은 건드리지 않는다.
  * 스페셜 클래스(v1.4.0): '스페셜 클래스' 탭(A 날짜 · B 제목 · C 본문)을 /tv·/edit 이 함께 읽고 쓴다.
  *   mode=wod / wod_raw 응답에 special(없으면 null)을 붙이고, action=update_special 로 저장·삭제한다.
+ * 스페셜 전체(v1.5.0): mode=wod_all 응답에 specials([{ date, title, body, hasBody }]) 를 함께 내려준다.
+ *   /edit 월간 보기가 정규 와드와 겹치는 날·스페셜만 있는 날까지 스페셜을 모두 표시할 때 쓴다.
+ *   읽는 탭은 SPECIAL_TAB_NAME 하나뿐이고, 기존 응답 필드(count·tabs·entries)는 그대로 유지한다.
  */
 
 var TAB_NAME = '회원기록';
@@ -44,7 +47,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.4.0';
+var VERSION = '1.5.0';
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -378,7 +381,7 @@ function wodAll_() {
     }
   }
   entries.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
-  return { ok: true, mode: 'wod_all', count: entries.length, tabs: usedTabs, entries: entries };
+  return { ok: true, mode: 'wod_all', count: entries.length, tabs: usedTabs, entries: entries, specials: allSpecials_() };
 }
 
 /* ───────────────────────── 와드 편집 (코치 /edit · v1.3.0) ───────────────────────── */
@@ -443,6 +446,33 @@ function findSpecialRows_(sh, date) {
 function findSpecialRow_(sh, date) {
   var rows = findSpecialRows_(sh, date);
   return rows.length ? rows[0] : null;
+}
+
+/**
+ * '스페셜 클래스' 탭 전체 목록 (wod_all 용, v1.5.0). 날짜 오름차순·같은 날짜는 첫 행만.
+ * 읽는 탭은 SPECIAL_TAB_NAME 하나뿐이다. 날짜가 YYYY-MM-DD 로 읽히지 않는 행은 건너뛴다.
+ */
+function allSpecials_() {
+  var sh = specialSheet_();
+  if (!sh) return [];
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sh.getRange(2, 1, lastRow - 1, 3).getValues();
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i] || [];
+    var date = dateOnly_(row[0]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || seen[date]) continue;
+    var title = cellText_(row[1]).trim();
+    var bodyText = cellText_(row[2]);
+    var hasBody = isMeaningfulText_(bodyText);
+    if (!isMeaningfulText_(title) && !hasBody) continue;
+    seen[date] = true;
+    out.push({ date: date, title: isMeaningfulText_(title) ? title : '', body: bodyText, hasBody: hasBody });
+  }
+  out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  return out;
 }
 
 /** 코치 /edit 읽기 — 그 날짜의 스페셜 클래스 원문. 없어도 오류가 아니라 exists:false. */

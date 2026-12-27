@@ -29,6 +29,10 @@
     { date: '2027-01-02', classType: '하이브리드', title: 'Team of 3', body: '-6 BB Hang Clean & Jerk -> 30sec Ski Sprint\n-6 BB Floor Press -> 30sec Tredmill Sprint' }
   ];
   var PROBE_ENTRY = { ok: true, entry: { classType: '하이브리드', title: 'Team of 3 For Time', body: 'Cash Out: 180cal Erg\n교대 시마다: 3명 모두 7 Burpee', tab: '12월 임시 스케줄', row: 5, col: 4 } };
+  // 2027-01-07 — 정규 와드 없이 스페셜만 있는 날 (짧은 범위 날짜별 조회용)
+  var PROBE_SPECIAL_ONLY = { ok: true, mode: 'wod', date: '2027-01-07', classType: '', title: '', subtitle: '', body: '', special: { tab: '스페셜 클래스', row: 30, title: '수요일 스페셜', body: '1. 10 KB Swing' } };
+  // 새 Apps Script(v1.5.0+)의 wod_all.specials — null 이면 구버전 응답(specials 필드 없음)
+  var ALL_SPECIALS = null;
   var calls = [];
 
   window.fetch = function (url) {
@@ -39,8 +43,11 @@
     var json;
     if (mode === 'wod_all') {
       json = { ok: true, mode: 'wod_all', count: ALL_ENTRIES.length, tabs: ['12월 임시 스케줄', '1-2월 통합 스케줄'], entries: ALL_ENTRIES };
+      if (ALL_SPECIALS) json.specials = ALL_SPECIALS;
     } else if (mode === 'wod' && qs.get('date') === '2027-01-06') {
       json = PROBE_ENTRY;
+    } else if (mode === 'wod' && qs.get('date') === '2027-01-07') {
+      json = PROBE_SPECIAL_ONLY;
     } else if (mode === 'wod' && qs.get('date') === '2026-12-22') {
       json = { ok: true, mode: 'wod', date: '2026-12-22', classType: '컨디셔닝', title: 'Team of 3 · 8min on / 1min off x 4', subtitle: 'Team of 3 · 8min on / 1min off x 4', body: ALL_ENTRIES[0].body, tab: '12월 임시 스케줄', row: 4, col: 3, special: null };
     } else if (mode === 'wod' && qs.get('date') === '2026-12-25') {
@@ -196,6 +203,48 @@
     ok(rShortFresh.json.days['2027-01-06'] && rShortFresh.json.days['2027-01-06'].body === PROBE_ENTRY.entry.body, 'short range fresh=1 still returns bodies');
     var rOneFresh = await call(ENV, '/api/wod?date=2026-12-22&fresh=1');
     eq(rOneFresh.headers['Cache-Control'], 'no-store', 'single date fresh=1 header no-store');
+
+    // 9) 스페셜 클래스 — 새 Apps Script(v1.5.0+)가 wod_all.specials 를 내려주면 날짜별로 합친다
+    var SPECIAL_ROWS = [
+      { date: '2026-12-29', title: '불금 스페셜', body: '1. 10 KB Swing\n2. 20 Burpee', hasBody: true },  // 정규 와드 + 스페셜 겹침
+      { date: '2027-01-01', title: '신정 스페셜', body: '1. 10 KB Swing', hasBody: true },               // 정규 없이 스페셜만
+      { date: '2027-01-02', title: '제목만 있는 스페셜', body: '(-)', hasBody: false },                    // 제목만 (본문 '(-)' = 없음)
+      { date: '2027-01-10', title: '범위 밖 스페셜', body: 'x', hasBody: true },                           // 범위 밖 → 무시
+      { date: 'not-a-date', title: '이상한 날짜', body: 'x', hasBody: true },                              // 잘못된 날짜 → 무시
+      { date: '2027-01-01', title: '같은 날짜 두 번째 행', body: 'y', hasBody: true }                      // 같은 날짜 → 첫 행만
+    ];
+    ALL_SPECIALS = SPECIAL_ROWS;
+    calls = [];
+    var rSp = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1');
+    ok(rSp.status === 200 && rSp.json && rSp.json.ok === true, 'specials: fresh long range → 200 ok');
+    ok(calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }), 'specials: long range uses wod_all', calls.join(' | '));
+    ok(!calls.some(function (c) { return c.indexOf('mode=wod&') >= 0 && c.indexOf('date=') >= 0; }), 'specials: new wod_all.specials skips per-day fallback probes', calls.join(' | '));
+    var d29 = rSp.json.days['2026-12-29'];
+    ok(d29 && d29.special === true && d29.specialTitle === '불금 스페셜', 'overlap day: special + specialTitle merged', JSON.stringify(d29).slice(0, 300));
+    ok(d29 && d29.classType === '컨디셔닝' && d29.title === ALL_ENTRIES[2].title && d29.body === ALL_ENTRIES[2].body && d29.specialInfo && d29.specialInfo.title === '불금 스페셜' && d29.specialInfo.hasBody === true, 'overlap day keeps regular WOD body + gets specialInfo {title, hasBody}');
+    ok(d29 && d29.specialBody === '1. 10 KB Swing\n2. 20 Burpee', 'bodies=1 includes specialBody for special');
+    var dJan1 = rSp.json.days['2027-01-01'];
+    ok(dJan1 && dJan1.special === true && dJan1.classType === '' && dJan1.title === '' && dJan1.hasBody === false && dJan1.body === '' && dJan1.specialTitle === '신정 스페셜' && dJan1.specialInfo && dJan1.specialInfo.hasBody === true, 'special-only day becomes a summary entry (no regular WOD)', JSON.stringify(dJan1));
+    ok(dJan1 && dJan1.specialTitle === '신정 스페셜', 'duplicate special date keeps the first row');
+    var dJan2 = rSp.json.days['2027-01-02'];
+    ok(dJan2 && dJan2.special === true && dJan2.specialTitle === '제목만 있는 스페셜' && dJan2.specialInfo && dJan2.specialInfo.hasBody === false && !('specialBody' in dJan2), 'title-only special: hasBody false and no specialBody (body "(-)" ignored)');
+    ok(rSp.json.days['2027-01-10'] === undefined && rSp.json.days['not-a-date'] === undefined, 'out-of-range / invalid special rows ignored');
+    eq(rSp.json.count, 5, 'range count includes special-only day (4 regular + 1 special-only)');
+    // ?bodies 없이도 specialInfo 는 오고 원문(body·specialBody)은 빠진다
+    var rSpNoBody = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&fresh=1');
+    ok(rSpNoBody.json.days['2026-12-29'] && rSpNoBody.json.days['2026-12-29'].specialInfo && rSpNoBody.json.days['2026-12-29'].specialInfo.title === '불금 스페셜' && !('specialBody' in rSpNoBody.json.days['2026-12-29']) && !('body' in rSpNoBody.json.days['2026-12-29']), 'without bodies: specialInfo kept, body/specialBody omitted');
+    ok(rSpNoBody.json.days['2027-01-01'] && rSpNoBody.json.days['2027-01-01'].special === true && !('body' in rSpNoBody.json.days['2027-01-01']), 'special-only day without bodies has no body field');
+    // 10) 하위호환 — specials 없는 구버전 wod_all 이면 기존처럼 빠진 날짜 일부를 날짜별로 확인한다
+    ALL_SPECIALS = null;
+    calls = [];
+    var rOld = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&fresh=1');
+    ok(rOld.status === 200 && rOld.json.days['2026-12-29'] && rOld.json.days['2026-12-29'].special === false && !rOld.json.days['2026-12-29'].specialInfo, 'old Apps Script (no specials): days have no specialInfo');
+    ok(calls.some(function (c) { return c.indexOf('mode=wod&') >= 0 && c.indexOf('date=') >= 0; }), 'old Apps Script: keeps per-day fallback probes', calls.join(' | '));
+    eq(rOld.json.count, 4, 'old Apps Script: no special-only day added');
+    // 11) 짧은 범위(≤10일) 날짜별 조회 — 정규 없이 스페셜만 있는 날에도 specialInfo 가 붙는다
+    var rShortSp = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1&fresh=1');
+    var d07 = rShortSp.json.days['2027-01-07'];
+    ok(d07 && d07.special === true && d07.specialTitle === '수요일 스페셜' && d07.specialInfo && d07.specialInfo.hasBody === true && !d07.classType, 'short range per-day probe: specialInfo added (special-only day)', JSON.stringify(d07));
 
     finish();
   })().catch(function (e) {
