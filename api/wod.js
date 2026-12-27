@@ -4,8 +4,9 @@
  * /api/wod — 센터 TV 와드(WOD) 실시간 API
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
- * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 42일 · 요약 목록)
- *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력용)
+ * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 63일 · 요약 목록)
+ *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력·월간·8주 보기용)
+ *     &fresh=1(또는 truthy 값)을 붙이면 서버 메모리 캐시(wod_all·날짜별 요약)를 건너뛰고 Cache-Control: no-store 로 응답한다 (/edit ↻ 새로고침)
  *
  * 데이터 소스는 구글 시트 하나다 — 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」.
  * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
@@ -36,7 +37,7 @@ const DEFAULT_SHEET_GID = '101812731';
 const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
 const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
 
-const RANGE_MAX_DAYS = 42;        // from~to 포함 최대 일수 (월간 달력 그리드 6주 = 42일)
+const RANGE_MAX_DAYS = 63;        // from~to 포함 최대 일수 (9주 = 63일 · /edit 월간·8주 보기는 월~토 8주 = 55일)
 const BODY_MAX_CHARS = 4000;      // ?bodies=1 응답에 붙이는 원문 상한 (한 와드 분량)
 const RANGE_PROBE_LIMIT = 6;      // 긴 범위에서 누락 날짜 추가 조회 상한
 const SHORT_RANGE_DAYS = 10;      // 이 일수 이하면 모든 날짜를 날짜별로 조회 (스페셜·휴강 포함)
@@ -85,6 +86,11 @@ function safeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+function isFreshFlag(v) {
+  const s = String(v == null ? '' : v).trim();
+  return s !== '' && !/^(?:0|false|no|off)$/i.test(s);
 }
 
 function send(res, status, body, cacheControl) {
@@ -806,6 +812,7 @@ async function mapLimit(items, limit, fn) {
 
 async function fromSheetRange(env, from, to, opts) {
   const withBodies = !!(opts && opts.bodies); // ?bodies=1 — /edit 전후 등장 이력이 본문의 동작명을 읽을 때
+  const fresh = !!(opts && opts.fresh);       // ?fresh= — 서버 메모리 캐시(wod_all·날짜별 요약)를 건너뛰고 새로 받는다
   const src = sheetSourceFromEnv(env);
   if (!src) {
     throw new ApiError(
@@ -841,7 +848,7 @@ async function fromSheetRange(env, from, to, opts) {
   //    짧은 범위(주간)는 날짜별 조회로 스페셜·휴강까지 정확히 받으므로 wod_all 을 부르지 않는다.
   let entries = null;
   if (dates.length > SHORT_RANGE_DAYS) {
-    if (wodAllCache.entries && Date.now() - wodAllCache.at < WOD_ALL_TTL_MS) {
+    if (!fresh && wodAllCache.entries && Date.now() - wodAllCache.at < WOD_ALL_TTL_MS) {
       entries = wodAllCache.entries;
     } else {
       try {
@@ -875,6 +882,7 @@ async function fromSheetRange(env, from, to, opts) {
   }
 
   const knownDates = probeDates.filter((d) => {
+    if (fresh) return true; // fresh 요청은 날짜별 요약 캐시도 건너뛴다
     const c = daySummaryCache.get(d);
     if (c && Date.now() - c.at < DAY_SUMMARY_TTL_MS) {
       if (c.summary) days[d] = withBodies ? Object.assign({}, c.summary, { body: c.body != null ? c.body : '' }) : c.summary;
@@ -917,6 +925,7 @@ module.exports = async function handler(req, res) {
     const env = process.env || {};
     const url = new URL(String((req && req.url) || '/api/wod'), 'http://localhost');
     const q = url.searchParams;
+    const fresh = isFreshFlag(q.get('fresh')); // ?fresh=1 — 서버 메모리 캐시 우회 + Cache-Control: no-store
 
     // 1) 선택적 접근 키 보호 (WOD_ACCESS_KEY 가 있을 때만)
     const token = String(env.WOD_ACCESS_KEY || '').trim();
@@ -942,8 +951,8 @@ module.exports = async function handler(req, res) {
         return send(res, 400, { ok: false, error: 'bad_request', message: '한 번에 최대 ' + RANGE_MAX_DAYS + '일까지 조회할 수 있습니다.' });
       }
       const withBodies = /^(?:1|true|yes|on)$/i.test(String(q.get('bodies') || '').trim());
-      const rangeBody = await fromSheetRange(env, fromQ, toQ, { bodies: withBodies });
-      return send(res, 200, rangeBody, CACHE_RANGE);
+      const rangeBody = await fromSheetRange(env, fromQ, toQ, { bodies: withBodies, fresh });
+      return send(res, 200, rangeBody, fresh ? 'no-store' : CACHE_RANGE);
     }
 
     // 2) 날짜 (없으면 한국시간 오늘)
@@ -956,7 +965,7 @@ module.exports = async function handler(req, res) {
     // 3) 구글 시트 소스 (통합 Apps Script 우선, 없으면 공개 CSV·JSON)
     const body = await fromSheet(env, date);
 
-    return send(res, 200, body, CACHE_OK);
+    return send(res, 200, body, fresh ? 'no-store' : CACHE_OK);
   } catch (err) {
     if (err instanceof ApiError) {
       const payload = Object.assign(
@@ -987,6 +996,7 @@ module.exports._internals = {
   linesToBody,
   diffDays,
   listDates,
+  isFreshFlag,
   summarizeEntry,
   summarizeScriptDay,
   fromSheetRange,

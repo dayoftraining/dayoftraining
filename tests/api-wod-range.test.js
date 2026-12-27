@@ -124,9 +124,19 @@
     var rShort3 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1');
     eq(rShort3.json.days['2027-01-06'].body, PROBE_ENTRY.entry.body, 'after cache: with bodies still includes body');
 
-    // 5) 상한·오류 응답은 그대로
-    var rBad = await call(ENV, '/api/wod?from=2026-12-01&to=2027-01-20&bodies=1');
-    ok(rBad.status === 400 && rBad.json && rBad.json.error === 'bad_request', 'range over 42 days still 400 with bodies=1');
+    // 5) 상한·오류 응답 — 최대 63일(9주)로 확장: 63일은 200, 64일부터 400
+    var rBad = await call(ENV, '/api/wod?from=2026-12-01&to=2027-02-02&bodies=1');
+    ok(rBad.status === 400 && rBad.json && rBad.json.error === 'bad_request' && /63/.test(rBad.json.message || ''), 'range over 63 days (64d) → 400 with bodies=1', rBad.json && rBad.json.message);
+    var rMax = await call(ENV, '/api/wod?from=2026-12-21&to=2027-02-21&bodies=1');
+    ok(rMax.status === 200 && rMax.json && rMax.json.ok === true, 'exactly 63 days → 200', rMax.status);
+    // /edit 월간·8주 보기: 월요일~토요일 8주 = 55일
+    calls = [];
+    var rCycle = await call(ENV, '/api/wod?from=2026-12-28&to=2027-02-20&bodies=1');
+    ok(rCycle.status === 200 && rCycle.json && rCycle.json.ok === true, '8-week Mon–Sat range (55d) → 200', rCycle.status);
+    ok(rCycle.json.days['2026-12-29'] && rCycle.json.days['2026-12-29'].body === ALL_ENTRIES[2].body, '8-week range bodies=1 includes 12/29 body');
+    // 4주(월간) = 월~토 27일
+    var rMonth = await call(ENV, '/api/wod?from=2026-12-28&to=2027-01-23&bodies=1');
+    ok(rMonth.status === 200 && rMonth.json && rMonth.json.ok === true, '4-week Mon–Sat range (27d) → 200', rMonth.status);
     var rRev = await call(ENV, '/api/wod?from=2026-12-30&to=2026-12-20&bodies=1');
     ok(rRev.status === 400, 'from>to still 400');
 
@@ -150,6 +160,42 @@
     // 빈 줄·헤더 뒤에서 번호가 1부터 다시 시작하는 줄도 그대로 numbered
     var restarted = sbtl('Team of 3\n1. Burpee\n2. Row\n\nAMRAP 12min\n1. Ski\n2. Bike');
     eq(restarted.filter(function (l) { return l.kind === 'numbered'; }).map(function (l) { return l.number; }), [1, 2, 1, 2], 'restarted blocks keep their 1,2 numbers');
+
+    // 8) M2 — ?fresh= 는 서버 메모리 캐시(wod_all·날짜별 요약)를 건너뛰고 Cache-Control: no-store 로 응답한다
+    //   앞선 테스트에서 wod_all 캐시가 이미 채워져 있다 → 일반 요청은 wod_all 을 다시 부르지 않는다
+    calls = [];
+    var rCacheHit = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1');
+    ok(rCacheHit.status === 200 && rCacheHit.json && rCacheHit.json.ok === true, 'normal range after warm cache → 200 ok');
+    ok(/^s-maxage=120/.test(rCacheHit.headers['Cache-Control'] || ''), 'normal range keeps CDN range cache header');
+    ok(!calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }), 'warm server cache: normal request skips wod_all', calls.join(' | '));
+    calls = [];
+    var rFresh = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1');
+    ok(rFresh.status === 200 && rFresh.json && rFresh.json.ok === true && rFresh.json.count === r1.json.count, 'fresh=1 range → 200 ok with same days', rFresh.status);
+    ok(calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }), 'fresh=1 bypasses server memory cache (calls wod_all again)', calls.join(' | '));
+    eq(rFresh.headers['Cache-Control'], 'no-store', 'fresh=1 response Cache-Control is no-store');
+    // 클라이언트가 붙이는 truthy 값(&fresh=<timestamp>)도 우회한다
+    calls = [];
+    var rFreshTs = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1766900000000');
+    ok(rFreshTs.status === 200 && calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }) && rFreshTs.headers['Cache-Control'] === 'no-store', 'fresh=<timestamp> also bypasses cache and sets no-store', calls.join(' | '));
+    // fresh=0 / false 는 일반 요청으로 취급 (서버 캐시·CDN 캐시 헤더 유지)
+    calls = [];
+    var rFresh0 = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=0');
+    ok(rFresh0.status === 200 && !calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }) && /^s-maxage=120/.test(rFresh0.headers['Cache-Control'] || ''), 'fresh=0 is treated as a normal cached request', calls.join(' | '));
+    // fresh 여부와 무관하게 입력 검증(63일 상한)은 그대로 적용
+    var rFreshOver = await call(ENV, '/api/wod?from=2026-12-01&to=2027-02-02&bodies=1&fresh=1');
+    ok(rFreshOver.status === 400 && rFreshOver.json && rFreshOver.json.error === 'bad_request', 'fresh=1 with 64-day range still 400');
+    // 짧은 범위의 날짜별 요약 캐시도 fresh 면 건너뛴다
+    var shortUrl = '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1';
+    calls = [];
+    var rShortWarm = await call(ENV, shortUrl);
+    ok(rShortWarm.status === 200 && !calls.some(function (c) { return /mode=wod/.test(c) && /date=2027-01-06/.test(c); }), 'short range warm day cache skips per-day probe', calls.join(' | '));
+    calls = [];
+    var rShortFresh = await call(ENV, shortUrl + '&fresh=1');
+    ok(rShortFresh.status === 200 && calls.some(function (c) { return /mode=wod/.test(c) && /date=2027-01-06/.test(c); }), 'short range fresh=1 bypasses day summary cache', calls.join(' | '));
+    eq(rShortFresh.headers['Cache-Control'], 'no-store', 'short range fresh=1 header no-store');
+    ok(rShortFresh.json.days['2027-01-06'] && rShortFresh.json.days['2027-01-06'].body === PROBE_ENTRY.entry.body, 'short range fresh=1 still returns bodies');
+    var rOneFresh = await call(ENV, '/api/wod?date=2026-12-22&fresh=1');
+    eq(rOneFresh.headers['Cache-Control'], 'no-store', 'single date fresh=1 header no-store');
 
     finish();
   })().catch(function (e) {

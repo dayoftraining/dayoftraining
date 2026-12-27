@@ -113,6 +113,19 @@
     '10 DB Row → 8 Ring Row → 6 Bent Over Row → 10 Upright Row → 8 TRX Row', 'normalize leaves strength Row names intact');
   eq(M.normalizeText('덤벨 로잉 10'), '덤벨 Row 10', 'ko 로잉 normalizes to Row text');
   ok(!M.hasMovement(M.normalizeText('덤벨 로잉 10'), 'Row'), 'normalized 덤벨 Row is not erg Row');
+  // H2 — 인터벌·포맷 문맥(IGYG · YG · Easy · Sprint · Buy-in · Cash-in · 유산소)의 Row 는 에르그 Row 로 잡는다
+  ['IGYG Row', 'YG Row', 'IG Row', 'YGIG Row', 'IGYG: 200m Row', 'YGIG 10 Row', 'Easy Row', 'Sprint Row',
+    'Buy-in Row', 'Buy-In Row', 'Buy-in: 200m Row', 'Buyin Row', 'Cash-in Row', 'Cash-In Row', 'Cash-in: 250m Row', 'Cashin Row',
+    '유산소 Row', '유산소 Row 10cal'
+  ].forEach(function (s) {
+    ok(M.hasMovement(s, 'Row'), 'erg Row context kept (H2): ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
+  });
+  // 근력 Row 계열은 H2 추가 패턴으로도 계속 에르그 Row 가 아니다
+  ['DB Row', 'Ring Row', 'Bent Over Row', 'Single Arm Row', 'Cable Row', 'Gorilla Row', 'Chest Supported Row', 'Seal Row', 'T-bar Row',
+    'KB Gorilla Row', 'KB Seesaw Row', 'Heavy Chainsaw Row', '10 Single-arm DB Row', 'BB T-bar Row', 'T Bar Row', '10 Gun Row'
+  ].forEach(function (s) {
+    ok(!M.hasMovement(s, 'Row'), 'strength Row not erg Row (H2): ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
+  });
 
   /* ── 1c. 동작 복수형 → 단수 통일 ── */
   [
@@ -309,6 +322,46 @@
   includes(dlCands, 'DB DL', 'Deadlift candidates include DB DL');
   eq(apply('10 BB Roman', 11, 'BB RDL'), '10 BB RDL', 'autocomplete replace 10 BB Roman → 10 BB RDL');
   eq(apply('10 BB Dead', 10, 'BB DL'), '10 BB DL', 'autocomplete replace 10 BB Dead → 10 BB DL');
+
+  /* ── 1e. 접두 없는 DL · RDL · Sumo DL 사전 · 정규화 · 이력 (H3) ── */
+  ['DL', 'RDL', 'Sumo DL'].forEach(function (n) { includes(dlNames, n, 'bare catalog entry exists: ' + n); });
+  ok(cat('DL') && cat('DL').ko.indexOf('데드리프트') >= 0, 'bare DL has ko keyword 데드리프트');
+  ok(cat('RDL') && cat('RDL').ko.indexOf('알디엘') >= 0, 'bare RDL has ko keyword 알디엘');
+  ok(cat('Sumo DL') && cat('Sumo DL').ko.indexOf('스모 데드리프트') >= 0, 'bare Sumo DL has ko keyword 스모 데드리프트');
+  eq(M.detectMovements('10 DL').map(function (x) { return x.name; }), ['DL'], 'bare DL detected as DL');
+  eq(M.detectMovements('10 RDL').map(function (x) { return x.name; }), ['RDL'], 'bare RDL detected as RDL');
+  eq(M.detectMovements('10 Sumo DL').map(function (x) { return x.name; }), ['Sumo DL'], 'bare Sumo DL detected as Sumo DL');
+  eq(M.detectMovements('12 BB DL → 8 DB RDL → 6 BB Sumo DL').map(function (x) { return x.name; }), ['BB DL', 'DB RDL', 'BB Sumo DL'], 'prefixed DL/RDL still detected as prefixed entries');
+  eq(M.canonicalName('DL'), 'DL', 'canonicalName(DL) → DL');
+  eq(M.canonicalName('RDL'), 'RDL', 'canonicalName(RDL) → RDL');
+  eq(M.canonicalName('Sumo DL'), 'Sumo DL', 'canonicalName(Sumo DL) → Sumo DL');
+  eq(M.canonicalName('RDLs'), 'RDL', 'canonicalName(RDLs) → RDL');
+  eq(M.normalizeText('RDLs'), 'RDL', 'RDLs → RDL');
+  eq(M.normalizeText('10 RDLs'), '10 RDL', '10 RDLs → 10 RDL');
+  eq(M.normalizeText('BB RDLs'), 'BB RDL', 'BB RDLs → BB RDL');
+  eq(M.normalizeText('Dead-lift'), 'DL', 'Dead-lift → DL');
+  eq(M.normalizeText('10 Dead-lifts'), '10 DL', '10 Dead-lifts → 10 DL');
+  eq(M.normalizeText('10 데드리프트'), '10 DL', '데드리프트 → DL');
+  eq(M.normalizeText('데드리프트를 하다'), '데드리프트를 하다', 'ko boundary: 데드리프트를 left intact');
+  eq(M.normalizeText('데드리프트\n※ 데드리프트 메모'), 'DL\n※ 데드리프트 메모', '※ note line skips 데드리프트 rule');
+  eq(M.normalizeText('Romanian Deadlift'), 'RDL', 'Romanian Deadlift → RDL still takes priority over DL');
+  eq(M.normalizeWithChanges('※ RDLs · Dead-lift · 데드리프트').count, 0, '※ note line skips H3 rules');
+  eq(M.normalizeWithChanges('10 RDLs · Dead-lift · 데드리프트').text, '10 RDL · DL · DL', 'H3 rule block result');
+  eq(M.normalizeWithChanges(M.normalizeText('10 RDLs · Dead-lift · 데드리프트')).count, 0, 'H3 normalization is idempotent');
+  var dlBareIdx = M.buildOccurrenceIndex({
+    '2026-12-28': { body: '10 DL\n12 RDL' },
+    '2026-12-30': { body: '8 Sumo DL' },
+    '2027-01-02': { body: '6 BB DL\n10 BB RDL' }
+  });
+  ['DL', 'RDL', 'Sumo DL', 'BB DL', 'BB RDL'].forEach(function (n) { includes(Object.keys(dlBareIdx.byMovement), n, 'bare DL index has ' + n); });
+  eq((dlBareIdx.byMovement['DL'] || []).map(function (o) { return o.date; }), ['2026-12-28'], 'bare DL indexed on 12/28');
+  eq((dlBareIdx.byMovement['RDL'] || []).map(function (o) { return o.date; }), ['2026-12-28'], 'bare RDL indexed on 12/28');
+  eq((dlBareIdx.byMovement['Sumo DL'] || []).map(function (o) { return o.date; }), ['2026-12-30'], 'bare Sumo DL indexed on 12/30');
+  eq((dlBareIdx.byMovement['BB DL'] || []).map(function (o) { return o.date; }), ['2027-01-02'], 'BB DL stays separate from bare DL');
+  eq(M.occurrenceFor(dlBareIdx, 'DL', '2027-01-01').prev.date, '2026-12-28', 'bare DL: prev 12/28');
+  eq(M.occurrenceFor(dlBareIdx, 'DL', '2027-01-01').next, null, 'bare DL: no next (BB DL is another movement)');
+  eq(M.RANGE_MAX_DAYS, 63, 'RANGE_MAX_DAYS matches api/wod.js 63 (covers 8-week 55-day range)');
+  ok(M.historyWindows('2027-01-06').every(function (w) { return M.isoDiff(w.to, w.from) + 1 <= 63; }), 'history windows fit the 63-day cap');
 
   /* ── 2. 오타 · 변형 · 화살표 ── */
   [['6 Dual DB GTO', '6 Dual DB G2O'], ['200 Plate GTO', '200 Plate G2O'],
@@ -667,6 +720,11 @@
   eq(nRange.text, '-21-15-9 Burpee\n1. 6 BB Hang Clean\n2. 6 BB Front Squat', 'numbering: -21-15-9 range excluded, -6 center items numbered from 1');
   eq(num('- 21-15-9 Burpee\n- Row\n- Ski').text, '- 21-15-9 Burpee\n1. Row\n2. Ski', 'numbering: "- 21-15-9" range excluded');
   eq(num('21-15-9 Burpee\n- Row\n- Ski').text, '21-15-9 Burpee\n1. Row\n2. Ski', 'numbering: 21-15-9 range line is boundary');
+  // M6 — 숫자 2개짜리 '- 10-12 Press' 는 범위가 아니라 목록 항목이라 정상 번호 매기기 대상
+  eq(num('- 10-12 Press\n- Row\n- Ski').text, '1. 10-12 Press\n2. Row\n3. Ski', 'numbering (M6): "- 10-12 Press" (two numbers) is numbered, not skipped');
+  eq(num('- 10-12 Press\n- 10-12 Jump').count, 2, 'numbering (M6): two-number hyphen lines both converted');
+  eq(num('- 45-30-15 Burpee\n- Row\n- Ski').text, '- 45-30-15 Burpee\n1. Row\n2. Ski', 'numbering (M6): three-number range "- 45-30-15" still excluded');
+  eq(num('45-30-15 Burpee\n- Row\n- Ski').text, '45-30-15 Burpee\n1. Row\n2. Ski', 'numbering (M6): bare three-number range still boundary');
   eq(num('----\n- Row\n- Ski').text, '----\n1. Row\n2. Ski', 'numbering: ---- separator kept');
 
   // 들여쓰기 하위 항목·※ 메모 줄: 그대로 두고 번호 카운트는 이어감
