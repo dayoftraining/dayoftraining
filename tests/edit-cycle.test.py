@@ -77,7 +77,7 @@ def _movements_for(w, j):
     if j == 2:
         if w % 3 == 0:
             # 제목에만 Squat 이 있는 날 (본문 검색과 제목 검색 둘 다 확인)
-            return ct, '하체 Squat 집중', '1. 12 DB Thruster\n2. 30 Wall Ball'
+            return ct, '하체 Squat 집중', '1. 12 DB Thruster\n2. 30 WBS\n3. 10 MB Over Shoulder\n4. 12 T2B\n5. 10 Single DB Press'
         return ct, 'Team of 3 For Time', '1. 12 DB Thruster\n2. 250m Ski'
     if j == 3:
         return ct, 'EMOM 20min', '1. 10 BB Bench Press\n2. 10 Pull-up'
@@ -503,11 +503,12 @@ def main():
               == len([d for d in range_dates(f8, t8) if d in DAYS]) + len([d for d in range_dates(f8, t8) if d in SPECIALS and d not in DAYS]) == 46
               and exp_counts['스페셜'] == 3, exp_counts)
 
-        def expected_top(frm, to, src=None):
+        def expected_top(frm, to, src=None, no_erg=False, limit=12):
             src = src if src is not None else DAYS
             sub = {d: v for d, v in src.items() if frm <= d <= to}
             return page.evaluate("""(args) => {
                 const days = args.days, from = args.from, to = args.to;
+                const erg = {Row: 1, Ski: 1, Run: 1, Bike: 1, Erg: 1};
                 const idxDays = {};
                 for (const d of Object.keys(days)) {
                     if (d < from || d > to) continue;
@@ -517,12 +518,15 @@ def main():
                     idxDays[d] = {date: d, classType: v.classType, title: v.title, body: v.body, holiday: false};
                 }
                 const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
-                const top = Object.keys(idx.byMovement).map(n => ({name: n, count: idx.byMovement[n].length}))
-                    .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, 12);
+                const names = Object.keys(idx.byMovement).filter(n => !args.noErg || !erg[n]);
+                const sorted = names.map(n => ({name: n, count: idx.byMovement[n].length}))
+                    .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+                const top = args.limit > 0 ? sorted.slice(0, args.limit) : sorted;
                 return {top: top, all: Object.keys(idx.byMovement).length, dayCount: idx.dayCount};
-            }""", {'days': sub, 'from': frm, 'to': to})
+            }""", {'days': sub, 'from': frm, 'to': to, 'noErg': no_erg, 'limit': limit})
 
-        et = expected_top(f8, t8)
+        et_all = expected_top(f8, t8)           # 에르그 포함 TOP 12
+        et = expected_top(f8, t8, no_erg=True)  # 기본값(에르그 제외) TOP 12
         sub8 = {d: v for d, v in DAYS.items() if f8 <= d <= t8}
         dom_top = page.evaluate("""() => [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => ({
             name: b.getAttribute('data-movement'),
@@ -544,28 +548,10 @@ def main():
         }""")
         check('H1: old partial-special notice removed and 스페셜 chip counts every special day (3)',
               (not spec_note['exists']) and spec_note['chipText'] == '스페셜 3' and '일부만' not in spec_note['chipTitle'], spec_note)
-        # Low — TOP 12 에르그 포함 | 에르그 제외 토글
-        exp_no_erg = page.evaluate("""(args) => {
-            const days = args.days, from = args.from, to = args.to;
-            const erg = {Row: 1, Ski: 1, Run: 1, Bike: 1, Erg: 1};
-            const idxDays = {};
-            for (const d of Object.keys(days)) {
-                if (d < from || d > to) continue;
-                const v = days[d];
-                if (v.holiday || v.classType === '휴강') continue;
-                if (!String(v.body || '').trim()) continue;
-                idxDays[d] = {date: d, classType: v.classType, title: v.title, body: v.body, holiday: false};
-            }
-            const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
-            return Object.keys(idx.byMovement).filter(n => !erg[n]).map(n => ({name: n, count: idx.byMovement[n].length}))
-                .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)).slice(0, 12);
-        }""", {'days': sub8, 'from': f8, 'to': t8})
-        erg_btns = page.evaluate("() => ({show: document.getElementById('cyErgShow').textContent.trim(), hide: document.getElementById('cyErgHide').textContent.trim(), showP: document.getElementById('cyErgShow').getAttribute('aria-pressed'), hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')})")
-        check('TOP header has 에르그 포함 | 에르그 제외 toggle (포함 pressed by default)',
-              erg_btns == {'show': '에르그 포함', 'hide': '에르그 제외', 'showP': 'true', 'hideP': 'false'}, erg_btns)
-        page.click('#cyErgHide')
-        page.wait_for_timeout(180)
-        no_erg = page.evaluate("""() => ({
+        # Low — 주요 동작 에르그 제외 기본값 | 에르그 포함 토글 (2026-12-27 대표: 기본값 에르그 제외)
+        exp_no_erg = et['top']                    # 에르그 제외 TOP 12 (기본값)
+        exp_with_erg = et_all['top']              # 에르그 포함 TOP 12
+        erg_default = page.evaluate("""() => ({
             names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
             counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
             labels: [...document.querySelectorAll('#cyTopMoves .cy-move .cy-move-count')].map(c => c.textContent.trim()),
@@ -573,16 +559,120 @@ def main():
             hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed'),
             firstBar: document.querySelector('#cyTopMoves .cy-move-bar').style.width
         })""")
-        check('에르그 제외: TOP list drops Row/Ski/Run/Bike/Erg and matches movements.js top 12',
-              no_erg['names'] == [x['name'] for x in exp_no_erg] and no_erg['counts'] == [x['count'] for x in exp_no_erg] and not any(n in ('Row', 'Ski', 'Run', 'Bike', 'Erg') for n in no_erg['names']),
-              (no_erg['names'][:5], [x['name'] for x in exp_no_erg][:5]))
-        check('에르그 제외: button state flips, counts labelled 일, first bar 100%',
-              no_erg['showP'] == 'false' and no_erg['hideP'] == 'true' and all(l == '%d일' % c for l, c in zip(no_erg['labels'], no_erg['counts'])) and no_erg['firstBar'] == '100%',
-              (no_erg['showP'], no_erg['hideP'], no_erg['labels'][:3]))
+        check('TOP header has 에르그 포함 | 에르그 제외 toggle with 에르그 제외 pressed by default',
+              erg_default['showP'] == 'false' and erg_default['hideP'] == 'true' and
+              page.evaluate("() => document.getElementById('cyErgShow').textContent.trim() + '|' + document.getElementById('cyErgHide').textContent.trim()") == '에르그 포함|에르그 제외',
+              (erg_default['showP'], erg_default['hideP']))
+        check('에르그 제외 default: TOP list drops Row/Ski/Run/Bike/Erg and matches movements.js top 12 (no erg)',
+              erg_default['names'] == [x['name'] for x in exp_no_erg] and erg_default['counts'] == [x['count'] for x in exp_no_erg] and not any(n in ('Row', 'Ski', 'Run', 'Bike', 'Erg') for n in erg_default['names']) and len(erg_default['names']) == 12,
+              (erg_default['names'][:5], [x['name'] for x in exp_no_erg][:5]))
+        check('에르그 제외 default: counts labelled 일, first bar 100%',
+              all(l == '%d일' % c for l, c in zip(erg_default['labels'], erg_default['counts'])) and erg_default['firstBar'] == '100%',
+              (erg_default['labels'][:3], erg_default['firstBar']))
         page.click('#cyErgShow')
         page.wait_for_timeout(180)
+        with_erg = page.evaluate("""() => ({
+            names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
+            counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
+            showP: document.getElementById('cyErgShow').getAttribute('aria-pressed'),
+            hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')
+        })""")
+        check('에르그 포함 button re-enables full TOP 12 (erg back in list)',
+              with_erg['names'] == [x['name'] for x in exp_with_erg] and with_erg['counts'] == [x['count'] for x in exp_with_erg]
+              and with_erg['showP'] == 'true' and with_erg['hideP'] == 'false'
+              and any(n in ('Row', 'Ski', 'Run', 'Bike') for n in with_erg['names']),
+              (with_erg['names'][:5], [x['name'] for x in exp_with_erg][:5]))
+        page.click('#cyErgHide')
+        page.wait_for_timeout(180)
         back_erg = page.evaluate("() => ({names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')), hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')})")
-        check('에르그 포함으로 되돌리면 full TOP 12 복원', back_erg['names'] == [x['name'] for x in et['top']] and back_erg['hideP'] == 'false', (back_erg['names'][:4], [x['name'] for x in et['top']][:4]))
+        check('에르그 제외로 되돌리면 에르그 제외 TOP 12 복원', back_erg['names'] == [x['name'] for x in exp_no_erg] and back_erg['hideP'] == 'true', (back_erg['names'][:4], [x['name'] for x in exp_no_erg][:4]))
+
+        # ── 2-b) 주요 동작 전체 펼치기 — '나머지 N개 더 보기' ↔ 'TOP 12로 접기' (에르그 제외 기준) ──
+        full_nerg = expected_top(f8, t8, no_erg=True, limit=0)['top']
+        full_erg = expected_top(f8, t8, no_erg=False, limit=0)['top']
+        M_total = len(full_nerg)
+        M_erg_total = len(full_erg)
+        more0 = page.evaluate("""() => ({
+            hidden: document.getElementById('cyMovesMore').hidden,
+            text: document.getElementById('cyMovesMore').textContent.trim(),
+            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
+            label: document.getElementById('cyMovesLabel').textContent.trim(),
+            bars: document.querySelectorAll('#cyTopMoves .cy-move').length
+        })""")
+        check('TOP expand: default shows TOP 12 with 나머지 N개 더 보기 (전체 M개) toggle and TOP 12 label',
+              M_total > 12 and (not more0['hidden']) and more0['bars'] == 12 and more0['exp'] == 'false'
+              and more0['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_total - 12, M_total)
+              and more0['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)', more0)
+        page.click('#cyMovesMore')
+        page.wait_for_timeout(180)
+        more1 = page.evaluate("""() => ({
+            text: document.getElementById('cyMovesMore').textContent.trim(),
+            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
+            label: document.getElementById('cyMovesLabel').textContent.trim(),
+            names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
+            counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
+            widths: [...document.querySelectorAll('#cyTopMoves .cy-move-bar')].map(b => b.style.width),
+            labels: [...document.querySelectorAll('#cyTopMoves .cy-move .cy-move-count')].map(c => c.textContent.trim())
+        })""")
+        check('TOP expand(펼침): all M movements rendered with label 전체 M개 · 일수 기준 and 접기 button',
+              more1['names'] == [x['name'] for x in full_nerg] and more1['counts'] == [x['count'] for x in full_nerg]
+              and more1['exp'] == 'true' and more1['text'] == 'TOP 12로 접기'
+              and more1['label'] == '주요 동작 등장 (전체 %d개 · 일수 기준)' % M_total, (more1['label'], len(more1['names']), M_total, more1['text']))
+        check('TOP expand(펼침): every bar keeps proportional width %, N일 label and touch height (>=32px desktop compact)',
+              len(more1['widths']) == M_total and all(w.endswith('%') and float(w[:-1]) >= 4 for w in more1['widths'])
+              and any(w == '100%' for w in more1['widths'])
+              and all(l == '%d일' % c for l, c in zip(more1['labels'], more1['counts']))
+              and page.evaluate("() => [...document.querySelectorAll('#cyTopMoves .cy-move')].every(b => Math.round(b.getBoundingClientRect().height) >= 32)"),
+              (more1['widths'][:3], more1['widths'][-3:], more1['labels'][-3:]))
+        low_cands = [x['name'] for x in full_nerg[12:]]
+        low_name = next((n for n in low_cands if n in ('WBS', 'T2B', 'MB')), low_cands[-1])
+        low_dates = page.evaluate("""(args) => {
+            const idxDays = {};
+            for (const d of Object.keys(args.days)) {
+                const v = args.days[d];
+                if (v.holiday || v.classType === '휴강' || !String(v.body||'').trim()) continue;
+                idxDays[d] = {date: d, classType: v.classType, title: v.title, body: v.body, holiday: false};
+            }
+            const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
+            return ((idx.byMovement[args.name]) || []).map(o => o.date).sort();
+        }""", {'days': {d: v for d, v in DAYS.items() if f8 <= d <= t8}, 'name': low_name})
+        page.click('#cyTopMoves .cy-move[data-movement="%s"]' % low_name)
+        page.wait_for_timeout(220)
+        low_click = page.evaluate("""() => ({
+            q: document.getElementById('cySearch').value,
+            on: [...document.querySelectorAll('#cyTopMoves .cy-move.is-on')].map(b => b.getAttribute('data-movement')),
+            pressed: [...document.querySelectorAll('#cyTopMoves .cy-move[aria-pressed="true"]')].map(b => b.getAttribute('data-movement')),
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
+            dim: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length
+        })""")
+        check('TOP expand: clicking a 13th+ bar fills search, marks it is-on and filters matching days',
+              low_click['q'] == low_name and low_click['on'] == [low_name] and low_click['pressed'] == [low_name]
+              and len(low_dates) > 0 and low_click['match'] == low_dates and low_click['dim'] == 48 - len(low_dates),
+              (low_name, low_click['q'], low_click['on'], len(low_click['match']), len(low_dates)))
+        page.click('#cyTopMoves .cy-move[data-movement="%s"]' % low_name)   # 같은 막대 다시 클릭 → 해제
+        page.wait_for_timeout(180)
+        page.click('#cyMovesMore')   # 접기
+        page.wait_for_timeout(180)
+        more2 = page.evaluate("""() => ({
+            text: document.getElementById('cyMovesMore').textContent.trim(),
+            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
+            label: document.getElementById('cyMovesLabel').textContent.trim(),
+            bars: document.querySelectorAll('#cyTopMoves .cy-move').length,
+            names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement'))
+        })""")
+        check('TOP expand: clicking TOP 12로 접기 collapses back to 12 bars and TOP 12 label',
+              more2['bars'] == 12 and more2['names'] == [x['name'] for x in exp_no_erg] and more2['exp'] == 'false'
+              and more2['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_total - 12, M_total)
+              and more2['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)', more2)
+        # 에르그 포함으로 바꾸면 전체 개수도 그 필터 기준으로 재계산된다
+        page.click('#cyErgShow')
+        page.wait_for_timeout(180)
+        more_erg = page.evaluate("""() => ({text: document.getElementById('cyMovesMore').textContent.trim(), hidden: document.getElementById('cyMovesMore').hidden, bars: document.querySelectorAll('#cyTopMoves .cy-move').length})""")
+        check('TOP expand: 에르그 포함으로 바꾸면 나머지 개수가 그 필터 기준으로 재계산',
+              M_erg_total > M_total and (not more_erg['hidden']) and more_erg['bars'] == 12
+              and more_erg['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_erg_total - 12, M_erg_total), (more_erg, M_erg_total, M_total))
+        page.click('#cyErgHide')
+        page.wait_for_timeout(180)
         # 접근성 — 날짜 셀 aria-label 에 날짜·수업 종류·제목·필터 일치 여부 포함
         aria_idle = page.evaluate("""(d) => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"] .cy-main'); return c ? c.getAttribute('aria-label') : ''; }""", f8)
         check('aria-label: date + class type + title', ('월' in aria_idle and '요일' in aria_idle) and DAYS[f8]['classType'] in aria_idle and DAYS[f8]['title'].replace('\n', ' ')[:8] in aria_idle, aria_idle)
@@ -809,7 +899,7 @@ def main():
         ko_sq = korean_search('스쿼트')
         check('M1: 한글 스쿼트 matches Back Squat days (via MOV index) and dims the rest', ko_sq['match'] == exp_sq and len(exp_sq) > 0 and ko_sq['dim'] == 48 - len(exp_sq), (len(ko_sq['match']), len(exp_sq)))
         check('M1: 스쿼트 highlights original Squat text and shows 일치 · 스쿼트 badge', any('squat' in m.lower() for m in ko_sq['marks']) and ko_sq['badges'] and all(b == '일치 · 스쿼트' for b in ko_sq['badges']), (ko_sq['marks'][:4], ko_sq['badges'][:2]))
-        for ko_q, en_q in [('데드', 'DL'), ('데드리프트', 'DL'), ('버피', 'burpee'), ('쓰러스터', 'thruster'), ('월볼', 'Wall Ball'), ('로우', 'row'), ('벤치', 'bench'), ('풀업', 'pull-up')]:
+        for ko_q, en_q in [('데드', 'DL'), ('데드리프트', 'DL'), ('버피', 'burpee'), ('쓰러스터', 'thruster'), ('월볼', 'WBS'), ('토투바', 'T2B'), ('메드볼', 'MB'), ('데드볼', 'MB'), ('디볼', 'MB'), ('싱글', 'Single DB'), ('로우', 'row'), ('벤치', 'bench'), ('풀업', 'pull-up')]:
             r = korean_search(ko_q)
             exp_k = expected_dates_by_text(en_q, f8, t8)
             check('M1: 한글 검색 %s == English %s days' % (ko_q, en_q), r['match'] == exp_k and len(exp_k) > 0, (ko_q, len(r['match']), len(exp_k), r['match'][:2], exp_k[:2]))
@@ -904,7 +994,7 @@ def main():
         exp_counts2 = expected_type_counts(f8, t8)
         chips2 = page.evaluate("() => [...document.querySelectorAll('#cyTypeChips .cy-chip')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())")
         check('class chip totals updated immediately (strength -1, hybrid +1)', chips2[0] == '스트렝스 %d' % exp_counts2['스트렝스'] and chips2[2] == '하이브리드 %d' % exp_counts2['하이브리드'] and exp_counts2['스트렝스'] == exp_counts['스트렝스'] - 1, (chips2[:3], exp_counts2))
-        et2 = expected_top(f8, t8)
+        et2 = expected_top(f8, t8, no_erg=True)
         dom_top2 = page.evaluate("() => [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => [b.getAttribute('data-movement'), parseInt(b.querySelector('.cy-move-count').textContent, 10)])")
         check('TOP movement counts updated immediately after save', dom_top2 == [[x['name'], x['count']] for x in et2['top']], (dom_top2[:4], [[x['name'], x['count']] for x in et2['top']][:4]))
 
@@ -1057,6 +1147,98 @@ def main():
         page.click('#tabWodBtn')
         page.wait_for_timeout(500)
         check('정규 WOD tab still works', page.evaluate("() => document.getElementById('tabWodBtn').classList.contains('is-on') && document.getElementById('cycleView').hidden && !document.getElementById('dateNav').hidden"))
+
+        # ── 15-b) 브라우저 히스토리 연동 — 뒤로가기로 월간 보기 복귀 ──
+        page.click('#tabCycleBtn')
+        page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on')", timeout=8000)
+        page.wait_for_timeout(200)
+        h_rows = page.evaluate("() => document.querySelectorAll('#cyGrid .cy-row').length")
+        page.fill('#cySearch', 'squat')
+        page.wait_for_timeout(320)
+        h_pick = page.evaluate("() => [...document.querySelectorAll('#cyGrid .cy-cell.is-match')][0].getAttribute('data-date')")
+        h_scroll = page.evaluate("() => { window.scrollTo(0, 280); return Math.round(window.scrollY); }")
+        page.wait_for_timeout(120)
+        page.evaluate("(d) => document.querySelector('#cyGrid .cy-cell[data-date=\"' + d + '\"] .cy-main').click()", h_pick)
+        page.wait_for_function("() => document.getElementById('cycleView').hidden && !document.getElementById('formFields').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        h_edit = page.evaluate("""() => ({
+            tabWodOn: document.getElementById('tabWodBtn').classList.contains('is-on'),
+            backShown: !document.getElementById('backToCycleBtn').hidden,
+            backText: document.getElementById('backToCycleBtn').textContent.trim(),
+            state: history.state,
+            hash: location.hash,
+            urlDate: new URL(location.href).searchParams.get('date'),
+            dateVal: document.getElementById('dateInput').value,
+            body: document.getElementById('bodyInput').value
+        })""")
+        check('history: cell click from 월간 보기 pushes state {tab:wod, date, fromCycle:true} + hash and shows ← 월간 보기',
+              h_edit['tabWodOn'] and h_edit['backShown'] and h_edit['backText'] == '← 월간 보기'
+              and h_edit['state'] and h_edit['state']['tab'] == 'wod' and h_edit['state']['date'] == h_pick and h_edit['state']['fromCycle'] is True
+              and h_edit['hash'] == '#wod=' + h_pick and h_edit['urlDate'] == h_pick and h_edit['dateVal'] == h_pick and h_edit['body'] == DAYS[h_pick]['body'],
+              h_edit)
+        page.go_back()
+        page.wait_for_function("() => !document.getElementById('cycleView').hidden && document.getElementById('formFields').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on')", timeout=8000)
+        page.wait_for_timeout(350)
+        h_back = page.evaluate("""() => ({
+            tabCycleOn: document.getElementById('tabCycleBtn').classList.contains('is-on'),
+            cycleShown: !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden,
+            search: document.getElementById('cySearch').value,
+            match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
+            rows: document.querySelectorAll('#cyGrid .cy-row').length,
+            s8: document.getElementById('cySpan8').getAttribute('aria-pressed'),
+            ergHide: document.getElementById('cyErgHide').getAttribute('aria-pressed'),
+            scroll: Math.round(window.scrollY),
+            state: history.state,
+            hash: location.hash,
+            backHidden: document.getElementById('backToCycleBtn').hidden
+        })""")
+        check('history: go_back from date edit returns to 월간 보기 with search · 8주 · 에르그 제외 · scroll kept',
+              h_back['tabCycleOn'] and h_back['cycleShown'] and h_back['search'] == 'squat'
+              and len(h_back['match']) > 0 and h_back['rows'] == h_rows and h_back['s8'] == 'true' and h_back['ergHide'] == 'true'
+              and h_scroll > 0 and abs(h_back['scroll'] - h_scroll) <= 2 and h_back['backHidden'] is True
+              and h_back['state'] and h_back['state']['tab'] == 'cycle' and h_back['hash'] == '#cycle',
+              (h_back, h_scroll))
+        page.click('#cySearchClear')
+        page.wait_for_timeout(150)
+        # 스페셜 배지 → 스페셜 클래스 편집 → ← 월간 보기 버튼으로 복귀
+        page.click('#cyGrid .cy-spbadge[data-date="%s"]' % SP_OVERLAP1)
+        page.wait_for_function("() => document.getElementById('tabSpecialBtn').classList.contains('is-on') && !document.getElementById('formFields').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        h_sp = page.evaluate("""() => ({
+            tabSpecialOn: document.getElementById('tabSpecialBtn').classList.contains('is-on'),
+            backShown: !document.getElementById('backToCycleBtn').hidden,
+            state: history.state,
+            hash: location.hash
+        })""")
+        check('history: special badge click pushes state {tab:special, date, fromCycle:true} and shows ← 월간 보기',
+              h_sp['tabSpecialOn'] and h_sp['backShown'] and h_sp['state'] and h_sp['state']['tab'] == 'special'
+              and h_sp['state']['date'] == SP_OVERLAP1 and h_sp['state']['fromCycle'] is True and h_sp['hash'] == '#special=' + SP_OVERLAP1, h_sp)
+        page.click('#backToCycleBtn')
+        page.wait_for_function("() => !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(250)
+        h_spback = page.evaluate("""() => ({
+            tabCycleOn: document.getElementById('tabCycleBtn').classList.contains('is-on'),
+            cycleShown: !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden,
+            rows: document.querySelectorAll('#cyGrid .cy-row').length,
+            s8: document.getElementById('cySpan8').getAttribute('aria-pressed'),
+            backHidden: document.getElementById('backToCycleBtn').hidden,
+            state: history.state
+        })""")
+        check('history: ← 월간 보기 button returns to 월간 보기 (8주 유지) via history.back()',
+              h_spback['tabCycleOn'] and h_spback['cycleShown'] and h_spback['rows'] == h_rows and h_spback['s8'] == 'true'
+              and h_spback['backHidden'] and h_spback['state'] and h_spback['state']['tab'] == 'cycle', h_spback)
+        # 상단 탭 전환 → 뒤로가기로 이전 탭 복귀
+        page.click('#tabWodBtn')
+        page.wait_for_function("() => document.getElementById('tabWodBtn').classList.contains('is-on') && !document.getElementById('dateNav').hidden", timeout=6000)
+        page.wait_for_timeout(150)
+        h_tab = page.evaluate("() => ({state: history.state, backHidden: document.getElementById('backToCycleBtn').hidden, hash: location.hash})")
+        check('history: top tab switch pushes {tab:wod} without fromCycle (← 월간 보기 hidden)',
+              h_tab['state'] and h_tab['state']['tab'] == 'wod' and h_tab['state']['fromCycle'] is False and h_tab['backHidden'] and h_tab['hash'].startswith('#wod='), h_tab)
+        page.go_back()
+        page.wait_for_function("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        page.wait_for_timeout(200)
+        check('history: go_back after top tab switch returns to 월간 보기',
+              page.evaluate("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && document.querySelectorAll('#cyGrid .cy-row').length === %d" % h_rows))
 
         # ── 16) 화이트 테마 · 금색/샴페인 미사용 ──
         page.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')

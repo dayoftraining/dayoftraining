@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#111315">
-<title>와드 · 데이오브 트레이닝 모란점</title>
-<meta name="description" content="데이오브 트레이닝 모란점 회원용 와드 페이지. 일간·주간·월간으로 수업 와드를 확인하세요.">
+<title>WOD · 데이오브 트레이닝 모란점</title>
+<meta name="description" content="데이오브 트레이닝 모란점 회원용 WOD 페이지. 일간·주간·월간으로 수업 WOD를 확인하세요.">
 <link rel="icon" href="/favicon.ico?v=2" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=2">
@@ -1012,7 +1012,7 @@
 <nav class="tabbar" id="tabbar" aria-label="화면 선택">
   <button type="button" class="tab-btn" data-tab="wod" id="tab-wod">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
-    <span>오늘 와드</span>
+    <span>오늘 WOD</span>
   </button>
   <button type="button" class="tab-btn" data-tab="add" id="tab-add">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
@@ -1454,7 +1454,7 @@
         { kind: 'paragraph', text: 'Team of 3 | 10min on / 1min off x 3' },
         { kind: 'numbered', number: 1, text: '10 BB Back Squat (60/40/30kg)' },
         { kind: 'numbered', number: 2, text: '10 Burpee Over DB → 10 Push up' },
-        { kind: 'note', text: '※ 데모 주간·월간 샘플 와드입니다.' }
+        { kind: 'note', text: '※ 데모 주간·월간 샘플 WOD입니다.' }
       ]
     };
   }
@@ -1595,7 +1595,7 @@
       var date = q.date || todayKst();
       var w = demoWodFor(date);
       if (!w) {
-        return Promise.resolve({ status: 404, ok: false, data: { ok: false, error: 'no_wod', message: date + ' 에 등록된 와드가 없습니다.', date: date, special: null } });
+        return Promise.resolve({ status: 404, ok: false, data: { ok: false, error: 'no_wod', message: date + ' 에 등록된 WOD가 없습니다.', date: date, special: null } });
       }
       return Promise.resolve({
         status: 200, ok: true,
@@ -2272,7 +2272,7 @@
     if (!hasText) {
       // 본문 없는 날 (휴강 등): 큰 제목으로 안내
       var center = h('div', 'wod-center');
-      center.appendChild(h('div', 'big', title || '등록된 와드가 없습니다'));
+      center.appendChild(h('div', 'big', title || '등록된 WOD가 없습니다'));
       center.appendChild(h('div', 'subdate', fmtDate(date || (data && data.date) || '')));
       linesEl.appendChild(center);
     } else {
@@ -2354,7 +2354,7 @@
         sub.appendChild(h('span', 'pill', '오늘'));
       } else {
         var tb = h('button', 'pill', '오늘'); tb.type = 'button';
-        tb.setAttribute('aria-label', '오늘 와드 보기');
+        tb.setAttribute('aria-label', '오늘 WOD 보기');
         tb.addEventListener('click', function () { goDay(todayKst()); });
         sub.appendChild(tb);
         sub.appendChild(h('span', 'date-ago', '· ' + fmtRelative(state.dayDate)));
@@ -2419,10 +2419,10 @@
     }
     updateSpecialToggle();
 
-    if (entry.status === 'loading') { body.appendChild(loadingCard('와드를 불러오는 중…')); return; }
-    if (entry.status === 'setup') { body.appendChild(setupCard('와드 설정 대기 중', entry.missing_env, entry.message)); return; }
+    if (entry.status === 'loading') { body.appendChild(loadingCard('WOD를 불러오는 중…')); return; }
+    if (entry.status === 'setup') { body.appendChild(setupCard('WOD 설정 대기 중', entry.missing_env, entry.message)); return; }
     if (entry.status === 'error') {
-      body.appendChild(errorCard('와드를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { loadDay(date, true); }));
+      body.appendChild(errorCard('WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { loadDay(date, true); }));
       return;
     }
 
@@ -2435,9 +2435,9 @@
     if (entry.status === 'empty') {
       var acts = [];
       if (date !== todayKst()) {
-        acts.push(makeButton('btn-soft', '오늘 와드 보기', function () { goDay(todayKst()); }));
+        acts.push(makeButton('btn-soft', '오늘 WOD 보기', function () { goDay(todayKst()); }));
       }
-      body.appendChild(emptyCard('🗓', '이 날짜에는 등록된 와드가 없어요',
+      body.appendChild(emptyCard('🗓', '이 날짜에는 등록된 WOD가 없어요',
         dayHasSpecial(entry) ? '스페셜 클래스가 있어요. 위에서 스페셜을 골라 보세요.' : '다른 날짜를 골라 보세요.', acts));
       return;
     }
@@ -2534,10 +2534,10 @@
     var sun = shiftDate(mon, 6);
     var entry = ensureRange(mon, sun);
 
-    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 주 와드를 불러오는 중…')); return; }
-    if (entry.status === 'setup') { pane.appendChild(setupCard('와드 설정 대기 중', entry.missing_env, entry.message)); return; }
+    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 주 WOD를 불러오는 중…')); return; }
+    if (entry.status === 'setup') { pane.appendChild(setupCard('WOD 설정 대기 중', entry.missing_env, entry.message)); return; }
     if (entry.status === 'error') {
-      pane.appendChild(errorCard('주간 와드를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(mon, sun, true); }));
+      pane.appendChild(errorCard('주간 WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(mon, sun, true); }));
       return;
     }
 
@@ -2596,10 +2596,10 @@
     var gridEnd = shiftDate(gridStart, weeks * 7 - 1);
     var entry = ensureRange(gridStart, gridEnd);
 
-    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 달 와드를 불러오는 중…')); return; }
-    if (entry.status === 'setup') { pane.appendChild(setupCard('와드 설정 대기 중', entry.missing_env, entry.message)); return; }
+    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 달 WOD를 불러오는 중…')); return; }
+    if (entry.status === 'setup') { pane.appendChild(setupCard('WOD 설정 대기 중', entry.missing_env, entry.message)); return; }
     if (entry.status === 'error') {
-      pane.appendChild(errorCard('월간 와드를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(gridStart, gridEnd, true); }));
+      pane.appendChild(errorCard('월간 WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(gridStart, gridEnd, true); }));
       return;
     }
 
@@ -2645,7 +2645,7 @@
       grid.appendChild(cell);
     }
     wrap.appendChild(grid);
-    wrap.appendChild(h('div', 'cal-foot', '날짜를 누르면 그 날 와드를 일간으로 엽니다.'));
+    wrap.appendChild(h('div', 'cal-foot', '날짜를 누르면 그 날 WOD를 일간으로 엽니다.'));
     pane.appendChild(wrap);
   }
 

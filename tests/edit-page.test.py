@@ -235,9 +235,9 @@ def main():
         check('typing/loading never silently rewrites body', 'Row Erg' in raw and '->' in raw and 'Tredmill' in raw and 'GTO' in raw, raw)
         check('normalize banner visible', page.evaluate("() => !document.getElementById('normalizeBanner').hidden"))
         summary = page.inner_text('#normSummary')
-        check('normalize summary counts changes', '6곳' in summary, summary)
+        check('normalize summary counts changes (7 = Row · Push-up · GTO · Tredmill · Run · arrows x2)', '7곳' in summary, summary)
         chips = page.inner_text('#normChanges')
-        check('normalize chips list erg/typo/arrow', 'Row Erg' in chips and 'Treadmill' in chips and 'GTO' in chips and '화살표' in chips, chips)
+        check('normalize chips list erg/typo/arrow (first 4 chips + 2종 more; GTO/Push-up folded)', 'Row Erg' in chips and 'Treadmill → Treadmill' not in chips and 'Tredmill → Treadmill' in chips and 'Treadmill → Run' in chips and '화살표' in chips and '+2종' in chips, chips)
 
         # 숨기기 → 같은 본문 동안 유지
         page.click('#normDismissBtn')
@@ -257,11 +257,11 @@ def main():
               '12/10cal Row ->' not in fixed and '12/10cal Row ' in fixed and 'Push-up' in fixed and 'Dual DB G2O' in fixed and '30sec Run Sprint' in fixed and '->' not in fixed, fixed)
         check('apply keeps numbers/prefix/suffix', '2. 12/10cal Row ' in fixed and '3. 6 Dual DB G2O → 30sec Run Sprint' in fixed, fixed)
         check('applied state shows done + undo',
-              '6곳을 정리했어요' in page.inner_text('#normSummary') and page.evaluate("() => document.getElementById('normUndoBtn').hidden === false && document.getElementById('normApplyBtn').hidden === true"), page.inner_text('#normSummary'))
+              '7곳을 정리했어요' in page.inner_text('#normSummary') and page.evaluate("() => document.getElementById('normUndoBtn').hidden === false && document.getElementById('normApplyBtn').hidden === true"), page.inner_text('#normSummary'))
         page.click('#normUndoBtn')
         page.wait_for_timeout(150)
         check('undo restores original text', page.input_value('#bodyInput') == raw + ' ', repr(page.input_value('#bodyInput')))
-        check('banner returns to suggestion after undo', '6곳을 통일할 수 있어요' in page.inner_text('#normSummary'), page.inner_text('#normSummary'))
+        check('banner returns to suggestion after undo', '7곳을 통일할 수 있어요' in page.inner_text('#normSummary'), page.inner_text('#normSummary'))
 
         # ── 3) 전후 등장 이력 패널 ──
         rows = page.evaluate("""() => [...document.querySelectorAll('.hist-row')].map(r => ({
