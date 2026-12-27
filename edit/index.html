@@ -646,10 +646,19 @@
   .cy-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text); font-family: inherit; font-size: 19px; font-weight: 800; line-height: 1; cursor: pointer; }
   .cy-clear:active { transform: translateY(-50%) scale(0.95); }
   .cy-summary { display: flex; flex-direction: column; gap: 12px; }
+  /* 모바일은 요약이 기본 접힘 — 요약 보기 버튼으로 펼친다 (820px 이상은 항상 펼침) */
+  .cy-summary.is-collapsed { display: none; }
+  .cy-summary-toggle { display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-height: 38px; font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 13px; cursor: pointer; white-space: nowrap; }
+  .cy-summary-toggle:active { transform: scale(0.97); }
   .cy-block { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .cy-blockhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .cy-label { font-size: 11.5px; font-weight: 900; letter-spacing: 0.04em; color: var(--muted); }
+  .cy-special-note { margin: 0; font-size: 11px; font-weight: 700; }
+  .cy-ergage { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+  .cy-ergbtn { font-family: inherit; font-size: 11px; font-weight: 800; color: var(--muted); background: transparent; border: 0; border-radius: 6px; min-height: 28px; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+  .cy-ergbtn[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 900; }
   .cy-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cy-chip { display: inline-flex; align-items: center; gap: 6px; font-family: inherit; font-size: 12px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cy-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; font-family: inherit; font-size: 12px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 8px 12px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .cy-chip:active { transform: scale(0.97); }
   .cy-chip .cy-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
   .cy-chip .cy-cn { font-weight: 900; }
@@ -663,7 +672,7 @@
   /* 선택된 칩은 중립 반전(배경 --text · 글자 --bg, 점은 --bg) — 수업 종류 색 규칙보다 뒤에 둔다 */
   .cy-chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
   .cy-moves { display: flex; flex-direction: column; gap: 2px; }
-  .cy-move { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
+  .cy-move { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 8px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
   .cy-move:hover { background: var(--surface-2); }
   .cy-move.is-on { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--text); }
   .cy-move-name { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -699,7 +708,7 @@
   .cy-cell.is-empty { min-height: 108px; justify-content: center; align-items: center; background: transparent; border-style: dashed; color: var(--muted); font-size: 12px; font-weight: 700; gap: 2px; }
   .cy-cell.is-today { box-shadow: inset 0 0 0 1.5px var(--text); }
   .cy-cell.is-match { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--text); background: var(--surface); }
-  .cy-cell.is-dim { opacity: 0.26; }
+  .cy-cell.is-dim { opacity: 0.44; }
   .cy-cellhead { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
   .cy-cdate { font-size: 12.5px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cy-cdow { font-size: 11.5px; font-weight: 800; color: var(--muted); }
@@ -739,7 +748,7 @@
   .cy-card.is-empty { flex-direction: row; align-items: center; gap: 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); padding: 8px 12px; }
   .cy-card.is-today { border-color: var(--text); }
   .cy-card.is-match { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--text); }
-  .cy-card.is-dim { opacity: 0.26; }
+  .cy-card.is-dim { opacity: 0.44; }
   .cy-cardhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
   .cy-card .cy-badge { max-width: none; font-size: 10.5px; }
   .cy-card .cy-ctitle { font-size: 13.5px; }
@@ -778,6 +787,11 @@
     .cy-list { display: none; }
     .cy-moves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; row-gap: 2px; }
     .cy-moveempty { grid-column: 1 / -1; }
+    /* 데스크톱은 요약이 항상 펼쳐 있고, 토글 버튼은 숨긴다 — 칩·막대는 모바일보다 조금 더 조밀하게 */
+    .cy-summary.is-collapsed:not([hidden]) { display: flex; }
+    .cy-summary-toggle { display: none !important; }
+    .cy-chip { min-height: 32px; padding: 6px 11px; }
+    .cy-move { min-height: 32px; padding: 5px 6px; }
   }
   @media (max-width: 360px) {
     .seg-tab { font-size: 12px; }
@@ -825,9 +839,9 @@
       <button type="button" id="nextBtn" class="date-arrow" aria-label="다음 날" title="다음 날">›</button>
     </div>
     <div class="seg-tabs" role="tablist" aria-label="편집 대상">
-      <button type="button" id="tabWodBtn" class="seg-tab is-on" role="tab" aria-selected="true" data-tab="wod">정규 와드</button>
-      <button type="button" id="tabSpecialBtn" class="seg-tab" role="tab" aria-selected="false" data-tab="special">스페셜 클래스</button>
-      <button type="button" id="tabCycleBtn" class="seg-tab" role="tab" aria-selected="false" data-tab="cycle">월간·8주</button>
+      <button type="button" id="tabWodBtn" class="seg-tab is-on" role="tab" aria-selected="true" aria-controls="formFields" data-tab="wod">정규 와드</button>
+      <button type="button" id="tabSpecialBtn" class="seg-tab" role="tab" aria-selected="false" aria-controls="formFields" data-tab="special">스페셜 클래스</button>
+      <button type="button" id="tabCycleBtn" class="seg-tab" role="tab" aria-selected="false" aria-controls="cycleView" data-tab="cycle">월간·8주</button>
     </div>
     <p id="specialNote" class="hint special-note" hidden>이 날짜의 스페셜 클래스만 따로 적는 탭이에요. 저장하면 /tv 아래에 ‘정규 / 스페셜’ 전환이 생겨요.</p>
     <div class="date-tools" id="dateTools">
@@ -844,7 +858,7 @@
       <span id="updated" class="updated"></span>
     </div>
 
-    <div id="loadMsg" class="info-msg" role="status" hidden></div>
+    <div id="loadMsg" class="info-msg" role="status" tabindex="-1" hidden></div>
     <div id="loadingCard" class="card loading-card" hidden><span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span></div>
 
     <!-- 월간·8주 주기화 보기 (3번째 탭) — 월~토 6열 격자(PC) / 주별 세로 카드(모바일) -->
@@ -871,13 +885,21 @@
           <input id="cySearch" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="동작 검색 (예: DL, Squat, Row)">
           <button type="button" id="cySearchClear" class="cy-clear" aria-label="검색어 지우기" hidden>×</button>
         </div>
+        <button type="button" id="cySummaryToggle" class="cy-summary-toggle" aria-expanded="false" aria-controls="cySummary" hidden>요약 보기</button>
         <div id="cySummary" class="cy-summary" hidden>
           <div class="cy-block">
             <div class="cy-label">수업 종류별 일수</div>
             <div id="cyTypeChips" class="cy-chips" role="group" aria-label="수업 종류별 일수 (누르면 해당 종류만 강조)"></div>
+            <p id="cySpecialNote" class="cy-note cy-special-note">※ 스페셜은 일부만 표시 (정규 와드와 겹치는 날 제외)</p>
           </div>
           <div class="cy-block">
-            <div class="cy-label">주요 동작 등장 (TOP 12 · 일수 기준)</div>
+            <div class="cy-blockhead">
+              <div class="cy-label">주요 동작 등장 (TOP 12 · 일수 기준)</div>
+              <div class="cy-ergage" role="group" aria-label="에르그 동작 표시">
+                <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="true" data-erg="0">에르그 포함</button>
+                <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="false" data-erg="1">에르그 제외</button>
+              </div>
+            </div>
             <div id="cyTopMoves" class="cy-moves" role="group" aria-label="주요 동작 등장 횟수 (누르면 해당 동작이 든 날짜만 강조)"></div>
           </div>
         </div>
@@ -999,7 +1021,7 @@
 <script>
 (function () {
   'use strict';
-  /* 코치 와드 편집 v1.4.1 — 월간·8주 주기화 보기 (월~토 6열 · 기본 4주/8주 · 넓은 가로폭 · 본문 줄 수 확대) */
+  /* 코치 와드 편집 v1.4.2 — 월간·8주 주기화 보기 (클로드 검수 반영: 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -1023,7 +1045,8 @@
     cycleView: $('cycleView'), cySpan4: $('cySpan4'), cySpan8: $('cySpan8'),
     cyPrev: $('cyPrev'), cyToday: $('cyToday'), cyNext: $('cyNext'), cyReload: $('cyReload'),
     cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
-    cySummary: $('cySummary'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
+    cySummary: $('cySummary'), cySummaryToggle: $('cySummaryToggle'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
+    cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
     cellBadge: $('cellBadge'), updated: $('updated'),
@@ -1058,6 +1081,12 @@
     num: { applied: null, dismissed: '' },
     history: { key: '', status: 'idle', days: null, index: null, failed: 0, open: null, openDir: null }
   };
+
+  // 늦게 도착한 응답이 다른 날짜·탭을 덮어쓰지 않도록 요청마다 단조 증가 세대(seq)를 발급한다 (B1)
+  var dateReqSeq = 0;      // loadDate 요청 세대
+  var specialReqSeq = 0;   // loadSpecial 요청 세대
+  var saveWodSeq = 0;      // saveWod 요청 세대
+  var postSpecialSeq = 0;  // postSpecial 요청 세대
 
   /* ── 테마 전환 (브랜드 로고 클릭/탭) ──
    * 로고를 누를 때마다 dark → white → dark 순으로 바꾸고,
@@ -1153,6 +1182,10 @@
 
   /* ── 화면 전환 ── */
   function showLock(message) {
+    // 진행 중인 편집 로드는 버리고, 잠금 화면은 항상 원래 폭(cycle-mode 해제)으로 보여 준다
+    dateReqSeq++;
+    specialReqSeq++;
+    document.body.classList.remove('cycle-mode');
     el.editorScreen.hidden = true;
     el.lockScreen.hidden = false;
     el.lockNowBtn.hidden = true;
@@ -1167,6 +1200,7 @@
     el.editorScreen.hidden = false;
     el.lockNowBtn.hidden = false;
     el.lockError.hidden = true;
+    applyTabUI();
   }
 
   /* ── PIN 기억하기 ──
@@ -1266,7 +1300,7 @@
       el.tabCycleBtn.classList.toggle('is-on', cy);
       el.tabCycleBtn.setAttribute('aria-selected', cy ? 'true' : 'false');
     }
-    document.body.classList.toggle('cycle-mode', cy);
+    document.body.classList.toggle('cycle-mode', cy && !!el.editorScreen && !el.editorScreen.hidden);
     if (el.dateNav) el.dateNav.hidden = cy;
     if (el.dateTools) el.dateTools.hidden = cy;
     if (el.metaCard) el.metaCard.hidden = cy;
@@ -1351,6 +1385,8 @@
 
   function loadDate(date) {
     if (!isValidDate(date)) date = kstToday();
+    var seq = ++dateReqSeq;
+    var targetDate = date;
     state.date = date;
     state.loaded = null;
     state.dirty = false;
@@ -1367,7 +1403,9 @@
     el.loadingCard.hidden = false;
     el.saveBtn.disabled = true;
 
-    return fetch('/api/wod-edit?date=' + encodeURIComponent(date) + '&_=' + Date.now(), {
+    function stale() { return seq !== dateReqSeq || state.tab !== 'wod' || state.date !== targetDate; }
+
+    return fetch('/api/wod-edit?date=' + encodeURIComponent(targetDate) + '&_=' + Date.now(), {
       method: 'GET',
       headers: apiHeaders(),
       cache: 'no-store'
@@ -1375,6 +1413,7 @@
       if (handleAuthFailure(res)) return null;
       return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
     }).then(function (out) {
+      if (stale()) return; // 늦게 온 응답이면 버린다 (다른 날짜·탭을 덮지 않는다)
       state.loading = false;
       el.loadingCard.hidden = true;
       if (!out) return;
@@ -1388,7 +1427,7 @@
         el.cellBadge.textContent = d.tab + ' · ' + colLetter(d.col) + d.row;
         el.cellBadge.hidden = false;
         el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
-        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(date);
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(targetDate);
         el.formFields.hidden = false;
         el.saveBtn.disabled = false;
         updateTypeChips();
@@ -1397,13 +1436,14 @@
         return;
       }
       if (out.status === 404) {
-        setMsg(el.loadMsg, dateLabelText(date) + ' 에는 등록된 와드가 없어요. 다른 날짜를 골라 주세요.');
+        setMsg(el.loadMsg, dateLabelText(targetDate) + ' 에는 등록된 와드가 없어요. 다른 날짜를 골라 주세요.');
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : '와드를 불러오지 못했어요.';
       if (out.status === 503 && out.json && out.json.missing_env) msg = '설정 대기 중이에요. (' + out.json.missing_env + ' 미설정)';
       setMsg(el.loadMsg, msg);
     }).catch(function () {
+      if (stale()) return;
       state.loading = false;
       el.loadingCard.hidden = true;
       setMsg(el.loadMsg, '네트워크 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -1412,19 +1452,28 @@
 
   function saveWod() {
     if (!state.loaded || state.saving) return;
+    var seq = ++saveWodSeq;
+    // 저장을 시작한 시점의 날짜·탭·입력값을 고정한다 — 응답이 늦게 와도 다른 날짜·탭을 덮지 않는다 (B1)
+    var targetDate = state.date;
+    var targetTab = 'wod';
+    var targetTitle = el.titleInput.value;
+    var targetBody = el.bodyInput.value;
+    var targetType = el.typeInput.value.trim();
+    var targetTabName = state.loaded.tab;
     state.saving = true;
     el.saveBtn.disabled = true;
     setMsg(el.saveMsg, '');
     el.savedBox.hidden = true;
 
     var payload = {
-      date: state.date,
-      tab: state.loaded.tab,
-      title: el.titleInput.value,
-      body: el.bodyInput.value
+      date: targetDate,
+      tab: targetTabName,
+      title: targetTitle,
+      body: targetBody
     };
-    var t = el.typeInput.value.trim();
-    if (t) payload.type = t;
+    if (targetType) payload.type = targetType;
+
+    function sameView() { return seq === saveWodSeq && state.tab === targetTab && state.date === targetDate; }
 
     fetch('/api/wod-edit', {
       method: 'POST',
@@ -1435,10 +1484,23 @@
       if (handleAuthFailure(res)) return null;
       return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
     }).then(function (out) {
-      state.saving = false;
-      if (!out) return;
+      if (!out) { if (seq === saveWodSeq) state.saving = false; return; }
       if (out.status === 200 && out.json && out.json.ok) {
         var d = out.json;
+        // 오버라이드·캐시 무효화는 항상 저장을 시작한 날짜(targetDate) 기준으로 기록한다
+        savedBodies[targetDate] = {
+          body: d.body != null ? d.body : targetBody,
+          title: d.title != null ? d.title : targetTitle,
+          classType: d.type != null ? d.type : targetType,
+          stamp: Date.now()
+        };
+        // 저장한 날짜가 걸린 전후 4주 캐시만 버리고, 주기화 캐시는 '오래됨'으로 표시한다
+        invalidateHistoryForDate(targetDate);
+        markCycleStale(targetDate);
+        if (seq !== saveWodSeq) return;
+        state.saving = false;
+        // 화면의 입력 폼·상태 문구는 지금 그 날짜·탭을 보고 있을 때만 갱신한다
+        if (!sameView()) return;
         state.loaded = d;
         state.dirty = false;
         el.typeInput.value = d.type || '';
@@ -1449,33 +1511,28 @@
         el.updated.textContent = '저장됨';
         el.savedLabel.textContent = '저장됨';
         el.savedTime.textContent = ' · ' + hhmmssKst(d.updatedAt);
-        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(state.date);
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(targetDate);
         el.savedBox.hidden = false;
         el.saveBtn.disabled = false;
         updateTypeChips();
         renderPreview();
-        // 저장 직후 이력 패널이 옛값을 보여 주지 않게 방금 저장한 본문을 로컬 오버라이드로 남긴다
-        savedBodies[state.date] = {
-          body: d.body != null ? d.body : el.bodyInput.value,
-          title: d.title != null ? d.title : el.titleInput.value,
-          classType: d.type != null ? d.type : (el.typeInput.value || ''),
-          stamp: Date.now()
-        };
-        // 저장한 날짜가 걸린 전후 4주 캐시만 버리고 다시 불러온다
-        invalidateHistoryForDate(state.date);
-        markCycleStale(state.date);
         closeAutocomplete();
-        loadHistory(state.date);
+        loadHistory(targetDate);
         updateNormalizeBanner();
         updateNumberBanner();
         return;
       }
+      if (seq !== saveWodSeq) return;
+      state.saving = false;
+      if (!sameView()) return;
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
       if (out.json && out.json.field) msg = out.json.message || msg;
       setMsg(el.saveMsg, msg);
       el.saveBtn.disabled = false;
     }).catch(function () {
+      if (seq !== saveWodSeq) return;
       state.saving = false;
+      if (!sameView()) return;
       el.saveBtn.disabled = false;
       setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
     });
@@ -1484,6 +1541,8 @@
   /* ── 스페셜 클래스 탭 (/api/wod-edit?kind=special · POST kind:'special') ── */
   function loadSpecial(date) {
     if (!isValidDate(date)) date = kstToday();
+    var seq = ++specialReqSeq;
+    var targetDate = date;
     state.date = date;
     state.special = null;
     state.dirty = false;
@@ -1500,7 +1559,9 @@
     el.loadingCard.hidden = false;
     el.saveBtn.disabled = true;
 
-    return fetch('/api/wod-edit?date=' + encodeURIComponent(date) + '&kind=special&_=' + Date.now(), {
+    function stale() { return seq !== specialReqSeq || state.tab !== 'special' || state.date !== targetDate; }
+
+    return fetch('/api/wod-edit?date=' + encodeURIComponent(targetDate) + '&kind=special&_=' + Date.now(), {
       method: 'GET',
       headers: apiHeaders(),
       cache: 'no-store'
@@ -1508,6 +1569,7 @@
       if (handleAuthFailure(res)) return null;
       return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
     }).then(function (out) {
+      if (stale()) return; // 늦게 온 응답이면 버린다 (다른 날짜·탭을 덮지 않는다)
       state.loading = false;
       el.loadingCard.hidden = true;
       if (!out) return;
@@ -1520,7 +1582,7 @@
         el.cellBadge.textContent = '스페셜 클래스 탭 · ' + (d.exists && d.row ? '행 ' + d.row : '새 항목');
         el.cellBadge.hidden = false;
         el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
-        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(date) + '&view=special';
+        el.tvLink.href = '/tv?rotate=0&date=' + encodeURIComponent(targetDate) + '&view=special';
         el.formFields.hidden = false;
         el.saveBtn.disabled = false;
         updateDeleteBtn();
@@ -1532,6 +1594,7 @@
       if (out.status === 503 && out.json && out.json.missing_env) msg = '설정 대기 중이에요. (' + out.json.missing_env + ' 미설정)';
       setMsg(el.loadMsg, msg);
     }).catch(function () {
+      if (stale()) return;
       state.loading = false;
       el.loadingCard.hidden = true;
       setMsg(el.loadMsg, '네트워크 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -1563,31 +1626,49 @@
 
   function postSpecial(title, body) {
     if (state.saving) return;
+    var seq = ++postSpecialSeq;
+    // 요청 시작 시점의 날짜·탭·입력값을 고정한다 (B1)
+    var targetDate = state.date;
+    var targetTab = 'special';
+    var targetTitle = title;
+    var targetBody = body;
     state.saving = true;
     el.saveBtn.disabled = true;
     setMsg(el.saveMsg, '');
     el.savedBox.hidden = true;
 
+    function sameView() { return seq === postSpecialSeq && state.tab === targetTab && state.date === targetDate; }
+
     fetch('/api/wod-edit', {
       method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json' }, apiHeaders()),
-      body: JSON.stringify({ kind: 'special', date: state.date, title: title, body: body }),
+      body: JSON.stringify({ kind: 'special', date: targetDate, title: targetTitle, body: targetBody }),
       cache: 'no-store'
     }).then(function (res) {
       if (handleAuthFailure(res)) return null;
       return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
     }).then(function (out) {
-      state.saving = false;
-      if (!out) return;
+      if (!out) { if (seq === postSpecialSeq) state.saving = false; return; }
       if (out.status === 200 && out.json && out.json.ok) {
+        // 스페셜 저장분이 월간·8주 집계에도 걸리므로 주기화 메모리 캐시를 비워 다음 진입 때 최신화한다 (Low)
+        clearCycleCache();
+        invalidateHistoryForDate(targetDate);
+        if (seq !== postSpecialSeq) return;
+        state.saving = false;
+        if (!sameView()) return;
         applySpecialResult(out.json);
         return;
       }
+      if (seq !== postSpecialSeq) return;
+      state.saving = false;
+      if (!sameView()) return;
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
       setMsg(el.saveMsg, msg);
       el.saveBtn.disabled = false;
     }).catch(function () {
+      if (seq !== postSpecialSeq) return;
       state.saving = false;
+      if (!sameView()) return;
       el.saveBtn.disabled = false;
       setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
     });
@@ -2680,7 +2761,7 @@
     var key = from + '|' + to;
     if (rangeCache[key]) return rangeCache[key];
     var url = '/api/wod?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to) + '&bodies=1';
-    // 범위에 최근 저장한 날이 걸리면 캐시 우회 파라미터를 붙여 CDN 캐시부터 피한다 (?fresh= 는 api/wod.js 가 무시)
+    // 범위에 최근 저장한 날이 걸리면 캐시 우회 파라미터를 붙여 CDN·서버 메모리 캐시부터 피한다 (api/wod.js 가 fresh 를 처리)
     var now = Date.now();
     Object.keys(savedBodies).forEach(function (d) {
       var o = savedBodies[d];
@@ -2929,9 +3010,19 @@
     filterType: '',
     query: '',
     movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
+    hideErg: false,  // TOP 12 에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부
+    summaryOpen: false, // 모바일에서 요약 펼침 여부 (기본 접힘 · 데스크톱은 CSS 로 항상 펼침)
+    freshNext: false,   // 다음 주기화 조회를 fresh 로 강제할지 (스페셜 저장 직후)
+    scrollThisWeek: false, // '오늘' 클릭 후 모바일에서 이번 주 카드로 스크롤할지
+    koCache: null,   // 한국어 검색어 → 날짜 집합 캐시
     index: null,
     model: null
   };
+  /** 스페셜 저장 등으로 주기화 데이터가 바뀌었을 때 메모리 캐시를 비우고 다음 조회를 fresh 로 만든다 */
+  function clearCycleCache() {
+    cycleCache = {};
+    cycle.freshNext = true;
+  }
   (function () {
     try {
       var savedWeeks = parseInt(localStorage.getItem(CYCLE_SPAN_KEY), 10);
@@ -3025,8 +3116,10 @@
     cycle.days = null;
     renderCycle();
     var url = '/api/wod?from=' + encodeURIComponent(r.from) + '&to=' + encodeURIComponent(r.to) + '&bodies=1';
-    // 새로고침·오래된 캐시 재조회는 URL 에 fresh 를 붙여 CDN 캐시부터 피한다 (api/wod.js 가 fresh 는 무시)
-    if (force || stale || entry) url += '&fresh=' + Date.now();
+    // 새로고침·오래된 캐시 재조회·스페셜 저장 직후는 fresh 를 붙여 CDN·서버 메모리 캐시를 모두 건너뛴다
+    var needFresh = force || stale || !!entry || cycle.freshNext;
+    cycle.freshNext = false;
+    if (needFresh) url += '&fresh=' + Date.now();
     fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
       .then(function (res) {
         return parseJsonSafe(res).then(function (j) { return { ok: res.ok, status: res.status, json: j }; });
@@ -3064,6 +3157,26 @@
     });
   }
 
+  function cycleIsErgName(name) {
+    if (!name) return false;
+    if (name === 'Erg') return true;
+    return !!(MOV && MOV.isErgName && MOV.isErgName(name));
+  }
+  /** 동작 인덱스 → 등장 일수 TOP N (noErg 이면 Ski/Bike/Row/Run/Erg 제외) */
+  function cycleTopList(index, limit, noErg) {
+    var out = [];
+    Object.keys((index && index.byMovement) || {}).forEach(function (name) {
+      if (noErg && cycleIsErgName(name)) return;
+      var arr = index.byMovement[name] || [];
+      if (arr.length) out.push({ name: name, count: arr.length });
+    });
+    out.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
+    return out.slice(0, limit);
+  }
+
   function cycleBuildModel() {
     var r = cycleRangeFor(cycle.anchor, cycle.weeks);
     var days = cycleRenderDays();
@@ -3098,22 +3211,17 @@
     if (MOV && MOV.buildOccurrenceIndex) {
       try { index = MOV.buildOccurrenceIndex(indexDays); } catch (e) { index = { byMovement: {}, dayCount: 0 }; }
     }
-    var top = [];
-    Object.keys(index.byMovement || {}).forEach(function (name) {
-      var arr = index.byMovement[name] || [];
-      if (arr.length) top.push({ name: name, count: arr.length });
-    });
-    top.sort(function (a, b) {
-      if (b.count !== a.count) return b.count - a.count;
-      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    });
-    if (top.length > CYCLE_TOP_N) top = top.slice(0, CYCLE_TOP_N);
+    var topAll = cycleTopList(index, CYCLE_TOP_N, false);
+    var topNoErg = cycleTopList(index, CYCLE_TOP_N, true);
+    var top = cycle.hideErg ? topNoErg : topAll;
     var today = kstToday();
     cycle.index = index;
+    cycle.koCache = {};
     cycle.model = {
       from: r.from, to: r.to, dates: dates, dayInfo: dayInfo, days: days,
       typeCounts: typeCounts, extraTypes: extraTypes, withData: withData,
-      index: index, top: top, maxCount: top.length ? top[0].count : 0,
+      index: index, top: top, topAll: topAll, topNoErg: topNoErg, hideErg: cycle.hideErg,
+      maxCount: top.length ? top[0].count : 0,
       today: today, thisWeek: cycleWeekStart(today)
     };
     return cycle.model;
@@ -3150,6 +3258,83 @@
     if (q && MOV && MOV.canonicalName) { try { canon = MOV.canonicalName(q) || ''; } catch (e) { canon = ''; } }
     return { toks: toks, canon: canon };
   }
+  /* 한국어 검색어 → 영문 동작명/토큰 (M1) — movements.js 인덱스의 표준 동작명과 매칭한다 */
+  var CYCLE_KO_TERMS = {
+    '스쿼트': ['squat'],
+    '데드': ['dl', 'deadlift'],
+    '데드리프트': ['dl', 'deadlift'],
+    '벤치': ['bench'],
+    '버피': ['burpee'],
+    '런지': ['lunge'],
+    '로우': ['row'],
+    '풀업': ['pull-up'],
+    '푸쉬업': ['push-up'],
+    '푸시업': ['push-up'],
+    '스내치': ['snatch'],
+    '클린': ['clean'],
+    '쓰러스터': ['thruster'],
+    '스러스터': ['thruster'],
+    '월볼': ['wall ball'],
+    '박스점프': ['box jump'],
+    '박스': ['box'],
+    '점프': ['jump'],
+    '토투바': ['t2b', 'toes to bar'],
+    '싯업': ['sit-up'],
+    '스윙': ['swing'],
+    '스텝업': ['step-up'],
+    '슬램': ['slam'],
+    '캐리': ['carry'],
+    '딥': ['dip'],
+    '데드볼': ['deadball'],
+    '오버헤드': ['overhead']
+  };
+  function cycleKoTerms(tok) {
+    if (!/[\uAC00-\uD7A3]/.test(String(tok || ''))) return null;
+    return CYCLE_KO_TERMS[String(tok).toLowerCase()] || null;
+  }
+  function cycleWordHitsKeyword(word, kw) {
+    var w = String(word || '').toLowerCase();
+    var k = String(kw || '').toLowerCase();
+    if (!w || !k) return false;
+    return w.indexOf(k) === 0 || (w.length >= k.length && w.slice(-k.length) === k);
+  }
+  /** 한국어 검색어가 가리키는 동작이 이 날짜에 있는지 — 인덱스의 영문 동작명으로 판별 (스쿼트 → Back Squat · Goblet Squat …) */
+  function cycleKoDateMatch(date, rawTok) {
+    var kws = cycleKoTerms(rawTok);
+    if (!kws) return false;
+    if (!cycle.koCache) cycle.koCache = {};
+    var cacheKey = String(rawTok).toLowerCase();
+    var hit = cycle.koCache[cacheKey];
+    if (!hit) {
+      hit = {};
+      var bm = (cycle.index && cycle.index.byMovement) || {};
+      Object.keys(bm).forEach(function (name) {
+        var low = String(name).toLowerCase();
+        var words = low.split(/[\s\/&]+/);
+        var matched = kws.some(function (kw) {
+          if (/[\s-]/.test(kw)) return low.indexOf(kw) >= 0;
+          for (var i = 0; i < words.length; i++) if (cycleWordHitsKeyword(words[i], kw)) return true;
+          return false;
+        });
+        if (!matched) return;
+        (bm[name] || []).forEach(function (o) { if (o && o.date) hit[o.date] = 1; });
+      });
+      cycle.koCache[cacheKey] = hit;
+    }
+    return !!hit[date];
+  }
+  function cycleKoChunkMatch(chunk, rawTok) {
+    var kws = cycleKoTerms(rawTok);
+    if (!kws) return false;
+    var norm = cycleNorm(chunk).toLowerCase();
+    var words = norm.match(/[a-z0-9]+/g) || [];
+    for (var i = 0; i < kws.length; i++) {
+      var kw = kws[i];
+      if (/[\s-]/.test(kw)) { if (norm.indexOf(kw) >= 0) return true; continue; }
+      for (var j = 0; j < words.length; j++) if (cycleWordHitsKeyword(words[j], kw)) return true;
+    }
+    return false;
+  }
   function cycleDayMatch(info, fi) {
     if (!cycle.filterType && !cycle.movement && !fi.toks.length) return true;
     if (!info || !info.type) return false;
@@ -3161,7 +3346,23 @@
     }
     if (!fi.toks.length) return true;
     var hay = cycleDayHay(info);
-    for (var t = 0; t < fi.toks.length; t++) if (!cycleHayHasToken(hay, fi.toks[t])) return false;
+    for (var t = 0; t < fi.toks.length; t++) {
+      var tok = fi.toks[t];
+      if (cycleKoTerms(tok)) {
+        // 한국어 검색어: ① 동작 인덱스의 표준 영문 동작명 ↔ 한국어 키워드로 매칭, ② 정규화된 본문·제목에서 영문 키워드 매칭, ③ 본문에 한국어 표기가 그대로 적힌 경우
+        if (cycleKoDateMatch(info.date, tok)) continue;
+        var kws = cycleKoTerms(tok);
+        var engHit = false;
+        for (var k = 0; k < kws.length; k++) { if (cycleHayHasToken(hay, kws[k])) { engHit = true; break; } }
+        if (engHit) continue;
+        var d = (info && info.day) || {};
+        var rawBody = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+        var rawHay = ((d.classType || '') + '\n' + (d.title || '') + '\n' + rawBody).toLowerCase();
+        if (rawHay.indexOf(String(tok).toLowerCase()) >= 0) continue;
+        return false;
+      }
+      if (!cycleHayHasToken(hay, tok)) return false;
+    }
     return true;
   }
   function cycleChunkMatch(chunk, rawTok, canon) {
@@ -3170,8 +3371,9 @@
     if (/^[a-z0-9]+$/.test(tok)) {
       var words = cycleNorm(chunk).match(/[a-z0-9]+/g) || [];
       for (var i = 0; i < words.length; i++) if (words[i].indexOf(tok) === 0) return true;
-    } else if (low.indexOf(tok) >= 0 || low.indexOf(cycleNorm(rawTok).trim()) >= 0) {
-      return true;
+    } else {
+      if (low.indexOf(tok) >= 0 || low.indexOf(cycleNorm(rawTok).trim()) >= 0) return true;
+      if (cycleKoChunkMatch(chunk, rawTok)) return true;
     }
     if (canon && MOV && MOV.detectMovements) {
       try {
@@ -3269,6 +3471,7 @@
       btn.appendChild(dot);
       btn.appendChild(document.createTextNode(t + ' '));
       btn.appendChild(pvEl('span', 'cy-cn', String(count)));
+      if (t === '스페셜') btn.title = '스페셜은 일부만 표시 (정규 와드와 겹치는 날 제외)';
       btn.addEventListener('click', function () {
         cycle.filterType = cycle.filterType === t ? '' : t;
         syncCycleFilterUI();
@@ -3277,9 +3480,10 @@
       el.cyTypeChips.appendChild(btn);
     });
 
+    syncCycleErgUI();
     clearNode(el.cyTopMoves);
     if (!m.top.length) {
-      el.cyTopMoves.appendChild(pvEl('p', 'cy-moveempty', '이 기간 본문에서 찾은 동작이 없어요.'));
+      el.cyTopMoves.appendChild(pvEl('p', 'cy-moveempty', cycle.hideErg ? '에르그를 뺀 동작이 없어요.' : '이 기간 본문에서 찾은 동작이 없어요.'));
       return;
     }
     m.top.forEach(function (item) {
@@ -3294,7 +3498,7 @@
       bar.style.width = (m.maxCount ? Math.max(4, Math.round(item.count / m.maxCount * 100)) : 0) + '%';
       track.appendChild(bar);
       btn.appendChild(track);
-      btn.appendChild(pvEl('span', 'cy-move-count', item.count + '회'));
+      btn.appendChild(pvEl('span', 'cy-move-count', item.count + '일'));
       btn.addEventListener('click', function () {
         if (cycle.movement === item.name) {
           cycle.movement = '';
@@ -3326,6 +3530,51 @@
     }
   }
 
+  function syncCycleErgUI() {
+    if (el.cyErgShow) el.cyErgShow.setAttribute('aria-pressed', cycle.hideErg ? 'false' : 'true');
+    if (el.cyErgHide) el.cyErgHide.setAttribute('aria-pressed', cycle.hideErg ? 'true' : 'false');
+  }
+  function setCycleHideErg(hide) {
+    hide = !!hide;
+    if (cycle.hideErg === hide) return;
+    cycle.hideErg = hide;
+    if (hide && cycle.movement && cycleIsErgName(cycle.movement)) {
+      cycle.movement = '';
+      cycle.query = '';
+      el.cySearch.value = '';
+    }
+    if (cycle.status === 'ready' && cycle.model) {
+      cycleBuildModel();
+      renderCycleHead();
+      renderCycleSummary();
+      syncCycleFilterUI();
+      renderCycleGrid();
+    }
+    syncCycleErgUI();
+  }
+  function cycleIsMobile() {
+    try { return window.matchMedia('(max-width: 819.98px)').matches; } catch (e) { return window.innerWidth < 820; }
+  }
+  /** 모바일 요약은 기본 접힘 · 데스크톱(≥820px)은 CSS 로 항상 펼져 있다 */
+  function applyCycleSummaryUI() {
+    var ready = cycle.status === 'ready' && !!cycle.model;
+    if (el.cySummaryToggle) {
+      el.cySummaryToggle.hidden = !ready;
+      el.cySummaryToggle.textContent = cycle.summaryOpen ? '요약 접기' : '요약 보기';
+      el.cySummaryToggle.setAttribute('aria-expanded', cycle.summaryOpen ? 'true' : 'false');
+    }
+    if (el.cySummary) el.cySummary.classList.toggle('is-collapsed', !cycle.summaryOpen);
+  }
+  /** '오늘' 클릭 → 모바일에서는 이번 주 카드로 부드럽게 스크롤 */
+  function cycleScrollToThisWeek() {
+    if (!cycle.scrollThisWeek) return;
+    cycle.scrollThisWeek = false;
+    if (!cycleIsMobile()) return;
+    var target = document.querySelector('#cyList .cy-week.is-thisweek');
+    if (!target) return;
+    try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { try { target.scrollIntoView(); } catch (e2) {} }
+  }
+
   function buildCycleCell(date, mobile, fi) {
     var m = cycle.model;
     var info = m.dayInfo[date] || { date: date, type: '', day: null, holiday: false };
@@ -3342,7 +3591,16 @@
     if (active && match) cls += ' is-match';
     if (active && !match) cls += ' is-dim';
     btn.className = cls;
-    btn.setAttribute('aria-label', p.m + '월 ' + p.d + '일 ' + CYCLE_DOW[p.w] + '요일' + (isEmpty ? ' · 등록된 와드 없음' : ' · ' + info.type) + ' · 편집 열기');
+    var aLabel = p.m + '월 ' + p.d + '일 ' + CYCLE_DOW[p.w] + '요일';
+    if (isEmpty) aLabel += ' · 등록된 와드 없음';
+    else {
+      aLabel += ' · ' + info.type;
+      var aTitle = info.day && info.day.title ? String(info.day.title).replace(/\s+/g, ' ').trim() : '';
+      if (aTitle) aLabel += ' · ' + aTitle;
+    }
+    if (active) aLabel += match ? ' · 필터 일치' : ' · 필터 불일치';
+    aLabel += ' · 편집 열기';
+    btn.setAttribute('aria-label', aLabel);
     if (isEmpty) {
       btn.appendChild(pvEl('span', 'cy-cdate', shortMD(date)));
       if (mobile) {
@@ -3422,17 +3680,21 @@
 
   function renderCycle() {
     if (!el.cycleView) return;
+    // 월간·8주 탭이 활성인 동안에는 편집 폼이 아래에 함께 드러나지 않게 한다 (B1)
+    if (state.tab === 'cycle') { el.formFields.hidden = true; el.loadingCard.hidden = true; }
     renderCycleHead();
     var ready = cycle.status === 'ready' && !!cycle.model;
     el.cyState.hidden = cycle.status !== 'loading';
     el.cyError.hidden = cycle.status !== 'error';
     if (cycle.status === 'error') el.cyErrorText.textContent = cycle.error || '월간 와드를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
     el.cySummary.hidden = !ready;
+    applyCycleSummaryUI();
     el.cyEmpty.hidden = !ready || cycle.model.withData > 0;
     el.cyGridWrap.hidden = !ready;
     if (!ready) return;
     renderCycleSummary();
     renderCycleGrid();
+    cycleScrollToThisWeek();
   }
 
   /* ── 조작 ── */
@@ -3446,8 +3708,17 @@
     state.dirty = false;
     state.date = date;
     applyTabUI();
-    loadDate(date);
     try { window.scrollTo(0, 0); } catch (e) {}
+    // 셀 클릭 → 정규 와드로 이동하면 편집기 입력(로드 살패 시 안내 문구)으로 포커스를 옮긴다
+    var p = loadDate(date);
+    if (p && p.then) p.then(function () {
+      if (state.tab !== 'wod' || state.date !== date) return;
+      if (!el.formFields.hidden) {
+        try { el.titleInput.focus({ preventScroll: true }); } catch (e) { try { el.titleInput.focus(); } catch (e2) {} }
+      } else if (!el.loadMsg.hidden) {
+        try { el.loadMsg.focus({ preventScroll: true }); } catch (e) { try { el.loadMsg.focus(); } catch (e2) {} }
+      }
+    });
   }
   function setCycleWeeks(w) {
     if (w !== 4 && w !== 8) return;
@@ -3484,6 +3755,7 @@
     el.cyNext.addEventListener('click', function () { shiftCycle(1); });
     el.cyToday.addEventListener('click', function () {
       cycle.anchor = cycleWeekStart(kstToday());
+      cycle.scrollThisWeek = cycleIsMobile(); // 모바일이면 렌더 후 이번 주 카드로 부드럽게 스크롤
       ensureCycleData(false);
     });
     el.cyReload.addEventListener('click', function () { ensureCycleData(true); });
@@ -3505,6 +3777,12 @@
       renderCycleGrid();
       try { el.cySearch.focus(); } catch (e) {}
     });
+    if (el.cySummaryToggle) el.cySummaryToggle.addEventListener('click', function () {
+      cycle.summaryOpen = !cycle.summaryOpen;
+      applyCycleSummaryUI();
+    });
+    if (el.cyErgShow) el.cyErgShow.addEventListener('click', function () { setCycleHideErg(false); });
+    if (el.cyErgHide) el.cyErgHide.addEventListener('click', function () { setCycleHideErg(true); });
   }
 
   /* 날짜·탭이 바뀔 때 본문 도우미 상태를 초기화 */

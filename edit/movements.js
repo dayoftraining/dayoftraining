@@ -21,7 +21,7 @@
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var WINDOW_DAYS = 28;      // ±4주
   var WARN_DAYS = 3;         // 3일 이내 재등장이면 경고 배지
-  var RANGE_MAX_DAYS = 42;   // /api/wod?from=&to= 한 번 조회 상한(api/wod.js RANGE_MAX_DAYS 와 동일)
+  var RANGE_MAX_DAYS = 63;   // /api/wod?from=&to= 한 번 조회 상한(api/wod.js RANGE_MAX_DAYS 와 동일 · 월간·8주 55일 포함)
 
   /* ───────────────────────── 1. 표기 통일 규칙 ─────────────────────────
    * 규칙 순서가 중요하다. 뒤 규칙의 결과가 앞 규칙에 다시 걸리지 않도록
@@ -59,8 +59,11 @@
     // 데드리프트 약어 통일 — Romanian 규칙을 Deadlift → DL 보다 먼저 적용한다
     // (BB Romanian Deadlift → BB RDL → 뒤의 Deadlift 규칙은 이미 RDL 이 된 부분을 건드리지 않는다)
     { id: 'rdl', label: 'Romanian Deadlift(s) · Romanian DL → RDL', re: /\bRomanian\s+(?:Deadlifts?|Deadlit|DLs?|RDLs?)\b/gi, to: 'RDL' },
+    { id: 'rdls', label: 'RDLs → RDL', re: /\bRDLs\b/gi, to: 'RDL' },
     { id: 'deadlit', label: 'Deadlit → DL', re: /\bDeadlit\b/gi, to: 'DL' },
     { id: 'deadlift-dl', label: 'Deadlift(s) → DL', re: /\bDeadlifts?\b/gi, to: 'DL' },
+    { id: 'dead-lift', label: 'Dead-lift(s) → DL', re: /\bDead[\u2010-\u2015-]lifts?\b/gi, to: 'DL' },
+    { id: 'deadlift-ko', label: '데드리프트 → DL', re: /데드리프트/g, to: 'DL', koBoundary: true },
     { id: 'staggerd', label: 'Staggerd → Staggered', re: /\bStaggerd\b/gi, to: 'Staggered' },
     { id: 'syncro', label: 'Syncro → Synchro', re: /\bSyncro\b/gi, to: 'Synchro' },
     { id: 'chainsaw', label: 'ChainSaw → Chainsaw', re: /\bChain[\s-]?Saw\b/gi, to: 'Chainsaw' },
@@ -220,6 +223,9 @@
     ['BB Thruster', 'bb', [], [], 0],
     ['BB Landmine Thruster', 'bb', [], ['랜드마인', '랜드마인 스러스터', '바벨 랜드마인 스러스터'], 0],
     ['BB Hip Thruster', 'bb', [], [], 0],
+    ['DL', 'bb', [], [], 0],
+    ['RDL', 'bb', [], [], 0],
+    ['Sumo DL', 'bb', [], [], 0],
     ['BB DL', 'bb', ['Deadlift', 'Deadlifts', 'BB Deadlift', 'BB Deadlifts'], ['데드리프트'], 0],
     ['BB Conventional DL', 'bb', ['BB Conventional Deadlift', 'BB Conventional Deadlifts'], [], 0],
     ['BB Deficit DL', 'bb', ['BB Deficit Deadlift', 'BB Deficit Deadlifts'], [], 0],
@@ -549,7 +555,9 @@
    */
   var ROW_PREV_OK = {
     cal: 1, kcal: 1, max: 1, or: 1, and: 1, then: 1, amrap: 1, emom: 1,
-    a: 1, b: 1, c: 1, d: 1, part: 1, round: 1, rounds: 1, rep: 1, reps: 1, set: 1, sets: 1, min: 1, mins: 1, sec: 1, secs: 1
+    a: 1, b: 1, c: 1, d: 1, part: 1, round: 1, rounds: 1, rep: 1, reps: 1, set: 1, sets: 1, min: 1, mins: 1, sec: 1, secs: 1,
+    // 인터벌·포맷 문맥(IGYG 10 Burpee · YG 30sec · Buy-in: 200m Row · Easy Row · 30sec Row Sprint …)과 한국어 '유산소'
+    igyg: 1, ygig: 1, yg: 1, ig: 1, easy: 1, sprint: 1, 'buy-in': 1, buyin: 1, 'cash-in': 1, cashin: 1, '유산소': 1
   };
   function isErgRowContext(text, start) {
     var ls = text.lastIndexOf('\n', start - 1) + 1;
@@ -1066,7 +1074,9 @@
    *   - 기존 번호(1. / 2) … , A. …)가 섞인 묶음은 바꾸지 않고 '기존 번호가 섞여 건너뜀'으로 알린다.
    */
   var NUM_HEADER_RE = /^(?:Team\b|Block\b|AMRAP\b|EMOM\b|E\d+M(?:OM)?\b|For\s+Time\b|Finisher\b|Time\s*Cap\b|Buy[\s-]?in\b|Cash[\s-]?(?:in|out)\b|Each\s+Round\b|Every\s+\d|Part\s+\d|Warm[\s-]?up\b|Cool[\s-]?down\b|Rest\b|Rotate\b|Score\b|Intervals?\b|Circuit\b|Rounds?\b)/i;
-  var NUM_RANGE_RE = /^-?\s*\d+(?:\s*-\s*\d+)+(?:\s|$)/;
+  // 숫자 3개 이상의 범위(-21-15-9 / 21-15-9 / - 45-30-15)만 범위 표기로 본다.
+  // 숫자 2개('- 10-12 Press')는 범위가 아니라 목록 항목이라 번호 매기기 대상으로 남긴다.
+  var NUM_RANGE_RE = /^-?\s*\d+(?:\s*-\s*\d+){2,}(?:\s|$)/;
   var NUM_SEP_RE = /^[\u2500\u2501\u2014\u2013\-_=]{2,}$/;
   var NUM_EXIST_RE = /^(?:\d+[.)]|[A-Za-z][.)])\s+/;
 
