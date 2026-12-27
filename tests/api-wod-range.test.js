@@ -124,9 +124,19 @@
     var rShort3 = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1');
     eq(rShort3.json.days['2027-01-06'].body, PROBE_ENTRY.entry.body, 'after cache: with bodies still includes body');
 
-    // 5) 상한·오류 응답은 그대로
-    var rBad = await call(ENV, '/api/wod?from=2026-12-01&to=2027-01-20&bodies=1');
-    ok(rBad.status === 400 && rBad.json && rBad.json.error === 'bad_request', 'range over 42 days still 400 with bodies=1');
+    // 5) 상한·오류 응답 — 최대 63일(9주)로 확장: 63일은 200, 64일부터 400
+    var rBad = await call(ENV, '/api/wod?from=2026-12-01&to=2027-02-02&bodies=1');
+    ok(rBad.status === 400 && rBad.json && rBad.json.error === 'bad_request' && /63/.test(rBad.json.message || ''), 'range over 63 days (64d) → 400 with bodies=1', rBad.json && rBad.json.message);
+    var rMax = await call(ENV, '/api/wod?from=2026-12-21&to=2027-02-21&bodies=1');
+    ok(rMax.status === 200 && rMax.json && rMax.json.ok === true, 'exactly 63 days → 200', rMax.status);
+    // /edit 월간·8주 보기: 월요일~토요일 8주 = 55일
+    calls = [];
+    var rCycle = await call(ENV, '/api/wod?from=2026-12-28&to=2027-02-20&bodies=1');
+    ok(rCycle.status === 200 && rCycle.json && rCycle.json.ok === true, '8-week Mon–Sat range (55d) → 200', rCycle.status);
+    ok(rCycle.json.days['2026-12-29'] && rCycle.json.days['2026-12-29'].body === ALL_ENTRIES[2].body, '8-week range bodies=1 includes 12/29 body');
+    // 4주(월간) = 월~토 27일
+    var rMonth = await call(ENV, '/api/wod?from=2026-12-28&to=2027-01-23&bodies=1');
+    ok(rMonth.status === 200 && rMonth.json && rMonth.json.ok === true, '4-week Mon–Sat range (27d) → 200', rMonth.status);
     var rRev = await call(ENV, '/api/wod?from=2026-12-30&to=2026-12-20&bodies=1');
     ok(rRev.status === 400, 'from>to still 400');
 

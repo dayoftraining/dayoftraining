@@ -4,8 +4,8 @@
  * /api/wod — 센터 TV 와드(WOD) 실시간 API
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
- * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 42일 · 요약 목록)
- *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력용)
+ * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 63일 · 요약 목록)
+ *     &bodies=1 을 붙이면 날짜별 days[d].body 에 원문 본문도 함께 내려준다 (/edit 전후 등장 이력·월간·8주 보기용)
  *
  * 데이터 소스는 구글 시트 하나다 — 운영 시트 「12월 임시 스케줄」·「1-2월 통합 스케줄」.
  * 우선 통합 Apps Script 웹 앱(mode=wod)으로 읽고, 없으면 공개 CSV·JSON 경로로 읽는다.
@@ -36,7 +36,7 @@ const DEFAULT_SHEET_GID = '101812731';
 const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
 const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
 
-const RANGE_MAX_DAYS = 42;        // from~to 포함 최대 일수 (월간 달력 그리드 6주 = 42일)
+const RANGE_MAX_DAYS = 63;        // from~to 포함 최대 일수 (9주 = 63일 · /edit 월간·8주 보기는 월~토 8주 = 55일)
 const BODY_MAX_CHARS = 4000;      // ?bodies=1 응답에 붙이는 원문 상한 (한 와드 분량)
 const RANGE_PROBE_LIMIT = 6;      // 긴 범위에서 누락 날짜 추가 조회 상한
 const SHORT_RANGE_DAYS = 10;      // 이 일수 이하면 모든 날짜를 날짜별로 조회 (스페셜·휴강 포함)

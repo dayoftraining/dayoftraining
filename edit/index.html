@@ -267,9 +267,9 @@
   .date-pick { flex: 1; min-width: 0; }
   .date-pick input[type="date"] { padding: 10px 12px; font-size: 14px; text-align: center; }
 
-  /* 정규 와드 | 스페셜 클래스 전환 탭 */
+  /* 정규 와드 | 스페셜 클래스 | 월간·8주 전환 탭 */
   .seg-tabs {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
     background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
   }
   .seg-tab {
@@ -588,6 +588,158 @@
     .col-side > #previewCard { order: 1; }
     .col-side > #historyCard { order: 2; }
   }
+
+  /* ══ /edit 월간·8주 주기화 보기 ══
+   * 기존 테마 변수(--bg/--surface/--surface-2/--border/--text/--muted)만 쓰고 샴페인·금색 계열은 쓰지 않는다.
+   * 수업 종류 색은 다크/화이트 테마 각각에서 대비가 나도록 따로 정의한다. */
+  :root {
+    --cy-strength: #ff9a84;
+    --cy-conditioning: #7cb8ff;
+    --cy-hybrid: #8fd694;
+    --cy-special: #c7a0f2;
+    --cy-off: #9a958c;
+    --cy-strength-bg: rgba(255, 154, 132, 0.14);
+    --cy-conditioning-bg: rgba(124, 184, 255, 0.14);
+    --cy-hybrid-bg: rgba(143, 214, 148, 0.14);
+    --cy-special-bg: rgba(199, 160, 242, 0.15);
+    --cy-off-bg: rgba(154, 149, 140, 0.15);
+    --cy-track: rgba(255, 255, 255, 0.10);
+  }
+  html[data-theme="white"] {
+    --cy-strength: #b03a22;
+    --cy-conditioning: #1e5b9e;
+    --cy-hybrid: #2b7436;
+    --cy-special: #67399f;
+    --cy-off: #66615a;
+    --cy-strength-bg: rgba(176, 58, 34, 0.09);
+    --cy-conditioning-bg: rgba(30, 91, 158, 0.09);
+    --cy-hybrid-bg: rgba(43, 116, 54, 0.10);
+    --cy-special-bg: rgba(103, 57, 159, 0.09);
+    --cy-off-bg: rgba(102, 97, 90, 0.09);
+    --cy-track: rgba(17, 17, 17, 0.09);
+  }
+
+  /* 주기화 탭에서는 넓은 화면의 본문 폭을 넓힌다 (기존 편집 탭 폭은 그대로) */
+  body.cycle-mode .shell { max-width: 1320px; }
+  /* 세 번째 탭만 켜졌을 때는 기존 샴페인 accent 대신 중립 --text/--bg 를 쓴다 (기존 두 탭의 .is-on 은 그대로) */
+  #tabCycleBtn.is-on { background: var(--text); color: var(--bg); }
+
+  .cycle-view { display: flex; flex-direction: column; gap: 12px; }
+  .cy-panel { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; }
+  .cy-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .cy-period { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; }
+  .cy-seg { font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--muted); background: transparent; border: 0; border-radius: 9px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+  .cy-seg[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 900; }
+  .cy-seg:active { transform: scale(0.98); }
+  .cy-nav { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .cy-navbtn { font-family: inherit; font-size: 12.5px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; cursor: pointer; white-space: nowrap; }
+  .cy-navbtn:active { transform: scale(0.97); }
+  .cy-range { font-size: 14px; font-weight: 900; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; line-height: 1.4; word-break: keep-all; }
+  .cy-range small { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-left: 6px; }
+  .cy-note { margin: 4px 0 0; font-size: 12px; font-weight: 700; line-height: 1.5; color: var(--muted); word-break: keep-all; }
+  .cy-searchwrap { position: relative; display: flex; align-items: center; }
+  .cy-searchwrap input[type="text"] { padding: 11px 46px 11px 14px; font-size: 15px; font-weight: 700; }
+  .cy-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text); font-family: inherit; font-size: 19px; font-weight: 800; line-height: 1; cursor: pointer; }
+  .cy-clear:active { transform: translateY(-50%) scale(0.95); }
+  .cy-summary { display: flex; flex-direction: column; gap: 12px; }
+  .cy-block { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .cy-label { font-size: 11.5px; font-weight: 900; letter-spacing: 0.04em; color: var(--muted); }
+  .cy-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cy-chip { display: inline-flex; align-items: center; gap: 6px; font-family: inherit; font-size: 12px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cy-chip:active { transform: scale(0.97); }
+  .cy-chip .cy-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+  .cy-chip .cy-cn { font-weight: 900; }
+  .cy-chip.is-zero { opacity: 0.45; }
+  .cy-chip.cy-t-strength { color: var(--cy-strength); }
+  .cy-chip.cy-t-conditioning { color: var(--cy-conditioning); }
+  .cy-chip.cy-t-hybrid { color: var(--cy-hybrid); }
+  .cy-chip.cy-t-special { color: var(--cy-special); }
+  .cy-chip.cy-t-off { color: var(--cy-off); }
+  .cy-chip.cy-t-other { color: var(--muted); }
+  /* 선택된 칩은 중립 반전(배경 --text · 글자 --bg, 점은 --bg) — 수업 종류 색 규칙보다 뒤에 둔다 */
+  .cy-chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .cy-moves { display: flex; flex-direction: column; gap: 2px; }
+  .cy-move { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr) auto; align-items: center; gap: 9px; width: 100%; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
+  .cy-move:hover { background: var(--surface-2); }
+  .cy-move.is-on { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--text); }
+  .cy-move-name { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cy-move-track { height: 8px; border-radius: 999px; background: var(--cy-track); overflow: hidden; }
+  .cy-move-bar { display: block; height: 100%; border-radius: 999px; background: var(--text); opacity: 0.72; }
+  .cy-move.is-on .cy-move-bar { opacity: 1; }
+  .cy-move-count { font-size: 11.5px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cy-move.is-on .cy-move-count { color: var(--text); }
+  .cy-moveempty { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+
+  .cy-state { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px 16px; color: var(--muted); font-size: 13.5px; font-weight: 700; }
+  .cy-spinner { border-color: var(--border); border-top-color: var(--text); }
+  .cy-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; }
+  .cy-errtext { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; color: var(--danger); word-break: keep-all; }
+
+  .cy-gridwrap { display: flex; flex-direction: column; gap: 6px; }
+  .cy-grid { display: none; }
+  .cy-list { display: flex; flex-direction: column; gap: 10px; }
+  .cy-row { display: grid; grid-template-columns: 58px repeat(6, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+  .cy-row.cy-headrow { display: none; }
+  .cy-headcell { text-align: center; font-size: 11.5px; font-weight: 900; letter-spacing: 0.12em; color: var(--muted); padding: 4px 0 2px; }
+  .cy-weeklab { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding: 4px 2px 4px 0; font-variant-numeric: tabular-nums; line-height: 1.2; min-width: 0; }
+  .cy-weeklab .cy-w { font-size: 11.5px; font-weight: 900; color: var(--text); letter-spacing: 0.02em; }
+  .cy-weeklab .cy-wd { font-size: 10.5px; font-weight: 800; color: var(--muted); }
+  .cy-weeklab .cy-now { display: inline-block; font-size: 9.5px; font-weight: 900; color: var(--bg); background: var(--text); border-radius: 999px; padding: 1px 5px; white-space: nowrap; }
+  .cy-row.is-thisweek .cy-weeklab { box-shadow: inset 2px 0 0 var(--text); padding-left: 6px; }
+
+  .cy-cell { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-height: 108px; min-width: 0; padding: 8px 9px 9px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; text-align: left; cursor: pointer; overflow: hidden; transition: border-color 0.12s ease, opacity 0.12s ease; }
+  .cy-row.is-thisweek .cy-cell:not(.is-empty) { background: var(--surface-2); }
+  .cy-cell:hover { border-color: var(--text); }
+  .cy-cell:active { transform: scale(0.995); }
+  .cy-cell.is-empty { min-height: 76px; justify-content: center; align-items: center; background: transparent; border-style: dashed; color: var(--muted); font-size: 11px; font-weight: 700; gap: 2px; }
+  .cy-cell.is-today { box-shadow: inset 0 0 0 1.5px var(--text); }
+  .cy-cell.is-match { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--text); background: var(--surface); }
+  .cy-cell.is-dim { opacity: 0.26; }
+  .cy-cellhead { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+  .cy-cdate { font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cy-cdow { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .cy-badge { display: inline-block; font-size: 10px; font-weight: 900; border-radius: 999px; padding: 2px 7px; border: 1px solid currentColor; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+  .cy-badge.cy-t-strength { color: var(--cy-strength); background: var(--cy-strength-bg); }
+  .cy-badge.cy-t-conditioning { color: var(--cy-conditioning); background: var(--cy-conditioning-bg); }
+  .cy-badge.cy-t-hybrid { color: var(--cy-hybrid); background: var(--cy-hybrid-bg); }
+  .cy-badge.cy-t-special { color: var(--cy-special); background: var(--cy-special-bg); }
+  .cy-badge.cy-t-off { color: var(--cy-off); background: var(--cy-off-bg); }
+  .cy-badge.cy-t-other { color: var(--muted); background: var(--surface-2); }
+  .cy-ctitle { font-size: 11.5px; font-weight: 800; line-height: 1.35; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cy-snip { font-size: 10.5px; font-weight: 600; line-height: 1.4; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cy-hitlines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cy-hitlines .cy-snip { color: var(--text); font-weight: 800; }
+  .cy-mark { background: var(--text); color: var(--bg); font-weight: 900; border-radius: 3px; padding: 0 2px; }
+  .cy-hitbadge { align-self: flex-start; font-size: 9.5px; font-weight: 900; color: var(--bg); background: var(--text); border-radius: 999px; padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cy-emptytext { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+  .cy-empty-info { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 12.5px; font-weight: 700; line-height: 1.5; word-break: keep-all; }
+
+  .cy-week { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+  .cy-week.is-thisweek { border-color: var(--text); }
+  .cy-weekhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .cy-weekhead .cy-wrange { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .cy-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; padding: 9px 10px; border-radius: 11px; border: 1px solid transparent; background: var(--surface-2); color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
+  .cy-card:active { transform: scale(0.995); }
+  .cy-card.is-empty { flex-direction: row; align-items: center; gap: 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); padding: 7px 10px; }
+  .cy-card.is-today { border-color: var(--text); }
+  .cy-card.is-match { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--text); }
+  .cy-card.is-dim { opacity: 0.26; }
+  .cy-cardhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .cy-card .cy-badge { max-width: none; }
+  .cy-card .cy-ctitle { font-size: 12.5px; }
+  .cy-card .cy-snip { font-size: 11.5px; }
+  .cy-card .cy-hitbadge { font-size: 10px; }
+
+  @media (min-width: 820px) {
+    .cy-grid { display: flex; flex-direction: column; gap: 6px; }
+    .cy-row.cy-headrow { display: grid; }
+    .cy-list { display: none; }
+    .cy-moves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; row-gap: 2px; }
+    .cy-moveempty { grid-column: 1 / -1; }
+  }
+  @media (max-width: 360px) {
+    .seg-tab { font-size: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -622,7 +774,7 @@
 
   <!-- 편집 화면 -->
   <section id="editorScreen" class="screen" hidden aria-label="와드 편집">
-    <div class="date-nav">
+    <div class="date-nav" id="dateNav">
       <button type="button" id="prevBtn" class="date-arrow" aria-label="이전 날" title="이전 날">‹</button>
       <div class="date-center">
         <div id="dateLabel" class="date-text"></div>
@@ -633,9 +785,10 @@
     <div class="seg-tabs" role="tablist" aria-label="편집 대상">
       <button type="button" id="tabWodBtn" class="seg-tab is-on" role="tab" aria-selected="true" data-tab="wod">정규 와드</button>
       <button type="button" id="tabSpecialBtn" class="seg-tab" role="tab" aria-selected="false" data-tab="special">스페셜 클래스</button>
+      <button type="button" id="tabCycleBtn" class="seg-tab" role="tab" aria-selected="false" data-tab="cycle">월간·8주</button>
     </div>
     <p id="specialNote" class="hint special-note" hidden>이 날짜의 스페셜 클래스만 따로 적는 탭이에요. 저장하면 /tv 아래에 ‘정규 / 스페셜’ 전환이 생겨요.</p>
-    <div class="date-tools">
+    <div class="date-tools" id="dateTools">
       <button type="button" id="todayBtn" class="chip-btn">오늘</button>
       <button type="button" id="tomorrowBtn" class="chip-btn">내일</button>
       <label class="date-pick">
@@ -644,13 +797,61 @@
       </label>
     </div>
 
-    <div class="meta-card card">
+    <div class="meta-card card" id="metaCard">
       <span id="cellBadge" class="cell-badge" hidden></span>
       <span id="updated" class="updated"></span>
     </div>
 
     <div id="loadMsg" class="info-msg" role="status" hidden></div>
     <div id="loadingCard" class="card loading-card" hidden><span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span></div>
+
+    <!-- 월간·8주 주기화 보기 (3번째 탭) — 월~토 6열 격자(PC) / 주별 세로 카드(모바일) -->
+    <section id="cycleView" class="cycle-view" aria-label="월간·8주 주기화 보기" hidden>
+      <div class="card cy-panel">
+        <div class="cy-top">
+          <div class="cy-period" role="group" aria-label="기간 선택">
+            <button type="button" id="cySpan4" class="cy-seg" aria-pressed="false" data-weeks="4">4주(월간)</button>
+            <button type="button" id="cySpan8" class="cy-seg" aria-pressed="true" data-weeks="8">8주</button>
+          </div>
+          <div class="cy-nav" role="group" aria-label="기간 이동">
+            <button type="button" id="cyPrev" class="cy-navbtn">◀ 이전</button>
+            <button type="button" id="cyToday" class="cy-navbtn">오늘</button>
+            <button type="button" id="cyNext" class="cy-navbtn">다음 ▶</button>
+            <button type="button" id="cyReload" class="cy-navbtn" title="캐시를 비우고 다시 불러오기">↻ 새로고침</button>
+          </div>
+        </div>
+        <div>
+          <div id="cyRange" class="cy-range"></div>
+          <p id="cyMarchNote" class="cy-note" hidden>※ 3~4월 시트는 아직 연동 전이라 빈 칸으로 표시돼요.</p>
+        </div>
+        <div class="cy-searchwrap">
+          <label class="sr-only" for="cySearch">동작 검색</label>
+          <input id="cySearch" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="동작 검색 (예: DL, Squat, Row)">
+          <button type="button" id="cySearchClear" class="cy-clear" aria-label="검색어 지우기" hidden>×</button>
+        </div>
+        <div id="cySummary" class="cy-summary" hidden>
+          <div class="cy-block">
+            <div class="cy-label">수업 종류별 일수</div>
+            <div id="cyTypeChips" class="cy-chips" role="group" aria-label="수업 종류별 일수 (누르면 해당 종류만 강조)"></div>
+          </div>
+          <div class="cy-block">
+            <div class="cy-label">주요 동작 등장 (TOP 12 · 일수 기준)</div>
+            <div id="cyTopMoves" class="cy-moves" role="group" aria-label="주요 동작 등장 횟수 (누르면 해당 동작이 든 날짜만 강조)"></div>
+          </div>
+        </div>
+      </div>
+      <div id="cyState" class="card cy-state" role="status" hidden><span class="spinner cy-spinner" aria-hidden="true"></span><span id="cyStateText">월간 와드를 불러오는 중…</span></div>
+      <div id="cyError" class="card cy-error" role="alert" hidden>
+        <p id="cyErrorText" class="cy-errtext"></p>
+        <button type="button" id="cyRetry" class="cy-navbtn">다시 시도</button>
+      </div>
+      <div id="cyEmpty" class="cy-empty-info" hidden>이 기간에는 아직 등록된 와드가 없어요. 빈 칸을 눌러 날짜별 편집으로 이동할 수 있어요.</div>
+      <div id="cyGridWrap" class="cy-gridwrap" hidden>
+        <div id="cyHead" class="cy-row cy-headrow" aria-hidden="true"></div>
+        <div id="cyGrid" class="cy-grid"></div>
+        <div id="cyList" class="cy-list"></div>
+      </div>
+    </section>
 
     <div id="formFields" class="form-fields" hidden>
       <div class="col-main">
@@ -756,6 +957,7 @@
 <script>
 (function () {
   'use strict';
+  /* 코치 와드 편집 v1.4.0 — 월간·8주 주기화 보기 탭 추가 (월~토 6열 · 4주/8주 · 볼륨 요약) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -772,9 +974,16 @@
     rememberInput: $('rememberInput'),
     lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
     editorScreen: $('editorScreen'),
+    dateNav: $('dateNav'), dateTools: $('dateTools'), metaCard: $('metaCard'),
     prevBtn: $('prevBtn'), nextBtn: $('nextBtn'), todayBtn: $('todayBtn'), tomorrowBtn: $('tomorrowBtn'),
     dateLabel: $('dateLabel'), dayBadge: $('dayBadge'), dayAgo: $('dayAgo'), dateInput: $('dateInput'),
-    tabWodBtn: $('tabWodBtn'), tabSpecialBtn: $('tabSpecialBtn'), specialNote: $('specialNote'),
+    tabWodBtn: $('tabWodBtn'), tabSpecialBtn: $('tabSpecialBtn'), tabCycleBtn: $('tabCycleBtn'), specialNote: $('specialNote'),
+    cycleView: $('cycleView'), cySpan4: $('cySpan4'), cySpan8: $('cySpan8'),
+    cyPrev: $('cyPrev'), cyToday: $('cyToday'), cyNext: $('cyNext'), cyReload: $('cyReload'),
+    cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
+    cySummary: $('cySummary'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
+    cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
+    cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
     cellBadge: $('cellBadge'), updated: $('updated'),
     loadMsg: $('loadMsg'), loadingCard: $('loadingCard'),
     formFields: $('formFields'), typeCard: $('typeCard'),
@@ -795,7 +1004,7 @@
   var state = {
     pin: '',
     date: '',
-    tab: 'wod',     // 'wod' 정규 와드 | 'special' 스페셜 클래스
+    tab: 'wod',     // 'wod' 정규 와드 | 'special' 스페셜 클래스 | 'cycle' 월간·8주 주기화 보기
     loaded: null,   // { date, tab, row, col, type, title, body, updatedAt } (정규)
     special: null,  // { date, tab, row, exists, title, body, updatedAt } (스페셜)
     dirty: false,
@@ -1003,13 +1212,29 @@
     el.deleteBtn.hidden = !show;
   }
 
-  /* ── 정규 와드 | 스페셜 클래스 탭 ── */
+  /* ── 정규 와드 | 스페셜 클래스 | 월간·8주 탭 ── */
   function applyTabUI() {
     var sp = state.tab === 'special';
-    el.tabWodBtn.classList.toggle('is-on', !sp);
-    el.tabWodBtn.setAttribute('aria-selected', sp ? 'false' : 'true');
+    var cy = state.tab === 'cycle';
+    el.tabWodBtn.classList.toggle('is-on', !sp && !cy);
+    el.tabWodBtn.setAttribute('aria-selected', sp || cy ? 'false' : 'true');
     el.tabSpecialBtn.classList.toggle('is-on', sp);
     el.tabSpecialBtn.setAttribute('aria-selected', sp ? 'true' : 'false');
+    if (el.tabCycleBtn) {
+      el.tabCycleBtn.classList.toggle('is-on', cy);
+      el.tabCycleBtn.setAttribute('aria-selected', cy ? 'true' : 'false');
+    }
+    document.body.classList.toggle('cycle-mode', cy);
+    if (el.dateNav) el.dateNav.hidden = cy;
+    if (el.dateTools) el.dateTools.hidden = cy;
+    if (el.metaCard) el.metaCard.hidden = cy;
+    if (el.cycleView) el.cycleView.hidden = !cy;
+    if (cy) {
+      el.loadMsg.hidden = true;
+      el.loadingCard.hidden = true;
+      el.formFields.hidden = true;
+      el.savedBox.hidden = true;
+    }
     el.specialNote.hidden = !sp;
     el.typeCard.hidden = sp;
     el.titleLabel.textContent = sp ? '제목' : '제목 / 시간';
@@ -1021,7 +1246,7 @@
   }
 
   function setTab(tab) {
-    if (tab !== 'wod' && tab !== 'special') tab = 'wod';
+    if (tab !== 'wod' && tab !== 'special' && tab !== 'cycle') tab = 'wod';
     if (state.tab === tab) return;
     if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) return;
     state.tab = tab;
@@ -1032,6 +1257,7 @@
 
   function loadCurrent(date) {
     var d = date || state.date;
+    if (state.tab === 'cycle') return enterCycleView();
     return state.tab === 'special' ? loadSpecial(d) : loadDate(d);
   }
 
@@ -1195,6 +1421,7 @@
         };
         // 저장한 날짜가 걸린 전후 4주 캐시만 버리고 다시 불러온다
         invalidateHistoryForDate(state.date);
+        markCycleStale(state.date);
         closeAutocomplete();
         loadHistory(state.date);
         updateNormalizeBanner();
@@ -2630,6 +2857,607 @@
     el.histMeta.textContent = '±4주 · 동작 ' + found.length + '개' + (warnCount ? ' · 3일 내 재등장 ' + warnCount : '');
   }
 
+  /* ═════════════ 월간·8주 주기화 보기 (3번째 탭) ═════════════
+   * 항상 월요일 시작 ~ 토요일 끝 (일요일 제외, 4주=27일·8주=55일).
+   * 데이터는 기존 /api/wod?from=&to=&bodies=1 범위 조회를 그대로 쓰고,
+   * 동작 추출·등장 인덱스는 /edit/movements.js(window.DOT_MOVEMENTS)를 재사용한다.
+   * 저장 직후에는 ±4주 이력과 같은 로컬 오버라이드(savedBodies)를 덮어 써서
+   * CDN 2분 캐시·서버 메모리 캐시와 무관하게 방금 저장한 내용과 집계가 바로 반영된다. */
+  var CYCLE_SPAN_KEY = 'dot_edit_cycle_weeks';
+  var CYCLE_DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  var CYCLE_TOP_N = 12;
+  var CYCLE_BASE_TYPES = ['스트렝스', '컨디셔닝', '하이브리드', '스페셜', '휴강'];
+  var CYCLE_TYPE_CLASS = {
+    '스트렝스': 'cy-t-strength',
+    '컨디셔닝': 'cy-t-conditioning',
+    '하이브리드': 'cy-t-hybrid',
+    '스페셜': 'cy-t-special',
+    '휴강': 'cy-t-off'
+  };
+  var cycleCache = {};   // 'from|to' → { at, days, staleAt }
+  var cycleReqSeq = 0;
+  var cycleSearchTimer = null;
+  var cycle = {
+    weeks: 8,
+    anchor: '',      // 표시 범위 첫 주의 월요일 (YYYY-MM-DD)
+    status: 'idle',  // idle | loading | ready | error
+    error: '',
+    key: '',
+    days: null,      // 현재 범위의 API 원본 days (오버라이드는 렌더 사본에만)
+    filterType: '',
+    query: '',
+    movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
+    index: null,
+    model: null
+  };
+  (function () {
+    try {
+      var savedWeeks = parseInt(localStorage.getItem(CYCLE_SPAN_KEY), 10);
+      if (savedWeeks === 4 || savedWeeks === 8) cycle.weeks = savedWeeks;
+    } catch (e) {}
+  })();
+
+  /** 그 날짜가 속한 주의 월요일 — 일요일은 격자에 없으므로 다음 주 월요일로 본다 */
+  function cycleWeekStart(date) {
+    var p = dateParts(date);
+    if (p.w === 0) return addDays(date, 1);
+    return addDays(date, -(p.w - 1));
+  }
+  /** 항상 월요일 ~ 마지막 주 토요일 (4주=27일, 8주=55일 ≤ api 최대 63일) */
+  function cycleRangeFor(anchor, weeks) {
+    return { from: anchor, to: addDays(anchor, weeks * 7 - 2) };
+  }
+  function cycleKeyOf(from, to) { return from + '|' + to; }
+  function cycleTypeClass(type) { return CYCLE_TYPE_CLASS[type] || 'cy-t-other'; }
+  function cycleDateLabel(date) {
+    var p = dateParts(date);
+    return p.y + '. ' + p.m + '. ' + p.d + '. (' + CYCLE_DOW[p.w] + ')';
+  }
+
+  /** 하루 → 수업 종류 한 가지. 데이터가 없으면 '' */
+  function cycleTypeOf(day) {
+    if (!day) return '';
+    var ct = String(day.classType || '').trim();
+    var title = String(day.title || '');
+    if (day.holiday || /휴강|휴무|휴관/.test(ct)) return '휴강';
+    var body = day.body != null && day.body !== '' ? String(day.body) : String(day.preview || '');
+    if (!ct && !title.trim() && !body.trim() && !day.special) return '';
+    var types = [
+      { name: '스트렝스', re: /스트렝스|strength/i },
+      { name: '컨디셔닝', re: /컨디셔닝|conditioning/i },
+      { name: '하이브리드', re: /하이브리드|hybrid/i },
+      { name: '스페셜', re: /스페셜|special/i }
+    ];
+    var best = '', bestPos = Infinity;
+    var i, m;
+    for (i = 0; i < types.length; i++) { m = types[i].re.exec(ct); if (m && m.index < bestPos) { bestPos = m.index; best = types[i].name; } }
+    if (!best) {
+      for (i = 0; i < types.length; i++) { m = types[i].re.exec(title); if (m && m.index < bestPos) { bestPos = m.index; best = types[i].name; } }
+    }
+    if (best) return best;
+    if (day.special) return '스페셜';
+    return ct ? '기타' : '미지정';
+  }
+
+  /** 범위 안에서 방금 저장한 날(오버라이드 TTL 이내)이 있는지 */
+  function cycleActiveOverrideInRange(from, to) {
+    var now = Date.now();
+    var hit = false;
+    Object.keys(savedBodies).forEach(function (d) {
+      var o = savedBodies[d];
+      if (o && now - o.stamp <= SAVED_OVERRIDE_TTL_MS && from <= d && d <= to) hit = true;
+    });
+    return hit;
+  }
+  /** 캐시 원본은 건드리지 않고, 범위 안 days 사본에 로컬 오버라이드만 덮어쓴다 */
+  function cycleRenderDays() {
+    var entry = cycleCache[cycle.key];
+    var src = (entry && entry.days) || cycle.days || {};
+    var r = cycleRangeFor(cycle.anchor, cycle.weeks);
+    var copy = {};
+    Object.keys(src).forEach(function (d) {
+      if (r.from <= d && d <= r.to) copy[d] = Object.assign({}, src[d]);
+    });
+    return applySavedOverrides(r.from, r.to, copy);
+  }
+
+  function ensureCycleData(force) {
+    if (!isValidDate(cycle.anchor)) cycle.anchor = cycleWeekStart(kstToday());
+    var r = cycleRangeFor(cycle.anchor, cycle.weeks);
+    var key = cycleKeyOf(r.from, r.to);
+    cycle.key = key;
+    var entry = cycleCache[key];
+    // 저장한 뒤 5분(오버라이드 TTL)이 지났으면 오래된 캐시를 다시 받는다
+    var stale = !!(entry && entry.staleAt && !cycleActiveOverrideInRange(r.from, r.to));
+    if (!force && entry && !stale) {
+      cycle.days = entry.days;
+      cycle.status = 'ready';
+      cycle.error = '';
+      cycleBuildModel();
+      renderCycle();
+      return;
+    }
+    var seq = ++cycleReqSeq;
+    cycle.status = 'loading';
+    cycle.error = '';
+    cycle.days = null;
+    renderCycle();
+    var url = '/api/wod?from=' + encodeURIComponent(r.from) + '&to=' + encodeURIComponent(r.to) + '&bodies=1';
+    // 새로고침·오래된 캐시 재조회는 URL 에 fresh 를 붙여 CDN 캐시부터 피한다 (api/wod.js 가 fresh 는 무시)
+    if (force || stale || entry) url += '&fresh=' + Date.now();
+    fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+      .then(function (res) {
+        return parseJsonSafe(res).then(function (j) { return { ok: res.ok, status: res.status, json: j }; });
+      })
+      .then(function (out) {
+        if (seq !== cycleReqSeq || key !== cycle.key) return;
+        var ok = !!(out.ok && out.json && out.json.ok);
+        if (!ok) {
+          cycle.status = 'error';
+          cycle.error = (out.json && out.json.message) || (out.status ? '와드를 불러오지 못했어요. (' + out.status + ')' : '와드를 불러오지 못했어요.');
+          renderCycle();
+          return;
+        }
+        var days = (out.json.days && typeof out.json.days === 'object') ? out.json.days : {};
+        cycleCache[key] = { at: Date.now(), days: days, staleAt: 0 };
+        cycle.days = days;
+        cycle.status = 'ready';
+        cycle.error = '';
+        cycleBuildModel();
+        renderCycle();
+      })
+      .catch(function () {
+        if (seq !== cycleReqSeq || key !== cycle.key) return;
+        cycle.status = 'error';
+        cycle.error = '네트워크 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+        renderCycle();
+      });
+  }
+
+  /** 저장한 날이 걸린 주기화 캐시를 '오래됨'으로 표시 (오버라이드가 살아 있는 동안은 캐시로 계속 보여 준다) */
+  function markCycleStale(date) {
+    Object.keys(cycleCache).forEach(function (k) {
+      var p = k.split('|');
+      if (p[0] <= date && date <= p[1]) cycleCache[k].staleAt = Date.now();
+    });
+  }
+
+  function cycleBuildModel() {
+    var r = cycleRangeFor(cycle.anchor, cycle.weeks);
+    var days = cycleRenderDays();
+    var dates = [];
+    var d = r.from;
+    while (d <= r.to) {
+      if (dateParts(d).w !== 0) dates.push(d);
+      d = addDays(d, 1);
+    }
+    var typeCounts = {};
+    CYCLE_BASE_TYPES.forEach(function (t) { typeCounts[t] = 0; });
+    var extraTypes = [];
+    var dayInfo = {};
+    var indexDays = {};
+    var withData = 0;
+    dates.forEach(function (dt) {
+      var raw = days[dt];
+      if (!raw) { dayInfo[dt] = { date: dt, type: '', day: null, holiday: false }; return; }
+      var type = cycleTypeOf(raw);
+      var holiday = type === '휴강';
+      dayInfo[dt] = { date: dt, type: type, day: raw, holiday: holiday };
+      if (!type) return;
+      withData++;
+      if (!Object.prototype.hasOwnProperty.call(typeCounts, type)) { typeCounts[type] = 0; extraTypes.push(type); }
+      typeCounts[type]++;
+      var body = raw.body != null && raw.body !== '' ? raw.body : (raw.preview || '');
+      if (!holiday && String(body || '').trim()) {
+        indexDays[dt] = { date: dt, classType: raw.classType || '', title: raw.title || '', body: body, holiday: false };
+      }
+    });
+    var index = { byMovement: {}, dayCount: 0 };
+    if (MOV && MOV.buildOccurrenceIndex) {
+      try { index = MOV.buildOccurrenceIndex(indexDays); } catch (e) { index = { byMovement: {}, dayCount: 0 }; }
+    }
+    var top = [];
+    Object.keys(index.byMovement || {}).forEach(function (name) {
+      var arr = index.byMovement[name] || [];
+      if (arr.length) top.push({ name: name, count: arr.length });
+    });
+    top.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
+    if (top.length > CYCLE_TOP_N) top = top.slice(0, CYCLE_TOP_N);
+    var today = kstToday();
+    cycle.index = index;
+    cycle.model = {
+      from: r.from, to: r.to, dates: dates, dayInfo: dayInfo, days: days,
+      typeCounts: typeCounts, extraTypes: extraTypes, withData: withData,
+      index: index, top: top, maxCount: top.length ? top[0].count : 0,
+      today: today, thisWeek: cycleWeekStart(today)
+    };
+    return cycle.model;
+  }
+
+  /* ── 검색·필터 매칭 ── */
+  function cycleNorm(s) {
+    var t = String(s == null ? '' : s);
+    if (MOV && MOV.normalizeText) { try { t = MOV.normalizeText(t); } catch (e) {} }
+    return t.toLowerCase();
+  }
+  function cycleDayHay(info) {
+    var d = (info && info.day) || {};
+    var body = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+    return cycleNorm((d.classType || '') + '\n' + (d.title || '') + '\n' + body);
+  }
+  function cycleHayHasToken(hay, rawTok) {
+    var tok = String(rawTok || '').toLowerCase();
+    if (!tok) return false;
+    if (/^[a-z0-9]+$/.test(tok)) {
+      var words = hay.match(/[a-z0-9]+/g) || [];
+      for (var i = 0; i < words.length; i++) if (words[i].indexOf(tok) === 0) return true;
+      return false;
+    }
+    var nt = cycleNorm(rawTok).trim();
+    return hay.indexOf(nt) >= 0 || hay.indexOf(tok) >= 0;
+  }
+  function cycleFilterTokens() {
+    var q = String(cycle.query || '').trim();
+    var toks = q ? q.split(/\s+/).map(function (t) {
+      return t.replace(/^[^0-9A-Za-z\uAC00-\uD7A3]+|[^0-9A-Za-z\uAC00-\uD7A3]+$/g, '');
+    }).filter(Boolean) : [];
+    var canon = '';
+    if (q && MOV && MOV.canonicalName) { try { canon = MOV.canonicalName(q) || ''; } catch (e) { canon = ''; } }
+    return { toks: toks, canon: canon };
+  }
+  function cycleDayMatch(info, fi) {
+    if (!cycle.filterType && !cycle.movement && !fi.toks.length) return true;
+    if (!info || !info.type) return false;
+    if (cycle.filterType && info.type !== cycle.filterType) return false;
+    if (cycle.movement) {
+      var arr = (cycle.index && cycle.index.byMovement && cycle.index.byMovement[cycle.movement]) || [];
+      for (var i = 0; i < arr.length; i++) if (arr[i].date === info.date) return true;
+      return false;
+    }
+    if (!fi.toks.length) return true;
+    var hay = cycleDayHay(info);
+    for (var t = 0; t < fi.toks.length; t++) if (!cycleHayHasToken(hay, fi.toks[t])) return false;
+    return true;
+  }
+  function cycleChunkMatch(chunk, rawTok, canon) {
+    var tok = String(rawTok || '').toLowerCase();
+    var low = chunk.toLowerCase();
+    if (/^[a-z0-9]+$/.test(tok)) {
+      var words = cycleNorm(chunk).match(/[a-z0-9]+/g) || [];
+      for (var i = 0; i < words.length; i++) if (words[i].indexOf(tok) === 0) return true;
+    } else if (low.indexOf(tok) >= 0 || low.indexOf(cycleNorm(rawTok).trim()) >= 0) {
+      return true;
+    }
+    if (canon && MOV && MOV.detectMovements) {
+      try {
+        var found = MOV.detectMovements(chunk);
+        for (var j = 0; j < found.length; j++) if (found[j].name === canon) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+  function cycleLineMatch(line, toks, canon) {
+    if (!toks.length) return false;
+    var chunks = String(line).match(/[A-Za-z0-9\uAC00-\uD7A3]+/g) || [];
+    for (var t = 0; t < toks.length; t++) {
+      var ok = false;
+      for (var c = 0; c < chunks.length; c++) {
+        if (cycleChunkMatch(chunks[c], toks[t], toks.length === 1 ? canon : '')) { ok = true; break; }
+      }
+      if (!ok) return false;
+    }
+    return true;
+  }
+  function cycleMatchedLines(info, fi) {
+    var d = (info && info.day) || {};
+    var out = [];
+    var seen = {};
+    var body = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+    function scan(text) {
+      String(text || '').split('\n').forEach(function (line) {
+        var s = line.trim();
+        if (!s || seen[s]) return;
+        if (cycleLineMatch(s, fi.toks, fi.canon)) { seen[s] = 1; out.push(s); }
+      });
+    }
+    scan(body);
+    if (out.length < 2 && d.title) scan(d.title);
+    return out.slice(0, 2);
+  }
+  /** 안전한 DOM 하이라이트 — textContent/텍스트 노드만 쓴다 (HTML 문자열 주입 없음) */
+  function appendCycleHighlighted(parent, text, toks, canon) {
+    var s = String(text == null ? '' : text);
+    var re = /[A-Za-z0-9\uAC00-\uD7A3]+/g;
+    var last = 0, m;
+    while ((m = re.exec(s)) !== null) {
+      if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      var hit = false;
+      for (var t = 0; t < toks.length; t++) {
+        if (cycleChunkMatch(m[0], toks[t], toks.length === 1 ? canon : '')) { hit = true; break; }
+      }
+      if (hit) parent.appendChild(pvEl('mark', 'cy-mark', m[0]));
+      else parent.appendChild(document.createTextNode(m[0]));
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+  }
+  function cycleBodyLines(day) {
+    var body = day && day.body != null && day.body !== '' ? day.body : ((day && day.preview) || '');
+    var out = [];
+    String(body || '').split('\n').forEach(function (line) {
+      var s = line.trim();
+      if (s) out.push(s);
+    });
+    return out.slice(0, 2);
+  }
+
+  /* ── 렌더 ── */
+  function renderCycleHead() {
+    var r = cycleRangeFor(cycle.anchor, cycle.weeks);
+    el.cySpan4.setAttribute('aria-pressed', cycle.weeks === 4 ? 'true' : 'false');
+    el.cySpan8.setAttribute('aria-pressed', cycle.weeks === 8 ? 'true' : 'false');
+    clearNode(el.cyRange);
+    el.cyRange.appendChild(document.createTextNode(cycleDateLabel(r.from) + ' ~ ' + cycleDateLabel(r.to) + ' '));
+    var small = document.createElement('small');
+    small.textContent = cycle.weeks + '주 · 월~토 ' + (cycle.weeks * 6) + '일' + (cycle.status === 'ready' && cycle.model ? ' · 등록 ' + cycle.model.withData + '일' : '');
+    el.cyRange.appendChild(small);
+    el.cyMarchNote.hidden = !(r.to >= '2027-03-01');
+    el.cySearchClear.hidden = !(el.cySearch.value || '').length;
+  }
+
+  function renderCycleSummary() {
+    var m = cycle.model;
+    clearNode(el.cyTypeChips);
+    var order = CYCLE_BASE_TYPES.concat(m.extraTypes);
+    order.forEach(function (t) {
+      var count = m.typeCounts[t] || 0;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cy-chip ' + cycleTypeClass(t) + (count === 0 ? ' is-zero' : '');
+      btn.setAttribute('data-type', t);
+      btn.setAttribute('aria-pressed', cycle.filterType === t ? 'true' : 'false');
+      var dot = document.createElement('span');
+      dot.className = 'cy-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      btn.appendChild(dot);
+      btn.appendChild(document.createTextNode(t + ' '));
+      btn.appendChild(pvEl('span', 'cy-cn', String(count)));
+      btn.addEventListener('click', function () {
+        cycle.filterType = cycle.filterType === t ? '' : t;
+        syncCycleFilterUI();
+        renderCycleGrid();
+      });
+      el.cyTypeChips.appendChild(btn);
+    });
+
+    clearNode(el.cyTopMoves);
+    if (!m.top.length) {
+      el.cyTopMoves.appendChild(pvEl('p', 'cy-moveempty', '이 기간 본문에서 찾은 동작이 없어요.'));
+      return;
+    }
+    m.top.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cy-move' + (cycle.movement === item.name ? ' is-on' : '');
+      btn.setAttribute('data-movement', item.name);
+      btn.setAttribute('aria-pressed', cycle.movement === item.name ? 'true' : 'false');
+      btn.appendChild(pvEl('span', 'cy-move-name', item.name));
+      var track = pvEl('span', 'cy-move-track');
+      var bar = pvEl('span', 'cy-move-bar');
+      bar.style.width = (m.maxCount ? Math.max(4, Math.round(item.count / m.maxCount * 100)) : 0) + '%';
+      track.appendChild(bar);
+      btn.appendChild(track);
+      btn.appendChild(pvEl('span', 'cy-move-count', item.count + '회'));
+      btn.addEventListener('click', function () {
+        if (cycle.movement === item.name) {
+          cycle.movement = '';
+          cycle.query = '';
+          el.cySearch.value = '';
+        } else {
+          cycle.movement = item.name;
+          cycle.query = item.name;
+          el.cySearch.value = item.name;
+        }
+        renderCycleHead();
+        syncCycleFilterUI();
+        renderCycleGrid();
+      });
+      el.cyTopMoves.appendChild(btn);
+    });
+  }
+
+  function syncCycleFilterUI() {
+    var chips = el.cyTypeChips.querySelectorAll('.cy-chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].setAttribute('aria-pressed', chips[i].getAttribute('data-type') === cycle.filterType ? 'true' : 'false');
+    }
+    var moves = el.cyTopMoves.querySelectorAll('.cy-move');
+    for (var j = 0; j < moves.length; j++) {
+      var on = moves[j].getAttribute('data-movement') === cycle.movement;
+      moves[j].classList.toggle('is-on', on);
+      moves[j].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function buildCycleCell(date, mobile, fi) {
+    var m = cycle.model;
+    var info = m.dayInfo[date] || { date: date, type: '', day: null, holiday: false };
+    var isEmpty = !info.type || !info.day;
+    var active = !!(cycle.filterType || cycle.movement || fi.toks.length);
+    var match = active ? cycleDayMatch(info, fi) : true;
+    var p = dateParts(date);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('data-date', date);
+    var cls = mobile ? 'cy-card' : 'cy-cell';
+    if (isEmpty) cls += ' is-empty';
+    if (date === m.today) cls += ' is-today';
+    if (active && match) cls += ' is-match';
+    if (active && !match) cls += ' is-dim';
+    btn.className = cls;
+    btn.setAttribute('aria-label', p.m + '월 ' + p.d + '일 ' + CYCLE_DOW[p.w] + '요일' + (isEmpty ? ' · 등록된 와드 없음' : ' · ' + info.type) + ' · 편집 열기');
+    if (isEmpty) {
+      btn.appendChild(pvEl('span', 'cy-cdate', shortMD(date)));
+      if (mobile) {
+        btn.appendChild(pvEl('span', 'cy-cdow', CYCLE_DOW[p.w]));
+        btn.appendChild(pvEl('span', 'cy-emptytext', '비어 있음 · 눌러서 편집 열기'));
+      } else {
+        btn.appendChild(pvEl('span', 'cy-emptytext', '빈 칸'));
+      }
+    } else {
+      var d = info.day;
+      var head = pvEl('span', mobile ? 'cy-cardhead' : 'cy-cellhead');
+      head.appendChild(pvEl('span', 'cy-cdate', shortMD(date)));
+      if (mobile) head.appendChild(pvEl('span', 'cy-cdow', CYCLE_DOW[p.w]));
+      head.appendChild(pvEl('span', 'cy-badge ' + cycleTypeClass(info.type), info.type));
+      btn.appendChild(head);
+      if (d.title) {
+        var t = pvEl('span', 'cy-ctitle');
+        if (active && match && fi.toks.length) appendCycleHighlighted(t, d.title, fi.toks, fi.toks.length === 1 ? fi.canon : '');
+        else t.textContent = d.title;
+        btn.appendChild(t);
+      }
+      if (active && match && fi.toks.length) {
+        btn.appendChild(pvEl('span', 'cy-hitbadge', '일치 · ' + cycle.query));
+        var hits = cycleMatchedLines(info, fi);
+        var hitBox = pvEl('span', 'cy-hitlines');
+        (hits.length ? hits : cycleBodyLines(d)).forEach(function (line) {
+          var s = pvEl('span', 'cy-snip');
+          appendCycleHighlighted(s, line, fi.toks, fi.toks.length === 1 ? fi.canon : '');
+          hitBox.appendChild(s);
+        });
+        btn.appendChild(hitBox);
+      } else {
+        cycleBodyLines(d).forEach(function (line) { btn.appendChild(pvEl('span', 'cy-snip', line)); });
+      }
+    }
+    btn.addEventListener('click', function () { openCycleDate(date); });
+    return btn;
+  }
+
+  function renderCycleGrid() {
+    var m = cycle.model;
+    if (!m) return;
+    var fi = cycleFilterTokens();
+    clearNode(el.cyHead);
+    el.cyHead.appendChild(pvEl('div', 'cy-headcell', ''));
+    for (var h = 1; h <= 6; h++) el.cyHead.appendChild(pvEl('div', 'cy-headcell', CYCLE_DOW[h]));
+    clearNode(el.cyGrid);
+    clearNode(el.cyList);
+    for (var wi = 0; wi < cycle.weeks; wi++) {
+      var monday = addDays(m.from, wi * 7);
+      var isThis = monday === m.thisWeek;
+      var row = pvEl('div', 'cy-row' + (isThis ? ' is-thisweek' : ''));
+      row.setAttribute('data-week', String(wi + 1));
+      var lab = pvEl('div', 'cy-weeklab');
+      lab.appendChild(pvEl('span', 'cy-w', 'W' + (wi + 1)));
+      lab.appendChild(pvEl('span', 'cy-wd', shortMD(monday)));
+      if (isThis) lab.appendChild(pvEl('span', 'cy-now', '이번 주'));
+      row.appendChild(lab);
+      for (var c = 0; c < 6; c++) row.appendChild(buildCycleCell(addDays(monday, c), false, fi));
+      el.cyGrid.appendChild(row);
+
+      var week = pvEl('section', 'cy-week' + (isThis ? ' is-thisweek' : ''));
+      week.setAttribute('data-week', String(wi + 1));
+      var whead = pvEl('div', 'cy-weekhead');
+      whead.appendChild(pvEl('span', 'cy-w', 'W' + (wi + 1) + (isThis ? ' · 이번 주' : '')));
+      whead.appendChild(pvEl('span', 'cy-wrange', shortMD(monday) + ' (' + CYCLE_DOW[1] + ') ~ ' + shortMD(addDays(monday, 5)) + ' (' + CYCLE_DOW[6] + ')'));
+      week.appendChild(whead);
+      for (var c2 = 0; c2 < 6; c2++) week.appendChild(buildCycleCell(addDays(monday, c2), true, fi));
+      el.cyList.appendChild(week);
+    }
+  }
+
+  function renderCycle() {
+    if (!el.cycleView) return;
+    renderCycleHead();
+    var ready = cycle.status === 'ready' && !!cycle.model;
+    el.cyState.hidden = cycle.status !== 'loading';
+    el.cyError.hidden = cycle.status !== 'error';
+    if (cycle.status === 'error') el.cyErrorText.textContent = cycle.error || '월간 와드를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+    el.cySummary.hidden = !ready;
+    el.cyEmpty.hidden = !ready || cycle.model.withData > 0;
+    el.cyGridWrap.hidden = !ready;
+    if (!ready) return;
+    renderCycleSummary();
+    renderCycleGrid();
+  }
+
+  /* ── 조작 ── */
+  function enterCycleView() {
+    if (!isValidDate(cycle.anchor)) cycle.anchor = cycleWeekStart(kstToday());
+    ensureCycleData(false);
+  }
+  function openCycleDate(date) {
+    if (!isValidDate(date)) return;
+    state.tab = 'wod';
+    state.dirty = false;
+    state.date = date;
+    applyTabUI();
+    loadDate(date);
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  function setCycleWeeks(w) {
+    if (w !== 4 && w !== 8) return;
+    if (cycle.weeks === w) return;
+    cycle.weeks = w;
+    try { localStorage.setItem(CYCLE_SPAN_KEY, String(w)); } catch (e) {}
+    ensureCycleData(false);
+  }
+  function shiftCycle(weeksDelta) {
+    if (!isValidDate(cycle.anchor)) cycle.anchor = cycleWeekStart(kstToday());
+    cycle.anchor = addDays(cycle.anchor, weeksDelta * cycle.weeks * 7);
+    ensureCycleData(false);
+  }
+  function onCycleSearchInput() {
+    el.cySearchClear.hidden = !(el.cySearch.value || '').length;
+    if (cycleSearchTimer) clearTimeout(cycleSearchTimer);
+    cycleSearchTimer = setTimeout(function () {
+      cycleSearchTimer = null;
+      var q = String(el.cySearch.value || '').trim();
+      if (q === cycle.query && (!cycle.movement || cycle.movement === q)) return;
+      cycle.query = q;
+      cycle.movement = ''; // 직접 입력하면 막대 선택은 푼다
+      syncCycleFilterUI();
+      renderCycleHead();
+      renderCycleGrid();
+    }, 90);
+  }
+  function bindCycleEvents() {
+    if (!el.cycleView) return;
+    el.tabCycleBtn.addEventListener('click', function () { setTab('cycle'); });
+    el.cySpan4.addEventListener('click', function () { setCycleWeeks(4); });
+    el.cySpan8.addEventListener('click', function () { setCycleWeeks(8); });
+    el.cyPrev.addEventListener('click', function () { shiftCycle(-1); });
+    el.cyNext.addEventListener('click', function () { shiftCycle(1); });
+    el.cyToday.addEventListener('click', function () {
+      cycle.anchor = cycleWeekStart(kstToday());
+      ensureCycleData(false);
+    });
+    el.cyReload.addEventListener('click', function () { ensureCycleData(true); });
+    el.cyRetry.addEventListener('click', function () { ensureCycleData(true); });
+    el.cySearch.addEventListener('input', onCycleSearchInput);
+    el.cySearch.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        el.cySearch.value = '';
+        onCycleSearchInput();
+      }
+    });
+    el.cySearchClear.addEventListener('click', function () {
+      el.cySearch.value = '';
+      cycle.query = '';
+      cycle.movement = '';
+      if (cycleSearchTimer) { clearTimeout(cycleSearchTimer); cycleSearchTimer = null; }
+      syncCycleFilterUI();
+      renderCycleHead();
+      renderCycleGrid();
+      try { el.cySearch.focus(); } catch (e) {}
+    });
+  }
+
   /* 날짜·탭이 바뀔 때 본문 도우미 상태를 초기화 */
   function resetBodyHelpers() {
     if (histTimer) { clearTimeout(histTimer); histTimer = null; }
@@ -2850,6 +3678,7 @@
   });
   el.tabWodBtn.addEventListener('click', function () { setTab('wod'); });
   el.tabSpecialBtn.addEventListener('click', function () { setTab('special'); });
+  bindCycleEvents();
 
   window.addEventListener('beforeunload', function (ev) {
     if (state.dirty) {
