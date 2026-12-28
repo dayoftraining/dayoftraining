@@ -1,5 +1,8 @@
 /**
  * 회원기록 + 와드 스케줄 통합 Apps Script — 데이오브 트레이닝 모란점 운영 시트에 바인딩해서 쓰는 웹 앱
+ *  · 이 파일은 운영 프로젝트의 `wod.gs` 로 붙여 넣는다. 웹 앱 진입점(doGet/doPost)은 같은 프로젝트의
+ *    `lead.gs` 가 갖고 있고, `lead.gs` 가 mode 조회·action(쓰기) 요청을 이 파일의 `dotApiGet_`/`dotApiPost_` 로 넘긴다.
+ *    (예전 이름 doGet/doPost/VERSION 을 그대로 두면 lead.gs 와 이름이 충돌하므로 여기서는 dotApiGet_/dotApiPost_/DOT_API_VERSION 을 쓴다.)
  *
  * 이 웹 앱 1번 배포로 /wod·/tv 의 와드(/api/wod)와 회원기록(/api/records)이 함께 연결된다.
  * 사용 방법은 wod/README.md, tv/README.md 참고
@@ -45,6 +48,9 @@
  * 표기 규칙(v1.6.0): '표기 규칙' 탭(A id · B from · C to · D enabled · E note · F updatedAt)을
  *   mode=rules 로 읽고 action=save_rule · delete_rule 로 저장·삭제한다. 이 탭 하나만 읽고 쓴다.
  *   id 'builtin:<id>' 는 /edit 내장 규칙 ON/OFF, 'custom:<id>' 는 코치 추가 규칙(평문 찾기/바꾸기)이다.
+ * 표기 규칙 v1.6.1: LockService 대기 8초(API 타임아웃 12초보다 짧게) · ON/OFF 토글은 enabled 만 ·
+ *   없는 custom id 는 오류(삭제된 규칙 부활 방지) · updatedAt 이 다르면 conflict · 같은 from(정규화)은 새 행 대신 갱신 ·
+ *   내장 규칙 id 화이트리스트 · 500행 상한을 모든 새 행에 적용 · =, +, -, @ 시작 값 거부 + 쓰기 앞 ' 이스케이프.
  */
 
 var TAB_NAME = '회원기록';
@@ -53,7 +59,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var VERSION = '1.6.0';
+var DOT_API_VERSION = '1.6.1';
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -68,6 +74,29 @@ var RULE_FROM_MAX = 80;
 var RULE_TO_MAX = 80;
 var RULE_NOTE_MAX = 120;
 var RULE_MAX_ROWS = 500;
+// 내장 규칙 id 화이트리스트 — edit/movements.js NORMALIZE_RULES 의 id 와 같은 목록 (builtin:<아무 id> 차단)
+var BUILTIN_RULE_IDS = [
+  'arrow-both', 'arrow-right', 'tredmill',
+  'erg-row', 'erg-row-ko', 'erg-ski', 'erg-ski-ko', 'erg-bike', 'erg-bike-ko',
+  'erg-run-nomotor', 'treadmill-nomotor', 'erg-run', 'erg-run-ko', 'treadmill-ko',
+  'ffe', 'gto', 'goblot', 'truster', 'suttle', 'demper', 'abmat',
+  'rdl', 'rdls', 'deadlit', 'deadlift-dl', 'dead-lift', 'deadlift-ko',
+  'staggerd', 'syncro', 'chainsaw', 'sumodl', 'boxcase', 'overhead', 'hallow', 'reps', 'mb',
+  'hand-release', 'pushup', 'situp', 'stepup', 'vup', 'pullup',
+  'burpee-bar', 'plate-snatch', 'burpee-to-plate', 'wallball', 'single-db', 'toes-to-bar',
+  'cash-out', 'boxjumpover',
+  'plural-burpees', 'plural-lunges', 'plural-squats', 'plural-thrusters', 'plural-swings',
+  'plural-jumps', 'plural-rows', 'plural-dips', 'plural-mountain-climbers', 'plural-flutter-kicks',
+  'plural-hollow-rocks', 'plural-jumping-jacks', 'plural-muscle-ups', 'plural-down-ups',
+  'plural-chest-to-bars', 'plural-carries', 'plural-curls', 'plural-raises', 'plural-slams',
+  'plural-holds', 'plural-cleans', 'plural-jerks', 'plural-snatches', 'plural-presses',
+  'plural-taps', 'plural-touches', 'plural-steps'
+];
+// 수식 인젝션 방지 — =, +, -, @ 로 시작하는 값(앞 공백 후 포함)은 거부하고, 쓰기 직전에도 ' 를 붙인다
+var FORMULA_START_RE = /^\s*[=+\-@]/;
+var FORMULA_ERROR = '=, +, -, @ 로 시작하는 값은 입력할 수 없습니다.';
+// 시트 잠금 대기 — API(wod-edit) 타임아웃 12초보다 짧아야 잠금 대기 중 타임아웃이 나지 않는다
+var LOCK_WAIT_MS = 8000;
 
 // 와드 스케줄 탭 — 허용 목록. 앞에 있는 탭을 먼저 본다 (12월임시 → 1-2월 통합 → 3-4월 통합).
 var WOD_TAB_NAMES = ['12월 임시 스케줄', '1-2월 통합 스케줄', '3-4월 통합 스케줄'];
@@ -76,11 +105,12 @@ var WOD_HEADER_TYPE_RE = /\[\s*(스트렝스|하이브리드|컨디셔닝|스페
 
 /* ───────────────────────── 진입점 ───────────────────────── */
 
-function doGet(e) {
+/* lead.gs 의 doGet/doPost 가 이 두 함수로 넘긴다 (웹 앱 진입점 이름은 lead.gs 에만 있다). */
+function dotApiGet_(e) {
   return handle_(e, 'GET');
 }
 
-function doPost(e) {
+function dotApiPost_(e) {
   return handle_(e, 'POST');
 }
 
@@ -152,7 +182,7 @@ function ping_() {
     tab: TAB_NAME,
     rows: rows.length,
     secretRequired: !!getSecret_(),
-    version: VERSION,
+    version: DOT_API_VERSION,
   };
 }
 
@@ -266,7 +296,7 @@ function add_(body) {
   var note = clean_optional_(body.note, 300);
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var sh = getSheet_();
     ensureHeader_(sh);
@@ -305,7 +335,7 @@ function remove_(body) {
   if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리가 필요합니다.');
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var sh = getSheet_();
     var rows = readRows_(sh);
@@ -526,7 +556,7 @@ function updateSpecial_(body) {
   var clear = !title && !bodyText.trim();
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var sh = specialSheet_();
     if (!sh) throw apiErr_('tab_missing', "'" + SPECIAL_TAB_NAME + "' 탭이 없습니다.");
@@ -677,7 +707,7 @@ function updateWod_(body) {
 
   var tabHint = str_(body.tab);
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var loc = locateWodCell_(date, tabHint);
     if (!loc.ok) throw apiErr_('no_wod', date + ' 에 해당하는 스케줄이 없습니다.');
@@ -801,69 +831,171 @@ function parseBoolInput_(v, fallback) {
   return fallback;
 }
 
+function isBuiltinRuleId_(id) {
+  if (String(id || '').indexOf('builtin:') !== 0) return false;
+  return BUILTIN_RULE_IDS.indexOf(String(id).slice(8)) >= 0;
+}
+
+/** 같은 from 비교용 정규화 키 — 앞뒤 공백·연속 공백·대소문자를 무시한다 (M3) */
+function ruleFromKey_(v) {
+  return cleanText_(v).replace(/\s+/g, ' ').toLowerCase();
+}
+
+function hasOwnKey_(o, k) {
+  return !!o && Object.prototype.hasOwnProperty.call(o, k);
+}
+
+/** 수식 인젝션 방지 — =, +, -, @ 로 시작하면 거부한다 (M4) */
+function rejectFormula_(label, v) {
+  if (FORMULA_START_RE.test(String(v == null ? '' : v))) {
+    throw apiErr_('bad_request', label + ' 은(는) ' + FORMULA_ERROR);
+  }
+}
+
+/** 셀에 쓰기 직전 방어 — =, +, -, @ 로 시작하면 앞에 ' 를 붙인다 (M4) */
+function escapeFormula_(v) {
+  var s = String(v == null ? '' : v);
+  return FORMULA_START_RE.test(s) ? "'" + s : s;
+}
+
 /**
- * POST action=save_rule — 규칙 1건 추가(id 없으면 새 custom id) 또는 수정.
- *   builtin:<id> 는 내장 규칙 ON/OFF 행 — from/to 없이 enabled 만 바꾼다.
- *   custom:<id> · 새 규칙은 from · to 가 있어야 한다(평문 찾기/바꾸기 · /edit 에서 escapeRegex 로 처리).
+ * POST action=save_rule — 규칙 1건 추가(id 없으면 새 custom id) 또는 수정 / ON·OFF 토글.
+ *   · builtin:<id> 는 내장 규칙 ON/OFF 행 — from/to 없이 enabled 만 바꾼다(화이트리스트 id 만).
+ *   · custom:<id> + enabled 만 오면 토글 — 기존 from/to/note 를 건드리지 않는다 (M1).
+ *   · 없는 custom id 를 저장·토글하면 not_found 오류 — 삭제된 규칙이 되살아나지 않는다 (M1).
+ *   · updatedAt 을 함께 보내면 시트의 현재 값과 비교해 다르면 conflict 오류 (M1).
+ *   · id 없이 새 규칙을 저장할 때 같은 from(정규화 비교) 행이 있으면 새 행 대신 그 행을 갱신한다 (M3).
+ *   · 새 행은 내장·추가 구분 없이 전체 RULE_MAX_ROWS(500) 상한을 적용한다.
  * 저장 뒤 '표기 규칙' 탭 전체 목록을 함께 돌려주어 모든 폰이 바로 같은 상태를 본다.
  */
 function saveRule_(body) {
+  body = body || {};
   var id = str_(body.id);
   if (id && !RULE_ID_RE.test(id)) throw apiErr_('bad_request', '규칙 id 형식이 올바르지 않습니다.');
   var isBuiltin = id.indexOf('builtin:') === 0;
-  var from = cleanText_(body.from);
-  var to = cleanText_(body.to);
-  var note = clean_optional_(body.note, RULE_NOTE_MAX);
+  if (isBuiltin && !isBuiltinRuleId_(id)) throw apiErr_('bad_request', '알 수 없는 내장 규칙입니다.');
+
+  var hasFrom = hasOwnKey_(body, 'from') && body.from != null && cleanText_(body.from) !== '';
+  var hasTo = hasOwnKey_(body, 'to') && body.to != null && cleanText_(body.to) !== '';
+  var fromIn = hasFrom ? cleanText_(body.from) : '';
+  var toIn = hasTo ? cleanText_(body.to) : '';
+  var enabledProvided = hasOwnKey_(body, 'enabled') && body.enabled !== null && body.enabled !== undefined && body.enabled !== '';
+  var enabledIn = parseBoolInput_(body.enabled, true);
+  var noteProvided = hasOwnKey_(body, 'note') && body.note !== null && body.note !== undefined;
+  var noteIn = noteProvided ? clean_optional_(body.note, RULE_NOTE_MAX) : '';
+  var reqUpdatedAt = body.updatedAt != null ? cleanText_(body.updatedAt) : '';
+
+  var toggleOnly = false;
   if (!isBuiltin) {
-    if (!from) throw apiErr_('bad_request', '바꿀 표기(from)를 입력해 주세요.');
-    if (!to) throw apiErr_('bad_request', '바뀔 표기(to)를 입력해 주세요.');
-    if (from === to) throw apiErr_('bad_request', '바꿀 표기와 바뀔 표기가 같습니다.');
-    if (Array.from(from).length > RULE_FROM_MAX) throw apiErr_('bad_request', '바꿀 표기는 ' + RULE_FROM_MAX + '자 이하로 입력해 주세요.');
-    if (Array.from(to).length > RULE_TO_MAX) throw apiErr_('bad_request', '바뀔 표기는 ' + RULE_TO_MAX + '자 이하로 입력해 주세요.');
+    toggleOnly = !!id && !hasFrom && !hasTo;
+    if (!toggleOnly) {
+      if (!hasFrom) throw apiErr_('bad_request', '바꿀 표기(from)를 입력해 주세요.');
+      if (!hasTo) throw apiErr_('bad_request', '바뀔 표기(to)를 입력해 주세요.');
+      if (fromIn === toIn) throw apiErr_('bad_request', '바꿀 표기와 바뀔 표기가 같습니다.');
+      if (Array.from(fromIn).length > RULE_FROM_MAX) throw apiErr_('bad_request', '바꿀 표기는 ' + RULE_FROM_MAX + '자 이하로 입력해 주세요.');
+      if (Array.from(toIn).length > RULE_TO_MAX) throw apiErr_('bad_request', '바뀔 표기는 ' + RULE_TO_MAX + '자 이하로 입력해 주세요.');
+      rejectFormula_('바꿀 표기', fromIn);
+      rejectFormula_('바뀔 표기', toIn);
+    }
   }
-  var enabled = parseBoolInput_(body.enabled, true);
+  if (noteProvided) rejectFormula_('메모', noteIn);
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var sh = ensureRulesSheet_();
     var lastRow = sh.getLastRow();
     var values = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, RULES_HEADER.length).getValues() : [];
-    var target = -1;
     var existing = {};
+    var target = -1;
     for (var i = 0; i < values.length; i++) {
       var rid = str_((values[i] || [])[0]);
       if (!rid) continue;
       existing[rid] = true;
-      if (rid === id) target = i + 2;
+      if (id && rid === id && target < 0) target = i;
     }
-    if (!id) {
-      if (values.length >= RULE_MAX_ROWS) throw apiErr_('bad_request', '표기 규칙이 너무 많습니다.');
-      var tries = 0;
-      do {
-        id = 'custom:' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
-        tries++;
-      } while (existing[id] && tries < 20);
+    // M3: 새 규칙인데 같은 from(정규화 비교)이 이미 있으면 중복 행 대신 그 행을 갱신한다
+    if (!id && hasFrom) {
+      var wantKey = ruleFromKey_(fromIn);
+      for (var j = 0; j < values.length; j++) {
+        var rv = values[j] || [];
+        var rjId = str_(rv[0]);
+        if (rjId.indexOf('custom:') !== 0) continue;
+        if (ruleFromKey_(rv[1]) === wantKey) {
+          id = rjId;
+          target = j;
+          break;
+        }
+      }
     }
-    var nowIso = new Date().toISOString();
-    if (target > 0) {
-      // 바뀐 셀만 쓴다
-      var cur = values[target - 2] || [];
-      if (str_(cur[0]) !== id) writeWodText_(sh.getRange(target, 1), id);
-      if (cleanText_(cur[1]) !== from) writeWodText_(sh.getRange(target, 2), from);
-      if (cleanText_(cur[2]) !== to) writeWodText_(sh.getRange(target, 3), to);
-      if (enabledFromCell_(cur[3]) !== enabled) sh.getRange(target, 4).setValue(enabled);
-      if (cleanText_(cur[4]) !== note) writeWodText_(sh.getRange(target, 5), note);
-      writeWodText_(sh.getRange(target, 6), nowIso);
+    var cur = target >= 0 ? (values[target] || []) : null;
+    // M1: 다른 기기에서 먼저 바꿨으면 충돌 (updatedAt 비교)
+    if (cur && reqUpdatedAt && reqUpdatedAt !== isoString_(cur[5])) {
+      throw apiErr_('conflict', '다른 기기에서 먼저 바뀐 규칙입니다. 목록을 새로 불러온 뒤 다시 시도해 주세요.');
+    }
+    if (id && cur == null && !isBuiltin) {
+      throw apiErr_('not_found', '표기 규칙을 찾을 수 없습니다. 목록을 새로 불러와 주세요.');
+    }
+
+    var finalFrom = cur ? cleanText_(cur[1]) : '';
+    var finalTo = cur ? cleanText_(cur[2]) : '';
+    var finalEnabled = cur ? enabledFromCell_(cur[3]) : true;
+    var finalNote = cur ? cleanText_(cur[4]) : '';
+    if (isBuiltin) {
+      finalFrom = '';
+      finalTo = '';
+      if (enabledProvided) finalEnabled = enabledIn;
+      if (noteProvided) finalNote = noteIn;
+    } else if (toggleOnly) {
+      if (enabledProvided) finalEnabled = enabledIn;
+      if (noteProvided) finalNote = noteIn;
     } else {
-      target = Math.max(lastRow, 1) + 1;
-      sh.getRange(target, 1, 1, RULES_HEADER.length).setNumberFormat('@');
-      sh.getRange(target, 1, 1, RULES_HEADER.length).setValues([[id, from, to, enabled, note, nowIso]]);
+      finalFrom = fromIn;
+      finalTo = toIn;
+      finalEnabled = enabledProvided ? enabledIn : (cur ? finalEnabled : true);
+      finalNote = noteProvided ? noteIn : finalNote;
     }
+
+    if (target < 0) {
+      // 새 행(내장 첫 OFF 행 포함) — 전체 상한을 모든 새 행에 적용한다
+      if (values.length >= RULE_MAX_ROWS) throw apiErr_('bad_request', '표기 규칙이 너무 많습니다. (최대 ' + RULE_MAX_ROWS + '개)');
+      if (!id) {
+        var tries = 0;
+        do {
+          id = 'custom:' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+          tries++;
+        } while (existing[id] && tries < 20);
+      }
+      var newRow = Math.max(lastRow, 1) + 1;
+      var nowIsoNew = new Date().toISOString();
+      var storeFrom = isBuiltin ? '' : escapeFormula_(finalFrom);
+      var storeTo = isBuiltin ? '' : escapeFormula_(finalTo);
+      var storeNote = noteProvided ? escapeFormula_(finalNote) : '';
+      sh.getRange(newRow, 1, 1, RULES_HEADER.length).setNumberFormat('@');
+      sh.getRange(newRow, 1, 1, RULES_HEADER.length).setValues([[id, storeFrom, storeTo, finalEnabled, storeNote, nowIsoNew]]);
+      var rulesNew = readRuleRows_(sh);
+      return {
+        ok: true, mode: 'rules', row: newRow,
+        saved: { id: id, from: finalFrom, to: finalTo, enabled: finalEnabled, note: noteProvided ? finalNote : '', updatedAt: nowIsoNew },
+        count: rulesNew.length, rules: rulesNew
+      };
+    }
+
+    // 기존 행 갱신 — 바뀐 셀만 쓴다
+    var rowNo = target + 2;
+    var writeFrom = isBuiltin ? '' : finalFrom;
+    var writeTo = isBuiltin ? '' : finalTo;
+    var nowIso = new Date().toISOString();
+    if (str_(cur[0]) !== id) writeWodText_(sh.getRange(rowNo, 1), id);
+    if (cleanText_(cur[1]) !== writeFrom) writeWodText_(sh.getRange(rowNo, 2), escapeFormula_(writeFrom));
+    if (cleanText_(cur[2]) !== writeTo) writeWodText_(sh.getRange(rowNo, 3), escapeFormula_(writeTo));
+    if (enabledFromCell_(cur[3]) !== finalEnabled) sh.getRange(rowNo, 4).setValue(finalEnabled);
+    if (cleanText_(cur[4]) !== finalNote) writeWodText_(sh.getRange(rowNo, 5), escapeFormula_(finalNote));
+    writeWodText_(sh.getRange(rowNo, 6), nowIso);
     var rules = readRuleRows_(sh);
     return {
-      ok: true, mode: 'rules', row: target,
-      saved: { id: id, from: from, to: to, enabled: enabled, note: note, updatedAt: nowIso },
+      ok: true, mode: 'rules', row: rowNo,
+      saved: { id: id, from: writeFrom, to: writeTo, enabled: finalEnabled, note: finalNote, updatedAt: nowIso },
       count: rules.length, rules: rules
     };
   } finally {
@@ -871,26 +1003,34 @@ function saveRule_(body) {
   }
 }
 
-/** POST action=delete_rule — id 가 같은 행을 지운다. 없어도 오류가 아니다(removed:0). */
+/** POST action=delete_rule — id 가 같은 행을 지운다. 없으면 not_found, updatedAt 이 다르면 conflict. */
 function deleteRule_(body) {
+  body = body || {};
   var id = str_(body.id);
   if (!RULE_ID_RE.test(id)) throw apiErr_('bad_request', '규칙 id 형식이 올바르지 않습니다.');
+  var reqUpdatedAt = body.updatedAt != null ? cleanText_(body.updatedAt) : '';
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(LOCK_WAIT_MS);
   try {
     var sh = rulesSheet_();
-    var removed = 0;
+    var hitIdx = [];
     if (sh) {
       var lastRow = sh.getLastRow();
       if (lastRow >= 2) {
-        var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
-        for (var i = ids.length - 1; i >= 0; i--) {
-          if (str_((ids[i] || [])[0]) === id) {
-            sh.deleteRow(i + 2);
-            removed++;
-          }
+        var rows = sh.getRange(2, 1, lastRow - 1, RULES_HEADER.length).getValues();
+        for (var i = 0; i < rows.length; i++) {
+          if (str_((rows[i] || [])[0]) === id) hitIdx.push(i);
+        }
+        if (hitIdx.length && reqUpdatedAt && reqUpdatedAt !== isoString_(rows[hitIdx[0]][5])) {
+          throw apiErr_('conflict', '다른 기기에서 먼저 바뀐 규칙입니다. 목록을 새로 불러온 뒤 다시 시도해 주세요.');
         }
       }
+    }
+    if (!hitIdx.length) throw apiErr_('not_found', '이미 삭제된 규칙입니다. 목록을 새로 불러와 주세요.');
+    var removed = 0;
+    for (var k = hitIdx.length - 1; k >= 0; k--) {
+      sh.deleteRow(hitIdx[k] + 2);
+      removed++;
     }
     var rules = readRuleRows_(sh);
     return { ok: true, mode: 'rules', deleted: id, removed: removed, count: rules.length, rules: rules };

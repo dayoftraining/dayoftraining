@@ -1,5 +1,5 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.5.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.6.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
@@ -17,7 +17,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -144,8 +144,41 @@
    */
   var ruleSettings = { disabled: {}, custom: [] };
 
+  // 경계 문자 — 영문·숫자·한글(완성형·자모). 코치 추가 규칙은 이 문자에 붙어 있으면 단어 중간 매칭으로 보고 건너뛴다
+  var WORD_BOUNDARY_RE = /[A-Za-z0-9\uAC00-\uD7A3\u3131-\u318E\u314F-\u3163\u1100-\u11FF]/;
+  function isWordBoundaryChar(c) { return !!c && WORD_BOUNDARY_RE.test(c); }
+
   function escapeRegex(s) {
     return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * 코치 추가 규칙(평문 찾기/바꾸기) 객체를 만든다.
+   *  · escapeRegex 로 정규식 문법을 해석하지 않는다
+   *  · boundary: 앞뒤가 영문·숫자·한글이면 매칭하지 않는다 (WBS↛Wall BallS · RDL↛RDeadlift · Crunch↛C런ch)
+   *  · skipInsideTo: 이미 to 형태(예: Air Squat 안의 Squat)인 구간은 건너뛴다 → 여러 번 적용해도 결과가 같다(멱등)
+   */
+  function makeCustomRule(fromRaw, toRaw, id) {
+    var from = String(fromRaw == null ? '' : fromRaw).replace(/\s+/g, ' ').trim();
+    var to = String(toRaw == null ? '' : toRaw).replace(/\s+/g, ' ').trim();
+    if (!from || !to || from === to) return null;
+    if (from.length > RULE_FROM_MAX || to.length > RULE_TO_MAX) return null;
+    var re;
+    try { re = new RegExp(escapeRegex(from), 'gi'); } catch (e) { return null; }
+    var toText = to;
+    var fromLower = from.toLowerCase();
+    var toLower = to.toLowerCase();
+    return {
+      id: String(id || ''),
+      label: from + ' → ' + to,
+      re: re,
+      koBoundary: false,
+      boundary: true,
+      custom: true,
+      skipInsideTo: toLower !== fromLower && toLower.indexOf(fromLower) >= 0,
+      toLower: toLower,
+      to: function () { return toText; }
+    };
   }
 
   /**
@@ -166,21 +199,8 @@
     for (var ci = 0; ci < rawList.length && custom.length < RULE_MAX_CUSTOM; ci++) {
       var r = rawList[ci] || {};
       if (r.enabled === false) continue;
-      var from = String(r.from == null ? '' : r.from).replace(/\s+/g, ' ').trim();
-      var to = String(r.to == null ? '' : r.to).replace(/\s+/g, ' ').trim();
-      if (!from || !to || from === to) continue;
-      if (from.length > RULE_FROM_MAX || to.length > RULE_TO_MAX) continue;
-      var re;
-      try { re = new RegExp(escapeRegex(from), 'gi'); } catch (e) { continue; }
-      var toText = to;
-      custom.push({
-        id: String(r.id || ('custom:' + ci)),
-        label: from + ' → ' + to,
-        re: re,
-        koBoundary: false,
-        custom: true,
-        to: function () { return toText; }
-      });
+      var rule = makeCustomRule(r.from, r.to, String(r.id || ('custom:' + ci)));
+      if (rule) custom.push(rule);
     }
     ruleSettings = { disabled: disabled, custom: custom };
   }
@@ -204,6 +224,51 @@
     return out;
   }
 
+  /** 규칙 1개를 한 줄에 적용한다 (경계 검사 · 이미 to 형태인 구간 건너뛰기 · koBoundary · 치환). acc 는 변경 횟수 누적. */
+  function replaceRuleInLine(cur, rule, acc) {
+    var re = new RegExp(rule.re.source, rule.re.flags);
+    var lower = rule.custom && rule.skipInsideTo ? cur.toLowerCase() : null;
+    return cur.replace(re, function () {
+      var args = Array.prototype.slice.call(arguments);
+      var m = args[0];
+      var off = args[args.length - 2];
+      var str = args[args.length - 1];
+      // 코치 추가 규칙 — 앞뒤가 영문·숫자·한글이면 단어 중간 매칭으로 보고 건너뛴다
+      if (rule.boundary) {
+        if (isWordBoundaryChar(str.charAt(off - 1)) || isWordBoundaryChar(str.charAt(off + m.length))) return m;
+      }
+      // 한국어 단어 경계: 앞뒤에 다른 한글 음절이 붙어 있으면 합성어 오탐으로 보고 건너뛴다
+      if (rule.koBoundary) {
+        if (isKoBoundaryChar(str.charAt(off - 1)) || isKoBoundaryChar(str.charAt(off + m.length))) return m;
+      }
+      // 이미 to 형태인 구간(예: 'Air Squat' 안의 'Squat')은 건너뛴다 → 2회 이상 적용해도 결과가 같다
+      if (lower) {
+        var end = off + m.length;
+        var p = lower.indexOf(rule.toLower);
+        while (p >= 0 && p <= off) {
+          if (end <= p + rule.toLower.length) return m;
+          p = lower.indexOf(rule.toLower, p + 1);
+        }
+      }
+      var rep;
+      if (typeof rule.to === 'function') {
+        rep = rule.to.apply(null, args);
+      } else {
+        // 문자열 치환에서도 '$1' 그룹 참조를 쓸 수 있게 (args = [match, g1, …, offset, string])
+        rep = String(rule.to).replace(/\$(\d+)/g, function (t, n) {
+          var g = args[Number(n)];
+          return g == null ? '' : String(g);
+        });
+      }
+      if (rep === m) return m;
+      if (acc) {
+        acc.count++;
+        if (!acc.from) { acc.from = m; acc.to = rep; }
+      }
+      return rep;
+    });
+  }
+
   function applyRules(text, rules) {
     var s = String(text == null ? '' : text);
     var lines = s.split('\n');
@@ -215,34 +280,7 @@
       // ※ 메모 줄은 표기 정리 검사·치환 대상에서 완전히 제외한다
       if (/^\s*※/.test(line)) { out.push(line); continue; }
       var cur = line;
-      for (var i = 0; i < rules.length; i++) {
-        var rule = rules[i];
-        var re = new RegExp(rule.re.source, rule.re.flags);
-        cur = cur.replace(re, function () {
-          var args = Array.prototype.slice.call(arguments);
-          var m = args[0];
-          var off = args[args.length - 2];
-          var str = args[args.length - 1];
-          // 한국어 단어 경계: 앞뒤에 다른 한글 음절이 붙어 있으면 합성어 오탐으로 보고 건너뛴다
-          if (rule.koBoundary) {
-            if (isKoBoundaryChar(str.charAt(off - 1)) || isKoBoundaryChar(str.charAt(off + m.length))) return m;
-          }
-          var rep;
-          if (typeof rule.to === 'function') {
-            rep = rule.to.apply(null, args);
-          } else {
-            // 문자열 치환에서도 '$1' 그룹 참조를 쓸 수 있게 (args = [match, g1, …, offset, string])
-            rep = String(rule.to).replace(/\$(\d+)/g, function (t, n) {
-              var g = args[Number(n)];
-              return g == null ? '' : String(g);
-            });
-          }
-          if (rep === m) return m;
-          acc[i].count++;
-          if (!acc[i].from) { acc[i].from = m; acc[i].to = rep; }
-          return rep;
-        });
-      }
+      for (var i = 0; i < rules.length; i++) cur = replaceRuleInLine(cur, rules[i], acc[i]);
       out.push(cur);
     }
     var changes = [];
@@ -254,6 +292,34 @@
       }
     }
     return { text: out.join('\n'), changes: changes, count: total };
+  }
+
+  /**
+   * 저장 전 치환 미리보기 — 코치 추가 규칙 1개(from → to)를 텍스트에 적용한 결과.
+   * 실제 normalize 와 같은 규칙(경계 검사 · 이미 to 형태인 구간 건너뛰기 · ※ 줄 제외)으로 계산한다.
+   * @returns {{ok:boolean, count:number, text:string, samples:Array<{before:string, after:string}>}}
+   */
+  function previewCustomRule(fromRaw, toRaw, text, maxSamples) {
+    var rule = makeCustomRule(fromRaw, toRaw, 'custom:preview');
+    var src = String(text == null ? '' : text);
+    if (!rule) return { ok: false, count: 0, text: src, samples: [] };
+    var lines = src.split('\n');
+    var lim = typeof maxSamples === 'number' && maxSamples > 0 ? maxSamples : 5;
+    var samples = [];
+    var out = [];
+    var total = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (/^\s*※/.test(line)) { out.push(line); continue; }
+      var acc = { count: 0, from: '', to: '' };
+      var next = replaceRuleInLine(line, rule, acc);
+      out.push(next);
+      if (acc.count > 0) {
+        total += acc.count;
+        if (samples.length < lim) samples.push({ before: line, after: next });
+      }
+    }
+    return { ok: true, count: total, text: out.join('\n'), samples: samples };
   }
 
   /** 텍스트의 표기만 표준으로 통일한다 (변경 목록은 normalizeWithChanges). */
@@ -1244,6 +1310,7 @@
     CATALOG: CATALOG,
     normalizeText: normalizeText,
     normalizeWithChanges: normalizeWithChanges,
+    previewCustomRule: previewCustomRule,
     escapeRegex: escapeRegex,
     setRuleSettings: setRuleSettings,
     getBuiltinRules: getBuiltinRules,

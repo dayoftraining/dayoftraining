@@ -192,6 +192,10 @@ class Handler(BaseHTTPRequestHandler):
             if (self.headers.get('x-coach-pin') or '') != PIN:
                 return self._json(401, {'ok': False, 'error': 'unauthorized'})
             if (q.get('kind') or [''])[0] == 'rules':
+                if self.server.rules_get_delay:
+                    time.sleep(self.server.rules_get_delay)   # M5: 목록이 늦게 도착하는 시나리오
+                if self.server.rules_bad_payload:
+                    return self._json(200, {'ok': True})    # M2: rules 배열 없는 잘못된 응답
                 return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'exists': True,
                                         'count': len(self.server.rules), 'rules': self.server.rules})
             d = (q.get('date') or [''])[0]
@@ -223,9 +227,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {'ok': False, 'error': 'unauthorized'})
         p = json.loads(raw.decode('utf-8'))
         if p.get('kind') == 'rule' or p.get('action') in ('save_rule', 'delete_rule'):
+            self.server.rule_payloads.append(dict(p))
             act = p.get('action') or ''
             if act == 'delete_rule':
                 rid = p.get('id') or ''
+                row = None
+                for r in self.server.rules:
+                    if r.get('id') == rid:
+                        row = r
+                        break
+                if row is None:
+                    return self._json(404, {'ok': False, 'error': 'not_found', 'message': '이미 삭제된 규칙입니다. 목록을 새로 불러와 주세요.'})
+                if p.get('updatedAt') and p.get('updatedAt') != row.get('updatedAt'):
+                    return self._json(409, {'ok': False, 'error': 'conflict', 'message': '다른 기기에서 먼저 바뀐 규칙입니다. 목록을 새로 불러온 뒤 다시 시도해 주세요.'})
                 before = len(self.server.rules)
                 self.server.rules = [r for r in self.server.rules if r.get('id') != rid]
                 self.server.rule_deleted.append(rid)
@@ -234,7 +248,21 @@ class Handler(BaseHTTPRequestHandler):
                                         'rules': self.server.rules})
             rid = (p.get('id') or '').strip()
             is_builtin = rid.startswith('builtin:')
-            if not is_builtin:
+            row = None
+            for r in self.server.rules:
+                if rid and r.get('id') == rid:
+                    row = r
+                    break
+            # M1: 존재하지 않는 custom id 수정/토글 → not_found (삭제된 규칙이 다시 생기지 않는다)
+            if rid and not is_builtin and row is None:
+                return self._json(404, {'ok': False, 'error': 'not_found', 'message': '표기 규칙을 찾을 수 없습니다. 목록을 새로 불러와 주세요.'})
+            # M1: updatedAt 충돌 → 409
+            if row is not None and p.get('updatedAt') and p.get('updatedAt') != row.get('updatedAt'):
+                return self._json(409, {'ok': False, 'error': 'conflict', 'message': '다른 기기에서 먼저 바뀐 규칙입니다. 목록을 새로 불러온 뒤 다시 시도해 주세요.'})
+            has_from = bool((p.get('from') or '').strip())
+            has_to = bool((p.get('to') or '').strip())
+            toggle_only = row is not None and not is_builtin and not has_from and not has_to
+            if not is_builtin and not toggle_only:
                 frm = (p.get('from') or '').strip()
                 to = (p.get('to') or '').strip()
                 if not frm:
@@ -244,23 +272,31 @@ class Handler(BaseHTTPRequestHandler):
                 if frm == to:
                     return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'to', 'message': '바꿀 표기와 바뀔 표기가 같습니다.'})
             if not rid:
+                # M3: 같은 from(정규화)이 있으면 새 행 대신 그 행을 갱신
+                frm_key = (p.get('from') or '').strip().replace(' ', ' ').lower()
+                for r in self.server.rules:
+                    if str(r.get('id', '')).startswith('custom:') and (r.get('from') or '').strip().lower() == frm_key:
+                        row = r
+                        rid = r['id']
+                        toggle_only = False
+                        break
+            if not rid:
                 rid = 'custom:t%d' % (len(self.server.rule_seq) + 1)
                 self.server.rule_seq.append(rid)
-            row = None
-            for r in self.server.rules:
-                if r.get('id') == rid:
-                    row = r
-                    break
             if row is None:
                 row = {'id': rid, 'from': '', 'to': '', 'enabled': True, 'note': '', 'updatedAt': ''}
                 self.server.rules.append(row)
-            if not is_builtin:
+            if not is_builtin and not toggle_only:
                 row['from'] = (p.get('from') or '').strip()
                 row['to'] = (p.get('to') or '').strip()
-            row['enabled'] = bool(p.get('enabled', True))
-            row['note'] = (p.get('note') or '').strip()
-            row['updatedAt'] = '2026-12-28T08:40:00.000Z'
-            self.server.rule_saved.append({'id': rid, 'enabled': row['enabled']})
+            if 'enabled' in p:
+                row['enabled'] = bool(p.get('enabled'))
+            if 'note' in p:
+                row['note'] = (p.get('note') or '').strip()
+            self.server.rule_clock[0] += 1
+            n = self.server.rule_clock[0]
+            row['updatedAt'] = '2026-12-28T08:%02d:%02d.000Z' % (n // 60, n % 60)
+            self.server.rule_saved.append({'id': rid, 'enabled': row['enabled'], 'from': row.get('from'), 'to': row.get('to'), 'note': row.get('note')})
             return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'saved': row,
                                     'count': len(self.server.rules), 'rules': self.server.rules})
         d = p.get('date')
@@ -380,6 +416,10 @@ def main():
     srv.rule_seq = []
     srv.rule_saved = []
     srv.rule_deleted = []
+    srv.rule_payloads = []
+    srv.rule_clock = [0]
+    srv.rules_get_delay = 0
+    srv.rules_bad_payload = False
     srv.get_delays = {}
     srv.post_delays = {}
     srv.fail_wod = False
@@ -1638,6 +1678,135 @@ def main():
         check('PR61 표기 규칙 popup: × closes and 월간 보기 (8주) state is kept', after_rules['cyc'] and after_rules['rows'] == 8 and after_rules['s8'] == 'true', after_rules)
         check('PR61 rules API: all rule mutations went through POST /api/wod-edit with x-coach-pin (mock)', len(srv.rule_saved) >= 4 and len([1 for k, p in srv.log if k == 'POST' and p.startswith('/api/wod-edit')]) >= 6)
 
+        # ── 15-g) 클로드 검수 반영: M1(토글 enabled만·updatedAt 충돌·없는 id) · M5(포커스 유지) · H1 미리보기 · M6(조성 중 Esc·포커스 트랩) · Low(문구·overscroll) ──
+        builtin_payloads = [pl for pl in srv.rule_payloads if pl.get('id') == 'builtin:deadlift-dl']
+        custom_toggle_payloads = [pl for pl in srv.rule_payloads if pl.get('action') == 'save_rule' and pl.get('id') == custom_id and 'from' not in pl]
+        check('M1: builtin ON/OFF toggle sends only id+enabled(+updatedAt) — never from/to/note',
+              len(builtin_payloads) == 2 and all(set(pl.keys()) <= {'kind', 'action', 'id', 'enabled', 'updatedAt'} for pl in builtin_payloads)
+              and bool(builtin_payloads[1].get('updatedAt')), builtin_payloads)
+        check('M1: custom ON/OFF toggle sends only id+enabled+updatedAt (no from/to/note)',
+              len(custom_toggle_payloads) == 2 and all(set(pl.keys()) <= {'kind', 'action', 'id', 'enabled', 'updatedAt'} for pl in custom_toggle_payloads),
+              custom_toggle_payloads)
+
+        # M5 + H1 미리보기: 목록이 늦게 도착해도 폼 DOM·입력값·포커스 유지
+        srv.rules_get_delay = 0.9
+        page.click('#cyRulesBtn')
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'rules'", timeout=4000)
+        page.wait_for_timeout(150)
+        loading_state = page.evaluate("""() => ({
+            hasForm: !!document.getElementById('popRuleForm'),
+            loadingText: document.getElementById('popRulesError').textContent,
+            desc: (document.querySelector('#cyPopupBody .pop-desc') || {}).textContent || ''
+        })""")
+        check('Low: rules popup desc no longer claims immediate apply on every device (mentions reopen/refresh)',
+              '바로 적용' not in loading_state['desc'] and '새로고침' in loading_state['desc'] and loading_state['hasForm']
+              and '불러오는 중' in loading_state['loadingText'], loading_state)
+        page.evaluate("() => { window.__ruleFromNode = document.getElementById('popRuleFrom'); }")
+        page.click('#popRuleFrom')
+        page.keyboard.type('Squat')
+        page.fill('#popRuleTo', 'Air Squat')
+        page.click('#popRuleFrom')
+        page.keyboard.press('End')
+        prev_while_loading = page.evaluate("() => ({items: document.querySelectorAll('#popRulePreview .rule-preview-item').length, count: (document.querySelector('#popRulePreview .rule-preview-count') || {}).textContent || '', after: [...document.querySelectorAll('#popRulePreview .rule-preview-after')].map(e => e.textContent), active: document.activeElement.id})")
+        check('H1: rule form shows live 치환 미리보기 (loaded WOD before→after sample)',
+              prev_while_loading['items'] >= 1 and '바뀌' in prev_while_loading['count'] and any('Air Squat' in a for a in prev_while_loading['after']), prev_while_loading)
+        page.wait_for_function("() => document.getElementById('popRulesError') && document.getElementById('popRulesError').textContent.indexOf('불러오는 중') < 0 && document.querySelectorAll('#popBuiltinList .rule-row').length > 60", timeout=6000)
+        page.wait_for_timeout(120)
+        after_load = page.evaluate("""() => ({
+            sameNode: window.__ruleFromNode === document.getElementById('popRuleFrom'),
+            active: document.activeElement.id, from: document.getElementById('popRuleFrom').value, to: document.getElementById('popRuleTo').value,
+            builtins: document.querySelectorAll('#popBuiltinList .rule-row').length,
+            previewItems: document.querySelectorAll('#popRulePreview .rule-preview-item').length
+        })""")
+        check('M5: delayed rules list arrival rebuilds only lists — form DOM node, typed values and focus stay',
+              after_load['sameNode'] and after_load['active'] == 'popRuleFrom' and after_load['from'] == 'Squat' and after_load['to'] == 'Air Squat'
+              and after_load['builtins'] > 60 and after_load['previewItems'] >= 1, after_load)
+        srv.rules_get_delay = 0
+
+        # H1: Squat → Air Squat 저장 후 두 번 적용해도 'Air Air Squat' 이 되지 않는다 (멱등)
+        page.click('#popRuleSave')
+        page.wait_for_function("() => document.querySelectorAll('#popCustomList .rule-row').length === 1", timeout=5000)
+        page.wait_for_timeout(150)
+        idem = page.evaluate("""() => {
+            const once = window.DOT_MOVEMENTS.normalizeText('10 Squat + 5 Push up');
+            return { once: once, twice: window.DOT_MOVEMENTS.normalizeText(once), air: window.DOT_MOVEMENTS.normalizeText('Air Squat') };
+        }""")
+        check('H1: Squat → Air Squat is idempotent (10 Squat → 10 Air Squat, Air Squat stays Air Squat)',
+              idem['once'] == '10 Air Squat + 5 Push-up' and idem['twice'] == idem['once'] and idem['air'] == 'Air Squat', idem)
+        cid2 = page.evaluate("() => document.querySelector('#popCustomList .rule-row').getAttribute('data-rule-id')")
+
+        # M1 충돌: 다른 기기가 먼저 바꾼 것처럼 서버 updatedAt 을 바꾼 뒤 토글 → 409 · 안내 · 최신 목록 재조회
+        for r in srv.rules:
+            if r['id'] == cid2:
+                r['updatedAt'] = '2099-01-01T00:00:00.000Z'
+        gets_before_conflict = len([1 for k, pth in srv.log if k == 'GET' and 'kind=rules' in pth])
+        page.click('#popCustomList .rule-toggle[data-custom-toggle="%s"]' % cid2)
+        page.wait_for_function("() => !document.getElementById('popRuleMsg').hidden && document.getElementById('popRuleMsg').textContent.indexOf('먼저') >= 0", timeout=5000)
+        page.wait_for_timeout(350)
+        conflict_res = page.evaluate("""() => ({
+            msg: document.getElementById('popRuleMsg').textContent,
+            pressed: document.querySelector('#popCustomList .rule-toggle[data-custom-toggle="%s"]').getAttribute('aria-pressed'),
+            rows: document.querySelectorAll('#popCustomList .rule-row').length
+        })""" % cid2)
+        gets_after_conflict = len([1 for k, pth in srv.log if k == 'GET' and 'kind=rules' in pth])
+        row_after_conflict = [r for r in srv.rules if r['id'] == cid2][0]
+        conflict_payload = [pl for pl in srv.rule_payloads if pl.get('id') == cid2 and pl.get('enabled') is False][-1]
+        check('M1: stale updatedAt toggle gets 409 conflict — message shown, toggle not applied, latest list refetched',
+              '먼저' in conflict_res['msg'] and conflict_res['pressed'] == 'true' and row_after_conflict['enabled'] is True
+              and gets_after_conflict > gets_before_conflict and conflict_payload.get('updatedAt') != '2099-01-01T00:00:00.000Z', (conflict_res, gets_before_conflict, gets_after_conflict, conflict_payload))
+
+        # M1 없는 id: 다른 기기가 규칙을 지운 뒤 토글 → not_found · 삭제된 규칙이 되살아나지 않는다
+        srv.rules = [r for r in srv.rules if r['id'] != cid2]
+        page.click('#popCustomList .rule-toggle[data-custom-toggle="%s"]' % cid2)
+        page.wait_for_function("() => !document.getElementById('popRuleMsg').hidden && document.getElementById('popRuleMsg').textContent.indexOf('찾을 수 없') >= 0", timeout=5000)
+        page.wait_for_timeout(350)
+        gone_res = page.evaluate("() => ({rows: document.querySelectorAll('#popCustomList .rule-row').length, msg: document.getElementById('popRuleMsg').textContent})")
+        check('M1: toggling a rule deleted on another device returns not_found, shows message and does not recreate it',
+              gone_res['rows'] == 0 and '찾을 수 없' in gone_res['msg'] and not any(r['id'] == cid2 for r in srv.rules), gone_res)
+
+        # Low: 팝업 CSS overscroll-behavior: contain (배경 스크롤 완화)
+        ov_css = page.evaluate("""() => ({
+            backdrop: getComputedStyle(document.getElementById('cyPopup')).overscrollBehavior,
+            sheet: getComputedStyle(document.getElementById('cyPopupSheet')).overscrollBehavior,
+            body: getComputedStyle(document.getElementById('cyPopupBody')).overscrollBehavior
+        })""")
+        check('Low: popup backdrop/sheet/body CSS use overscroll-behavior: contain', all(v == 'contain' for v in ov_css.values()), ov_css)
+
+        # M6: 한글 조합 중(e.isComposing / keyCode 229) Esc 는 닫히지 않는다
+        page.evaluate("() => { const e = new KeyboardEvent('keydown', {key: 'Escape', isComposing: true, bubbles: true}); document.dispatchEvent(e); }")
+        page.wait_for_timeout(80)
+        esc_comp1 = page.evaluate("() => !document.getElementById('cyPopup').hidden")
+        page.evaluate("() => { const e = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}); Object.defineProperty(e, 'keyCode', {get: function () { return 229; }}); document.dispatchEvent(e); }")
+        page.wait_for_timeout(80)
+        esc_comp2 = page.evaluate("() => !document.getElementById('cyPopup').hidden")
+        check('M6: Escape during Korean composition (isComposing / keyCode 229) does not close the popup', esc_comp1 and esc_comp2, (esc_comp1, esc_comp2))
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+
+        # M6: 포커스 트랩 — Tab/Shift+Tab 이 팝업 밖으로 나가지 않고 순환
+        pick_date = None
+        for ds in range_dates(f8, t8):
+            if DAYS.get(ds):
+                pick_date = ds
+                break
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % pick_date)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
+        page.wait_for_timeout(150)
+        after_open_focus = page.evaluate("() => document.activeElement.id")
+        page.keyboard.press('Tab')
+        tab1 = page.evaluate("() => ({id: document.activeElement.id, inside: document.getElementById('cyPopupSheet').contains(document.activeElement)})")
+        page.focus('#cyPopupClose')
+        page.keyboard.press('Shift+Tab')
+        shiftwrap = page.evaluate("() => ({id: document.activeElement.id, inside: document.getElementById('cyPopupSheet').contains(document.activeElement)})")
+        page.keyboard.press('Tab')
+        tabwrap = page.evaluate("() => ({id: document.activeElement.id})")
+        check('M6: focus trap cycles Tab / Shift+Tab inside the popup (never leaves the dialog)',
+              tab1['inside'] and tab1['id'] == 'cyPopupClose' and shiftwrap['inside'] and shiftwrap['id'] != 'cyPopupClose'
+              and shiftwrap['id'] in ('popOpenEdit', 'popOpenSpecial') and tabwrap['id'] == 'cyPopupClose', (after_open_focus, tab1, shiftwrap, tabwrap))
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+
         # ── 16) 화이트 테마 · 금색/샴페인 미사용 ──
         page.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
         page.wait_for_timeout(700)
@@ -1990,6 +2159,38 @@ def main():
         check('M4: mobile 오늘 scrolls smoothly to the 이번 주 cards', y_before > sc['scrollY'] + 100 and sc['weekTop'] is not None and -8 <= sc['weekTop'] <= 260, (y_before, sc))
         check('mobile context: no page errors', len(merr) == 0, merr[:3])
         ctxm.close()
+
+        # ── 19-b) 360px 폭: 상단 버튼 터치 영역 >= 40px · 한 줄 유지 · 넘침 없음 (Low) ──
+        ctx360 = browser.new_context(viewport={'width': 360, 'height': 780})
+        ctx360.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        p360 = ctx360.new_page()
+        err360 = []
+        p360.on('pageerror', lambda e: err360.append(str(e)))
+        p360.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        p360.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
+        p360.wait_for_timeout(800)
+        p360.click('#tabCycleBtn')
+        p360.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
+        p360.wait_for_timeout(150)
+        tb360 = p360.evaluate("""() => {
+            const tb = document.querySelector('.cy-toolbar');
+            const kids = tb ? [...tb.children].map(c => { const b = c.getBoundingClientRect(); return {cls: String(c.className || ''), mid: (b.top + b.bottom) / 2, left: Math.round(b.left), right: Math.round(b.right)}; }) : [];
+            const ids = ['cySpan1', 'cySpan4', 'cySpan8', 'cySpecialToggle', 'cyRulesBtn', 'cyPrev', 'cyToday', 'cyNext', 'cyReload'];
+            const hs = {};
+            ids.forEach(id => { const e = document.getElementById(id); hs[id] = e ? Math.round(e.getBoundingClientRect().height) : null; });
+            return {
+                hs: hs,
+                singleRow: kids.length === 3 && (Math.max(...kids.map(k => k.mid)) - Math.min(...kids.map(k => k.mid)) <= 2),
+                within: kids.every(k => k.left >= 0 && k.right <= window.innerWidth + 0.5),
+                tbOverflow: tb ? tb.scrollWidth - tb.clientWidth : -1,
+                pageOverflow: document.documentElement.scrollWidth - window.innerWidth
+            };
+        }""")
+        check('Low: 360px top toolbar buttons are >= 40px tall and stay on one line without overflow',
+              all(v is not None and v >= 40 for v in tb360['hs'].values()) and tb360['singleRow'] and tb360['within']
+              and tb360['tbOverflow'] <= 0 and tb360['pageOverflow'] <= 1, tb360)
+        check('360px context: no page errors', len(err360) == 0, err360[:3])
+        ctx360.close()
 
         # ── 20) B1 회귀: 늦게 도착한 응답이 다른 날짜·탭을 덮지 않는다 ──
         dA_b1 = iso(a0 + timedelta(days=7))   # 주2 월요일 (기본 4주 안 · 앞선 테스트에서 손대지 않은 날)

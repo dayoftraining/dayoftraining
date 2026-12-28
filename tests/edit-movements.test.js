@@ -914,6 +914,48 @@
   eq(M.normalizeText('Wod'), 'Wod', 'reset clears custom rules');
   eq(M.normalizeText('10 Push up'), '10 Push-up', 'reset restores builtin rules');
 
+  /* ── 9. v1.6.0 H1 — 코치 추가 규칙 경계 검사 · 이미 to 형태인 구간 건너뛰기(멱등) · 치환 미리보기 ── */
+  M.setRuleSettings({ custom: [{ id: 'custom:wb', from: 'WB', to: 'Wall Ball', enabled: true }] });
+  eq(M.normalizeText('20 WB + 10 WBS'), '20 Wall Ball + 10 WBS', 'H1: WB → Wall Ball only at word boundary (WBS stays)');
+  eq(M.normalizeText('WBS'), 'WBS', 'H1: WB does not rewrite inside WBS');
+  eq(M.normalizeText('WB2'), 'WB2', 'H1: digit-adjacent WB is skipped');
+  M.setRuleSettings({ custom: [{ id: 'custom:dl', from: 'DL', to: 'Deadlift', enabled: true }] });
+  eq(M.normalizeText('RDL'), 'RDL', 'H1: DL → Deadlift does not rewrite inside RDL');
+  eq(M.normalizeText('10 DL + 5 RDL'), '10 Deadlift + 5 RDL', 'H1: DL → Deadlift only standalone DL');
+  eq(M.normalizeText('DL1 1DL'), 'DL1 1DL', 'H1: digit-adjacent DL is skipped');
+  M.setRuleSettings({ custom: [{ id: 'custom:run', from: 'Run', to: '런', enabled: true }] });
+  eq(M.normalizeText('Crunch'), 'Crunch', 'H1: Run → 런 does not rewrite inside Crunch');
+  eq(M.normalizeText('Run'), '런', 'H1: standalone Run → 런');
+  M.setRuleSettings({ custom: [{ id: 'custom:ko', from: '런', to: 'Run', enabled: true }] });
+  eq(M.normalizeText('런지'), '런지', 'H1: Hangul boundary — 런 inside 런지 is skipped');
+  eq(M.normalizeText('런 5'), 'Run 5', 'H1: standalone 런 → Run');
+  // to 가 from 을 포함해도 중복 치환되지 않는다 (멱등)
+  M.setRuleSettings({ custom: [{ id: 'custom:squat', from: 'Squat', to: 'Air Squat', enabled: true }] });
+  eq(M.normalizeText('10 Squat'), '10 Air Squat', 'H1: Squat → Air Squat applies once');
+  eq(M.normalizeText(M.normalizeText('10 Squat')), '10 Air Squat', 'H1: Squat → Air Squat is idempotent (no Air Air Squat)');
+  eq(M.normalizeWithChanges('Air Squat').count, 0, 'H1: existing Air Squat is left untouched');
+  var sqBlock = '1. 10 Squat\n2. 20 Air Squat\n3. 30 Squat';
+  var sq1 = M.normalizeWithChanges(sqBlock);
+  eq(sq1.text, '1. 10 Air Squat\n2. 20 Air Squat\n3. 30 Air Squat', 'H1: mixed Squat/Air Squat block');
+  eq(M.normalizeWithChanges(sq1.text).count, 0, 'H1: second pass on Squat block changes nothing');
+  // 대소문자만 바꾸는 규칙(squat → Squat)은 한 번 적용되고 멱등
+  M.setRuleSettings({ custom: [{ id: 'custom:case', from: 'squat', to: 'Squat', enabled: true }] });
+  eq(M.normalizeText('squat'), 'Squat', 'H1: case-only custom rule still applies');
+  eq(M.normalizeText(M.normalizeText('squat')), 'Squat', 'H1: case-only custom rule is idempotent');
+  // ※ 메모 줄은 여전히 제외
+  M.setRuleSettings({ custom: [{ id: 'custom:wb2', from: 'WB', to: 'Wall Ball', enabled: true }] });
+  eq(M.normalizeText('※ WB'), '※ WB', 'H1: boundary rule still skips ※ note lines');
+  // 미리보기 API — 실제 normalize 와 같은 규칙으로 before/after 계산
+  var pv1 = M.previewCustomRule('Squat', 'Air Squat', '10 Squat\n30 Air Squat\nWBS');
+  ok(pv1.ok === true && pv1.count === 1 && pv1.samples.length === 1 && pv1.samples[0].before === '10 Squat' && pv1.samples[0].after === '10 Air Squat', 'H1: previewCustomRule returns before/after sample', pv1);
+  eq(pv1.text, '10 Air Squat\n30 Air Squat\nWBS', 'H1: previewCustomRule returns full preview text');
+  var pv2 = M.previewCustomRule('WB', 'Wall Ball', '10 WBS');
+  ok(pv2.ok === true && pv2.count === 0 && pv2.samples.length === 0, 'H1: preview uses boundary rule (WBS unchanged)', pv2);
+  ok(M.previewCustomRule('', 'X', 'a').ok === false && M.previewCustomRule('A', 'A', 'a').ok === false, 'H1: preview rejects empty/equal from,to');
+  eq(M.previewCustomRule('Run', '런', '※ Run\nCrunch').count, 0, 'H1: preview skips ※ lines and word-internal matches');
+  M.setRuleSettings({});
+  eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
+
   finish();
 
   function finish() {

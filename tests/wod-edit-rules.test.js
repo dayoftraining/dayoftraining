@@ -96,13 +96,106 @@
     ok(vx.ok === true && vx.data.from === xssFrom && vx.data.to === '<b>X</b>', 'save rule: HTML-like text kept as plain string (escaped at render)', vx);
     ok(I.validateSaveRule({ from: 'a\u0000b', to: 'X' }).data.from === 'ab', 'save rule: control characters cleaned');
 
+    /* ── 6-b) 클로드 검수 반영: 내장 id 화이트리스트 · 수식 인젝션 · 토글 전용 · updatedAt · isRulesPayload ── */
+    var vBogus = I.validateSaveRule({ id: 'builtin:not-a-real-rule', enabled: false });
+    ok(vBogus.ok === false && vBogus.field === 'id', 'Low: builtin:<unknown> id rejected (whitelist)', vBogus);
+    ok(I.BUILTIN_RULE_IDS && I.BUILTIN_RULE_IDS.has('deadlift-dl') && I.BUILTIN_RULE_IDS.size === 77, 'Low: builtin whitelist has all 77 built-in ids', I.BUILTIN_RULE_IDS && I.BUILTIN_RULE_IDS.size);
+    ['=1+1', '+SUM(A1)', '-cmd', '@import', '  =HYPERLINK("x")'].forEach(function (bad) {
+      var r1 = I.validateSaveRule({ from: bad, to: 'X' });
+      var r2 = I.validateSaveRule({ from: 'X', to: bad });
+      var r3 = I.validateSaveRule({ from: 'X', to: 'Y', note: bad });
+      ok(r1.ok === false && r1.field === 'from' && r2.ok === false && r2.field === 'to' && r3.ok === false && r3.field === 'note', 'M4: formula-like value rejected: ' + bad, [r1, r2, r3]);
+    });
+    var vToggleOnly = I.validateSaveRule({ id: 'custom:abc123', enabled: false });
+    ok(vToggleOnly.ok === true && vToggleOnly.data.id === 'custom:abc123' && vToggleOnly.data.enabled === false && !('from' in vToggleOnly.data) && !('to' in vToggleOnly.data) && !('note' in vToggleOnly.data), 'M1: custom id + enabled only (toggle) accepted without from/to', vToggleOnly);
+    var vUpd = I.validateSaveRule({ id: 'custom:abc123', enabled: true, updatedAt: '2026-12-28T00:00:00.000Z' });
+    ok(vUpd.ok === true && vUpd.data.updatedAt === '2026-12-28T00:00:00.000Z', 'M1: updatedAt passed through for conflict check', vUpd);
+    var vUpdBad = I.validateSaveRule({ id: 'custom:abc123', enabled: true, updatedAt: 123 });
+    ok(vUpdBad.ok === false && vUpdBad.field === 'updatedAt', 'M1: non-string updatedAt rejected', vUpdBad);
+    var vOneSide = I.validateSaveRule({ id: 'custom:abc123', from: 'OnlyFrom' });
+    ok(vOneSide.ok === false && vOneSide.field === 'to', 'M1: edit with only from still requires to', vOneSide);
+    var vDelUpd = I.validateDeleteRule({ id: 'custom:abc123', updatedAt: 't1' });
+    ok(vDelUpd.ok === true && vDelUpd.data.updatedAt === 't1', 'M1: delete carries optional updatedAt');
+    ok(I.isRulesPayload({ ok: true, rules: [] }) === true && I.isRulesPayload({ ok: true }) === false && I.isRulesPayload(null) === false, 'M2: isRulesPayload requires rules[] array');
+    ok(I.validateSaveRule({ from: 'X', to: 'Y', updatedAt: 't' }).data.updatedAt === 't', 'M1: updatedAt forwarded on save');
+
     /* ── 7. 기존 검증 회귀 없음 ── */
     ok(Array.isArray(I.ALLOWED_WOD_TABS) && I.ALLOWED_WOD_TABS.indexOf('1-2월 통합 스케줄') >= 0 && I.ALLOWED_WOD_TABS.length === 3, 'ALLOWED_WOD_TABS unchanged');
     ok(typeof handler === 'function', 'handler exported as function');
   } catch (e) {
     record('wod-edit-rules suite ran', false, e && e.stack || e);
   }
-  finish();
+  runHandlerTests(I, handler);
+
+  function runHandlerTests(I, handler) {
+    if (typeof fetch !== 'function') { finish(); return; }
+    var origFetch = window.fetch;
+    var env = (window.process && window.process.env) || (window.process = { env: {} }).env;
+    env.COACH_EDIT_PIN = '1234';
+    env.RECORDS_SCRIPT_URL = 'https://example.com/exec';
+    env.RECORDS_API_SECRET = 'secret';
+    function callHandler(method, url, bodyObj, upstream) {
+      var calls = [];
+      window.fetch = function (u, init) {
+        calls.push({ url: String(u), init: init });
+        var payload = typeof upstream === 'function' ? upstream(calls[calls.length - 1]) : upstream;
+        return Promise.resolve({
+          ok: true, status: 200,
+          text: function () { return Promise.resolve(typeof payload === 'string' ? payload : JSON.stringify(payload)); }
+        });
+      };
+      var res = { statusCode: 0, headers: {}, body: '', setHeader: function () {}, end: function (b) { this.body = String(b || ''); } };
+      var req = { method: method, url: url, headers: { 'x-coach-pin': '1234', 'x-forwarded-for': '10.0.0.9' }, socket: {} };
+      if (bodyObj !== undefined) req.body = JSON.stringify(bodyObj);
+      return Promise.resolve(handler(req, res)).then(function () {
+        var json = null; try { json = JSON.parse(res.body); } catch (e) {}
+        return { status: res.statusCode, json: json, body: res.body, calls: calls };
+      });
+    }
+    var chain = Promise.resolve();
+    function step(name, fn) {
+      chain = chain.then(fn).then(function (out) {
+        if (out && out.__result) record(name, out.ok, out.detail);
+        else record(name, false, 'unexpected result');
+      }).catch(function (e) { record(name, false, e && e.stack || e); });
+    }
+    step('M2: GET kind=rules returns 502 when upstream {ok:true} lacks rules[]', function () {
+      return callHandler('GET', '/api/wod-edit?kind=rules', undefined, { ok: true }).then(function (r) {
+        return { __result: true, ok: r.status === 502 && r.json && r.json.ok === false && r.json.error === 'upstream_bad_response', detail: r.status + ' ' + r.body };
+      });
+    });
+    step('M2: GET kind=rules returns 200 with normalized rules when upstream has rules[]', function () {
+      return callHandler('GET', '/api/wod-edit?kind=rules', undefined, { ok: true, mode: 'rules', rules: [{ id: 'custom:r1', from: 'A', to: 'B', enabled: true, updatedAt: 't1' }] }).then(function (r) {
+        return { __result: true, ok: r.status === 200 && r.json && r.json.ok === true && r.json.kind === 'rules' && r.json.rules.length === 1 && r.json.rules[0].id === 'custom:r1', detail: r.status + ' ' + r.body };
+      });
+    });
+    step('M2: POST save_rule returns 502 when upstream lacks rules[]', function () {
+      return callHandler('POST', '/api/wod-edit', { kind: 'rule', action: 'save_rule', from: 'A', to: 'B' }, { ok: true }).then(function (r) {
+        return { __result: true, ok: r.status === 502 && r.json && r.json.error === 'upstream_bad_response', detail: r.status + ' ' + r.body };
+      });
+    });
+    step('M1: upstream conflict/not_found map to 409/404 with error codes', function () {
+      return callHandler('POST', '/api/wod-edit', { kind: 'rule', action: 'save_rule', id: 'custom:x1', enabled: false, updatedAt: 't1' }, { ok: false, error: 'conflict', message: '다른 기기에서 먼저 바뀐 규칙입니다.' })
+        .then(function (r1) {
+          return callHandler('POST', '/api/wod-edit', { kind: 'rule', action: 'delete_rule', id: 'custom:x1' }, { ok: false, error: 'not_found', message: '이미 삭제된 규칙입니다.' }).then(function (r2) {
+            var good = r1.status === 409 && r1.json.error === 'conflict' && r2.status === 404 && r2.json.error === 'not_found';
+            return { __result: true, ok: good, detail: r1.status + '/' + r1.body + ' | ' + r2.status + '/' + r2.body };
+          });
+        });
+    });
+    step('M1/M4/Low: handler rejects bogus builtin id and formula-like from with 400 before calling upstream', function () {
+      return callHandler('POST', '/api/wod-edit', { kind: 'rule', action: 'save_rule', id: 'builtin:not-a-real-rule', enabled: false }, { ok: true, rules: [] }).then(function (r1) {
+        return callHandler('POST', '/api/wod-edit', { kind: 'rule', action: 'save_rule', from: '=cmd|calc', to: 'X' }, { ok: true, rules: [] }).then(function (r2) {
+          var good = r1.status === 400 && r1.json.field === 'id' && r1.calls.length === 0 && r2.status === 400 && r2.json.field === 'from' && r2.calls.length === 0;
+          return { __result: true, ok: good, detail: r1.status + '/' + r1.body + ' | ' + r2.status + '/' + r2.body };
+        });
+      });
+    });
+    chain.then(function () {
+      window.fetch = origFetch;
+      finish();
+    });
+  }
 
   function finish() {
     var passed = results.filter(function (r) { return r.ok; }).length;

@@ -826,23 +826,24 @@
   }
   @media (max-width: 360px) {
     .seg-tab { font-size: 12px; }
-    .cy-nav .cy-navbtn { font-size: 11.5px; padding-left: 4px; padding-right: 4px; }
-    .cy-seg { padding: 7px 7px; font-size: 11.5px; }
-    .cy-toolbtn { padding: 7px 7px; font-size: 11.5px; }
+    /* 360px 폭: 상단 버튼 터치 영역을 40px 이상으로 (줄바꿈·넘침 없이 한 줄 유지) */
+    .cy-nav .cy-navbtn { font-size: 11.5px; padding-left: 4px; padding-right: 4px; min-height: 40px; }
+    .cy-seg { padding: 6px 7px; font-size: 11.5px; min-height: 40px; }
+    .cy-toolbtn { padding: 6px 7px; font-size: 11.5px; min-height: 40px; }
   }
 
   /* ══ /edit 플로팅 팝업 3종 — PC 센터 모달 · 모바일(<820px) 바텀시트 ══
    * 배경을 눌러도 닫히고 × · Esc · 뒤로가기로 닫힌다.열려 있는 동안에도 달력·필터·스크롤 상태는 그대로다. */
   body.popup-open { overflow: hidden; }
-  .popup-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(0, 0, 0, 0.58); }
+  .popup-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(0, 0, 0, 0.58); overscroll-behavior: contain; }
   html[data-theme="white"] .popup-backdrop { background: rgba(17, 17, 17, 0.38); }
-  .popup-sheet { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(86vh, 860px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); overflow: hidden; }
+  .popup-sheet { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(86vh, 860px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); overflow: hidden; overscroll-behavior: contain; }
   .popup-sheet:focus { outline: none; }
   .popup-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
   .popup-title { margin: 0; font-size: 16px; font-weight: 900; letter-spacing: -0.01em; word-break: keep-all; }
   .popup-close { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer; }
   .popup-close:active { transform: scale(0.95); }
-  .popup-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .popup-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   @media (max-width: 819.98px) {
     .popup-backdrop { align-items: flex-end; padding: 0; }
     .popup-sheet { width: 100%; max-width: 100%; max-height: 88dvh; border-radius: 18px 18px 0 0; border-left: 0; border-right: 0; border-bottom: 0; }
@@ -889,6 +890,14 @@
   .rule-form-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .rule-msg { margin: 0; font-size: 12px; font-weight: 800; color: var(--danger); word-break: keep-all; }
   .rule-msg[hidden] { display: none; }
+  .rule-preview { display: flex; flex-direction: column; gap: 5px; padding: 8px 9px; border-radius: 9px; background: var(--surface); border: 1px dashed var(--border); }
+  .rule-preview-head { font-size: 11px; font-weight: 900; letter-spacing: 0.03em; color: var(--muted); }
+  .rule-preview-count { margin: 0; font-size: 11.5px; font-weight: 800; color: var(--text); word-break: keep-all; }
+  .rule-preview-empty { margin: 0; font-size: 11.5px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .rule-preview-item { display: flex; flex-direction: column; gap: 2px; padding: 5px 7px; border-radius: 7px; background: var(--surface-2); }
+  .rule-preview-before { font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rule-preview-after { font-size: 11.5px; font-weight: 800; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rule-preview-tag { font-size: 9.5px; font-weight: 900; color: var(--muted); margin-right: 4px; }
   /* 편집 화면 위 '← 월간 보기' 복귀 버튼 — 월간 보기에서 날짜/배지를 눌러 들어왔을 때만 보인다 */
   .back-cycle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin: 0; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   .back-cycle:active { transform: scale(0.97); }
@@ -1135,7 +1144,7 @@
 <script>
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.6.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본) */
+  /* 코치 WOD 편집 v1.6.1 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -3934,6 +3943,7 @@
   var ruleState = {
     loaded: false, loading: false, error: '', saving: false,
     disabled: {},        // builtin id → true (꺼짐)
+    builtinMeta: {},     // builtin id → { updatedAt, enabled } (M1 충돌 검사용)
     custom: [],          // [{ id, from, to, enabled, note, updatedAt }]
     editingId: '',
     draft: { from: '', to: '', note: '' },
@@ -3943,11 +3953,14 @@
   /* ── 표기 규칙 (시트 '표기 규칙' 탭 ↔ movements.js) ── */
   function applyRulesFromRows(rows) {
     var disabled = {};
+    var builtinMeta = {};
     var custom = [];
     (rows || []).forEach(function (r) {
       if (!r || !r.id) return;
       if (r.id.indexOf('builtin:') === 0) {
-        if (r.enabled === false) disabled[r.id.slice(8)] = true;
+        var bid = r.id.slice(8);
+        if (r.enabled === false) disabled[bid] = true;
+        builtinMeta[bid] = { updatedAt: String(r.updatedAt || ''), enabled: r.enabled !== false };
       } else {
         custom.push({
           id: r.id,
@@ -3960,6 +3973,7 @@
       }
     });
     ruleState.disabled = disabled;
+    ruleState.builtinMeta = builtinMeta;
     ruleState.custom = custom;
     ruleState.loaded = true;
     if (MOV && MOV.setRuleSettings) {
@@ -4028,8 +4042,10 @@
         return;
       }
       var msg = (out.json && out.json.message) ? out.json.message : ('규칙을 저장하지 못했어요. (' + out.status + ')');
+      if (out.status === 409 || out.status === 404) msg = (msg || '') + ' 최신 목록을 다시 불러왔어요.';
       if (done) done(msg, out.json);
       if (popupState.kind === 'rules') renderRulesPopup();
+      if (out.status === 409 || out.status === 404) loadRules(true); // 다른 기기와 충돌 · 삭제됨 → 최신 목록 재조회
     }).catch(function () {
       ruleState.saving = false;
       var msg = '네트워크 오류로 규칙을 저장하지 못했어요.';
@@ -4047,7 +4063,11 @@
     if (ruleState.saving) return;
     var curEnabled = !ruleState.disabled[id];
     ruleState.formMsg = '';
-    postRule({ kind: 'rule', action: 'save_rule', id: 'builtin:' + id, enabled: !curEnabled, note: builtinLabelOf(id) }, function (err) {
+    // M1: ON/OFF 토글은 enabled 만 보낸다 (옛 from/to·note 를 덮어쓰지 않는다) + 마지막으로 본 updatedAt
+    var body = { kind: 'rule', action: 'save_rule', id: 'builtin:' + id, enabled: !curEnabled };
+    var meta = ruleState.builtinMeta[id];
+    if (meta && meta.updatedAt) body.updatedAt = meta.updatedAt;
+    postRule(body, function (err) {
       if (err) ruleState.formMsg = err;
     });
   }
@@ -4057,7 +4077,9 @@
     for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === id) r = ruleState.custom[i];
     if (!r) return;
     ruleState.formMsg = '';
-    postRule({ kind: 'rule', action: 'save_rule', id: r.id, from: r.from, to: r.to, enabled: !r.enabled, note: r.note }, function (err) {
+    var body = { kind: 'rule', action: 'save_rule', id: r.id, enabled: !r.enabled };
+    if (r.updatedAt) body.updatedAt = r.updatedAt;
+    postRule(body, function (err) {
       if (err) ruleState.formMsg = err;
     });
   }
@@ -4079,6 +4101,7 @@
       for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === editingId) cur = ruleState.custom[i];
       payload.id = editingId;
       payload.enabled = cur ? cur.enabled !== false : true;
+      if (cur && cur.updatedAt) payload.updatedAt = cur.updatedAt; // M1 충돌 검사
     } else {
       payload.enabled = true;
     }
@@ -4087,17 +4110,23 @@
       if (err) { ruleState.formMsg = err; return; }
       ruleState.editingId = '';
       ruleState.draft = { from: '', to: '', note: '' };
+      syncRuleFormValues();
     });
   }
   function deleteCustomRule(id) {
     if (ruleState.saving) return;
     if (!window.confirm('이 표기 규칙을 삭제할까요?')) return;
+    var cur = null;
+    for (var i = 0; i < ruleState.custom.length; i++) if (ruleState.custom[i].id === id) cur = ruleState.custom[i];
+    var body = { kind: 'rule', action: 'delete_rule', id: id };
+    if (cur && cur.updatedAt) body.updatedAt = cur.updatedAt;
     ruleState.formMsg = '';
-    postRule({ kind: 'rule', action: 'delete_rule', id: id }, function (err) {
+    postRule(body, function (err) {
       if (err) { ruleState.formMsg = err; return; }
       if (ruleState.editingId === id) {
         ruleState.editingId = '';
         ruleState.draft = { from: '', to: '', note: '' };
+        syncRuleFormValues();
       }
     });
   }
@@ -4108,6 +4137,7 @@
     ruleState.editingId = id;
     ruleState.draft = { from: r.from || '', to: r.to || '', note: r.note || '' };
     ruleState.formMsg = '';
+    syncRuleFormValues();
     renderRulesPopup();
     var inp = $('popRuleFrom');
     if (inp) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
@@ -4116,6 +4146,7 @@
     ruleState.editingId = '';
     ruleState.draft = { from: '', to: '', note: '' };
     ruleState.formMsg = '';
+    syncRuleFormValues();
     renderRulesPopup();
   }
 
@@ -4372,120 +4403,122 @@
     });
   }
 
-  /* ③ 표기 규칙 관리 팝업 — 내장 규칙 ON/OFF(builtin:<id>) + 코치 추가 규칙 CRUD (PIN 보호 · 모든 폰 동기화) */
-  function renderRulesPopup() {
-    if (popupState.kind !== 'rules' || !el.cyPopupBody) return;
-    var st = el.cyPopupBody.scrollTop;
-    el.cyPopupTitle.textContent = '표기 규칙';
-    var wrap = el.cyPopupBody;
-    clearNode(wrap);
-    wrap.appendChild(pvEl('p', 'pop-desc', "/edit '표기 정리'에 쓰는 규칙이에요. 변경은 시트에 저장돼 모든 기기에 바로 적용돼요. 추가 규칙은 글자 그대로 찾아 바꿔요(정규식 아님)."));
+  /* ③ 표기 규칙 관리 팝업 — 내장 규칙 ON/OFF(builtin:<id>) + 코치 추가 규칙 CRUD (PIN 보호 · 시트 저장)
+   * M5: 팝업을 열 때 폼·틀을 한 번만 만들고, 목록이 늦게 도착해도 목록 칸만 다시 그린다.
+   *     → 입력 중에 규칙 목록이 도착해도 입력값과 포커스가 유지된다. */
+  var RULE_PREVIEW_SAMPLE = '20 Wall Ball\n10 DL\n30 Squat\n5 BB Deadlift';
 
-    if (ruleState.loading && !ruleState.loaded) {
-      wrap.appendChild(pvEl('p', 'pop-empty', '표기 규칙을 불러오는 중…'));
+  function rulePreviewSourceText() {
+    var lines = [];
+    var m = cycle.model;
+    if (m && m.days) {
+      Object.keys(m.days).forEach(function (dt) {
+        var d = m.days[dt] || {};
+        if (d.title) lines.push(String(d.title));
+        var body = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+        if (body) lines = lines.concat(String(body).split('\n'));
+      });
     }
-    if (ruleState.error) {
-      var errP = pvEl('p', 'rule-msg', ruleState.error);
-      errP.setAttribute('role', 'alert');
-      wrap.appendChild(errP);
-      var retry = document.createElement('button');
-      retry.type = 'button';
-      retry.id = 'popRulesRetry';
-      retry.className = 'pop-btn pop-btn-sm';
-      retry.textContent = '다시 불러오기';
-      retry.addEventListener('click', function () { loadRules(true); });
-      wrap.appendChild(retry);
-    }
+    lines = lines.filter(function (l) { return String(l || '').trim(); });
+    return lines.length ? lines.join('\n') : RULE_PREVIEW_SAMPLE;
+  }
 
-    var builtins = (MOV && MOV.getBuiltinRules) ? MOV.getBuiltinRules() : [];
-    var secB = pvEl('div', 'rule-sec');
-    var bh = pvEl('div', 'rule-sec-head');
-    bh.appendChild(pvEl('span', null, '내장 기본 규칙'));
-    var offCount = Object.keys(ruleState.disabled).length;
-    bh.appendChild(pvEl('span', null, builtins.length + '개' + (offCount ? ' · 끔 ' + offCount : '')));
-    secB.appendChild(bh);
-    var blist = pvEl('div', 'rule-list');
-    blist.id = 'popBuiltinList';
-    builtins.forEach(function (b) {
-      var enabled = !ruleState.disabled[b.id];
-      var row = pvEl('div', 'rule-row');
-      row.setAttribute('data-rule-id', 'builtin:' + b.id);
-      var txt = pvEl('div', 'rule-rowtext');
-      txt.appendChild(pvEl('span', 'rule-label' + (enabled ? '' : ' is-off'), b.label));
-      row.appendChild(txt);
-      var tog = document.createElement('button');
-      tog.type = 'button';
-      tog.className = 'rule-toggle';
-      tog.setAttribute('data-builtin-id', b.id);
-      tog.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-      tog.setAttribute('aria-label', b.label + ' 규칙 ' + (enabled ? '끄기' : '켜기'));
-      tog.textContent = enabled ? 'ON' : 'OFF';
-      tog.disabled = !!ruleState.saving;
-      tog.addEventListener('click', function () { toggleBuiltinRule(b.id); });
-      row.appendChild(tog);
-      blist.appendChild(row);
+  function appendPreviewSamples(box, samples) {
+    (samples || []).forEach(function (s) {
+      var item = pvEl('div', 'rule-preview-item');
+      var b = pvEl('div', 'rule-preview-before');
+      b.appendChild(pvEl('span', 'rule-preview-tag', '전'));
+      b.appendChild(document.createTextNode(String(s.before)));
+      var a = pvEl('div', 'rule-preview-after');
+      a.appendChild(pvEl('span', 'rule-preview-tag', '후'));
+      a.appendChild(document.createTextNode(String(s.after)));
+      item.appendChild(b);
+      item.appendChild(a);
+      box.appendChild(item);
     });
-    secB.appendChild(blist);
+  }
 
+  /** 규칙 저장 전 치환 미리보기 — 지금 로드된 월간 WOD 문장(없으면 예시 문장)으로 실제 before → after 를 보여 준다 */
+  function updateRulePreview() {
+    var box = $('popRulePreview');
+    if (!box) return;
+    clearNode(box);
+    box.appendChild(pvEl('div', 'rule-preview-head', '치환 미리보기 (저장 전에 실제 바뀔 문장 확인)'));
+    var from = String(ruleState.draft.from || '').replace(/\s+/g, ' ').trim();
+    var to = String(ruleState.draft.to || '').replace(/\s+/g, ' ').trim();
+    if (!from || !to) {
+      box.appendChild(pvEl('p', 'rule-preview-empty', '바꿀 표기와 바뀔 표기를 입력하면 실제로 바뀔 문장을 보여줘요.'));
+      return;
+    }
+    if (from === to) {
+      box.appendChild(pvEl('p', 'rule-preview-empty', '바꿀 표기와 바뀔 표기가 같아요.'));
+      return;
+    }
+    if (!MOV || !MOV.previewCustomRule) {
+      box.appendChild(pvEl('p', 'rule-preview-empty', '미리보기를 사용할 수 없어요.'));
+      return;
+    }
+    var res = MOV.previewCustomRule(from, to, rulePreviewSourceText(), 2);
+    if (!res || !res.ok) {
+      box.appendChild(pvEl('p', 'rule-preview-empty', '규칙을 만들 수 없어요. (80자 이하 · 같은 값 불가)'));
+      return;
+    }
+    var hasDays = !!(cycle.model && cycle.model.days && Object.keys(cycle.model.days).length);
+    if (res.count > 0) {
+      box.appendChild(pvEl('p', 'rule-preview-count', (hasDays ? '지금 불러온 월간 WOD에서 ' : '예시 문장에서 ') + res.count + '곳이 바뀌어요'));
+      appendPreviewSamples(box, res.samples);
+      return;
+    }
+    var sample = MOV.previewCustomRule(from, to, RULE_PREVIEW_SAMPLE, 2);
+    if (sample && sample.ok && sample.count > 0) {
+      box.appendChild(pvEl('p', 'rule-preview-count', '지금 월간 WOD에는 바뀔 곳이 없어요. 예시 문장 기준 ' + sample.count + '곳:'));
+      appendPreviewSamples(box, sample.samples);
+    } else {
+      box.appendChild(pvEl('p', 'rule-preview-empty', '지금 월간 WOD와 예시 문장 모두에서 "' + from + '" 가 들어간 곳을 찾지 못했어요.'));
+    }
+  }
+
+  /** 폼 입력칸·제목·버튼 상태를 ruleState.editingId/draft 에 맞춘다 (입력값을 덮어쓰는 일은 편집 시작·취소·저장 성공 때만) */
+  function syncRuleFormValues() {
+    var pairs = [['popRuleFrom', 'from'], ['popRuleTo', 'to'], ['popRuleNote', 'note']];
+    pairs.forEach(function (p) {
+      var inp = $(p[0]);
+      if (inp) inp.value = ruleState.draft[p[1]] || '';
+    });
+    var editing = !!ruleState.editingId;
+    var head = $('popRuleFormHead');
+    if (head) head.textContent = editing ? '규칙 수정' : '규칙 추가';
+    var cancel = $('popRuleCancel');
+    if (cancel) cancel.hidden = !editing;
+    updateRulePreview();
+  }
+
+  function buildRulesPopup(wrap) {
+    wrap.appendChild(pvEl('p', 'pop-desc', "/edit '표기 정리'에 쓰는 규칙이에요. 변경은 시트에 저장돼요. 다른 기기에서는 새로고침하거나 팝업을 다시 열면 반영돼요. 추가 규칙은 글자 그대로 찾아 바꿔요(정규식 아님)."));
+
+    var errWrap = pvEl('div', 'rule-sec');
+    errWrap.id = 'popRulesError';
+    wrap.appendChild(errWrap);
+
+    // 코치 추가 규칙 목록
     var secC = pvEl('div', 'rule-sec');
     var ch = pvEl('div', 'rule-sec-head');
     ch.appendChild(pvEl('span', null, '코치 추가 규칙'));
-    ch.appendChild(pvEl('span', null, ruleState.custom.length + '개'));
+    var cc = pvEl('span', null, '0개');
+    cc.id = 'popRuleCustomCount';
+    ch.appendChild(cc);
     secC.appendChild(ch);
-    if (!ruleState.custom.length) {
-      secC.appendChild(pvEl('p', 'pop-empty', '아직 추가한 규칙이 없어요.'));
-    } else {
-      var clist = pvEl('div', 'rule-list');
-      clist.id = 'popCustomList';
-      ruleState.custom.forEach(function (r) {
-        var row = pvEl('div', 'rule-row');
-        row.setAttribute('data-rule-id', r.id);
-        var txt = pvEl('div', 'rule-rowtext');
-        txt.appendChild(pvEl('span', 'rule-label' + (r.enabled ? '' : ' is-off'), r.from + ' → ' + r.to));
-        if (r.note) txt.appendChild(pvEl('span', 'rule-sub', r.note));
-        row.appendChild(txt);
-        var acts = pvEl('div', 'rule-actions');
-        var tog = document.createElement('button');
-        tog.type = 'button';
-        tog.className = 'rule-toggle';
-        tog.setAttribute('data-custom-toggle', r.id);
-        tog.setAttribute('aria-pressed', r.enabled ? 'true' : 'false');
-        tog.setAttribute('aria-label', r.from + ' → ' + r.to + ' 규칙 ' + (r.enabled ? '끄기' : '켜기'));
-        tog.textContent = r.enabled ? 'ON' : 'OFF';
-        tog.disabled = !!ruleState.saving;
-        tog.addEventListener('click', function () { toggleCustomRule(r.id); });
-        acts.appendChild(tog);
-        var edit = document.createElement('button');
-        edit.type = 'button';
-        edit.className = 'pop-btn pop-btn-sm';
-        edit.setAttribute('data-custom-edit', r.id);
-        edit.textContent = '수정';
-        edit.disabled = !!ruleState.saving;
-        edit.addEventListener('click', function () { startEditRule(r.id); });
-        acts.appendChild(edit);
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'pop-btn pop-btn-sm pop-btn-danger';
-        del.setAttribute('data-custom-delete', r.id);
-        del.textContent = '삭제';
-        del.disabled = !!ruleState.saving;
-        del.addEventListener('click', function () { deleteCustomRule(r.id); });
-        acts.appendChild(del);
-        row.appendChild(acts);
-        clist.appendChild(row);
-      });
-      secC.appendChild(clist);
-    }
+    var clist = pvEl('div', 'rule-list');
+    clist.id = 'popCustomList';
+    secC.appendChild(clist);
     wrap.appendChild(secC);
 
-    var editing = ruleState.editingId;
-    if (editing && !ruleState.custom.some(function (r) { return r.id === editing; })) {
-      editing = '';
-      ruleState.editingId = '';
-    }
+    // 추가/수정 폼 (한 번만 만든다 — 목록이 늦게 와도 이 DOM·입력값·포커스는 그대로)
     var form = pvEl('div', 'rule-form');
     form.id = 'popRuleForm';
-    form.appendChild(pvEl('div', 'rule-form-head', editing ? '규칙 수정' : '규칙 추가'));
+    var head = pvEl('div', 'rule-form-head', '규칙 추가');
+    head.id = 'popRuleFormHead';
+    form.appendChild(head);
     function makeField(id, key, label, ph, max) {
       var f = pvEl('div', 'rule-field');
       var lb = document.createElement('label');
@@ -4501,7 +4534,6 @@
       inpt.autocorrect = 'off';
       inpt.spellcheck = false;
       inpt.value = ruleState.draft[key] || '';
-      inpt.disabled = !!ruleState.saving;
       inpt.addEventListener('input', function () {
         ruleState.draft[key] = inpt.value;
         if (ruleState.formMsg) {
@@ -4509,6 +4541,7 @@
           var mm = $('popRuleMsg');
           if (mm) { mm.hidden = true; mm.textContent = ''; }
         }
+        if (key === 'from' || key === 'to') updateRulePreview();
       });
       f.appendChild(lb);
       f.appendChild(inpt);
@@ -4517,34 +4550,182 @@
     form.appendChild(makeField('popRuleFrom', 'from', '바꿀 표기', '예: Wall Ball', 80));
     form.appendChild(makeField('popRuleTo', 'to', '바뀔 표기', '예: WBS', 80));
     form.appendChild(makeField('popRuleNote', 'note', '메모 (선택)', '예: 2026-12-28 합의', 120));
-    var msg = pvEl('p', 'rule-msg', ruleState.formMsg || '');
+    var pv = pvEl('div', 'rule-preview');
+    pv.id = 'popRulePreview';
+    form.appendChild(pv);
+    var msg = pvEl('p', 'rule-msg', '');
     msg.id = 'popRuleMsg';
     msg.setAttribute('role', 'alert');
-    msg.hidden = !ruleState.formMsg;
+    msg.hidden = true;
     form.appendChild(msg);
     var fact = pvEl('div', 'rule-form-actions');
     var saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.id = 'popRuleSave';
     saveBtn.className = 'pop-btn pop-btn-primary pop-btn-sm';
-    saveBtn.textContent = ruleState.saving ? '저장 중…' : (editing ? '수정 저장' : '규칙 추가');
-    saveBtn.disabled = !!ruleState.saving;
+    saveBtn.textContent = '규칙 추가';
     saveBtn.addEventListener('click', submitRuleForm);
     fact.appendChild(saveBtn);
-    if (editing) {
-      var cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.id = 'popRuleCancel';
-      cancelBtn.className = 'pop-btn pop-btn-sm';
-      cancelBtn.textContent = '수정 취소';
-      cancelBtn.disabled = !!ruleState.saving;
-      cancelBtn.addEventListener('click', cancelEditRule);
-      fact.appendChild(cancelBtn);
-    }
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.id = 'popRuleCancel';
+    cancelBtn.className = 'pop-btn pop-btn-sm';
+    cancelBtn.textContent = '수정 취소';
+    cancelBtn.hidden = true;
+    cancelBtn.addEventListener('click', cancelEditRule);
+    fact.appendChild(cancelBtn);
     form.appendChild(fact);
     wrap.appendChild(form);
-    wrap.appendChild(secB); // 내장 기본 규칙 목록은 접근 빈도가 낮아 추가/수정 폼 아래에 둔다
-    el.cyPopupBody.scrollTop = st;
+
+    // 내장 기본 규칙 목록 (접근 빈도가 낮아 폼 아래)
+    var secB = pvEl('div', 'rule-sec');
+    var bh = pvEl('div', 'rule-sec-head');
+    bh.appendChild(pvEl('span', null, '내장 기본 규칙'));
+    var bc = pvEl('span', null, '0개');
+    bc.id = 'popRuleBuiltinCount';
+    bh.appendChild(bc);
+    secB.appendChild(bh);
+    var blist = pvEl('div', 'rule-list');
+    blist.id = 'popBuiltinList';
+    secB.appendChild(blist);
+    wrap.appendChild(secB);
+
+    syncRuleFormValues();
+  }
+
+  function refreshRulesPopup() {
+    if (popupState.kind !== 'rules' || !el.cyPopupBody) return;
+    var editing = ruleState.editingId;
+    if (editing && !ruleState.custom.some(function (r) { return r.id === editing; })) {
+      editing = '';
+      ruleState.editingId = '';
+    }
+    // 오류 · 로딩 안내
+    var errWrap = $('popRulesError');
+    if (errWrap) {
+      clearNode(errWrap);
+      if (ruleState.loading) errWrap.appendChild(pvEl('p', 'pop-empty', ruleState.loaded ? '목록을 새로 불러오는 중…' : '표기 규칙을 불러오는 중…'));
+      if (ruleState.error) {
+        var errP = pvEl('p', 'rule-msg', ruleState.error);
+        errP.setAttribute('role', 'alert');
+        errWrap.appendChild(errP);
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.id = 'popRulesRetry';
+        retry.className = 'pop-btn pop-btn-sm';
+        retry.textContent = '다시 불러오기';
+        retry.addEventListener('click', function () { loadRules(true); });
+        errWrap.appendChild(retry);
+      }
+    }
+    // 코치 추가 규칙 목록
+    var clist = $('popCustomList');
+    var ccount = $('popRuleCustomCount');
+    if (ccount) ccount.textContent = ruleState.custom.length + '개';
+    if (clist) {
+      clearNode(clist);
+      if (!ruleState.custom.length) {
+        clist.appendChild(pvEl('p', 'pop-empty', '아직 추가한 규칙이 없어요.'));
+      } else {
+        ruleState.custom.forEach(function (r) {
+          var row = pvEl('div', 'rule-row');
+          row.setAttribute('data-rule-id', r.id);
+          var txt = pvEl('div', 'rule-rowtext');
+          txt.appendChild(pvEl('span', 'rule-label' + (r.enabled ? '' : ' is-off'), r.from + ' → ' + r.to));
+          if (r.note) txt.appendChild(pvEl('span', 'rule-sub', r.note));
+          row.appendChild(txt);
+          var acts = pvEl('div', 'rule-actions');
+          var tog = document.createElement('button');
+          tog.type = 'button';
+          tog.className = 'rule-toggle';
+          tog.setAttribute('data-custom-toggle', r.id);
+          tog.setAttribute('aria-pressed', r.enabled ? 'true' : 'false');
+          tog.setAttribute('aria-label', r.from + ' → ' + r.to + ' 규칙 ' + (r.enabled ? '끄기' : '켜기'));
+          tog.textContent = r.enabled ? 'ON' : 'OFF';
+          tog.disabled = !!ruleState.saving;
+          tog.addEventListener('click', function () { toggleCustomRule(r.id); });
+          acts.appendChild(tog);
+          var edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'pop-btn pop-btn-sm';
+          edit.setAttribute('data-custom-edit', r.id);
+          edit.textContent = '수정';
+          edit.disabled = !!ruleState.saving;
+          edit.addEventListener('click', function () { startEditRule(r.id); });
+          acts.appendChild(edit);
+          var del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'pop-btn pop-btn-sm pop-btn-danger';
+          del.setAttribute('data-custom-delete', r.id);
+          del.textContent = '삭제';
+          del.disabled = !!ruleState.saving;
+          del.addEventListener('click', function () { deleteCustomRule(r.id); });
+          acts.appendChild(del);
+          row.appendChild(acts);
+          clist.appendChild(row);
+        });
+      }
+    }
+    // 내장 기본 규칙 목록
+    var builtins = (MOV && MOV.getBuiltinRules) ? MOV.getBuiltinRules() : [];
+    var offCount = Object.keys(ruleState.disabled).length;
+    var bc = $('popRuleBuiltinCount');
+    if (bc) bc.textContent = builtins.length + '개' + (offCount ? ' · 끔 ' + offCount : '');
+    var blist = $('popBuiltinList');
+    if (blist) {
+      clearNode(blist);
+      builtins.forEach(function (b) {
+        var enabled = !ruleState.disabled[b.id];
+        var row = pvEl('div', 'rule-row');
+        row.setAttribute('data-rule-id', 'builtin:' + b.id);
+        var txt = pvEl('div', 'rule-rowtext');
+        txt.appendChild(pvEl('span', 'rule-label' + (enabled ? '' : ' is-off'), b.label));
+        row.appendChild(txt);
+        var tog = document.createElement('button');
+        tog.type = 'button';
+        tog.className = 'rule-toggle';
+        tog.setAttribute('data-builtin-id', b.id);
+        tog.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        tog.setAttribute('aria-label', b.label + ' 규칙 ' + (enabled ? '끄기' : '켜기'));
+        tog.textContent = enabled ? 'ON' : 'OFF';
+        tog.disabled = !!ruleState.saving;
+        tog.addEventListener('click', function () { toggleBuiltinRule(b.id); });
+        row.appendChild(tog);
+        blist.appendChild(row);
+      });
+    }
+    // 폼 상태(값은 건드리지 않고 버튼·메시지·비활성만 갱신)
+    var head = $('popRuleFormHead');
+    if (head) head.textContent = editing ? '규칙 수정' : '규칙 추가';
+    var saveBtn = $('popRuleSave');
+    if (saveBtn) {
+      saveBtn.textContent = ruleState.saving ? '저장 중…' : (editing ? '수정 저장' : '규칙 추가');
+      saveBtn.disabled = !!ruleState.saving;
+    }
+    var cancelBtn = $('popRuleCancel');
+    if (cancelBtn) { cancelBtn.hidden = !editing; cancelBtn.disabled = !!ruleState.saving; }
+    ['popRuleFrom', 'popRuleTo', 'popRuleNote'].forEach(function (id) {
+      var inp = $(id);
+      if (inp) inp.disabled = !!ruleState.saving;
+    });
+    var msg = $('popRuleMsg');
+    if (msg) {
+      msg.textContent = ruleState.formMsg || '';
+      msg.hidden = !ruleState.formMsg;
+    }
+  }
+
+  function renderRulesPopup() {
+    if (popupState.kind !== 'rules' || !el.cyPopupBody) return;
+    var st = el.cyPopupBody.scrollTop;
+    el.cyPopupTitle.textContent = '표기 규칙';
+    var wrap = el.cyPopupBody;
+    if (!$('popRuleForm')) {
+      clearNode(wrap);
+      buildRulesPopup(wrap);
+    }
+    refreshRulesPopup();
+    wrap.scrollTop = st;
   }
 
   /* ── 조작 ── */
@@ -4646,7 +4827,36 @@
       if (ev.target === el.cyPopup) closePopup(false); // 바깥(어두운 배경) 터치로 닫기
     });
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && popupState.kind) { closePopup(false); }
+      if (!popupState.kind) return;
+      // M6: 한글 조합 중(e.isComposing / keyCode 229) Esc 는 팝업을 닫지 않는다
+      if (ev.key === 'Escape') {
+        if (ev.isComposing || ev.keyCode === 229) return;
+        closePopup(false);
+        return;
+      }
+      // M6: 팝업 안 포커스 트랩 — Tab / Shift+Tab 이 팝업 밖으로 나가지 않게 순환
+      if (ev.key === 'Tab') {
+        var sheet = el.cyPopupSheet;
+        if (!sheet) return;
+        var nodes = sheet.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        var list = [];
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i];
+          if (n.disabled || n.hidden) continue;
+          if (n.getClientRects().length === 0) continue;
+          list.push(n);
+        }
+        if (!list.length) { ev.preventDefault(); return; }
+        var first = list[0], last = list[list.length - 1];
+        var active = document.activeElement;
+        if (!active || active === sheet || !sheet.contains(active)) {
+          ev.preventDefault();
+          (ev.shiftKey ? last : first).focus();
+          return;
+        }
+        if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); return; }
+        if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); return; }
+      }
     });
     el.cyPrev.addEventListener('click', function () { shiftCycle(-1); });
     el.cyNext.addEventListener('click', function () { shiftCycle(1); });
