@@ -675,45 +675,31 @@ def main():
         back_erg = page.evaluate("() => ({names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')), hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')})")
         check('에르그 제외로 되돌리면 에르그 제외 TOP 12 복원', back_erg['names'] == [x['name'] for x in exp_no_erg] and back_erg['hideP'] == 'true', (back_erg['names'][:4], [x['name'] for x in exp_no_erg][:4]))
 
-        # ── 2-b) 주요 동작 전체 펼치기 — '나머지 N개 더 보기' ↔ 'TOP 12로 접기' (에르그 제외 기준) ──
+        # ── 2-b) v1.7.0: 인라인 '나머지 N개 더 보기' 제거 — TOP 12 + 전체 동작 보기 팝업만 ──
         full_nerg = expected_top(f8, t8, no_erg=True, limit=0)['top']
         full_erg = expected_top(f8, t8, no_erg=False, limit=0)['top']
         M_total = len(full_nerg)
         M_erg_total = len(full_erg)
-        more0 = page.evaluate("""() => ({
-            hidden: document.getElementById('cyMovesMore').hidden,
-            text: document.getElementById('cyMovesMore').textContent.trim(),
-            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
+        top_only = page.evaluate("""() => ({
+            hasMore: !!document.getElementById('cyMovesMore'),
+            moreCss: document.querySelectorAll('.cy-movemore').length,
             label: document.getElementById('cyMovesLabel').textContent.trim(),
-            bars: document.querySelectorAll('#cyTopMoves .cy-move').length
+            bars: document.querySelectorAll('#cyTopMoves .cy-move').length,
+            allBtn: !!document.getElementById('cyAllMovesBtn'),
+            allBtnInSummary: !!(document.getElementById('cySummary') && document.getElementById('cySummary').contains(document.getElementById('cyAllMovesBtn')))
         })""")
-        check('TOP expand: default shows TOP 12 with 나머지 N개 더 보기 (전체 M개) toggle and TOP 12 label',
-              M_total > 12 and (not more0['hidden']) and more0['bars'] == 12 and more0['exp'] == 'false'
-              and more0['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_total - 12, M_total)
-              and more0['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)', more0)
-        page.click('#cyMovesMore')
-        page.wait_for_timeout(180)
-        more1 = page.evaluate("""() => ({
-            text: document.getElementById('cyMovesMore').textContent.trim(),
-            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
-            label: document.getElementById('cyMovesLabel').textContent.trim(),
-            names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
-            counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
-            widths: [...document.querySelectorAll('#cyTopMoves .cy-move-bar')].map(b => b.style.width),
-            labels: [...document.querySelectorAll('#cyTopMoves .cy-move .cy-move-count')].map(c => c.textContent.trim())
-        })""")
-        check('TOP expand(펼침): all M movements rendered with label 전체 M개 · 일수 기준 and 접기 button',
-              more1['names'] == [x['name'] for x in full_nerg] and more1['counts'] == [x['count'] for x in full_nerg]
-              and more1['exp'] == 'true' and more1['text'] == 'TOP 12로 접기'
-              and more1['label'] == '주요 동작 등장 (전체 %d개 · 일수 기준)' % M_total, (more1['label'], len(more1['names']), M_total, more1['text']))
-        check('TOP expand(펼침): every bar keeps proportional width %, N일 label and touch height (>=32px desktop compact)',
-              len(more1['widths']) == M_total and all(w.endswith('%') and float(w[:-1]) >= 4 for w in more1['widths'])
-              and any(w == '100%' for w in more1['widths'])
-              and all(l == '%d일' % c for l, c in zip(more1['labels'], more1['counts']))
-              and page.evaluate("() => [...document.querySelectorAll('#cyTopMoves .cy-move')].every(b => Math.round(b.getBoundingClientRect().height) >= 32)"),
-              (more1['widths'][:3], more1['widths'][-3:], more1['labels'][-3:]))
-        low_cands = [x['name'] for x in full_nerg[12:]]
-        low_name = next((n for n in low_cands if n in ('WBS', 'T2B', 'MB')), low_cands[-1])
+        check('v1.7: inline 나머지 더 보기 removed — TOP 12 + 전체 동작 보기 button only',
+              M_total > 12 and (not top_only['hasMore']) and top_only['moreCss'] == 0 and top_only['bars'] == 12
+              and top_only['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)' and top_only['allBtn'] and top_only['allBtnInSummary'], top_only)
+        # 전체 동작 보기 팝업은 전체 목록을 그대로 보여 준다 (인라인 더보기 대체)
+        page.click('#cyAllMovesBtn')
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'moves'", timeout=4000)
+        page.wait_for_timeout(120)
+        pop_all = page.evaluate("""() => ({bars: document.querySelectorAll('#popMovesList .cy-move').length, names: [...document.querySelectorAll('#popMovesList .cy-move-name')].map(n => n.textContent)})""")
+        check('v1.7: 전체 동작 보기 popup still lists all movements (TOP 12 + rest)',
+              pop_all['bars'] == M_total and pop_all['names'] == [x['name'] for x in full_nerg], (pop_all['bars'], M_total, pop_all['names'][:3]))
+        # 팝업에서 13번째 이후 동작을 눌러도 달력 강조가 그대로 동작한다
+        low_name = full_nerg[12]['name']
         low_dates = page.evaluate("""(args) => {
             const idxDays = {};
             for (const d of Object.keys(args.days)) {
@@ -724,41 +710,27 @@ def main():
             const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
             return ((idx.byMovement[args.name]) || []).map(o => o.date).sort();
         }""", {'days': {d: v for d, v in DAYS.items() if f8 <= d <= t8}, 'name': low_name})
-        page.click('#cyTopMoves .cy-move[data-movement="%s"]' % low_name)
-        page.wait_for_timeout(220)
+        page.click('#popMovesList .cy-move[data-movement="%s"]' % low_name)
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(200)
         low_click = page.evaluate("""() => ({
             q: document.getElementById('cySearch').value,
             on: [...document.querySelectorAll('#cyTopMoves .cy-move.is-on')].map(b => b.getAttribute('data-movement')),
-            pressed: [...document.querySelectorAll('#cyTopMoves .cy-move[aria-pressed="true"]')].map(b => b.getAttribute('data-movement')),
             match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
             dim: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length
         })""")
-        check('TOP expand: clicking a 13th+ bar fills search, marks it is-on and filters matching days',
-              low_click['q'] == low_name and low_click['on'] == [low_name] and low_click['pressed'] == [low_name]
-              and len(low_dates) > 0 and low_click['match'] == low_dates and low_click['dim'] == 48 - len(low_dates),
+        check('v1.7: clicking a 13th+ bar in 전체 동작 보기 highlights matching days (replaces inline more)',
+              low_click['q'] == low_name and low_click['on'] == [] and len(low_dates) > 0
+              and low_click['match'] == low_dates and low_click['dim'] == 48 - len(low_dates),
               (low_name, low_click['q'], low_click['on'], len(low_click['match']), len(low_dates)))
-        page.click('#cyTopMoves .cy-move[data-movement="%s"]' % low_name)   # 같은 막대 다시 클릭 → 해제
-        page.wait_for_timeout(180)
-        page.click('#cyMovesMore')   # 접기
-        page.wait_for_timeout(180)
-        more2 = page.evaluate("""() => ({
-            text: document.getElementById('cyMovesMore').textContent.trim(),
-            exp: document.getElementById('cyMovesMore').getAttribute('aria-expanded'),
-            label: document.getElementById('cyMovesLabel').textContent.trim(),
-            bars: document.querySelectorAll('#cyTopMoves .cy-move').length,
-            names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement'))
-        })""")
-        check('TOP expand: clicking TOP 12로 접기 collapses back to 12 bars and TOP 12 label',
-              more2['bars'] == 12 and more2['names'] == [x['name'] for x in exp_no_erg] and more2['exp'] == 'false'
-              and more2['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_total - 12, M_total)
-              and more2['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)', more2)
-        # 에르그 포함으로 바꾸면 전체 개수도 그 필터 기준으로 재계산된다
+        page.click('#cySearchClear')
+        page.wait_for_timeout(150)
+        # 에르그 포함으로 바꾸면 전체 동작 보기 팝업 개수도 그 필터 기준으로 바뀐다
         page.click('#cyErgShow')
         page.wait_for_timeout(180)
-        more_erg = page.evaluate("""() => ({text: document.getElementById('cyMovesMore').textContent.trim(), hidden: document.getElementById('cyMovesMore').hidden, bars: document.querySelectorAll('#cyTopMoves .cy-move').length})""")
-        check('TOP expand: 에르그 포함으로 바꾸면 나머지 개수가 그 필터 기준으로 재계산',
-              M_erg_total > M_total and (not more_erg['hidden']) and more_erg['bars'] == 12
-              and more_erg['text'] == '나머지 %d개 더 보기 (전체 %d개)' % (M_erg_total - 12, M_erg_total), (more_erg, M_erg_total, M_total))
+        top_erg = page.evaluate("""() => ({bars: document.querySelectorAll('#cyTopMoves .cy-move').length, label: document.getElementById('cyMovesLabel').textContent.trim(), hasMore: !!document.getElementById('cyMovesMore')})""")
+        check('v1.7: 에르그 포함 top list still 12 bars with no inline more button',
+              M_erg_total > M_total and top_erg['bars'] == 12 and top_erg['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)' and (not top_erg['hasMore']), (top_erg, M_erg_total, M_total))
         page.click('#cyErgHide')
         page.wait_for_timeout(180)
         # 접근성 — 날짜 셀 aria-label 에 날짜·수업 종류·제목·필터 일치 여부 포함
@@ -1884,6 +1856,8 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
+        check('v1.7.0: movements.js VERSION is 1.7.0 and script tag is ?v=1.7.0',
+              mv_ver == '1.7.0' and '<script src="/edit/movements.js?v=1.7.0"></script>' in html, mv_ver)
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 

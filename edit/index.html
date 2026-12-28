@@ -688,8 +688,6 @@
   .cy-move-count { font-size: 11.5px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cy-move.is-on .cy-move-count { color: var(--text); }
   .cy-moveempty { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); word-break: keep-all; }
-  .cy-movemore { display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-height: 38px; margin-top: 2px; padding: 8px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; }
-  .cy-movemore:active { transform: scale(0.97); }
 
   .cy-state { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px 16px; color: var(--muted); font-size: 13.5px; font-weight: 700; }
   .cy-spinner { border-color: var(--border); border-top-color: var(--text); }
@@ -1014,7 +1012,6 @@
               </div>
             </div>
             <div id="cyTopMoves" class="cy-moves" role="group" aria-label="주요 동작 등장 횟수 (누르면 해당 동작이 든 날짜만 강조)"></div>
-            <button type="button" id="cyMovesMore" class="cy-movemore" aria-expanded="false" hidden>나머지 0개 더 보기 (전체 0개)</button>
           </div>
         </div>
       </div>
@@ -1140,11 +1137,12 @@
 </div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.6.0"></script>
+<script src="/edit/movements.js?v=1.7.0"></script>
 <script>
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.6.1 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본) */
+  /* 코치 WOD 편집 v1.7.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본)
+   *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   var PIN_KEY = 'dotCoachEditPin';
   var REMEMBER_KEY = 'dot_edit_pin';
@@ -1171,7 +1169,7 @@
     cyPrev: $('cyPrev'), cyToday: $('cyToday'), cyNext: $('cyNext'), cyReload: $('cyReload'),
     cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
     cySummary: $('cySummary'), cySummaryToggle: $('cySummaryToggle'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
-    cyMovesLabel: $('cyMovesLabel'), cyMovesMore: $('cyMovesMore'),
+    cyMovesLabel: $('cyMovesLabel'),
     cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
@@ -3179,7 +3177,6 @@
     query: '',
     movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
     hideErg: true,   // 주요 동작에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부 — 2026-12-27 대표: 기본값 에르그 제외
-    movesOpen: false, // 주요 동작 '나머지 N개 더 보기' 펼침 여부 (기본 TOP 12)
     summaryOpen: false, // 모바일에서 요약 펼침 여부 (기본 접힘 · 데스크톱은 CSS 로 항상 펼침)
     freshNext: false,   // 다음 주기화 조회를 fresh 로 강제할지 (스페셜 저장 직후)
     scrollThisWeek: false, // '오늘' 클릭 후 모바일에서 이번 주 카드로 스크롤할지
@@ -3398,7 +3395,7 @@
     }
     var fullAll = cycleTopList(index, 0, false);     // 전체 동작 (에르그 포함)
     var fullNoErg = cycleTopList(index, 0, true);    // 전체 동작 (에르그 제외)
-    var full = cycle.hideErg ? fullNoErg : fullAll;  // 지금 필터 기준 전체 목록 — '나머지 N개 더 보기' 용
+    var full = cycle.hideErg ? fullNoErg : fullAll;  // 지금 필터 기준 전체 목록 — TOP 12 아래 개수 확인용
     var topAll = fullAll.slice(0, CYCLE_TOP_N);
     var topNoErg = fullNoErg.slice(0, CYCLE_TOP_N);
     var top = full.slice(0, CYCLE_TOP_N);
@@ -3477,7 +3474,16 @@
     '메드볼': ['mb'],
     '디볼': ['mb'],
     '싱글': ['single'],
-    '오버헤드': ['overhead']
+    '오버헤드': ['overhead'],
+    '헤비': ['heavy'],
+    '싱크로': ['synchro'],
+    '알터네이트': ['alt'],
+    '얼터네이트': ['alt'],
+    '알터네이팅': ['alternating'],
+    '얼터네이팅': ['alternating'],
+    '알트': ['alt'],
+    '벤치홉': ['bench hop'],
+    '홉': ['hop']
   };
   function cycleKoTerms(tok) {
     if (!/[\uAC00-\uD7A3]/.test(String(tok || ''))) return null;
@@ -3685,14 +3691,8 @@
     clearNode(el.cyTopMoves);
     var full = (m.full && m.full.length != null) ? m.full : (m.top || []);
     var total = full.length;
-    var expanded = !!cycle.movesOpen && total > CYCLE_TOP_N;
-    var visible = expanded ? full : full.slice(0, CYCLE_TOP_N);
-    if (el.cyMovesLabel) el.cyMovesLabel.textContent = '주요 동작 등장 (' + (expanded ? '전체 ' + total + '개' : 'TOP ' + CYCLE_TOP_N) + ' · 일수 기준)';
-    if (el.cyMovesMore) {
-      el.cyMovesMore.hidden = !(total > CYCLE_TOP_N);
-      el.cyMovesMore.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      el.cyMovesMore.textContent = expanded ? 'TOP ' + CYCLE_TOP_N + '로 접기' : '나머지 ' + (total - CYCLE_TOP_N) + '개 더 보기 (전체 ' + total + '개)';
-    }
+    var visible = full.slice(0, CYCLE_TOP_N);
+    if (el.cyMovesLabel) el.cyMovesLabel.textContent = '주요 동작 등장 (TOP ' + CYCLE_TOP_N + ' · 일수 기준)';
     if (!total) {
       el.cyTopMoves.appendChild(pvEl('p', 'cy-moveempty', cycle.hideErg ? '에르그를 뺀 동작이 없어요.' : '이 기간 본문에서 찾은 동작이 없어요.'));
       return;
@@ -4279,9 +4279,29 @@
       return t.replace(/^[^0-9A-Za-z\uAC00-\uD7A3]+|[^0-9A-Za-z\uAC00-\uD7A3]+$/g, '');
     }).filter(Boolean);
   }
+  var popMoveHayCache = {};
+  /** 전체 동작 보기 검색용 글감 — 그룹 이름 + 그 그룹에 묶인 CATALOG 원문 이름·별칭·한국어 키워드
+   *  (예: KB Swing ← Heavy KB Swing, DB Thruster ← Synchro DB Thruster, DB OHP ← Single DB OHP·DB Strict Press) */
+  function popMovementHay(name) {
+    if (Object.prototype.hasOwnProperty.call(popMoveHayCache, name)) return popMoveHayCache[name];
+    var parts = [String(name || '')];
+    if (MOV && MOV.CATALOG) {
+      for (var i = 0; i < MOV.CATALOG.length; i++) {
+        var e = MOV.CATALOG[i];
+        var g = MOV.groupMovementName ? MOV.groupMovementName(e.name) : e.name;
+        if (g !== name) continue;
+        parts.push(e.name);
+        if (e.aliases && e.aliases.length) parts.push(e.aliases.join(' '));
+        if (e.ko && e.ko.length) parts.push(e.ko.join(' '));
+      }
+    }
+    var hay = parts.join(' ').toLowerCase();
+    popMoveHayCache[name] = hay;
+    return hay;
+  }
   function popMovesMatch(name, toks) {
     if (!toks.length) return true;
-    var low = String(name || '').toLowerCase();
+    var low = popMovementHay(name);
     var words = low.match(/[a-z0-9]+/g) || [];
     for (var i = 0; i < toks.length; i++) {
       var tok = toks[i];
@@ -4890,10 +4910,6 @@
     });
     if (el.cyErgShow) el.cyErgShow.addEventListener('click', function () { setCycleHideErg(false); });
     if (el.cyErgHide) el.cyErgHide.addEventListener('click', function () { setCycleHideErg(true); });
-    if (el.cyMovesMore) el.cyMovesMore.addEventListener('click', function () {
-      cycle.movesOpen = !cycle.movesOpen;
-      renderCycleSummary();
-    });
   }
 
   /* ── 히스토리 복원 · '← 월간 보기' 복귀 ── */

@@ -272,7 +272,7 @@ def main():
             dates: [...r.querySelectorAll('.hist-date')].map(b => b.innerText.replace(/\\s+/g, ' ') + (b.classList.contains('is-warn') ? ' [WARN]' : ''))
         }))""")
         by = {r['name']: r for r in rows}
-        check('history lists body movements in order', [r['name'] for r in rows] == ['BB Back Squat', 'Row', 'Push-up', 'Dual DB G2O', 'Run'], [r['name'] for r in rows])
+        check('history lists body movements in order (v1.7.0: Dual DB G2O grouped as DB G2O)', [r['name'] for r in rows] == ['BB Back Squat', 'Row', 'Push-up', 'DB G2O', 'Run'], [r['name'] for r in rows])
         check('Row (erg) dates shown but 3일 내 경고 배지 없음: prev 1/5(1일 전) · next 1/25(19일 후)',
               any('1/5' in d and '1일 전' in d and '[WARN]' not in d for d in by['Row']['dates']) and any('1/25' in d and '19일 후' in d and '[WARN]' not in d for d in by['Row']['dates']), by['Row']['dates'])
         check('Row 1일 전 chip shown (erg history dates still listed)', '1/5' in by['Row']['text'] and '1일 전' in by['Row']['text'])
@@ -280,8 +280,8 @@ def main():
               any('12/30' in d and '7일 전' in d and '[WARN]' not in d for d in by['Run']['dates']) and any('1/25' in d and '19일 후' in d for d in by['Run']['dates']), by['Run']['dates'])
         check('BB Back Squat: prev none, next 1/8 (2일 후) warn',
               '이전 없음' in by['BB Back Squat']['text'] and any('1/8' in d and '2일 후' in d and '[WARN]' in d for d in by['BB Back Squat']['dates']), by['BB Back Squat'])
-        check('Push-up: no match within ±4주 → 이전 없음/다음 없음', '이전 없음' in by['Push-up']['text'] and '다음 없음' in by['Push-up']['text'], by['Push-up']['text'])
-        check('Dual DB G2O: GTO days counted (prev 1/2, 4일 전 no warn)', any('1/2' in d and '4일 전' in d and '[WARN]' not in d for d in by['Dual DB G2O']['dates']), by['Dual DB G2O']['dates'])
+        check('Push-up: KB Deficit Push-up on 12/28 grouped as Push-up (prev 12/28 · 9일 전, no warn; next 없음)', any('12/28' in d and '9일 전' in d and '[WARN]' not in d for d in by['Push-up']['dates']) and '다음 없음' in by['Push-up']['text'], by['Push-up'])
+        check('DB G2O: GTO days counted (prev 1/2, 4일 전 no warn)', any('1/2' in d and '4일 전' in d and '[WARN]' not in d for d in by['DB G2O']['dates']), by['DB G2O']['dates'])
         check('warning badge only on non-erg movement (BB Back Squat), none on erg Row',
               page.locator('.hist-row[data-movement="Row"] .hist-warn').count() == 0 and '2일 뒤 재등장' in page.inner_text('.hist-row[data-movement="BB Back Squat"] .hist-warn'),
               (page.locator('.hist-row[data-movement="Row"] .hist-warn').count(), page.inner_text('.hist-row[data-movement="BB Back Squat"]')))
