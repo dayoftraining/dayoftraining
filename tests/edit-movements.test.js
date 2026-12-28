@@ -145,7 +145,7 @@
     ['60 Burpees', '60 Burpee'],
     ['60 Burpees Over the KB', '60 Burpee Over the KB'],
     ['12 DB Lunges', '12 DB Lunge'],
-    ['60 DB Alternating Lunges', '60 DB Alternating Lunge'],
+    ['60 DB Alternating Lunges', '60 DB Alt Lunge'],
     ['60 Single KB Lunges Thruster', '60 Single KB Lunge Thruster'],
     ['12 Air Squats', '12 Air Squat'],
     ['10 BB Back Squats', '10 BB Back Squat'],
@@ -213,7 +213,7 @@
   eq(pluralOnce.text, '60 Burpee Over the KB\n12 DB Thruster\n20 Box Jump\n10 Push-up\n60 Single KB Lunge Thruster\n16 T2B', 'plural block normalization result');
   eq(M.normalizeWithChanges(pluralOnce.text).count, 0, 'plural normalization is idempotent');
   // 표기 통일 결과도 사전 동작으로 매칭된다 (단/복수 같은 동작)
-  eq(M.detectMovements('60 Burpees Over the KB').map(function (x) { return x.name; }), ['Burpee Over the KB'], 'plural Burpees Over the KB detected after normalize');
+  eq(M.detectMovements('60 Burpees Over the KB').map(function (x) { return x.name; }), ['Burpee'], 'plural Burpees Over the KB detected as Burpee (v1.7.0 grouping)');
   eq(M.detectMovements('10 Push-ups → 10 DB Thrusters').map(function (x) { return x.name; }), ['Push-up', 'DB Thruster'], 'plural Push-ups/Thrusters detected');
   eq(M.detectMovements('10 Box Jumps').map(function (x) { return x.name; }), ['Box Jump'], 'plural Box Jumps detected');
   eq(M.detectMovements('10 KB Swings').map(function (x) { return x.name; }), ['KB Swing'], 'plural KB Swings detected');
@@ -226,10 +226,10 @@
   eq(M.detectMovements('10 Toes to Bars').map(function (x) { return x.name; }), ['T2B'], 'plural Toes to Bars detected as T2B');
   eq(M.canonicalName('Push-ups'), 'Push-up', 'canonicalName(Push-ups) → Push-up');
   eq(M.canonicalName('Bent Over Rows'), 'BB Bent Over Row', 'canonicalName(Bent Over Rows) → BB Bent Over Row');
-  eq(M.canonicalName('Single KB Lunges Thruster'), 'Single KB Lunge Thruster', 'canonicalName(Single KB Lunges Thruster) → single');
+  eq(M.canonicalName('Single KB Lunges Thruster'), 'KB Lunge Thruster', 'canonicalName(Single KB Lunges Thruster) → KB Lunge Thruster (Single grouped)');
   eq(top('Single KB Lunges'), 'Single KB Lunge Thruster', 'plural typing Single KB Lunges → Single KB Lunge Thruster');
-  eq(M.detectMovements('60 Single KB Lunges Thruster').map(function (x) { return x.name; }), ['Single KB Lunge Thruster'], 'plural Single KB Lunges Thruster detected as singular catalog name');
-  eq(M.detectMovements('60 Single KB Lunge Thruster').map(function (x) { return x.name; }), ['Single KB Lunge Thruster'], 'singular Single KB Lunge Thruster detected');
+  eq(M.detectMovements('60 Single KB Lunges Thruster').map(function (x) { return x.name; }), ['KB Lunge Thruster'], 'plural Single KB Lunges Thruster detected as grouped KB Lunge Thruster');
+  eq(M.detectMovements('60 Single KB Lunge Thruster').map(function (x) { return x.name; }), ['KB Lunge Thruster'], 'singular Single KB Lunge Thruster detected as grouped KB Lunge Thruster');
   ok(M.CATALOG.every(function (e) { return !/\bLunges\b/.test(e.name); }), 'catalog names are singular (no plural Lunges)');
   // 이력 인덱스: 복수형으로 적힌 날과 단수형으로 적힌 날이 같은 동작으로 잡힌다
   var idxPlural = M.buildOccurrenceIndex({
@@ -238,7 +238,8 @@
   });
   includes(Object.keys(idxPlural.byMovement), 'DB Thruster', 'plural DB Thrusters indexed as DB Thruster');
   includes(Object.keys(idxPlural.byMovement), 'Box Jump', 'plural Box Jumps indexed as Box Jump');
-  includes(Object.keys(idxPlural.byMovement), 'Burpee Over the KB', 'plural Burpees Over the KB indexed as Burpee Over the KB');
+  includes(Object.keys(idxPlural.byMovement), 'Burpee', 'plural Burpees Over the KB indexed as Burpee (v1.7.0)');
+  eq((idxPlural.byMovement['Burpee'] || []).map(function (o) { return o.date; }), ['2026-12-20', '2026-12-28'], 'Burpee variants on both days merge into one Burpee index');
   var oPlural = M.occurrenceFor(idxPlural, 'DB Thruster', '2026-12-24');
   eq([oPlural.prev && oPlural.prev.date, oPlural.next && oPlural.next.date], ['2026-12-20', '2026-12-28'], 'plural + singular days match the same movement in history');
 
@@ -302,7 +303,7 @@
   eq(M.canonicalName('BB Sumo Deadlift'), 'BB Sumo DL', 'canonicalName(BB Sumo Deadlift) → BB Sumo DL');
   eq(M.canonicalName('BB Deadlift'), 'BB DL', 'canonicalName(BB Deadlift) → BB DL');
   eq(M.canonicalName('BB Conventional Deadlift'), 'BB Conventional DL', 'canonicalName(BB Conventional Deadlift) → BB Conventional DL');
-  eq(M.canonicalName('BB Deficit Deadlift'), 'BB Deficit DL', 'canonicalName(BB Deficit Deadlift) → BB Deficit DL');
+  eq(M.canonicalName('BB Deficit Deadlift'), 'BB DL', 'canonicalName(BB Deficit Deadlift) → BB DL (Deficit grouped)');
   eq(M.canonicalName('KB Deadlift'), 'KB DL', 'canonicalName(KB Deadlift) → KB DL');
   // 자동완성 — 풀네임·약어·한글 타이핑 모두 동작
   eq(top('Deadlift'), 'BB DL', 'autocomplete Deadlift → BB DL');
@@ -375,7 +376,7 @@
     ['10 DB Deadlift', '10 DB DL'], ['BB Sumo Deadlift', 'BB Sumo DL'], ['BB Deficit Deadlift', 'BB Deficit DL'], ['BB Romanian Deadlift', 'BB RDL'],
     ['KB Box Step up', 'KB Box Step-up'], ['KB Plate Step Up', 'KB Plate Step-up'], ['10 Push up', '10 Push-up'], ['Decline/Incline Push up', 'Decline/Incline Push-up'],
     ['Wall Ball Shot', 'WBS'], ['20 Wall Ball', '20 WBS'], ['20 Wall Balls', '20 WBS'], ['Wallball', 'WBS'], ['Wall-Ball Shot', 'WBS'],
-    ['Single-arm DB OHP', 'Single DB OHP'], ['Single Arm DB Press', 'Single DB Press'], ['OA DB Devil Press', 'Single DB Devil Press'], ['DB OA Devil Press', 'Single DB Devil Press'], ['6/6 Single-arm DB Row', '6/6 Single DB Row'],
+    ['Single-arm DB OHP', 'Single DB OHP'], ['Single Arm DB Press', 'Single DB OHP'], ['OA DB Devil Press', 'Single DB Devil Press'], ['DB OA Devil Press', 'Single DB Devil Press'], ['6/6 Single-arm DB Row', '6/6 Single DB Row'],
     ['10 Toes to Bar', '10 T2B'], ['10 Toes-to-bar', '10 T2B'], ['10 Toes to Bars', '10 T2B'], ['10 One-Leg T2B', '10 One-Leg T2B'], ['T2B/K2C', 'T2B/K2C'],
     ['• Cash Out: 180cal Erg', '• Cash-out: 180cal Erg'], ['Cash out: MAX Erg', 'Cash-out: MAX Erg'], ['Cash-out: MAX Erg', 'Cash-out: MAX Erg'],
     ['Single KB Clean & Squat', 'Single KB Clean & Squat'], ['Dual DB G2O', 'Dual DB G2O'], ['20 D-Ball Squat', '20 MB Squat']
@@ -411,16 +412,16 @@
   eq(M.normalizeWithChanges(v14Once.text).count, 0, 'v1.4 normalization is idempotent');
   // 사전 인식 — 옛 표기 본문도 표준 이름으로 잡힌다
   eq(M.detectMovements('1. 10 MB Over Shoulder\n2. 20 WBS\n3. 12 T2B\n4. 8 Single DB Press\n5. 200 Plate Snatch\n6. 150 Burpee to Plate').map(function (x) { return x.name; }),
-    ['MB Over Shoulder', 'WBS', 'T2B', 'Single DB Press', 'Plate Snatch', 'Burpee to Plate'], 'v1.4 canonical names detected in order');
+    ['MB Over Shoulder', 'WBS', 'T2B', 'DB OHP', 'Plate Snatch', 'Burpee'], 'v1.4 canonical names detected in order (v1.7.0 grouped)');
   eq(M.detectMovements('8 Deadball Over Shoulder\n15 Wall Ball\nD-ball Lunge\n10 Toes to Bar\n6 OA DB Devil Press\n200 Plate G2O').map(function (x) { return x.name; }),
-    ['MB Over Shoulder', 'WBS', 'MB Lunge', 'T2B', 'Single DB Devil Press', 'Plate Snatch'], 'old spellings detected as v1.4 canonical names');
+    ['MB Over Shoulder', 'WBS', 'MB Lunge', 'T2B', 'DB Devil Press', 'Plate Snatch'], 'old spellings detected as v1.4 canonical names (v1.7.0 grouped)');
   eq(M.detectMovements('30 MB\n6 Medball Slam\n12 Single-arm DB Row').map(function (x) { return x.name; }),
-    ['MB', 'MB Slam', 'Single DB Row'], 'bare MB · MB Slam · Single DB Row detected');
+    ['MB', 'MB Slam', 'DB Row'], 'bare MB · MB Slam · DB Row detected (Single grouped)');
   eq(M.detectMovements('10 Plate Snatch & Hold').map(function (x) { return x.name; }), ['Plate Snatch & Hold'], 'Plate Snatch & Hold stays its own movement');
-  eq(M.detectMovements('6/6 Single-arm DB OHP').map(function (x) { return x.name; }), ['Single DB OHP'], 'Single-arm DB OHP detected as Single DB OHP');
-  eq(M.detectMovements('10 One-Leg T2B').map(function (x) { return x.name; }), ['One-Leg T2B'], 'One-Leg T2B kept');
+  eq(M.detectMovements('6/6 Single-arm DB OHP').map(function (x) { return x.name; }), ['DB OHP'], 'Single-arm DB OHP detected as grouped DB OHP');
+  eq(M.detectMovements('10 One-Leg T2B').map(function (x) { return x.name; }), ['T2B'], 'One-Leg T2B grouped as T2B');
   eq(M.detectMovements('10 T2B/K2C').map(function (x) { return x.name; }), ['T2B', 'K2C'], 'T2B/K2C detects T2B + K2C');
-  eq(M.detectMovements('60 Single KB Clean & Squat').map(function (x) { return x.name; }), ['Single KB Clean & Squat'], 'Single KB stays Single KB');
+  eq(M.detectMovements('60 Single KB Clean & Squat').map(function (x) { return x.name; }), ['KB Clean & Squat'], 'Single KB Clean & Squat grouped as KB Clean & Squat (combo kept)');
   // 이력 인덱스 — 옛 표기와 새 표기가 같은 동작으로 묶인다
   var idxV14 = M.buildOccurrenceIndex({
     '2027-01-07': { body: '5. D-ball Clean & Squat' },
@@ -428,15 +429,15 @@
     '2027-02-20': { body: '120 DB OA Devil Press\n15 Wall Ball MAX\n12 Toes to Bar' }
   });
   var k14 = Object.keys(idxV14.byMovement);
-  ['MB Clean & Squat', 'Burpee to Plate', 'Plate Snatch', 'Single DB Devil Press', 'WBS', 'T2B'].forEach(function (n) { includes(k14, n, 'v1.4 index has ' + n); });
-  ok(k14.indexOf('Plate G2O') < 0 && k14.indexOf('Burpee on the Plate') < 0 && k14.indexOf('Single-arm DB OHP') < 0 && k14.indexOf('Wall Ball') < 0 && k14.indexOf('Toes to Bar') < 0 && k14.indexOf('Deadball') < 0, 'v1.4 index has no old names', k14.join(','));
+  ['MB Clean & Squat', 'Burpee', 'Plate Snatch', 'DB Devil Press', 'WBS', 'T2B'].forEach(function (n) { includes(k14, n, 'v1.4 index has ' + n); });
+  ok(k14.indexOf('Plate G2O') < 0 && k14.indexOf('Burpee on the Plate') < 0 && k14.indexOf('Burpee to Plate') < 0 && k14.indexOf('Single-arm DB OHP') < 0 && k14.indexOf('Single DB Devil Press') < 0 && k14.indexOf('Wall Ball') < 0 && k14.indexOf('Toes to Bar') < 0 && k14.indexOf('Deadball') < 0, 'v1.4 index has no old/grouped variant names', k14.join(','));
   // canonicalName · 자동완성 · 빈도
   eq(M.canonicalName('Deadball Over Shoulder'), 'MB Over Shoulder', 'canonicalName(Deadball Over Shoulder) → MB Over Shoulder');
   eq(M.canonicalName('Wall Ball'), 'WBS', 'canonicalName(Wall Ball) → WBS');
   eq(M.canonicalName('Toes to Bar'), 'T2B', 'canonicalName(Toes to Bar) → T2B');
-  eq(M.canonicalName('OA DB Devil Press'), 'Single DB Devil Press', 'canonicalName(OA DB Devil Press) → Single DB Devil Press');
+  eq(M.canonicalName('OA DB Devil Press'), 'DB Devil Press', 'canonicalName(OA DB Devil Press) → DB Devil Press (Single grouped)');
   eq(M.canonicalName('Plate G2O'), 'Plate Snatch', 'canonicalName(Plate G2O) → Plate Snatch');
-  eq(M.canonicalName('Burpee on the Plate'), 'Burpee to Plate', 'canonicalName(Burpee on the Plate) → Burpee to Plate');
+  eq(M.canonicalName('Burpee on the Plate'), 'Burpee', 'canonicalName(Burpee on the Plate) → Burpee (v1.7.0)');
   eq(top('월볼'), 'WBS', 'ko autocomplete 월볼 → WBS');
   eq(top('토투바'), 'T2B', 'ko autocomplete 토투바 → T2B');
   eq(top('메드볼'), 'MB', 'ko autocomplete 메드볼 → MB');
@@ -446,7 +447,7 @@
   eq(top('T2B'), 'T2B', 'autocomplete T2B → T2B');
   eq(top('Plate G2O'), 'Plate Snatch', 'autocomplete Plate G2O → Plate Snatch');
   eq(top('Deadball Over Shoulder'), 'MB Over Shoulder', 'autocomplete Deadball Over Shoulder → MB Over Shoulder');
-  eq(top('Single-arm DB Press'), 'Single DB Press', 'autocomplete Single-arm DB Press → Single DB Press');
+  eq(top('Single-arm DB Press'), 'Single DB OHP', 'autocomplete Single-arm DB Press → Single DB OHP (DB Strict/Single DB Press unified to OHP)');
   includes(M.rankCandidates('월볼', 8).map(function (x) { return x.name; }), 'WBS', '월볼 candidates include WBS');
   ok(cat('WBS').w === 5, 'WBS frequency 5 (Wall Ball 5)', 'w=' + cat('WBS').w);
   ok(cat('Plate Snatch').w === 5, 'Plate Snatch frequency 5 (Plate Snatch 1 + Plate G2O 4)', 'w=' + cat('Plate Snatch').w);
@@ -498,7 +499,7 @@
   ['Row', 'Ski', 'Run', 'Bike'].forEach(function (n) { includes(names, n, 'catalog has erg entry ' + n); });
   ['BB Back Squat', 'DB Thruster', 'KB Gorilla Row', 'MB Over Shoulder', 'Plate Snatch', 'Burpee Broad Jump',
     'WBS', 'Sled Push', "Heavy Farmer's Carry", 'T2B', 'Hand-Release Push-up', 'Dual DB G2O', 'BB T-bar Row',
-    'MB', 'MB Slam', 'MB Squat', 'MB Clean & Squat', 'Burpee to Plate', 'Single DB Press', 'Single DB Row', 'Single DB OHP', 'Single DB Devil Press'
+    'MB', 'MB Slam', 'MB Squat', 'MB Clean & Squat', 'Burpee to Plate', 'Single DB OHP', 'DB OHP', 'Single DB Row', 'Single DB Devil Press', 'Bench Hop', 'High Pull'
   ].forEach(function (n) { includes(names, n, 'catalog covers ' + n); });
   ok(names.indexOf('Row Erg') < 0 && names.indexOf('Treadmill') < 0, 'no alias forms in canonical catalog');
   ok(!/GTO/.test(names.join('|')) && !/D-Ball|D-ball/.test(names.join('|')), 'no old typo spellings in catalog names');
@@ -673,8 +674,8 @@
   ok(!(idx.byMovement.Burpee || []).some(function (o) { return o.date === '2026-12-25'; }), 'no Burpee on holiday day 12/25');
   includes(Object.keys(idx.byMovement), 'Run', 'Treadmill matched as Run in index');
   includes(Object.keys(idx.byMovement), 'Row', 'erg Row indexed');
-  includes(Object.keys(idx.byMovement), 'Dual DB G2O', 'GTO normalized to G2O in index');
-  includes(Object.keys(idx.byMovement), 'BB Deficit Reverse Lunge', 'FFE normalized to Deficit Reverse Lunge in index');
+  includes(Object.keys(idx.byMovement), 'DB G2O', 'GTO normalized to G2O in index (Dual grouped)');
+  includes(Object.keys(idx.byMovement), 'BB Reverse Lunge', 'FFE normalized to Deficit Reverse Lunge then grouped to BB Reverse Lunge in index');
   ok(Object.keys(idx.byMovement).indexOf('Row Erg') < 0 && Object.keys(idx.byMovement).indexOf('Treadmill') < 0, 'no alias names in index keys');
 
   var oRow = M.occurrenceFor(idx, 'Row', '2026-12-26');
@@ -745,25 +746,29 @@
     '2027-01-04': { body: '6 BB DL & Row\n8 BB Sumo DL & High Pull' }
   });
   var dlKeys = Object.keys(idxDl.byMovement);
-  ['BB RDL', 'BB Sumo DL', 'BB DL', 'BB Deficit DL', 'BB Conventional DL', 'DB DL', 'KB DL', 'DB RDL', 'BB DL & Row', 'BB Sumo DL & High Pull']
+  ['BB RDL', 'BB Sumo DL', 'BB DL', 'BB Conventional DL', 'DB DL', 'KB DL', 'DB RDL', 'BB Row', 'High Pull']
     .forEach(function (n) { includes(dlKeys, n, 'deadlift abbreviation index has ' + n); });
   ok(dlKeys.indexOf('BB Romanian Deadlift') < 0 && dlKeys.indexOf('BB Deadlift') < 0 && dlKeys.indexOf('BB Sumo Deadlift') < 0, 'no old deadlift full names in index keys');
+  ok(dlKeys.indexOf('BB Deficit DL') < 0 && dlKeys.indexOf('BB DL & Row') < 0 && dlKeys.indexOf('BB Sumo DL & High Pull') < 0, 'v1.7.0: Deficit DL / compound rows are grouped or split in index keys', dlKeys.join(','));
   eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').prev.date, '2026-12-20', 'BB RDL: old BB Romanian Deadlift on 12/20 is prev');
   eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').next.date, '2026-12-29', 'BB RDL: new BB RDL on 12/29 is next');
   eq(M.occurrenceFor(idxDl, 'BB RDL', '2026-12-25').prev.gap, 5, 'BB RDL prev gap 5 (12/20 → 12/25)');
   eq(M.occurrenceFor(idxDl, 'BB Sumo DL', '2026-12-26').prev.date, '2026-12-22', 'BB Sumo DL: old BB Sumo Deadlift on 12/22 is prev');
   eq(M.occurrenceFor(idxDl, 'BB Sumo DL', '2026-12-26').next.date, '2026-12-31', 'BB Sumo DL: new BB Sumo DL on 12/31 is next');
   eq(M.occurrenceFor(idxDl, 'BB DL', '2026-12-26').prev.date, '2026-12-24', 'BB DL: old BB Deadlift on 12/24 is prev');
-  eq(M.occurrenceFor(idxDl, 'BB DL', '2026-12-26').next.date, '2027-01-02', 'BB DL: new BB DL on 1/2 is next');
+  eq(M.occurrenceFor(idxDl, 'BB DL', '2026-12-26').next.date, '2026-12-27', 'BB DL: BB Deficit Deadlift on 12/27 groups into BB DL (next)');
+  eq((idxDl.byMovement['BB DL'] || []).map(function (o) { return o.date; }), ['2026-12-24', '2026-12-27', '2027-01-02', '2027-01-04'], 'BB DL index merges BB Deadlift + BB Deficit DL + BB DL + BB DL & Row split');
+  eq((idxDl.byMovement['BB Row'] || []).map(function (o) { return o.date; }), ['2027-01-04'], 'BB DL & Row split adds BB Row on 1/4');
+  eq((idxDl.byMovement['High Pull'] || []).map(function (o) { return o.date; }), ['2027-01-04'], 'BB Sumo DL & High Pull split adds High Pull on 1/4');
   eq(M.occurrenceFor(idxDl, 'DB DL', '2026-12-30').prev.date, '2026-12-28', 'DB DL: old DB Deadlift indexed');
   eq(M.occurrenceFor(idxDl, 'KB DL', '2026-12-29').prev.date, '2026-12-28', 'KB DL: old KB Deadlift prev 12/28');
   eq(M.occurrenceFor(idxDl, 'KB DL', '2026-12-29').next.date, '2027-01-03', 'KB DL: new KB DL next 1/3');
   eq(M.occurrenceFor(idxDl, 'DB RDL', '2027-01-01').next.date, '2027-01-03', 'DB RDL: new DB RDL indexed');
-  eq(M.occurrenceFor(idxDl, 'BB Deficit DL', '2026-12-30').prev.date, '2026-12-27', 'BB Deficit DL: old BB Deficit Deadlift indexed');
+  eq(M.occurrenceFor(idxDl, 'BB Deficit DL', '2026-12-30').prev.date, '2026-12-27', 'BB Deficit DL groups into BB DL: prev 12/27');
   eq(M.occurrenceFor(idxDl, 'BB Conventional DL', '2026-12-30').prev.date, '2026-12-27', 'BB Conventional DL: old BB Conventional Deadlift indexed');
-  // 합성 동작(&)은 따로 세지 않고 긴 이름으로만 잡는다
-  eq(M.detectMovements('6 BB DL & Row').map(function (x) { return x.name; }), ['BB DL & Row'], 'BB DL & Row not double-counted as BB DL');
-  eq(M.detectMovements('8 BB Sumo DL & High Pull').map(function (x) { return x.name; }), ['BB Sumo DL & High Pull'], 'BB Sumo DL & High Pull not double-counted as BB Sumo DL');
+  // v1.7.0 복합 동작 분리 — 긴 이름 하나로 삼키지 않고 구성 동작 둘로 나눠 센다
+  eq(M.detectMovements('6 BB DL & Row').map(function (x) { return x.name; }), ['BB DL', 'BB Row'], 'BB DL & Row splits into BB DL + BB Row');
+  eq(M.detectMovements('8 BB Sumo DL & High Pull').map(function (x) { return x.name; }), ['BB Sumo DL', 'High Pull'], 'BB Sumo DL & High Pull splits into BB Sumo DL + High Pull');
   // 옛 표기가 한 문장에 섞여 있어도 같은 동작으로 잡힌다
   ok(M.hasMovement('10 BB Romanian Deadlift', 'BB RDL'), 'old BB Romanian Deadlift detected as BB RDL');
   ok(M.hasMovement('16~18 BB Sumo Deadlift', 'BB Sumo DL'), 'old BB Sumo Deadlift detected as BB Sumo DL');
@@ -779,7 +784,7 @@
   ok(M.hasMovement('12 BB FFE Reverse Lunge', 'BB Deficit Reverse Lunge'), 'FFE variant detected as BB Deficit Reverse Lunge');
   ok(!M.hasMovement('12 BB Row', 'Row'), 'BB Row not counted as erg Row');
   var dBb = M.detectMovements('Team of 3 | 8min ON / 1min OFF × 4R\n1. 20/16cal Row | B&C: IGYG 10 Burpee Bar Touch\n2. 20/16cal Ski\n3. 20/16cal Run\n4. 20/16cal Bike');
-  eq(dBb.map(function (x) { return x.name; }), ['Row', 'Burpee Bar Touch', 'Ski', 'Run', 'Bike'], 'detectMovements returns body order, unique');
+  eq(dBb.map(function (x) { return x.name; }), ['Row', 'Burpee', 'Ski', 'Run', 'Bike'], 'detectMovements returns body order, unique (Burpee Bar Touch → Burpee)');
   ok(dBb[0].lines[0] === '1. 20/16cal Row | B&C: IGYG 10 Burpee Bar Touch', 'detectMovements keeps matched line snippet', dBb[0].lines[0]);
   ok(!dBb.some(function (x) { return x.name === 'Team'; }), 'headers are not detected as movements');
 
@@ -955,6 +960,162 @@
   eq(M.previewCustomRule('Run', '런', '※ Run\nCrunch').count, 0, 'H1: preview skips ※ lines and word-internal matches');
   M.setRuleSettings({});
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
+
+  /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
+  eq(M.VERSION, '1.7.0', 'VERSION is 1.7.0');
+  ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
+  function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
+  function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
+
+  // 10-a) 수식어를 떼어 기본 동작으로 묶는다 (카탈로그 전수)
+  [
+    ['Heavy KB Swing', 'KB Swing'], ['Heavy DB Clean', 'DB Clean'], ['Heavy DB Thruster', 'DB Thruster'],
+    ['Heavy Chainsaw Row', 'Chainsaw Row'], ["Heavy Farmer's Carry", "Farmer's Carry"],
+    ['Synchro Devil Press', 'Devil Press'], ['Synchro Speed Squat', 'Air Squat'], ['Synchro DB Thruster', 'DB Thruster'],
+    ['Synchro DB Lunge', 'DB Lunge'], ['Synchro Air Squat', 'Air Squat'], ['Synchro Burpee', 'Burpee'],
+    ['Alt. Single DB Snatch', 'DB Snatch'], ['Alt. Reverse Lunge', 'Reverse Lunge'],
+    ['KB Alt Gorilla Row', 'KB Gorilla Row'], ['DB Alternating Lunge', 'DB Lunge'],
+    ['Single DB Devil Press', 'DB Devil Press'], ['Single DB Press', 'DB Press'], ['Single DB Row', 'DB Row'],
+    ['Single DB OHP', 'DB OHP'], ['Single KB Clean & Squat', 'KB Clean & Squat'], ['Single KB Lunge Thruster', 'KB Lunge Thruster'],
+    ['Dual DB G2O', 'DB G2O'], ['Dual DB Push Press', 'DB Push Press'],
+    ['BB Deficit DL', 'BB DL'], ['BB Deficit Reverse Lunge', 'BB Reverse Lunge'],
+    ['KB Deficit Push-up', 'Push-up'], ['Deficit Push-up', 'Push-up'],
+    ['One-Leg T2B', 'T2B'], ['Cross V-up', 'V-up'], ['Cross Toe Touch', 'Toe Touch']
+  ].forEach(function (p) { eq(M.groupMovementName(p[0]), p[1], 'v1.7 group: ' + p[0] + ' → ' + p[1]); });
+  // 유지해야 하는 수식어·콤보·장비 구분
+  ['Weighted Plank', 'BB Reverse Lunge', 'DB Reverse Lunge', 'Reverse Lunge', 'BB Incline Bench Press', 'DB Incline Press',
+    'Decline/Incline Push-up', 'DB Narrow Squat', 'KB Narrow Squat', 'Sumo DL', 'BB Sumo DL', 'KB Sumo Row',
+    'DB Push Press', 'BB Bench Press', 'DB Devil Press', 'BB Floor Press', 'DB Box Step-up', 'KB Box Step-up', 'Box Step-up',
+    'Plate OH Reverse Lunge', 'BB Clean & Jerk', 'BB Hang Clean & Jerk', 'DB Hang Clean & Press', 'DB Hang Squat Clean',
+    'DB Clean & Jerk', 'MB Clean & Squat', 'MB Clean & Press', 'Plate Snatch & Hold', 'DB Push/Bench Press', 'Row Single'
+  ].forEach(function (n) { eq(M.groupMovementName(n), n, 'v1.7 keep: ' + n + ' stays'); });
+  ok(M.detectMovements('3. Ski / Row Single').map(function (x) { return x.name; }).join(',') === 'Ski,Row' && !Object.keys(M.buildOccurrenceIndex({'2027-01-07': { body: '3. Ski / Row Single' }}).byMovement).some(function (n) { return /\bSingle\b/i.test(n); }),
+    '1/7 Ski / Row Single: Single is a race format, not a modifier (no false positive)');
+  // 카탈로그의 모든 수식어 이름이 기본 동작으로 묶여야 한다 (묶인 뒤에도 수식어가 남는 이름이 없어야 함)
+  var leftover = [];
+  M.CATALOG.forEach(function (e) {
+    M.groupMovementNames(e.name).forEach(function (g) {
+      if (/(?:^|\s)(?:Heavy|Synchro|Alt\.?|Alternating|Deficit|One-Leg|Cross)(?=\s|$)/i.test(g) || /^(?:Single|Dual)\s/.test(g) || g === 'Speed Squat' || g === 'KB Push-up') leftover.push(e.name + ' → ' + g);
+    });
+  });
+  eq(leftover, [], 'no catalog group name keeps a stripped modifier');
+
+  // 10-b) Burpee 변형 합치기 · 복합 동작 분리
+  eq(gnames('10 Burpee Bar Touch'), ['Burpee'], 'Burpee Bar Touch → Burpee');
+  eq(gnames('150 Burpee to Plate'), ['Burpee'], 'Burpee to Plate → Burpee');
+  eq(gnames('Burpee on the Plate'), ['Burpee'], 'Burpee on the Plate → Burpee');
+  eq(gnames('Half Burpee'), ['Burpee'], 'Half Burpee → Burpee');
+  eq(gnames('Synchro Burpee'), ['Burpee'], 'Synchro Burpee → Burpee');
+  eq(gnames('Burpee Broad Jump'), ['Burpee'], 'Burpee Broad Jump → Burpee (merged, not split)');
+  eq(gnames('120 Burpee Over DB'), ['Burpee'], 'Burpee Over DB → Burpee');
+  eq(gnames('60 Burpee Over the KB'), ['Burpee'], 'Burpee Over the KB → Burpee');
+  eq(gnames('Burpee Bench Hop'), ['Burpee', 'Bench Hop'], 'Burpee Bench Hop → Burpee + Bench Hop');
+  eq(gnames('Burpee Box Jump'), ['Burpee', 'Box Jump'], 'Burpee Box Jump → Burpee + Box Jump');
+  eq(gnames('6. MB Over Shoulder & Half Burpee'), ['MB Over Shoulder', 'Burpee'], 'MB Over Shoulder & Half Burpee → MB Over Shoulder + Burpee');
+  eq(gnames('Deadball Over Shoulder & Half Burpee'), ['MB Over Shoulder', 'Burpee'], 'Deadball Over Shoulder & Half Burpee → MB Over Shoulder + Burpee (normalized)');
+  eq(gnames('6 BB DL & Row'), ['BB DL', 'BB Row'], 'BB DL & Row → BB DL + BB Row');
+  eq(gnames('8 BB Sumo DL & High Pull'), ['BB Sumo DL', 'High Pull'], 'BB Sumo DL & High Pull → BB Sumo DL + High Pull');
+  eq(gnames('90 Burpee Over DB / Bar Touch'), ['Burpee'], '2/11 Burpee Over DB / Bar Touch → Burpee one day (Bar Touch alone is not a separate movement; no overlap)');
+  ['BB Clean & Jerk', 'DB Hang Clean & Press', 'MB Clean & Squat', 'BB Hang Clean & Jerk', 'DB Clean & Jerk', 'MB Clean & Press'].forEach(function (n) {
+    eq(gnames(n), [n], 'combo kept as one set: ' + n);
+  });
+  // 중복 집계 없음 — 변형 하나가 Burpee 로 한 번만 (count 1)
+  var onlyPlate = M.detectMovements('150 Burpee to Plate');
+  eq([onlyPlate.length, onlyPlate[0].name, onlyPlate[0].count], [1, 'Burpee', 1], 'Burpee to Plate counted once as Burpee (no Burpee overlap)');
+  var onlyBar = M.detectMovements('10 Burpee Bar Touch');
+  eq([onlyBar.length, onlyBar[0].name, onlyBar[0].count], [1, 'Burpee', 1], 'Burpee Bar Touch counted once as Burpee (no overlap)');
+  eq(gnames('3. 10 Heavy KB Swing → 30sec Weighted Plank'), ['KB Swing', 'Weighted Plank'], 'Weighted Plank stays its own movement next to Heavy KB Swing');
+
+  // 10-c) 표기 정리 — Alt. · Alternating → Alt, OHP 통일 (Single 보존). Heavy · Synchro · Weighted 원문은 유지!
+  [['Alt. Single DB Snatch', 'Alt Single DB Snatch'], ['Alt. Reverse Lunge', 'Alt Reverse Lunge'],
+    ['DB Alternating Lunge', 'DB Alt Lunge'], ['Alternating Lunge', 'Alt Lunge'],
+    ['3. 12 DB Strict Press', '3. 12 DB OHP'], ['3. 6/6 Single DB Press → MAX Push-up', '3. 6/6 Single DB OHP → MAX Push-up'],
+    ['6/6 Single-arm DB Press', '6/6 Single DB OHP'], ['12 BB Strict Press', '12 BB OHP'], ['Strict Press', 'OHP']
+  ].forEach(function (p) { eq(M.normalizeText(p[0]), p[1], 'v1.7 normalize: ' + p[0] + ' → ' + p[1]); });
+  ['Heavy KB Swing', 'Synchro Devil Press', 'Weighted Plank', 'KB Alt Gorilla Row', 'Alt Single DB Snatch', 'Alt Reverse Lunge', 'DB Alt Lunge',
+    'Single DB OHP', 'Single DB Row', 'DB OHP', 'BB OHP', 'DB Push Press', 'DB Bench Press', 'DB Incline Press', 'DB Devil Press', 'BB Floor Press'
+  ].forEach(function (s) { eq(M.normalizeWithChanges(s).count, 0, 'v1.7 normalize leaves untouched: ' + s); });
+  eq(M.normalizeWithChanges('10 Heavy KB Swing\n40 Synchro Devil Press\n30sec Weighted Plank').count, 0, 'normalize never deletes Heavy/Synchro/Weighted');
+  eq(M.normalizeText('6/6 Single DB Press'), '6/6 Single DB OHP', 'Single prefix is preserved by normalize (Single DB Press → Single DB OHP)');
+  eq(M.normalizeWithChanges('Alt. Reverse Lunge').changes.map(function (c) { return c.id; }), ['alt-unify'], 'Alt rule id reported');
+  var altOnce = M.normalizeText('Alt. Single DB Snatch · DB Alternating Lunge · Alt. Reverse Lunge');
+  eq(altOnce, 'Alt Single DB Snatch · DB Alt Lunge · Alt Reverse Lunge', 'Alt unification block');
+  eq(M.normalizeWithChanges(altOnce).count, 0, 'Alt unification is idempotent');
+  eq(M.normalizeText('Salt. Alternatingly · AlternatingLunge · Altar'), 'Salt. Alternatingly · AlternatingLunge · Altar', 'Alt rule is word-boundary safe (no partial matches)');
+  eq(M.normalizeText('DB Strict Press · BB Strict Press · Strict Press'), 'DB OHP · BB OHP · OHP', 'Strict Press → OHP (DB prefix retained)');
+  eq(M.normalizeWithChanges(M.normalizeText('DB Strict Press · Single DB Press')).count, 0, 'OHP unification is idempotent');
+  eq(M.getBuiltinRules().length, 77, 'builtin toggle list stays 77 (Apps Script whitelist untouched); v1.7 rules are always-on extras');
+
+  // 10-d) 검색·자동완성 — 자동완성 사전과 삽입은 원문 유지, canonicalName 은 그룹 이름
+  eq(M.canonicalName('Heavy KB Swing'), 'KB Swing', 'canonicalName(Heavy KB Swing) → KB Swing');
+  eq(M.canonicalName('Synchro DB Thruster'), 'DB Thruster', 'canonicalName(Synchro DB Thruster) → DB Thruster');
+  eq(M.canonicalName('Alt. Reverse Lunge'), 'Reverse Lunge', 'canonicalName(Alt. Reverse Lunge) → Reverse Lunge');
+  eq(M.canonicalName('DB Alternating Lunge'), 'DB Lunge', 'canonicalName(DB Alternating Lunge) → DB Lunge');
+  eq(M.canonicalName('Single DB OHP'), 'DB OHP', 'canonicalName(Single DB OHP) → DB OHP');
+  eq(M.canonicalName('DB Strict Press'), 'DB OHP', 'canonicalName(DB Strict Press) → DB OHP');
+  eq(M.canonicalName('Single DB Press'), 'DB OHP', 'canonicalName(Single DB Press) → DB OHP');
+  eq(M.canonicalName('BB OHP'), 'BB OHP', 'canonicalName(BB OHP) stays BB OHP (separate from DB OHP)');
+  eq(M.canonicalName('Weighted Plank'), 'Weighted Plank', 'canonicalName(Weighted Plank) stays');
+  eq(top('Heavy KB Swing'), 'Heavy KB Swing', 'autocomplete Heavy KB Swing → Heavy KB Swing (sheet wording preserved)');
+  eq(top('KB Swing'), 'KB Swing', 'autocomplete KB Swing → KB Swing');
+  includes(M.rankCandidates('KB Swing', 8).map(function (x) { return x.name; }), 'Heavy KB Swing', 'KB Swing candidates include Heavy KB Swing');
+  eq(top('Synchro Devil Press'), 'Synchro Devil Press', 'autocomplete Synchro Devil Press stays');
+  eq(top('Alt. Single DB Snatch'), 'Alt. Single DB Snatch', 'autocomplete Alt. Single DB Snatch stays');
+  eq(top('Bench Hop'), 'Bench Hop', 'autocomplete Bench Hop exists in CATALOG');
+  eq(top('벤치 홉'), 'Bench Hop', 'ko autocomplete 벤치 홉 → Bench Hop');
+  eq(top('High Pull'), 'High Pull', 'autocomplete High Pull exists in CATALOG');
+  eq(top('DB OHP'), 'DB OHP', 'autocomplete DB OHP exists in CATALOG');
+  eq(top('DB Strict Press'), 'DB OHP', 'autocomplete DB Strict Press → DB OHP');
+  eq(top('Single DB Press'), 'Single DB OHP', 'autocomplete Single DB Press → Single DB OHP (Single kept)');
+  eq(apply('10 Heavy KB', 12, 'Heavy KB Swing'), '10 Heavy KB Swing', 'autocomplete insert keeps Heavy wording in the editor');
+  eq(apply('12 DB Alt', 9, 'DB Alternating Lunge'), '12 DB Alternating Lunge', 'autocomplete insert keeps catalog wording');
+
+  // 10-e) 이력·집계 인덱스 — 실데이터(2026-12-22~2027-02-28) 대표 문장으로 검증
+  var idxV17 = M.buildOccurrenceIndex({
+    '2026-12-30': { body: '1. 12→6 BB OHP' },
+    '2027-01-07': { body: '3. Ski / Row Single' },
+    '2027-01-08': { body: '3. 12 DB Strict Press ↔ 15 Band Upright Row' },
+    '2027-01-23': { body: '2. 10 Heavy KB Swing → 10 DB Box Step-up or Rest' },
+    '2027-01-28': { body: '6. MB Over Shoulder & Half Burpee' },
+    '2027-01-30': { body: '• Part 2 (12m 스트렝스): 12 BB Zercher Lunge / 6/6 Single DB OHP / Rest or Hanging Hollow' },
+    '2027-02-02': { body: '- 200 Synchro Speed Squat\n- 150 Burpee to Plate' },
+    '2027-02-03': { body: '1 Heavy DB Clean' },
+    '2027-02-05': { body: '3. 6/6 Single DB Press → MAX Push-up\n4. 6/6 Single DB Row → MAX Band Pull-Apart' },
+    '2027-02-08': { body: '4. 6/6 Heavy Chainsaw Row → MAX V-up (or Sit-up)' },
+    '2027-02-09': { body: '15/12cal Bike → 10+ Alt. Single DB Snatch\n12/10cal Run → 10+ Burpee Bench Hop' },
+    '2027-02-15': { body: '3. 10 Heavy KB Swing → 30sec Weighted Plank' },
+    '2027-02-18': { body: '2. 40 Synchro Devil Press\n4. 60 Synchro DB Thruster\n6. 80 Synchro DB Lunge\n• Break Penalty: 휴식마다 12 Synchro Air Squat' },
+    '2027-02-24': { body: '3. 120 DB Alternating Lunge\n• Break Penalty: 휴식마다 12 Synchro Burpee (or Down-up)' },
+    '2027-02-27': { body: 'D. 1R Burpee Broad Jump → 8 Heavy DB Thruster' }
+  });
+  eq(datesOf(idxV17, 'KB Swing'), ['2027-01-23', '2027-02-15'], 'KB Swing index includes Heavy days 1/23 + 2/15');
+  eq(datesOf(idxV17, 'Weighted Plank'), ['2027-02-15'], 'Weighted Plank stays separate on 2/15');
+  eq(datesOf(idxV17, 'DB Thruster'), ['2027-02-18', '2027-02-27'], 'DB Thruster includes Synchro 2/18 + Heavy 2/27');
+  eq(datesOf(idxV17, 'DB Lunge'), ['2027-02-18', '2027-02-24'], 'DB Lunge includes Synchro 2/18 + DB Alternating Lunge 2/24');
+  eq(datesOf(idxV17, 'Air Squat'), ['2027-02-02', '2027-02-18'], 'Air Squat includes Synchro Speed Squat 2/2 + Synchro Air Squat 2/18');
+  eq(datesOf(idxV17, 'Burpee'), ['2027-01-28', '2027-02-02', '2027-02-09', '2027-02-24', '2027-02-27'], 'Burpee merges Half Burpee · to Plate · Bench Hop · Synchro Burpee · Broad Jump');
+  eq(datesOf(idxV17, 'Bench Hop'), ['2027-02-09'], 'Burpee Bench Hop also counts Bench Hop on 2/9');
+  eq(datesOf(idxV17, 'MB Over Shoulder'), ['2027-01-28'], 'MB Over Shoulder counted from compound 1/28');
+  eq(datesOf(idxV17, 'DB Snatch'), ['2027-02-09'], 'Alt. Single DB Snatch → DB Snatch on 2/9');
+  eq(datesOf(idxV17, 'Devil Press'), ['2027-02-18'], 'Synchro Devil Press → Devil Press on 2/18');
+  ok(idxV17.byMovement['DB Devil Press'] === undefined, 'Synchro Devil Press is not merged into DB Devil Press (literal base Devil Press)');
+  eq(datesOf(idxV17, 'DB OHP'), ['2027-01-08', '2027-01-30', '2027-02-05'], 'DB OHP groups DB Strict Press 1/8 + Single DB OHP 1/30 + Single DB Press 2/5');
+  eq(datesOf(idxV17, 'BB OHP'), ['2026-12-30'], 'BB OHP stays separate on 12/30');
+  eq(datesOf(idxV17, 'DB Row'), ['2027-02-05'], 'Single DB Row → DB Row on 2/5');
+  eq(datesOf(idxV17, 'DB Clean'), ['2027-02-03'], 'Heavy DB Clean → DB Clean on 2/3');
+  eq(datesOf(idxV17, 'Chainsaw Row'), ['2027-02-08'], 'Heavy Chainsaw Row → Chainsaw Row on 2/8');
+  eq(datesOf(idxV17, 'Row'), ['2027-01-07'], '1/7 Ski / Row Single counts Row (erg) only; Single is not a movement');
+  ok(!Object.keys(idxV17.byMovement).some(function (n) { return /\b(?:Heavy|Synchro|Alt\.?|Alternating|Single|Dual|Deficit|One-Leg|Cross)\b/.test(n) || n === 'Weighted'; }),
+    'no modifier/variant keys in index (Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross gone; Weighted Plank kept)', Object.keys(idxV17.byMovement).join(','));
+  ok(['Heavy KB Swing', 'Synchro DB Thruster', 'Single DB OHP', 'Dual DB G2O', 'Burpee to Plate', 'Burpee Bench Hop', 'MB Over Shoulder & Half Burpee', 'DB Strict Press', 'Single DB Press', 'Deficit Push-up'].every(function (n) { return idxV17.byMovement[n] === undefined; }),
+    'variant names are not separate index keys');
+  eq(M.occurrenceFor(idxV17, 'Heavy KB Swing', '2027-02-01').prev.date, '2027-01-23', 'occurrenceFor(Heavy KB Swing) resolves merged KB Swing (prev 1/23)');
+  eq(M.occurrenceFor(idxV17, 'Heavy KB Swing', '2027-02-01').next.date, '2027-02-15', 'occurrenceFor(Heavy KB Swing) resolves merged KB Swing (next 2/15)');
+  eq(M.occurrenceFor(idxV17, 'Single DB OHP', '2027-02-01').prev.date, '2027-01-30', 'occurrenceFor(Single DB OHP) prev 1/30');
+  eq(M.occurrenceFor(idxV17, 'Single DB OHP', '2027-02-01').next.date, '2027-02-05', 'occurrenceFor(Single DB OHP) next 2/5');
+  eq(M.occurrenceFor(idxV17, 'Burpee Bench Hop', '2027-02-20').prev.date, '2027-02-09', 'occurrenceFor(Burpee Bench Hop) resolves Burpee (prev 2/9)');
+  eq(M.occurrenceFor(idxV17, 'Burpee Bench Hop', '2027-02-20').next.date, '2027-02-24', 'occurrenceFor(Burpee Bench Hop) resolves Burpee (next 2/24)');
+  eq(M.occurrenceFor(idxV17, 'Weighted Plank', '2027-02-20').prev.date, '2027-02-15', 'occurrenceFor(Weighted Plank) still finds 2/15');
 
   finish();
 

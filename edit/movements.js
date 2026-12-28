@@ -1,12 +1,16 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.6.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.7.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
+ *      (v1.7.0 추가: Alt. · Alternating → Alt, Single DB Press → Single DB OHP, DB Strict Press → DB OHP, Strict Press → OHP)
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
  *   5) 번호 매기기 — 들여쓰기 없는 '-', '•', '–' 목록을 1. 2. 3. 로 (코치가 누를 때만)
+ *   6) 묶김(v1.7.0) — 집계·검색·이력에서만 복합 동작을 나누고(Burpee Bench Hop → Burpee + Bench Hop 등),
+ *      Burpee 변형을 Burpee 로 합치며, 수식어(Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed)를 떼어 기본 동작에 묶는다.
+ *      시트·TV 원문과 표기 정리 결과는 그대로 둔다 (Weighted · Reverse · Incline/Decline · Narrow · Sumo · Strict · DB/KB Box Step-up 유지).
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -17,7 +21,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -135,6 +139,20 @@
     { id: 'plural-steps', label: 'Steps → Step', re: /\bSteps\b/gi, to: 'Step' }
   ];
 
+  /* ───────── 항상 켜지는 추가 내장 규칙 (v1.7.0) ─────────
+   * 표기 규칙 팝업의 내장 규칙 목록(77개 · Code.gs BUILTIN_RULE_IDS 화이트리스트)은 건드리지 않고
+   * normalizeText / normalizeWithChanges 에만 반영한다 (Apps Script 무변경).
+   *   · Alt. · Alternating → Alt (시트도 같은 규칙으로 통일, Single 접두는 그대로 둔다)
+   *   · Single DB Press → Single DB OHP (Single 보존) · DB Strict Press → DB OHP · Strict Press → OHP
+   * 규칙은 모두 단어 경계(\b) 기반의 단순 정규식이라 재치환(멱등)과 ReDoS 안전을 만족한다.
+   */
+  var EXTRA_NORMALIZE_RULES = [
+    { id: 'alt-unify', label: 'Alt. · Alternating → Alt', re: /\bAlternating\b|\bAlt\.(?=\s|$)/gi, to: 'Alt' },
+    { id: 'single-db-ohp', label: 'Single DB Press → Single DB OHP', re: /\bSingle\s+DB\s+Press\b/gi, to: 'Single DB OHP' },
+    { id: 'db-strict-press', label: 'DB Strict Press → DB OHP', re: /\bDB\s+Strict\s+Press\b/gi, to: 'DB OHP' },
+    { id: 'strict-press', label: 'Strict Press → OHP', re: /\bStrict\s+Press\b/gi, to: 'OHP' }
+  ];
+
   function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
 
   /* ───────── 코치 표기 규칙 설정 (구글 시트 '표기 규칙' 탭 ↔ /edit) ─────────
@@ -214,11 +232,14 @@
     return out;
   }
 
-  /** 지금 적용되는 규칙 순서 — 내장(켜진 것만) → 코치 추가 규칙 */
+  /** 지금 적용되는 규칙 순서 — 내장(켜진 것만) → 추가 내장 규칙 → 코치 추가 규칙 */
   function activeRules() {
     var out = [];
     for (var i = 0; i < NORMALIZE_RULES.length; i++) {
       if (!ruleSettings.disabled[NORMALIZE_RULES[i].id]) out.push(NORMALIZE_RULES[i]);
+    }
+    for (var x = 0; x < EXTRA_NORMALIZE_RULES.length; x++) {
+      if (!ruleSettings.disabled[EXTRA_NORMALIZE_RULES[x].id]) out.push(EXTRA_NORMALIZE_RULES[x]);
     }
     for (var j = 0; j < ruleSettings.custom.length; j++) out.push(ruleSettings.custom[j]);
     return out;
@@ -377,6 +398,7 @@
     ['BB RDL', 'bb', ['BB Romanian Deadlift', 'BB Romanian Deadlifts', 'BB Romanian DL'], ['바벨 알디엘', '비비 알디엘', '바벨 루마니안 데드리프트', '비비 루마니안 데드리프트'], 0],
     ['BB Sumo DL', 'bb', ['BB Sumo Deadlift', 'BB Sumo Deadlifts'], [], 0],
     ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
+    ['High Pull', 'bb', [], ['하이 풀', '하이풀'], 0],
     ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
     ['BB Row', 'bb', [], ['바벨 로우'], 0],
     ['BB Bent Over Row', 'bb', ['Bent Over Row'], ['바벨 벤트오버 로우', '벤트오버 로우', '벤트 오버 로우'], 0],
@@ -402,7 +424,7 @@
     ['DB Bulgarian Split Squat', 'db', [], [], 0],
     ['DB Thruster', 'db', [], [], 0],
     ['DB Push Press', 'db', [], [], 0],
-    ['DB Strict Press', 'db', [], [], 0],
+    ['DB OHP', 'db', ['DB Strict Press'], ['덤벨 오버헤드프레스', '덤벨 오하'], 0],
     ['DB Hang Clean & Press', 'db', [], [], 0],
     ['DB Hang Squat Clean', 'db', [], [], 0],
     ['DB Clean & Jerk', 'db', [], [], 0],
@@ -411,7 +433,7 @@
     ['DB Devil Press', 'db', [], [], 0],
     ['Single DB Devil Press', 'db', ['DB OA Devil Press', 'OA DB Devil Press', 'Single-arm DB Devil Press', 'Single Arm DB Devil Press'], ['싱글 덤벨 데빌 프레스', '싱글암 덤벨 데빌 프레스'], 0],
     ['DB Curl-Press-Extension', 'db', [], ['덤벨 컬 프레스 익스텐션'], 0],
-    ['DB Alternating Lunge', 'db', [], [], 1],
+    ['DB Alternating Lunge', 'db', ['DB Alt Lunge'], [], 1],
     ['DB Lunge', 'db', [], [], 1],
     ['DB Reverse Lunge', 'db', [], [], 1],
     ['DB RDL', 'db', ['DB Romanian Deadlift', 'DB Romanian Deadlifts', 'DB Romanian DL'], ['덤벨 알디엘', '덤벨 루마니안 데드리프트'], 0],
@@ -422,9 +444,8 @@
     ['DB Box Step-up', 'db', [], [], 1],
     ['Dual DB G2O', 'db', ['Dual DB GTO'], ['듀얼 덤벨 지투오'], 0],
     ['Dual DB Push Press', 'db', [], [], 0],
-    ['Single DB Press', 'db', ['Single-arm DB Press', 'Single Arm DB Press', 'OA DB Press', 'DB OA Press'], ['싱글 덤벨 프레스', '싱글암 덤벨 프레스'], 0],
     ['Single DB Row', 'db', ['Single-arm DB Row', 'Single Arm DB Row', 'OA DB Row', 'DB OA Row'], ['싱글 덤벨 로우', '싱글암 덤벨 로우'], 0],
-    ['Single DB OHP', 'db', ['Single-arm DB OHP', 'Single Arm DB OHP', 'OA DB OHP', 'DB OA OHP'], ['싱글 덤벨 오버헤드프레스', '싱글암 덤벨 오하'], 0],
+    ['Single DB OHP', 'db', ['Single-arm DB OHP', 'Single Arm DB OHP', 'OA DB OHP', 'DB OA OHP', 'Single DB Press', 'Single-arm DB Press', 'Single Arm DB Press', 'OA DB Press', 'DB OA Press'], ['싱글 덤벨 오버헤드프레스', '싱글암 덤벨 오하'], 0],
     ['Alt. Reverse Lunge', 'db', ['Alt Reverse Lunge'], [], 1],
     ['Heavy DB Clean', 'db', [], [], 0],
     ['Heavy DB Thruster', 'db', [], [], 0],
@@ -482,6 +503,7 @@
     ['Burpee Over the KB', 'body', [], ['버피 오버 케틀벨'], 1],
     ['Burpee to Plate', 'body', ['Burpee on the Plate', 'Burpee Over Plate'], ['플레이트 버피', '버피 투 플레이트', '버피 온 더 플레이트'], 1],
     ['Burpee Bench Hop', 'body', [], ['버피 벤치 홉'], 1],
+    ['Bench Hop', 'body', [], ['벤치 홉', '벤치홉'], 1],
     ['Synchro Burpee', 'synchro', [], [], 1],
     ['Pull-up', 'body', [], ['풀업', '턱걸이', '풀 업'], 1],
     ['Push-up', 'body', [], ['푸시업', '푸쉬업', '팔굽혀펴기'], 1],
@@ -600,7 +622,7 @@
     "DB Bench Press": 2, "DB Clean & Jerk": 2, "DB Incline Press": 2, "DB Lunge": 2, "DB Reverse Lunge": 2,
     "Dual DB G2O": 2, "Heavy Farmer's Carry": 2, "Heavy KB Swing": 2, "KB Box Step-up": 2, "KB Plate Step-up": 2,
     "MB Slam": 2, "Shuttle Run": 2, "Single DB Row": 2, "Sled Pull": 2, "Step-up": 2, "Synchro Air Squat": 2,
-    "T2B": 2, "Tricep Dip": 2, "V-up": 2, "Wall Sit": 2, "Alt. Reverse Lunge": 1, "Alt. Single DB Snatch": 1,
+    "T2B": 2, "Tricep Dip": 2, "V-up": 2, "Wall Sit": 2, "Alt. Reverse Lunge": 1, "Alt. Single DB Snatch": 1, "Bench Hop": 1, "High Pull": 1,
     "BB Clean & Jerk": 1, "BB Close Grip Bench Press": 1, "BB Conventional DL": 1, "BB DL": 1, "BB DL & Row": 1,
     "BB Deficit DL": 1, "BB Deficit Reverse Lunge": 1, "BB Hip Thruster": 1,
     "BB Incline Bench Press": 1, "BB Landmine Thruster": 1, "BB OHP": 1, "BB RDL": 3, "BB Split Squat": 1,
@@ -609,7 +631,7 @@
     "Cross Toe Touch": 1, "Cross V-up": 1, "DB Alternating Lunge": 1, "DB Box Step-up": 1, "DB Chest Fly": 1,
     "DB Curl-Press-Extension": 1, "DB Goblet Lunge": 1, "DB Hang Clean & Press": 1, "DB Hang Squat Clean": 1,
     "DB Narrow Squat": 1, "Single DB Devil Press": 1, "DB Push/Bench Press": 1, "DB RDL": 1, "DB Snatch": 1,
-    "DB Strict Press": 1, "MB Clean & Press": 1, "MB Clean & Squat": 1, "MB Clean to Lunge": 1,
+    "DB OHP": 1, "MB Clean & Press": 1, "MB Clean & Squat": 1, "MB Clean to Lunge": 1,
     "MB Lunge": 1, "MB Over Shoulder & Half Burpee": 1, "MB Squat": 1, "Decline/Incline Push-up": 1,
     "Dual DB Push Press": 1, "Floor Leg Raise": 1, "Hanging Hollow": 1, "Heavy Chainsaw Row": 1,
     "Heavy DB Thruster": 1, "Hollow Hold": 1, "Jump Squat": 1, "Jumping Lunge": 1, "K2C": 1, "KB Alt Gorilla Row": 1,
@@ -618,7 +640,7 @@
     "KB Staggered DL": 1, "KB Sumo Row": 1, "KB Swing": 1, "KB Thruster": 1, "MB G2S": 1, "MB L-sit Press": 1,
     "One-Leg T2B": 1, "Plank Hold": 1, "Plank Shoulder Tap": 1, "Plate In-Out Jump Squat": 1,
     "Plate OH Reverse Lunge": 1, "Plate Overhead Lunge": 1, "Plate Sit-up Press": 1, "Plate Snatch & Hold": 1, "Pull-up": 1, "Side Step": 1, "Single KB Clean & Squat": 1,
-    "Single KB Lunge Thruster": 1, "Single DB OHP": 1, "Single DB Press": 1, "Sit-up": 1,
+    "Single KB Lunge Thruster": 1, "Single DB OHP": 2, "Sit-up": 1,
     "Sled Shuttle Run": 1, "Synchro Burpee": 1, "Synchro DB Lunge": 1, "Synchro DB Thruster": 1,
     "Synchro Devil Press": 1, "Synchro Speed Squat": 1, "Weighted Plank": 1
   };
@@ -720,9 +742,57 @@
     return false;
   }
 
+  /* ───────────────────────── 2-b. 집계·검색·이력 전용 묶김 (v1.7.0) ─────────────────────────
+   * 시트·TV·편집 본문의 원문 표기와 표기 정리(normalizeText)·자동완성 사전(CATALOG)은 그대로 둔다.
+   * detectMovements / buildOccurrenceIndex / occurrenceFor / canonicalName 에서만 아래 규칙으로 그룹 이름을 만든다.
+   *   1) 복합 동작은 구성 동작으로 나눠 센다 (Burpee Bench Hop → Burpee + Bench Hop, BB DL & Row → BB DL + BB Row …)
+   *      Clean & Jerk · Clean & Press · Clean & Squat 같은 한 세트 콤보는 나누지 않는다.
+   *   2) Burpee 변형(Broad Jump · Box Jump · Bar Touch · Over DB · Over the KB · to Plate · Half Burpee · Synchro Burpee)은
+   *      Burpee 하나로 합친다 (위 복합 분리 규칙이 먼저 적용된다).
+   *   3) 수식어 Heavy · Synchro · Alt. · Alt · Alternating · Deficit · One-Leg · Cross · Speed 를 떼고,
+   *      동작 맨 앞의 Single / Dual (Single DB …, Dual DB …, Single KB …) 을 떼어 기본 동작으로 묶는다.
+   *      Weighted · Reverse · Incline/Decline · Narrow · Sumo · Strict · DB/KB Box Step-up 은 떼지 않는다.
+   *      'Ski / Row Single' 처럼 동작 뒤에 붙는 Single 은 'Single' 앞에 동작이 있으므로 건드리지 않는다.
+   */
+  var GROUP_SPLITS = {
+    'Burpee Bench Hop': ['Burpee', 'Bench Hop'],
+    'Burpee Box Jump': ['Burpee', 'Box Jump'],
+    'MB Over Shoulder & Half Burpee': ['MB Over Shoulder', 'Burpee'],
+    'BB DL & Row': ['BB DL', 'BB Row'],
+    'BB Sumo DL & High Pull': ['BB Sumo DL', 'High Pull']
+  };
+  var BURPEE_FAMILY = {
+    'Burpee': 1, 'Half Burpee': 1, 'Burpee Broad Jump': 1, 'Burpee Bar Touch': 1,
+    'Burpee Over DB': 1, 'Burpee Over the KB': 1, 'Burpee to Plate': 1, 'Synchro Burpee': 1
+  };
+  var GROUP_MODIFIER_RE = /(?:^|\s)(?:Heavy|Synchro|Alt\.?|Alternating|Deficit|One-Leg|Cross)(?=\s|$)/gi;
+  var GROUP_PREFIX_RE = /^(?:Single|Dual)\s+(?=(?:DB|KB|BB|MB|Plate)\b)/i;
+
+  /** 이름 하나가 집계·검색·이력에서 어떤 동작(들)로 잡히는지 — 보통 1개, 복합 분리는 2개 */
+  function groupMovementNames(name) {
+    var s = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!s) return [];
+    if (Object.prototype.hasOwnProperty.call(GROUP_SPLITS, s)) return GROUP_SPLITS[s].slice();
+    if (Object.prototype.hasOwnProperty.call(BURPEE_FAMILY, s)) return ['Burpee'];
+    // Speed Squat 은 Air Squat 으로 묶는다 (Synchro Speed Squat → Air Squat)
+    if (s === 'Synchro Speed Squat' || s === 'Speed Squat') return ['Air Squat'];
+    var stripped = s.replace(GROUP_MODIFIER_RE, ' ').replace(/\s+/g, ' ').trim();
+    stripped = stripped.replace(GROUP_PREFIX_RE, '').replace(/\s+/g, ' ').trim();
+    if (!stripped) stripped = s;
+    // KB Deficit Push-up 은 맨몸 Deficit Push-up 과 같은 Push-up 으로 묶는다 (KB Push-up 이라는 동작은 없다)
+    if (stripped === 'KB Push-up') stripped = 'Push-up';
+    return [stripped];
+  }
+
+  /** 그룹 이름 하나 (대표) — groupMovementNames()[0] */
+  function groupMovementName(name) {
+    var names = groupMovementNames(name);
+    return names.length ? names[0] : String(name == null ? '' : name);
+  }
+
   /**
    * 본문에서 사전에 있는 동작을 모두 찾는다.
-   * @returns [{ name, index, count, lines:[문장…] }] — 본문에 처음 나온 순서
+   * @returns [{ name, index, count, lines:[문장…] }] — 본문에 처음 나온 순서 (name 은 묶김 그룹 이름)
    */
   function detectMovements(text) {
     var norm = normalizeText(text);
@@ -731,7 +801,11 @@
     var found = {};   // name -> { name, index, count, lines:[] }
     var order = [];
 
-    function record(name, start, end) {
+    function record(rawName, start, end) {
+      var names = groupMovementNames(rawName);
+      for (var gi = 0; gi < names.length; gi++) recordOne(names[gi], start, end);
+    }
+    function recordOne(name, start, end) {
       if (!found[name]) {
         found[name] = { name: name, index: start, count: 0, lines: [] };
         order.push(found[name]);
@@ -790,25 +864,26 @@
     return order;
   }
 
-  /** 이름 하나가 텍스트에 나오는지 (테스트·디버그용) */
+  /** 이름 하나가 텍스트에 나오는지 (테스트·디버그용) — 묶김 그룹 이름 기준으로 비교한다 */
   function hasMovement(text, name) {
+    var target = groupMovementName(name);
     var found = detectMovements(text);
-    for (var i = 0; i < found.length; i++) if (found[i].name === name) return true;
+    for (var i = 0; i < found.length; i++) if (found[i].name === target || found[i].name === name) return true;
     return false;
   }
 
-  /** 표준 동작명 하나로 정리 (사전에 없으면 normalizeText 결과 그대로) */
+  /** 표준 동작명 하나로 정리 (사전에 없으면 normalizeText 결과 그대로) — 검색용이라 묶김 그룹 이름을 돌려준다 */
   function canonicalName(input) {
     var norm = normalizeText(input).trim();
     var c = compact(norm);
     for (var i = 0; i < CATALOG.length; i++) {
       var e = CATALOG[i];
-      if (compact(e.name) === c) return e.name;
+      if (compact(e.name) === c) return groupMovementName(e.name);
       for (var j = 0; j < (e.aliases || []).length; j++) {
-        if (compact(e.aliases[j]) === c) return e.name;
+        if (compact(e.aliases[j]) === c) return groupMovementName(e.name);
       }
       for (var k = 0; k < (e.ko || []).length; k++) {
-        if (compact(e.ko[k]) === c) return e.name;
+        if (compact(e.ko[k]) === c) return groupMovementName(e.name);
       }
     }
     return norm;
@@ -1174,7 +1249,8 @@
   function occurrenceFor(index, name, dateStr) {
     var res = { movement: name, prev: null, next: null, warn: false, warnDays: WARN_DAYS, erg: isErgName(name) };
     if (!index || !index.byMovement || !name) return res;
-    var list = index.byMovement[name] || [];
+    var key = groupMovementName(name);
+    var list = index.byMovement[key] || index.byMovement[name] || [];
     var prev = null, next = null;
     for (var i = 0; i < list.length; i++) {
       var o = list[i];
@@ -1308,6 +1384,8 @@
     WARN_DAYS: WARN_DAYS,
     RANGE_MAX_DAYS: RANGE_MAX_DAYS,
     CATALOG: CATALOG,
+    groupMovementName: groupMovementName,
+    groupMovementNames: groupMovementNames,
     normalizeText: normalizeText,
     normalizeWithChanges: normalizeWithChanges,
     previewCustomRule: previewCustomRule,
