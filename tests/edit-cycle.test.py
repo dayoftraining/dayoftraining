@@ -1878,6 +1878,12 @@ def main():
               html.count('와드') == 0 and '와드' not in cy_js and '<title>코치 WOD 편집' in html and 'name="description"' in html
               and '정규 WOD' in html and '월간 보기' in html and '월간·8주' not in html and '일부만' not in html,
               (html.count('와드'), html.count('월간·8주')))
+        mv_src = open(os.path.join(ROOT, 'edit/movements.js'), encoding='utf-8').read()
+        mv_ver = (re.search(r"var VERSION = '([^']+)'", mv_src) or [None, ''])[1]
+        check('movements.js script tag carries ?v= cache-busting matching VERSION',
+              bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
+              and html.count('/edit/movements.js?') == 1,
+              (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
