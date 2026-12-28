@@ -1856,8 +1856,8 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
-        check('v1.7.0: movements.js VERSION is 1.7.0 and script tag is ?v=1.7.0',
-              mv_ver == '1.7.0' and '<script src="/edit/movements.js?v=1.7.0"></script>' in html, mv_ver)
+        check('v1.7.1: movements.js VERSION is 1.7.1 and script tag is ?v=1.7.1',
+              mv_ver == '1.7.1' and '<script src="/edit/movements.js?v=1.7.1"></script>' in html, mv_ver)
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 

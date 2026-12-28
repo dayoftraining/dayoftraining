@@ -1,9 +1,10 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.7.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.7.1)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
  *      (v1.7.0 추가: Alt. · Alternating → Alt, Single DB Press → Single DB OHP, DB Strict Press → DB OHP, Strict Press → OHP)
+ *      (v1.7.1 추가: BB Bent-over Row · BB Bent Over Row · Barbell Bent-over Row · Barbell Row → BB Row · 사전의 BB Bent Over Row 를 BB Row 로 합침)
  *   2) 동작명 사전(CATALOG) — 실제 센터 스케줄에 나온 동작 160여 개 (BB/DB/KB/MB/Deadball/Plate/맨몸/Sled)
  *   3) 자동완성 — 커서 위치의 '동작 토큰'만 찾아 후보를 추천 (앞의 번호·개수·무게·화살표는 건드리지 않는다)
  *   4) 전후 등장 이력 — ±4주 이웃 와드(요약 배열)에서 각 동작의 가장 가까운 이전/다음 날짜와 간격 계산
@@ -21,7 +22,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.7.0';
+  var VERSION = '1.7.1';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -139,18 +140,22 @@
     { id: 'plural-steps', label: 'Steps → Step', re: /\bSteps\b/gi, to: 'Step' }
   ];
 
-  /* ───────── 항상 켜지는 추가 내장 규칙 (v1.7.0) ─────────
+  /* ───────── 항상 켜지는 추가 내장 규칙 (v1.7.0 · v1.7.1) ─────────
    * 표기 규칙 팝업의 내장 규칙 목록(77개 · Code.gs BUILTIN_RULE_IDS 화이트리스트)은 건드리지 않고
    * normalizeText / normalizeWithChanges 에만 반영한다 (Apps Script 무변경).
    *   · Alt. · Alternating → Alt (시트도 같은 규칙으로 통일, Single 접두는 그대로 둔다)
    *   · Single DB Press → Single DB OHP (Single 보존) · DB Strict Press → DB OHP · Strict Press → OHP
+   *   · BB Bent-over Row · BB Bent Over Row · Barbell Bent-over Row · Barbell Row → BB Row (v1.7.1)
+   *     — 앞이 BB · Barbell 인 표기만 바꾼다. DB Bent-over Row · KB Bent-over Row · Single DB Bent-over Row 는 건드리지 않는다.
    * 규칙은 모두 단어 경계(\b) 기반의 단순 정규식이라 재치환(멱등)과 ReDoS 안전을 만족한다.
    */
   var EXTRA_NORMALIZE_RULES = [
     { id: 'alt-unify', label: 'Alt. · Alternating → Alt', re: /\bAlternating\b|\bAlt\.(?=\s|$)/gi, to: 'Alt' },
     { id: 'single-db-ohp', label: 'Single DB Press → Single DB OHP', re: /\bSingle\s+DB\s+Press\b/gi, to: 'Single DB OHP' },
     { id: 'db-strict-press', label: 'DB Strict Press → DB OHP', re: /\bDB\s+Strict\s+Press\b/gi, to: 'DB OHP' },
-    { id: 'strict-press', label: 'Strict Press → OHP', re: /\bStrict\s+Press\b/gi, to: 'OHP' }
+    { id: 'strict-press', label: 'Strict Press → OHP', re: /\bStrict\s+Press\b/gi, to: 'OHP' },
+    { id: 'bb-bent-over-row', label: 'BB Bent-over Row · BB Bent Over Row · Barbell Bent-over Row · Barbell Row → BB Row',
+      re: /\b(?:BB[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over|Barbell(?:[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over)?)[\s\u00a0]+Rows?\b/gi, to: 'BB Row' }
   ];
 
   function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
@@ -400,8 +405,7 @@
     ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
     ['High Pull', 'bb', [], ['하이 풀', '하이풀'], 0],
     ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
-    ['BB Row', 'bb', [], ['바벨 로우'], 0],
-    ['BB Bent Over Row', 'bb', ['Bent Over Row'], ['바벨 벤트오버 로우', '벤트오버 로우', '벤트 오버 로우'], 0],
+    ['BB Row', 'bb', ['Bent Over Row', 'BB Bent-over Row', 'BB Bent Over Row', 'Barbell Bent-over Row', 'Barbell Row'], ['바벨 로우', '바벨 벤트오버 로우', '벤트오버 로우', '벤트 오버 로우'], 0],
     ['BB Pendlay Row', 'bb', [], ['펜들레이 로우'], 0],
     ['BB T-bar Row', 'bb', [], ['티바', '티바 로우', 'T바 로우'], 0],
     ['BB Reverse Lunge', 'bb', [], [], 1],

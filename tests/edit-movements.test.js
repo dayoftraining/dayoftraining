@@ -99,7 +99,7 @@
     ok(!M.hasMovement(s, 'Row'), 'strength row is not erg Row: ' + s, JSON.stringify(M.detectMovements(s).map(function (x) { return x.name; })));
   });
   eq(M.detectMovements('10 DB Row → 12 DB Deadlift').map(function (x) { return x.name; }), ['DB Row', 'DB DL'], 'DB Row detected as its own movement, not erg Row');
-  eq(M.detectMovements('12 Bent Over Row').map(function (x) { return x.name; }), ['BB Bent Over Row'], 'Bent Over Row detected as BB Bent Over Row');
+  eq(M.detectMovements('12 Bent Over Row').map(function (x) { return x.name; }), ['BB Row'], 'Bent Over Row detected as BB Row (v1.7.1)');
   eq(M.detectMovements('8 Ring Row').map(function (x) { return x.name; }), ['Ring Row'], 'Ring Row detected as Ring Row');
   eq(M.detectMovements('10 TRX Row').map(function (x) { return x.name; }), ['TRX Row'], 'TRX Row detected as TRX Row');
   eq(M.detectMovements('10 Upright Row').map(function (x) { return x.name; }), ['Upright Row'], 'Upright Row detected as Upright Row');
@@ -225,7 +225,7 @@
   eq(M.detectMovements('60 Down-ups (or Sit-ups)').map(function (x) { return x.name; }), ['Sit-up'], 'plural Down-ups/Sit-ups detects Sit-up');
   eq(M.detectMovements('10 Toes to Bars').map(function (x) { return x.name; }), ['T2B'], 'plural Toes to Bars detected as T2B');
   eq(M.canonicalName('Push-ups'), 'Push-up', 'canonicalName(Push-ups) → Push-up');
-  eq(M.canonicalName('Bent Over Rows'), 'BB Bent Over Row', 'canonicalName(Bent Over Rows) → BB Bent Over Row');
+  eq(M.canonicalName('Bent Over Rows'), 'BB Row', 'canonicalName(Bent Over Rows) → BB Row (v1.7.1)');
   eq(M.canonicalName('Single KB Lunges Thruster'), 'KB Lunge Thruster', 'canonicalName(Single KB Lunges Thruster) → KB Lunge Thruster (Single grouped)');
   eq(top('Single KB Lunges'), 'Single KB Lunge Thruster', 'plural typing Single KB Lunges → Single KB Lunge Thruster');
   eq(M.detectMovements('60 Single KB Lunges Thruster').map(function (x) { return x.name; }), ['KB Lunge Thruster'], 'plural Single KB Lunges Thruster detected as grouped KB Lunge Thruster');
@@ -505,13 +505,14 @@
   ok(!/GTO/.test(names.join('|')) && !/D-Ball|D-ball/.test(names.join('|')), 'no old typo spellings in catalog names');
   ok(!/Truster|Goblot|Abmat|Push up|Sit up|Step up|V up|Deadlit|Deadlift|Syncro|ChainSaw|Deadball|Medball|Wall Ball|Single-arm|Plate G2O|Toes to Bar|Burpee on the Plate/.test(names.join('|')), 'catalog names are normalized forms');
   // 클로드 리뷰 반영 — 누락된 주요 크로스핏/센터 동작 추가
-  ['DB Row', 'BB Bent Over Row', 'Ring Row', 'Upright Row', 'TRX Row', 'Front Squat', 'Overhead Squat',
+  ['DB Row', 'BB Row', 'Ring Row', 'Upright Row', 'TRX Row', 'Front Squat', 'Overhead Squat',
     'DB DL', 'KB DL', 'KB Row', 'Inverted Row', 'Renegade Row'
   ].forEach(function (n) {
     includes(names, n, 'catalog covers review addition ' + n);
   });
-  ok(M.CATALOG.some(function (e) { return e.name === 'BB Bent Over Row' && e.aliases.indexOf('Bent Over Row') >= 0; }), 'BB Bent Over Row has alias Bent Over Row');
-  eq(M.canonicalName('bent over row'), 'BB Bent Over Row', 'canonicalName(Bent Over Row) → BB Bent Over Row');
+  ok(M.CATALOG.some(function (e) { return e.name === 'BB Row' && e.aliases.indexOf('Bent Over Row') >= 0; }), 'BB Row has alias Bent Over Row');
+  ok(!M.CATALOG.some(function (e) { return e.name === 'BB Bent Over Row'; }), 'BB Bent Over Row is merged into BB Row (v1.7.1)');
+  eq(M.canonicalName('bent over row'), 'BB Row', 'canonicalName(Bent Over Row) → BB Row (v1.7.1)');
   eq(M.canonicalName('덤벨 로우'), 'DB Row', 'canonicalName(덤벨 로우) → DB Row');
   eq(M.canonicalName('db row'), 'DB Row', 'canonicalName(db row) → DB Row');
   eq(M.canonicalName('ring row'), 'Ring Row', 'canonicalName(ring row) → Ring Row');
@@ -528,7 +529,7 @@
   eq(top('프론트 스쿼트'), 'Front Squat', 'ko 프론트 스쿼트 → Front Squat');
   eq(top('덤벨 데드리프트'), 'DB DL', 'ko 덤벨 데드리프트 → DB DL');
   eq(top('케틀벨 데드리프트'), 'KB DL', 'ko 케틀벨 데드리프트 → KB DL');
-  eq(top('벤트오버 로우'), 'BB Bent Over Row', 'ko 벤트오버 로우 → BB Bent Over Row');
+  eq(top('벤트오버 로우'), 'BB Row', 'ko 벤트오버 로우 → BB Row (v1.7.1)');
   eq(top('업라이트 로우'), 'Upright Row', 'ko 업라이트 로우 → Upright Row');
 
   /* ── 4. 한국어 키워드 · 별칭 매칭 ── */
@@ -962,7 +963,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.7.0', 'VERSION is 1.7.0');
+  eq(M.VERSION, '1.7.1', 'VERSION is 1.7.1');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1116,6 +1117,48 @@
   eq(M.occurrenceFor(idxV17, 'Burpee Bench Hop', '2027-02-20').prev.date, '2027-02-09', 'occurrenceFor(Burpee Bench Hop) resolves Burpee (prev 2/9)');
   eq(M.occurrenceFor(idxV17, 'Burpee Bench Hop', '2027-02-20').next.date, '2027-02-24', 'occurrenceFor(Burpee Bench Hop) resolves Burpee (next 2/24)');
   eq(M.occurrenceFor(idxV17, 'Weighted Plank', '2027-02-20').prev.date, '2027-02-15', 'occurrenceFor(Weighted Plank) still finds 2/15');
+
+  /* ── 11. v1.7.1 — BB Bent-over Row · Barbell Row → BB Row 통일 (DB/KB 는 그대로) ── */
+  [
+    ['12 BB Bent-over Row', '12 BB Row'],
+    ['12 BB Bent Over Row', '12 BB Row'],
+    ['12 BB Bent-over Rows', '12 BB Row'],
+    ['12 BB bent-over row', '12 BB Row'],
+    ['12 BB Bent\u2011over Row', '12 BB Row'],
+    ['12 BB Bentover Row', '12 BB Row'],
+    ['12 Barbell Bent-over Row', '12 BB Row'],
+    ['12 Barbell Bent Over Row', '12 BB Row'],
+    ['12 Barbell Row', '12 BB Row'],
+    ['12 Barbell Rows', '12 BB Row'],
+    ['15 BB Bent-over Row → 10 Push-up', '15 BB Row → 10 Push-up']
+  ].forEach(function (p) { eq(M.normalizeText(p[0]), p[1], 'v1.7.1 normalize: ' + p[0] + ' → ' + p[1]); });
+  eq(M.normalizeWithChanges('12 BB Bent-over Row').changes.map(function (c) { return c.id; }), ['bb-bent-over-row'], 'v1.7.1 rule id reported');
+  eq(M.normalizeWithChanges('12 BB Row').count, 0, 'v1.7.1 normalize is idempotent (BB Row untouched)');
+  eq(M.normalizeWithChanges(M.normalizeText('12 BB Bent-over Row')).count, 0, 'v1.7.1 normalize is idempotent after rewrite');
+  // 앞이 BB · Barbell 이 아닌 표기(DB · KB · Single DB · 맨몸)는 건드리지 않는다
+  ['12 DB Bent-over Row', '12 KB Bent-over Row', '12 Single DB Bent-over Row', '12 DB Bent Over Row',
+    'Bent Over Row', '12 T-bar Row', '12 BB Row', '12 Barbell Curl'].forEach(function (s) {
+    eq(M.normalizeText(s), s, 'v1.7.1 normalize leaves non-BB untouched: ' + s);
+  });
+  eq(M.detectMovements('12 BB Bent-over Row').map(function (x) { return x.name; }), ['BB Row'], 'v1.7.1 detect BB Bent-over Row → BB Row');
+  eq(M.detectMovements('12 Barbell Bent-over Row').map(function (x) { return x.name; }), ['BB Row'], 'v1.7.1 detect Barbell Bent-over Row → BB Row');
+  eq(M.detectMovements('12 Barbell Row').map(function (x) { return x.name; }), ['BB Row'], 'v1.7.1 detect Barbell Row → BB Row');
+  ok(M.detectMovements('12 DB Bent-over Row').every(function (x) { return x.name !== 'BB Row'; }), 'v1.7.1 DB Bent-over Row is not BB Row');
+  ok(M.detectMovements('12 KB Bent-over Row').every(function (x) { return x.name !== 'BB Row'; }), 'v1.7.1 KB Bent-over Row is not BB Row');
+  ok(M.detectMovements('12 Single DB Bent-over Row').every(function (x) { return x.name !== 'BB Row'; }), 'v1.7.1 Single DB Bent-over Row is not BB Row');
+  eq(M.canonicalName('BB Bent-over Row'), 'BB Row', 'v1.7.1 canonicalName(BB Bent-over Row) → BB Row');
+  eq(M.canonicalName('BB Bent Over Row'), 'BB Row', 'v1.7.1 canonicalName(BB Bent Over Row) → BB Row');
+  eq(M.canonicalName('Barbell Bent-over Row'), 'BB Row', 'v1.7.1 canonicalName(Barbell Bent-over Row) → BB Row');
+  eq(M.canonicalName('Barbell Row'), 'BB Row', 'v1.7.1 canonicalName(Barbell Row) → BB Row');
+  var idxV171 = M.buildOccurrenceIndex({
+    '2027-01-04': { body: '1. 12 BB Row' },
+    '2027-01-15': { body: '2. 20→12 BB Bent-over Row' },
+    '2027-01-29': { body: '2. 18→10 BB Bent Over Row' },
+    '2027-02-28': { body: '1. 12 Barbell Row' }
+  });
+  eq(datesOf(idxV171, 'BB Row'), ['2027-01-04', '2027-01-15', '2027-01-29', '2027-02-28'], 'v1.7.1 BB Row single index key collects every variant');
+  ok(!Object.keys(idxV171.byMovement).some(function (n) { return /Bent|Barbell/i.test(n); }), 'v1.7.1 no Bent/Barbell key in index', Object.keys(idxV171.byMovement).join(','));
+  ok(M.rankCandidates('BB Bent', 8).every(function (x) { return x.name !== 'BB Bent Over Row'; }), 'v1.7.1 rankCandidates has no BB Bent Over Row entry');
 
   finish();
 
