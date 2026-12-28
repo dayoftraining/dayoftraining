@@ -85,8 +85,11 @@
                             ├─ ?mode=wod&date=…          → 운영 시트 스케줄 탭 (읽기)
                             ├─ ?mode=wod_raw&date=…     → 그 날짜 셀 원문 1건 (/edit 읽기) + special
                             ├─ ?mode=special_raw&date=… → '스페셜 클래스' 탭 그 날짜 행 (없으면 exists:false)
+                            ├─ ?mode=rules              → '표기 규칙' 탭 전체 (내장 ON/OFF + 코치 추가 규칙)
                             ├─ POST action=update_wod   → 스케줄 탭의 그 날짜 3행 블록만 수정 (/edit 정규 저장)
                             ├─ POST action=update_special → '스페셜 클래스' 탭 그 날짜 행 저장 · 둘 다 비우면 삭제
+                            ├─ POST action=save_rule    → '표기 규칙' 탭 1행 저장 (없으면 추가)
+                            ├─ POST action=delete_rule  → '표기 규칙' 탭 해당 id 행 삭제
                             └─ ?mode=board/me/add/delete → 운영 시트 「회원기록」 탭 (읽기·쓰기)
 ```
 
@@ -117,14 +120,24 @@
 - 데이터 행은 비워 둡니다. 코치가 `/edit` → `스페셜 클래스` 탭에서 저장하면 그 날짜 행이 추가·수정되고, `삭제`(제목·본문 둘 다 비움)하면 그 날짜 행이 삭제됩니다.
 - `/tv` 는 그 날짜에 스페셜 클래스가 있을 때만 하단에 `정규 / 스페셜` 전환을 보여 줍니다.
 
+### 1-c) 시트 `표기 규칙` 탭 (v1.6.0)
+
+`/edit` 월간 보기의 **`표기 규칙`** 팝업이 읽고 쓰는 탭입니다. 시트 맨 아래에 있습니다.
+
+- 1행 헤더: `id` (`A`) · `from` (`B`) · `to` (`C`) · `enabled` (`D`) · `note` (`E`) · `updatedAt` (`F`)
+- `id` 는 `builtin:<id>`(내장 규칙 ON/OFF 행, `from`·`to` 는 빈 값) 또는 `custom:<id>`(코치 추가 규칙, 평문 찾기/바꾸기)
+- 행은 `/edit` 팝업에서만 추가·수정·삭제합니다(수동 편집도 가능하지만 `id` 형식을 지켜야 합니다). 코치 추가 규칙은 정규식이 아니라 **글자 그대로** 찾아 바꿉니다.
+
 ### 2) Apps Script 웹 앱 배포 — 이거 하나로 `/tv` + `/wod` + `회원기록`
 
-> ⚠️ 운영 시트에 바인딩된 Apps Script 프로젝트에는 랜딩·`/quiz` 리드 접수용 **`리드 수집.gs`**(배포 "리드" v5)가 함께 들어 있습니다. 이 파일과 그 배포를 덮어쓰거나 지우지 말고, **`와드 회원기록 API.gs`**(이 저장소의 `Code.gs`)만 수정한 뒤 기존 `/tv`·`/wod` 배포를 새 버전으로 올리세요.
+> ⚠️ 운영 시트에 바인딩된 Apps Script 프로젝트에는 파일이 두 개입니다 — 랜딩·`/quiz` 리드 접수용 **`lead.gs`**(구 `리드 수집.gs`, 배포 "리드" v5)와 **`wod.gs`**(구 `와드 회원기록 API.gs`, 이 저장소의 `Code.gs`, 통합 API 배포).
 >
-> `리드 수집.gs` 의 `doPost` 라우팅 한 줄이 `action` 이 `add`·`delete` 일 때만 `dotApiPost_` 로 넘깁니다. `/edit` 저장(`update_wod`·`update_special`)이 동작하려면 그 조건에 `|| _b.action === 'update_wod' || _b.action === 'update_special'` 를 한 군데 추가해야 합니다(나머지는 그대로).
+> - `lead.gs` 가 프로젝트의 웹 앱 진입점(`doGet`/`doPost`)이고, 리드 접수 외의 요청을 `wod.gs` 의 **`dotApiGet_` / `dotApiPost_`** 로 넘깁니다. `doPost` 는 `action` 이 `add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule` 일 때, `doGet` 은 `mode` 가 있을 때 넘어갑니다.
+> - 그래서 `wod.gs`(= 이 저장소의 `Code.gs`)에는 `doGet`/`doPost`/`VERSION` 이 아니라 **`dotApiGet_` / `dotApiPost_` / `DOT_API_VERSION`** 이 있습니다. 저장소 `Code.gs` 는 운영 `wod.gs` 와 같은 이름을 쓰므로, 그대로 붙여 넣어도 `lead.gs` 와 이름이 충돌하지 않습니다(예전 `doGet`/`doPost` 이름을 쓰면 충돌합니다).
+> - **`lead.gs` 와 "리드" 배포는 덮어쓰거나 지우지 말고**, `wod.gs` 만 이 저장소의 `Code.gs` 로 바꾼 뒤 "통합 API" 배포를 새 버전으로 올립니다. 모든 `mode` 조회와 `action` 쓰기(`add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule`)는 `wod.gs` 의 `handle_` 에서 `API_SECRET` 을 먼저 확인합니다.
 
 1. 운영 시트에서 **확장 프로그램 → Apps Script** 를 엽니다. (반드시 그 시트에 바인딩된 스크립트여야 합니다)
-2. 이 저장소의 **`wod/apps-script/Code.gs`** 전체를 붙여넣고 저장합니다.
+2. **`wod.gs`** 파일을 열어 이 저장소의 **`wod/apps-script/Code.gs`** 전체로 바꿔 붙여넣고 저장합니다. (`lead.gs` 는 그대로 둡니다)
    - 이 스크립트 하나가 **회원기록**(`회원기록` 탭)과 **와드 스케줄**(`12월 임시 스케줄`·`1-2월 통합 스케줄`·`3-4월 통합 스케줄` 탭)을 함께 처리합니다. `/tv` 의 `/api/wod` 도 같은 배포를 씁니다.
 3. (권장) **프로젝트 설정 → 스크립트 속성 → 속성 추가**: `API_SECRET` = 길고 추측 불가능한 문자열.
    비워 두면 누구나 웹 앱 URL로 기록을 넣고 지울 수 있으니, 실제 운영 전에는 꼭 넣습니다. (이 값은 저장소에 적지 않습니다)
@@ -374,7 +387,10 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 - **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다. 같은 `API_SECRET` 이 `mode=wod` · `mode=wod_all` 에도 적용됩니다.
 - **스케줄 편집(`/edit`, v1.3.0)**: `api/wod-edit.js` 는 요청 헤더 `x-coach-pin` 을 Vercel `COACH_EDIT_PIN` 과 SHA-256 해시 후 `timingSafeEqual` 로 비교합니다(없거나 틀리면 401, 환경변수 없으면 503). `mode=wod_raw`(읽기)와 `action=update_wod`(쓰기)는 `API_SECRET` 으로 보호되고, 허용 탭(`WOD_TAB_NAMES`)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 건드립니다. 종류를 바꿀 때는 `M/D (요일)` 접두를 그대로 두고 `| 종류` 만 바꾸며, 값이 같은 셀은 쓰지 않습니다. 다른 탭·셀은 읽지도 쓰지도 않습니다. PIN 값은 응답·로그·저장소에 남기지 않고 브라우저 `sessionStorage` 에만 둡니다(탭을 닫거나 `잠금` 누르면 삭제).
 - **스페셜 클래스(v1.4.0)**: 운영 시트의 **`스페셜 클래스`** 탭(`A 날짜 YYYY-MM-DD` · `B 제목` · `C 본문`, 1행 헤더 고정, `3-4월 통합 스케줄` 바로 아래) 1개만 더 읽고 씁니다. `mode=wod`·`wod_raw` 응답에 그 날짜의 `special: { tab, row, title, body }` (없으면 `null`)이 붙고, `mode=special_raw` 는 그 날짜 행 원문(없어도 `exists:false`), `action=update_special` 은 그 날짜 행만 수정·추가·삭제(제목·본문 둘 다 비우면 행 삭제)합니다. `/edit` 의 `스페셜 클래스` 탭이 `GET /api/wod-edit?kind=special` · `POST { kind:'special' }` 로 이 경로를 씁니다.
+- **표기 규칙 · 플로팅 팝업 (2026-12-28, `/edit` v1.6.0 · `movements.js` v1.5.0 · `Code.gs` v1.6.0)**: 월간 보기 상단 한 줄 `[1주 | 4주 | 8주]`(기본 4주) + `[스페셜]` 필터 토글 + `[표기 규칙]` 버튼. 새 창 없이 뜨는 플로팅 팝업 3종(PC 모달 · 모바일 바텀시트, `×`·바깥 터치·`Esc`·뒤로가기로 닫고 스크롤·필터 유지): ① 날짜 클릭(전체 본문 + 스페셜 + `전체 편집 열기`/`스페셜 편집`) ② `전체 동작 보기`(검색 + 에르그 포함/제외 + TOP 12 제한 없는 전체 막대, 막대 클릭 시 닫히며 달력 강조) ③ `표기 규칙`(내장 77개 ON/OFF `builtin:<id>` + 코치 추가 규칙 `custom:<id>` 추가·수정·ON/OFF·삭제). 규칙은 `GET /api/wod-edit?kind=rules`·`POST {kind:'rule', action:'save_rule'|'delete_rule'}`(기존 PIN 보호)로 `표기 규칙` 탭에 저장되고 모든 기기가 즉시 동기화됩니다. 코치 추가 규칙은 평문 치환(`escapeRegex` 로 메타문자 이스케이프, `$` 리터럴)이며 규칙 문구는 `textContent` 로만 그려 XSS 안전합니다. `Treadmill` 은 이제 `Run` 으로 바꾸지 않고 그대로 둡니다(`Run Erg→Run`, `Tredmill→Treadmill`, `트레드밀→Treadmill`, `(무동력)` 만 제거 — 스케줄 시트 `1/2` 의 `Treadmill` 과 일치). 테스트: `tests/run-tests.py`(edit-movements 907 · api-wod-range 68 · wod-edit-rules 50), `tests/edit-cycle.test.py` 228, `tests/edit-page.test.py` 105.
 - **동작명 자동완성 · 표기 통일 · 전후 등장 이력 (2026-12-26, `/edit`)**: 동작 사전·표기 규칙은 `edit/movements.js` (`window.DOT_MOVEMENTS`, 외부 의존성 없음). 에르그는 **`Row` · `Ski` · `Run` · `Bike`** 로 통일(`Row Erg`/`Treadmill (무동력)`/`Tredmill`/`바이크` 등 → 표준명, `(무동력)` 표시는 쓰지 않음), `GTO→G2O`, `Push up→Push-up`, `->→→` 같은 오타·변형도 통일하되 **입력 중 본문을 몰래 고치지 않고** '표기 정리' 배너에서 한 번 누를 때만 바꿉니다(되돌리기 가능). 본문에 동작을 치면 커서 위치의 동작 토큰만 바꿔 끼우는 자동완성(↑↓·Enter/Tab·Esc·탭 선택, 한글 IME 조합 보호)이 뜹니다. `전후 등장 이력` 패널은 `/api/wod?from=&to=&bodies=1` 로 앞뒤 28일씩 두 번만 받아(메모리 캐시, 저장한 날짜가 걸린 범위만 무효화) 본문 동작의 가장 가까운 이전/다음 날짜·간격을 보여주고 3일 이내 재등장은 경고 배지로 표시합니다. 날짜를 누르면 그날 와드의 해당 문장이 펼쳐집니다. 테스트: `tests/run-tests.py`, `tests/edit-page.test.py`.
+- **표기 규칙 탭 (v1.6.0)**: `mode=rules`·`save_rule`·`delete_rule` 은 `표기 규칙` 탭 하나만 읽고 씁니다(`API_SECRET` + `x-coach-pin` 보호). `save_rule` 은 `builtin:<id>` 행의 `enabled` 만 바꾸거나 `custom:<id>` 행을 추가·수정하며 `from`/`to` 80자 · `note` 120자 상한과 id 형식(`^(?:builtin|custom):[A-Za-z0-9_-]{1,64}$`)을 검증합니다(LockService 로 직렬화, 텍스트 서식 `@`).
+- **표기 규칙 보강 (v1.6.1)**: `LockService` 대기 8초(API 타임아웃 12초보다 짧게) · ON/OFF 토글은 `id`+`enabled`(+`updatedAt`)만 보내 `from`/`to`/`note` 를 덮지 않음 · 없는 `custom:<id>` 수정·토글·삭제는 `not_found`(404, 삭제된 규칙 부활 방지) · `updatedAt` 이 시트 값과 다르면 `conflict`(409) · 새 규칙 저장 시 같은 `from`(정규화 비교) 행이 있으면 새 행 대신 갱신 · `builtin:<id>` 는 내장 77개 id 화이트리스트만 허용 · 500행 상한은 내장·추가 구분 없이 모든 새 행에 적용 · `=`,`+`,`-`,`@`(앞 공백 후 포함)로 시작하는 `from`/`to`/`note` 는 거부(400)하고 쓰기 직전에도 `'` 이스케이프 · 응답에 `rules` 배열이 없으면 `/api/wod-edit` 가 502 반환. 코치 추가 규칙은 앞뒤가 영문·숫자·한글이면 매칭하지 않고(단어 중간 치환 방지) 이미 `to` 형태인 구간은 건너뛰어 여러 번 적용해도 결과가 같습니다(멱등). 규칙 팝업 폼에는 저장 전 **치환 미리보기**(불러온 월간 WOD 문장, 없으면 예시 문장)가 있고, 목록이 늦게 도착해도 입력값·포커스가 유지되며, 팝업은 `Esc`(한글 조합 중 제외)·포커스 트랩·`overscroll-behavior: contain` 을 씁니다.
 - **스케줄 탭 읽기**: `mode=wod`/`wod_all`/`wod_raw` 은 `12월 임시 스케줄`·`1-2월 통합 스케줄`·`3-4월 통합 스케줄` 의 셀만 보고, 다른 탭은 이름으로 찾지도 않습니다. 회원기록 쓰기(`add`/`delete`/`setupTab`)는 `회원기록` 탭만, 와드 쓰기(`update_wod`)는 허용 스케줄 탭의 날짜 블록만 건드립니다.
 - 쓰기 요청은 IP당 분당 30회로 제한합니다(서버리스 인스턴스 메모리 기준의 느슨한 제한).
 
@@ -405,7 +421,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 - `wod/index.html` — 회원용 SPA (인라인 CSS·JS, 외부 의존성은 Google Fonts 뿐; 추적 코드 없음)
 - `api/records.js` — Vercel 서버리스 함수 (검증·집계·Apps Script 프록시, 외부 패키지 없음)
-- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`doGet`/`doPost`, `mode=wod`·`wod_all` 스케줄 읽기 전용 + 회원기록, LockService, `API_SECRET`, soft delete, `setupTab`)
+- `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (운영 프로젝트의 `wod.gs` · 진입점 `dotApiGet_`/`dotApiPost_` 는 `lead.gs` 의 `doGet`/`doPost` 가 넘김, `mode=wod`·`wod_all` 스케줄 읽기 전용 + 회원기록 + 표기 규칙, LockService 8초, `API_SECRET`, soft delete, `setupTab`)
 - `api/wod.js` — `/tv`·`/wod` 공용 와드 API (구글 시트 전용 — 통합 Apps Script 우선, 공개 CSV/JSON 하위 호환)
 - `wod/README.md` — 이 문서
 

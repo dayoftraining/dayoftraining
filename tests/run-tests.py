@@ -59,6 +59,70 @@ def run_api_suite(browser):
     return out
 
 
+def run_wod_edit_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.evaluate("""() => {
+      window.module = { exports: {} };
+      window.process = { env: {} };
+      window.require = function () { return { createHash: function () { return { update: function () { return this; }, digest: function () { return Buffer.alloc ? Buffer.alloc(32) : new Uint8Array(32); } }; }, timingSafeEqual: function () { return true; } }; };
+      window.Buffer = window.Buffer || { byteLength: function (s) { return String(s).length; } };
+    }""")
+    page.add_script_tag(content=read('api/wod-edit.js'))
+    page.add_script_tag(content=read('tests/wod-edit-rules.test.js'))
+    try:
+        page.wait_for_function('() => !!window.__DOT_WOD_EDIT_TEST_RESULTS', timeout=15000)
+    except Exception:
+        pass
+    out = page.evaluate('() => window.__DOT_WOD_EDIT_TEST_RESULTS || null')
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('wod-edit-rules suite crashed: ' + '; '.join(errors))
+    return out
+
+
+def run_code_gs_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.add_script_tag(content=read('edit/movements.js'))
+    page.add_script_tag(content=read('wod/apps-script/Code.gs'))
+    out = page.evaluate("""() => {
+      const results = [];
+      const rec = (name, ok, detail) => results.push({ name, ok: !!ok, detail: ok ? '' : String(detail == null ? '' : detail) });
+      try {
+        rec('H2: Code.gs defines dotApiGet_/dotApiPost_ and leaves doGet/doPost/VERSION to lead.gs',
+            typeof dotApiGet_ === 'function' && typeof dotApiPost_ === 'function' && typeof doGet === 'undefined' && typeof doPost === 'undefined' && typeof VERSION === 'undefined',
+            [typeof dotApiGet_, typeof dotApiPost_, typeof doGet, typeof doPost, typeof VERSION]);
+        rec('H2: DOT_API_VERSION is 1.6.1', DOT_API_VERSION === '1.6.1', DOT_API_VERSION);
+        rec('M4: escapeFormula_ prefixes a single quote for =, +, -, @ (and leading spaces)',
+            escapeFormula_('=1+1') === "'=1+1" && escapeFormula_('+A1') === "'+A1" && escapeFormula_('-cmd') === "'-cmd" && escapeFormula_('@sum') === "'@sum" && escapeFormula_('  =x') === "'  =x" && escapeFormula_('Wall Ball') === 'Wall Ball',
+            [escapeFormula_('=1+1'), escapeFormula_('Wall Ball')]);
+        let rejected = 0;
+        ['=x', '+x', '-x', '@x', '  =x'].forEach(v => { try { rejectFormula_('t', v); } catch (e) { if (e && e.code === 'bad_request') rejected++; } });
+        rec('M4: rejectFormula_ throws bad_request for formula-like values', rejected === 5, rejected);
+        rec('Low: builtin whitelist rejects unknown ids and accepts known ones',
+            isBuiltinRuleId_('builtin:deadlift-dl') === true && isBuiltinRuleId_('builtin:not-a-real-rule') === false && isBuiltinRuleId_('custom:deadlift-dl') === false,
+            'builtin:deadlift-dl=' + isBuiltinRuleId_('builtin:deadlift-dl'));
+        const srcIds = window.DOT_MOVEMENTS.getBuiltinRules().map(r => r.id);
+        const missing = srcIds.filter(id => BUILTIN_RULE_IDS.indexOf(id) < 0);
+        const extra = BUILTIN_RULE_IDS.filter(id => srcIds.indexOf(id) < 0);
+        rec('Low: Code.gs BUILTIN_RULE_IDS matches edit/movements.js 77 built-in ids', BUILTIN_RULE_IDS.length === 77 && srcIds.length === 77 && missing.length === 0 && extra.length === 0, { missing, extra });
+        rec('M3: ruleFromKey_ normalizes whitespace and case for duplicate-from detection',
+            ruleFromKey_('  Wall   Ball ') === 'wall ball' && ruleFromKey_('wall ball') === 'wall ball', ruleFromKey_('  Wall   Ball '));
+      } catch (e) { rec('Code.gs suite ran', false, e && e.stack || e); }
+      const failed = results.filter(r => !r.ok).length;
+      return { suite: 'code-gs', total: results.length, passed: results.length - failed, failed, results };
+    }""")
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('code-gs suite crashed: ' + '; '.join(errors))
+    return out
+
+
 def print_suite(res):
     if not res:
         print('  (no result)')
@@ -75,7 +139,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            for fn in (run_movements_suite, run_api_suite):
+            for fn in (run_movements_suite, run_api_suite, run_wod_edit_suite, run_code_gs_suite):
                 try:
                     failures += print_suite(fn(browser))
                 except Exception as e:  # noqa: BLE001

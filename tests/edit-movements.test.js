@@ -38,7 +38,7 @@
 
   [['Row Erg', 'Row'], ['Rowing', 'Row'], ['Rower', 'Row'], ['로잉', 'Row'], ['로잉 에르그', 'Row'], ['로잉머신', 'Row'],
     ['Ski Erg', 'Ski'], ['SkiErg', 'Ski'], ['스키', 'Ski'], ['스키 에르그', 'Ski'],
-    ['Treadmill', 'Run'], ['Tredmill', 'Run'], ['트레드밀', 'Run'], ['런닝', 'Run'], ['러닝', 'Run'], ['Run Erg', 'Run'],
+    ['Treadmill', 'Treadmill'], ['Tredmill', 'Treadmill'], ['트레드밀', 'Treadmill'], ['런닝', 'Run'], ['러닝', 'Run'], ['Run Erg', 'Run'],
     ['Bike Erg', 'Bike'], ['Assault Bike', 'Bike'], ['Echo Bike', 'Bike'], ['Air Bike', 'Bike'],
     ['바이크', 'Bike'], ['에어바이크', 'Bike'], ['어썰트 바이크', 'Bike'], ['어설트바이크', 'Bike'], ['바이크 에르그', 'Bike']
   ].forEach(function (p) {
@@ -59,25 +59,28 @@
   eq(noteRes.text, '1. Row → 16cal\n  ※ Treadmill (무동력) -> 러닝화\n2. G2O', '※ note line stays while other lines normalize');
   ok(noteRes.changes.every(function (c) { return c.id !== 'erg-run' && c.id !== 'erg-run-nomotor' && c.id !== 'erg-run-ko'; }), '※ note line changes not counted');
   eq(M.normalizeText('1. Row Erg: 16 / 12 cal\n2. Ski Erg: 16 cal\n3. Treadmill (무동력): 16 cal\n4. Bike Erg'),
-    '1. Row: 16 / 12 cal\n2. Ski: 16 cal\n3. Run: 16 cal\n4. Bike',
+    '1. Row: 16 / 12 cal\n2. Ski: 16 cal\n3. Treadmill: 16 cal\n4. Bike',
     'normalize erg block keeps numbers/parens and rewrites names');
-  // (무동력) 표시는 쓰지 않는다 — 무동력 트레드밀도 Run 하나 (2026-12-26 대표)
+  // (무동력) 표시는 쓰지 않는다 — Treadmill 은 확정 표기 규칙(2026-12-27)에 따라 Treadmill, 러닝은 Run
   // 괄호 앞 공백 0개 이상 — 러닝(무동력)·런닝(무동력)·런(무동력)·Run(무동력)·Treadmill(무동력)·Tredmill(무동력)
-  [['Run (무동력)', 'Run'], ['Run(무동력)', 'Run'], ['Treadmill (무동력)', 'Run'], ['Treadmill(무동력)', 'Run'],
-    ['Tredmill (무동력)', 'Run'], ['Tredmill(무동력)', 'Run'], ['트레드밀(무동력)', 'Run'], ['트레드밀 (무동력)', 'Run'],
+  [['Run (무동력)', 'Run'], ['Run(무동력)', 'Run'], ['Treadmill (무동력)', 'Treadmill'], ['Treadmill(무동력)', 'Treadmill'],
+    ['Tredmill (무동력)', 'Treadmill'], ['Tredmill(무동력)', 'Treadmill'], ['트레드밀(무동력)', 'Treadmill'], ['트레드밀 (무동력)', 'Treadmill'],
     ['러닝(무동력)', 'Run'], ['러닝 (무동력)', 'Run'], ['런닝(무동력)', 'Run'], ['런닝 (무동력)', 'Run'],
-    ['런(무동력)', 'Run'], ['런 (무동력)', 'Run'], ['무동력 트레드밀', 'Run'], ['무동력 런', 'Run'],
+    ['런(무동력)', 'Run'], ['런 (무동력)', 'Run'], ['무동력 트레드밀', 'Treadmill'], ['무동력 런', 'Run'],
     ['6. Run (무동력): 16 / 12 cal', '6. Run: 16 / 12 cal'],
-    ['3. Treadmill (무동력): 16 / 12 cal', '3. Run: 16 / 12 cal'],
+    ['3. Treadmill (무동력): 16 / 12 cal', '3. Treadmill: 16 / 12 cal'],
     ['3. 러닝(무동력): 16 / 12 cal', '3. Run: 16 / 12 cal'],
     ['4. 런닝 (무동력): 16 cal', '4. Run: 16 cal'],
     ['5. 런(무동력) 16cal', '5. Run 16cal'],
-    ['2. Tredmill(무동력): 16 cal', '2. Run: 16 cal']
+    ['2. Tredmill(무동력): 16 cal', '2. Treadmill: 16 cal']
   ].forEach(function (p) {
     eq(M.normalizeText(p[0]), p[1], 'normalize no-motor run: ' + p[0] + ' → ' + p[1]);
   });
   eq(M.normalizeText('1. 러닝(무동력)\n2. 런닝(무동력)\n3. 런(무동력)\n4. Run(무동력)\n5. Treadmill(무동력)\n6. Tredmill(무동력)'),
-    '1. Run\n2. Run\n3. Run\n4. Run\n5. Run\n6. Run', 'all (무동력) run spellings collapse to Run');
+    '1. Run\n2. Run\n3. Run\n4. Run\n5. Treadmill\n6. Treadmill', 'all (무동력) spellings collapse to Run / Treadmill');
+  // Treadmill 은 확정 표기 규칙(2026-12-27)에 따라 Run 으로 바꾸지 않는다
+  eq(M.normalizeWithChanges('30sec Treadmill Sprint').count, 0, 'Treadmill stays Treadmill (no erg-run rewrite)');
+  eq(M.normalizeText('Treadmill (무동력) · Tredmill · 트레드밀'), 'Treadmill · Treadmill · Treadmill', 'Treadmill variants all keep Treadmill');
   eq(M.normalizeText('무동력 스프린트 런 (무동력)'), '무동력 스프린트 Run', 'edge: trailing (무동력) stripped');
   ok(M.CATALOG.every(function (e) { return !/무동력/.test(e.name); }), 'no canonical name contains (무동력)');
   ok(M.detectMovements('6. Run (무동력): 16 cal').map(function (x) { return x.name; }).join(',') === 'Run', 'Run (무동력) detected as Run');
@@ -384,12 +387,12 @@
   eq(M.normalizeWithChanges('BB Romanian Deadlift').changes.map(function (c) { return c.id; }), ['rdl'], 'order: Romanian Deadlift → RDL before Deadlift → DL');
   eq(M.normalizeWithChanges('20 Wall Ball Shot').changes.map(function (c) { return c.id; }), ['wallball'], 'order: Wall Ball Shot → WBS in one rule');
   eq(M.normalizeWithChanges('60 Deadball Squat Cleans').changes.map(function (c) { return c.id; }), ['mb', 'plural-cleans'], 'order: Deadball → MB then plural Cleans → Clean');
-  // 오타 Tredmill — 철자 규칙이 먼저 잡고(change id tredmill, from Tredmill to Treadmill) 기존 erg-run 이어 Run 으로 (PR #55 유지)
+  // 오타 Tredmill → Treadmill (2026-12-27 확정 표기 규칙에 따라 Treadmill 에서 멈춘다 · Treadmill 은 유지)
   var tmRes = M.normalizeWithChanges('30sec Tredmill Sprint');
-  eq(tmRes.text, '30sec Run Sprint', 'Tredmill typo rule then Treadmill → Run (existing erg rule kept)');
-  eq(tmRes.changes.map(function (c) { return c.id; }), ['tredmill', 'erg-run'], 'Tredmill rule id counted before erg-run');
+  eq(tmRes.text, '30sec Treadmill Sprint', 'Tredmill typo rule fixes spelling to Treadmill and keeps it');
+  eq(tmRes.changes.map(function (c) { return c.id; }), ['tredmill'], 'Tredmill rule id counted once');
   eq([tmRes.changes[0].from, tmRes.changes[0].to], ['Tredmill', 'Treadmill'], 'Tredmill → Treadmill change summary');
-  eq(M.normalizeText('Tredmill'), 'Run', 'Tredmill alone still ends as Run');
+  eq(M.normalizeText('Tredmill'), 'Treadmill', 'Tredmill alone becomes Treadmill');
   // ※ 메모 줄은 새 규칙도 건드리지 않는다
   eq(M.normalizeText('※ Wall Ball · Deadball · Plate G2O · Toes to Bar · Cash Out · Tredmill'), '※ Wall Ball · Deadball · Plate G2O · Toes to Bar · Cash Out · Tredmill', '※ note line skips v1.4 naming rules');
   eq(M.normalizeWithChanges('※ Wall Ball Shot · D-Ball · Burpee on the Plate · OA DB Devil Press').count, 0, '※ note v1.4 changes not counted');
@@ -403,7 +406,7 @@
   // 멱등성 — 새 규칙 결과를 다시 돌려도 변경 0
   var v14Block = '200 Plate G2O\n150 Burpee on the Plate\n10 Deadball Over Shoulder\nD-ball Lunge\n15 Medball Slam\nBB Romanian Deadlift\nKB Box Step up\nDecline/Incline Push up\n20 Wall Ball Shot\n6 OA DB Devil Press\n6/6 Single-arm DB OHP\n10 Toes to Bar\nCash Out: 180cal Erg\n30sec Tredmill Sprint';
   var v14Once = M.normalizeWithChanges(v14Block);
-  eq(v14Once.text, '200 Plate Snatch\n150 Burpee to Plate\n10 MB Over Shoulder\nMB Lunge\n15 MB Slam\nBB RDL\nKB Box Step-up\nDecline/Incline Push-up\n20 WBS\n6 Single DB Devil Press\n6/6 Single DB OHP\n10 T2B\nCash-out: 180cal Erg\n30sec Run Sprint', 'v1.4 block normalization result');
+  eq(v14Once.text, '200 Plate Snatch\n150 Burpee to Plate\n10 MB Over Shoulder\nMB Lunge\n15 MB Slam\nBB RDL\nKB Box Step-up\nDecline/Incline Push-up\n20 WBS\n6 Single DB Devil Press\n6/6 Single DB OHP\n10 T2B\nCash-out: 180cal Erg\n30sec Treadmill Sprint', 'v1.4 block normalization result');
   ok(v14Once.count >= 14, 'v1.4 block counts changes', 'count=' + v14Once.count);
   eq(M.normalizeWithChanges(v14Once.text).count, 0, 'v1.4 normalization is idempotent');
   // 사전 인식 — 옛 표기 본문도 표준 이름으로 잡힌다
@@ -464,7 +467,7 @@
     ['Heavy ChainSaw Row', 'Heavy Chainsaw Row'], ['6 BB SumoDL', '6 BB Sumo DL'], ['6 sumoDL', '6 BB Sumo DL'.replace('BB ', '')],
     ['BOX Jump', 'Box Jump'], ['Over head Squat', 'Overhead Squat'], ['hallow hold', 'Hollow hold'],
     ['Team of 2 1reps IGYG', 'Team of 2 1rep IGYG'],
-    ['6 BB Floor Press -> 30sec Tredmill Sprint', '6 BB Floor Press → 30sec Run Sprint'],
+    ['6 BB Floor Press -> 30sec Tredmill Sprint', '6 BB Floor Press → 30sec Treadmill Sprint'],
     ['20 <-> 30', '20 ↔ 30'],
     ['D-ball Squat', 'MB Squat'], ['D-Ball Over Shoulder', 'MB Over Shoulder'],
     ['20 Wall Ball Shot', '20 WBS'], ['Burpee Bar(chest) touch', 'Burpee Bar Touch'],
@@ -851,7 +854,107 @@
   eq(num('').hasSuggestion, false, 'numbering: empty text → no suggestion');
   eq(num('plain text only\nsecond line').hasSuggestion, false, 'numbering: plain text → no suggestion');
   // 번호 매기기 뒤에 표기 정리가 원문 표기를 그대로 고치도록 조합
-  eq(M.normalizeText(n6.text), '1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint\n2. 6 BB Floor Press → 30sec Run Sprint\n3. 6 Dual DB G2O → 30sec Bike Sprint', 'numbering then normalize keeps numbers and normalizes terms');
+  eq(M.normalizeText(n6.text), '1. 6 BB Hang Clean & Jerk → 30sec Ski Sprint\n2. 6 BB Floor Press → 30sec Treadmill Sprint\n3. 6 Dual DB G2O → 30sec Bike Sprint', 'numbering then normalize keeps numbers and normalizes terms');
+
+  /* ── 8. v1.5.0 표기 규칙 관리 — 내장 규칙 ON/OFF · 코치 추가 규칙(평문 escapeRegex) · Treadmill 유지 ── */
+  M.setRuleSettings({});
+  ok(typeof M.escapeRegex === 'function' && typeof M.setRuleSettings === 'function' && typeof M.getBuiltinRules === 'function', 'v1.5.0 rule settings API exposed');
+  var builtins = M.getBuiltinRules();
+  ok(Array.isArray(builtins) && builtins.length > 60, 'getBuiltinRules lists built-in rules', 'count=' + (builtins && builtins.length));
+  ok(builtins.every(function (r) { return r.id && r.label; }), 'every builtin rule has id and label');
+  ['deadlift-dl', 'mb', 'wallball', 'plate-snatch', 'burpee-to-plate', 'cash-out', 'treadmill-ko', 'erg-run'].forEach(function (id) {
+    ok(builtins.some(function (r) { return r.id === id; }), 'builtin list includes ' + id);
+  });
+  ok(!builtins.some(function (r) { return r.id === 'legacy-erg-run'; }), 'no stray builtin id');
+  eq(M.escapeRegex('a.b+c*d?e^f$g(h)[i]{j}|k\\l'), 'a\\.b\\+c\\*d\\?e\\^f\\$g\\(h\\)\\[i\\]\\{j\\}\\|k\\\\l', 'escapeRegex escapes every RE metacharacter');
+
+  // 내장 규칙 끄기 — builtin:deadlift-dl 을 끄면 Deadlift 가 바뀌지 않는다
+  M.setRuleSettings({ disabled: ['deadlift-dl'] });
+  eq(M.normalizeText('BB Deadlift'), 'BB Deadlift', 'disabled builtin rule is not applied');
+  eq(M.normalizeText('BB Back Squat · Push up'), 'BB Back Squat · Push-up', 'other builtin rules still applied');
+  M.setRuleSettings({ disabled: ['erg-run'] });
+  eq(M.normalizeText('Run Erg 16cal'), 'Run Erg 16cal', 'erg-run can be turned off (Run Erg kept)');
+  M.setRuleSettings({});
+
+  // 코치 추가 규칙 — 평문 찾기/바꾸기 (정규식 문법은 글자 그대로)
+  M.setRuleSettings({ custom: [
+    { id: 'custom:1', from: 'Foo (Bar)+', to: 'Baz $1', enabled: true },
+    { id: 'custom:2', from: 'OFF-RULE', to: 'NOPE', enabled: false },
+    { id: 'custom:3', from: '', to: 'X', enabled: true },
+    { id: 'custom:4', from: 'same', to: 'same', enabled: true }
+  ] });
+  var cRes = M.normalizeWithChanges('1. Foo (Bar)+ here\n2. OFF-RULE text');
+  eq(cRes.text, '1. Baz $1 here\n2. OFF-RULE text', 'custom plain-text rule replaces literally and $ stays literal; disabled/invalid skipped');
+  eq(cRes.count, 1, 'custom rule counts one change');
+  eq(cRes.changes[0].id, 'custom:1', 'custom change keeps rule id');
+  eq(cRes.changes[0].label, 'Foo (Bar)+ → Baz $1', 'custom change label shows from → to');
+  eq(M.normalizeWithChanges(cRes.text).count, 0, 'custom rule normalization is idempotent');
+
+  // 정규식 인젝션 — from 에 정규식 메타문자가 있어도 리터럴로만 매칭한다
+  M.setRuleSettings({ custom: [{ id: 'custom:re', from: 'a|b', to: 'X', enabled: true }] });
+  eq(M.normalizeText('a b'), 'a b', 'custom rule "a|b" does NOT act as alternation');
+  eq(M.normalizeText('a|b and a|b'), 'X and X', 'custom rule "a|b" matches literal text only');
+  // ReDoS — 중첩 수량자 패턴을 from 에 넣어도 리터럴 검색이라 빠르고 안전하다
+  M.setRuleSettings({ custom: [{ id: 'custom:redos', from: '(a+)+$', to: 'X', enabled: true }] });
+  var t0 = Date.now();
+  var heavy = new Array(40).join('a') + 'b';
+  eq(M.normalizeText(heavy), heavy, 'ReDoS pattern as plain text leaves non-matching text untouched');
+  eq(M.normalizeText('value (a+)+$ end'), 'value X end', 'ReDoS pattern matches only its literal text');
+  ok(Date.now() - t0 < 500, 'ReDoS-like custom rule completes quickly (<500ms)');
+  // 길이/개수 상한 초과 규칙은 무시
+  M.setRuleSettings({ custom: [
+    { id: 'custom:long', from: new Array(90).join('x'), to: 'Y', enabled: true },
+    { id: 'custom:ok', from: 'Wod', to: 'WOD', enabled: true }
+  ] });
+  eq(M.normalizeText('Wod'), 'WOD', 'over-length custom rule ignored while valid rule applies');
+  // ※ 메모 줄은 코치 추가 규칙도 건드리지 않는다
+  eq(M.normalizeText('※ Wod note'), '※ Wod note', 'custom rule skips ※ note lines');
+  // 설정 초기화 — 기본 내장 규칙만 남는다
+  M.setRuleSettings({});
+  eq(M.normalizeText('Wod'), 'Wod', 'reset clears custom rules');
+  eq(M.normalizeText('10 Push up'), '10 Push-up', 'reset restores builtin rules');
+
+  /* ── 9. v1.6.0 H1 — 코치 추가 규칙 경계 검사 · 이미 to 형태인 구간 건너뛰기(멱등) · 치환 미리보기 ── */
+  M.setRuleSettings({ custom: [{ id: 'custom:wb', from: 'WB', to: 'Wall Ball', enabled: true }] });
+  eq(M.normalizeText('20 WB + 10 WBS'), '20 Wall Ball + 10 WBS', 'H1: WB → Wall Ball only at word boundary (WBS stays)');
+  eq(M.normalizeText('WBS'), 'WBS', 'H1: WB does not rewrite inside WBS');
+  eq(M.normalizeText('WB2'), 'WB2', 'H1: digit-adjacent WB is skipped');
+  M.setRuleSettings({ custom: [{ id: 'custom:dl', from: 'DL', to: 'Deadlift', enabled: true }] });
+  eq(M.normalizeText('RDL'), 'RDL', 'H1: DL → Deadlift does not rewrite inside RDL');
+  eq(M.normalizeText('10 DL + 5 RDL'), '10 Deadlift + 5 RDL', 'H1: DL → Deadlift only standalone DL');
+  eq(M.normalizeText('DL1 1DL'), 'DL1 1DL', 'H1: digit-adjacent DL is skipped');
+  M.setRuleSettings({ custom: [{ id: 'custom:run', from: 'Run', to: '런', enabled: true }] });
+  eq(M.normalizeText('Crunch'), 'Crunch', 'H1: Run → 런 does not rewrite inside Crunch');
+  eq(M.normalizeText('Run'), '런', 'H1: standalone Run → 런');
+  M.setRuleSettings({ custom: [{ id: 'custom:ko', from: '런', to: 'Run', enabled: true }] });
+  eq(M.normalizeText('런지'), '런지', 'H1: Hangul boundary — 런 inside 런지 is skipped');
+  eq(M.normalizeText('런 5'), 'Run 5', 'H1: standalone 런 → Run');
+  // to 가 from 을 포함해도 중복 치환되지 않는다 (멱등)
+  M.setRuleSettings({ custom: [{ id: 'custom:squat', from: 'Squat', to: 'Air Squat', enabled: true }] });
+  eq(M.normalizeText('10 Squat'), '10 Air Squat', 'H1: Squat → Air Squat applies once');
+  eq(M.normalizeText(M.normalizeText('10 Squat')), '10 Air Squat', 'H1: Squat → Air Squat is idempotent (no Air Air Squat)');
+  eq(M.normalizeWithChanges('Air Squat').count, 0, 'H1: existing Air Squat is left untouched');
+  var sqBlock = '1. 10 Squat\n2. 20 Air Squat\n3. 30 Squat';
+  var sq1 = M.normalizeWithChanges(sqBlock);
+  eq(sq1.text, '1. 10 Air Squat\n2. 20 Air Squat\n3. 30 Air Squat', 'H1: mixed Squat/Air Squat block');
+  eq(M.normalizeWithChanges(sq1.text).count, 0, 'H1: second pass on Squat block changes nothing');
+  // 대소문자만 바꾸는 규칙(squat → Squat)은 한 번 적용되고 멱등
+  M.setRuleSettings({ custom: [{ id: 'custom:case', from: 'squat', to: 'Squat', enabled: true }] });
+  eq(M.normalizeText('squat'), 'Squat', 'H1: case-only custom rule still applies');
+  eq(M.normalizeText(M.normalizeText('squat')), 'Squat', 'H1: case-only custom rule is idempotent');
+  // ※ 메모 줄은 여전히 제외
+  M.setRuleSettings({ custom: [{ id: 'custom:wb2', from: 'WB', to: 'Wall Ball', enabled: true }] });
+  eq(M.normalizeText('※ WB'), '※ WB', 'H1: boundary rule still skips ※ note lines');
+  // 미리보기 API — 실제 normalize 와 같은 규칙으로 before/after 계산
+  var pv1 = M.previewCustomRule('Squat', 'Air Squat', '10 Squat\n30 Air Squat\nWBS');
+  ok(pv1.ok === true && pv1.count === 1 && pv1.samples.length === 1 && pv1.samples[0].before === '10 Squat' && pv1.samples[0].after === '10 Air Squat', 'H1: previewCustomRule returns before/after sample', pv1);
+  eq(pv1.text, '10 Air Squat\n30 Air Squat\nWBS', 'H1: previewCustomRule returns full preview text');
+  var pv2 = M.previewCustomRule('WB', 'Wall Ball', '10 WBS');
+  ok(pv2.ok === true && pv2.count === 0 && pv2.samples.length === 0, 'H1: preview uses boundary rule (WBS unchanged)', pv2);
+  ok(M.previewCustomRule('', 'X', 'a').ok === false && M.previewCustomRule('A', 'A', 'a').ok === false, 'H1: preview rejects empty/equal from,to');
+  eq(M.previewCustomRule('Run', '런', '※ Run\nCrunch').count, 0, 'H1: preview skips ※ lines and word-internal matches');
+  M.setRuleSettings({});
+  eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   finish();
 
