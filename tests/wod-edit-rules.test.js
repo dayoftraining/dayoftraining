@@ -134,6 +134,7 @@
     env.COACH_EDIT_PIN = '1234';
     env.RECORDS_SCRIPT_URL = 'https://example.com/exec';
     env.RECORDS_API_SECRET = 'secret';
+    env.SESSION_SECRET = 'test-session-secret-0123456789abcdef-fedcba9876543210';
     function callHandler(method, url, bodyObj, upstream) {
       var calls = [];
       window.fetch = function (u, init) {

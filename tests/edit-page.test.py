@@ -85,18 +85,46 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, status, data, ctype='application/json; charset=utf-8'):
+    def _send(self, status, data, ctype='application/json; charset=utf-8', extra_headers=None):
         data = data if isinstance(data, bytes) else data.encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(data)
 
-    def _json(self, status, obj):
-        self._send(status, json.dumps(obj, ensure_ascii=False))
+    def _json(self, status, obj, extra_headers=None):
+        self._send(status, json.dumps(obj, ensure_ascii=False), extra_headers=extra_headers)
+
+    def _cookie_authed(self):
+        # /edit 쿠키 인증(v1.8.0) — mock 세션 쿠키
+        return 'dot_coach_session=mock-session' in (self.headers.get('Cookie') or '')
+
+    def _wod_edit_auth(self):
+        # 새 세션 쿠키 또는 예전 x-coach-pin 헤더(레거시 호환) 모두 허용
+        if (self.headers.get('x-coach-pin') or '') == PIN:
+            return True
+        return self._cookie_authed()
+
+    def _cookie_auth_action(self, p):
+        # login / session / logout 은 본문의 action 으로 처리한다 — 처리했으면 응답을 돌려준다
+        action = str((p or {}).get('action') or '').strip().lower()
+        if action == 'login':
+            if (p or {}).get('pin') == PIN:
+                return self._json(200, {'ok': True, 'authenticated': True}, {'Set-Cookie': 'dot_coach_session=mock-session; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000'})
+            return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 올바르지 않습니다.'})
+        if action == 'session':
+            if self._cookie_authed():
+                return self._json(200, {'ok': True, 'authenticated': True}, {'Set-Cookie': 'dot_coach_session=mock-session; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000'})
+            return self._json(200, {'ok': True, 'authenticated': False})
+        if action == 'logout':
+            return self._json(200, {'ok': True}, {'Set-Cookie': 'dot_coach_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'})
+        return None
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -126,8 +154,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {'ok': True, 'source': 'mock', 'date': date, 'classType': x['classType'], 'title': x['title'],
                                     'body': x['body'], 'lines': [], 'updatedAt': None, 'meta': {'tab': '12월 임시 스케줄'}, 'special': None})
         if u.path == '/api/wod-edit':
-            if (self.headers.get('x-coach-pin') or '') != PIN:
-                return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 올바르지 않습니다.'})
+            if not self._wod_edit_auth():
+                return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 필요합니다.'})
             date = (q.get('date') or [''])[0]
             if (q.get('kind') or [''])[0] == 'rules':
                 return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'exists': True, 'count': 0, 'rules': []})
@@ -147,9 +175,12 @@ class Handler(BaseHTTPRequestHandler):
         self.server.log.append(('POST', self.path))
         if u.path != '/api/wod-edit':
             return self._json(404, {'ok': False})
-        if (self.headers.get('x-coach-pin') or '') != PIN:
+        p = json.loads(raw.decode('utf-8')) if raw else {}
+        handled = self._cookie_auth_action(p)
+        if handled is not None:
+            return handled
+        if not self._wod_edit_auth():
             return self._json(401, {'ok': False, 'error': 'unauthorized'})
-        p = json.loads(raw.decode('utf-8'))
         date = p.get('date')
         if date in DAYS:
             DAYS[date] = dict(DAYS[date], title=p.get('title') or '', body=p.get('body') or '',
@@ -202,7 +233,8 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         ctx = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         page = ctx.new_page()
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -425,7 +457,8 @@ def main():
         # 실패 케이스는 새 페이지에서 (깨끗한 이벤트 등록)
         srv.fail_wod = True
         ctx2 = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctx2.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx2.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx2.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         p2 = ctx2.new_page()
         p2.on('pageerror', lambda e: errors.append(str(e)))
         p2.route('**/*', route)
@@ -448,7 +481,8 @@ def main():
 
         # ── 7) 테마 전환·기존 UI ──
         ctx3 = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctx3.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx3.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx3.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         p3 = ctx3.new_page()
         p3.on('pageerror', lambda e: errors.append(str(e)))
         p3.route('**/*', route)
@@ -471,7 +505,8 @@ def main():
 
         # ── 8) 번호 매기기: 표기 정리와 분리된 배너 · 변경 전/후 미리보기 · 적용/되돌리기 ──
         ctxN = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctxN.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxN.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxN.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pn = ctxN.new_page()
         pn.on('pageerror', lambda e: errors.append(str(e)))
         pn.route('**/*', route)
@@ -538,7 +573,8 @@ def main():
 
         # ── 9) 모바일 후보 목록: 390×740 · 390×420(가상 키보드) 가시성 + 터치 스크롤 오선택 방지 ──
         ctx4 = browser.new_context(viewport={'width': 390, 'height': 740}, has_touch=True)
-        ctx4.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx4.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx4.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         p4 = ctx4.new_page()
         p4.on('pageerror', lambda e: errors.append(str(e)))
         p4.route('**/*', route)
@@ -661,6 +697,7 @@ def main():
         OR_SEP = '─────────────'
         ctx7 = browser.new_context(viewport={'width': 390, 'height': 844})
         ctx7.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx7.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         p7 = ctx7.new_page()
         p7.on('pageerror', lambda e: errors.append('orrest: ' + str(e)))
         p7.route('**/*', route)
@@ -727,6 +764,80 @@ def main():
         p7.wait_for_timeout(700)
         check('Rest or: save leaves body untouched (no note inserted)', DAYS['2026-12-28']['body'] == rest_or, repr(DAYS['2026-12-28']['body']))
         ctx7.close()
+
+        # ── 11) /edit 쿠키 인증 전환(v1.8.0) — 평문 PIN 저장 제거·400일 쿠키 로그인/세션/로그아웃 ──
+        ctx8 = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctx8.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');localStorage.setItem('dotCoachEditPin','1234');sessionStorage.setItem('dotCoachEditPin','1234');sessionStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        p8 = ctx8.new_page()
+        p8.on('pageerror', lambda e: errors.append('cookie-auth: ' + str(e)))
+        p8.route('**/*', route)
+        req_log = []
+        p8.on('request', lambda r: req_log.append({'url': r.url, 'method': r.method, 'pin': r.headers.get('x-coach-pin'), 'post': r.post_data}))
+        p8.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
+        p8.wait_for_timeout(900)
+        st7 = p8.evaluate("""() => ({
+            lock: !document.getElementById('lockScreen').hidden,
+            editor: !document.getElementById('editorScreen').hidden,
+            lsEdit: localStorage.getItem('dot_edit_pin'),
+            lsCoach: localStorage.getItem('dotCoachEditPin'),
+            ssCoach: sessionStorage.getItem('dotCoachEditPin'),
+            ssEdit: sessionStorage.getItem('dot_edit_pin'),
+            docCookie: document.cookie,
+            rememberExists: !!document.getElementById('rememberInput'),
+            lockText: document.getElementById('lockScreen').innerText
+        })""")
+        check('cookie auth: no cookie → lock screen (legacy localStorage PIN alone no longer unlocks)', st7['lock'] and not st7['editor'], st7)
+        check('cookie auth: legacy plaintext keys cleared on load (localStorage dot_edit_pin/dotCoachEditPin, sessionStorage dotCoachEditPin/dot_edit_pin)',
+              st7['lsEdit'] is None and st7['lsCoach'] is None and st7['ssCoach'] is None and st7['ssEdit'] is None, st7)
+        check('cookie auth: remember checkbox removed from lock screen', not st7['rememberExists'], st7['rememberExists'])
+        check('cookie auth: init called POST action=session', any('/api/wod-edit' in r['url'] and r['method'] == 'POST' and r['post'] and 'session' in r['post'] for r in req_log), req_log[:4])
+
+        # 틀린 PIN → 인라인 오류
+        p8.fill('#pinInput', '9999')
+        p8.click('#lockBtn')
+        p8.wait_for_selector('#lockError:not([hidden])')
+        check('cookie auth: wrong PIN shows inline error', '올바르지 않' in p8.inner_text('#lockError'), p8.inner_text('#lockError'))
+        check('cookie auth: still locked after wrong PIN', p8.evaluate("() => !document.getElementById('lockScreen').hidden && document.getElementById('editorScreen').hidden"))
+
+        # 맞는 PIN → 쿠키 로그인(login POST) → 편집 화면
+        p8.fill('#pinInput', PIN)
+        p8.click('#lockBtn')
+        p8.wait_for_timeout(700)
+        st7b = p8.evaluate("""() => ({
+            lock: document.getElementById('lockScreen').hidden,
+            editor: !document.getElementById('editorScreen').hidden,
+            lsEdit: localStorage.getItem('dot_edit_pin'), lsCoach: localStorage.getItem('dotCoachEditPin'),
+            ssCoach: sessionStorage.getItem('dotCoachEditPin'), ssEdit: sessionStorage.getItem('dot_edit_pin'),
+            docCookie: document.cookie,
+            body: document.getElementById('bodyInput').value
+        })""")
+        check('cookie auth: correct PIN logs in → editor visible + WOD loaded', st7b['lock'] and st7b['editor'] and len(st7b['body'].strip()) > 0, st7b)
+        check('cookie auth: login POST action=login used (no x-coach-pin header on any request)',
+              any('/api/wod-edit' in r['url'] and r['method'] == 'POST' and r['post'] and 'login' in r['post'] for r in req_log) and all(r['pin'] is None for r in req_log),
+              [r for r in req_log if r['pin'] is not None][:2])
+        check('cookie auth: legacy keys are NOT written back after login',
+              st7b['lsEdit'] is None and st7b['lsCoach'] is None and st7b['ssCoach'] is None and st7b['ssEdit'] is None, st7b)
+        check('cookie auth: session cookie is HttpOnly (not visible to document.cookie)', 'dot_coach_session' not in (st7b['docCookie'] or ''), st7b['docCookie'])
+
+        # 상단 잠금(로그아웃) → POST action=logout + 쿠키 삭제 + 잠금 화면
+        p8.click('#lockNowBtn')
+        p8.wait_for_timeout(500)
+        st7c = p8.evaluate("() => ({ lock: !document.getElementById('lockScreen').hidden, editor: !document.getElementById('editorScreen').hidden, lockBtnHidden: document.getElementById('lockNowBtn').hidden })")
+        check('cookie auth: 잠금(logout) shows lock screen and hides editor', st7c['lock'] and not st7c['editor'] and st7c['lockBtnHidden'], st7c)
+        check('cookie auth: logout POST action=logout sent', any('/api/wod-edit' in r['url'] and r['method'] == 'POST' and r['post'] and 'logout' in r['post'] for r in req_log), req_log[-4:])
+        p8.reload(wait_until='domcontentloaded')
+        p8.wait_for_timeout(700)
+        check('cookie auth: after logout + reload stays locked (cookie cleared)', p8.evaluate("() => !document.getElementById('lockScreen').hidden && document.getElementById('editorScreen').hidden"))
+
+        # 다시 로그인 → 새로고침해도 쿠키 세션으로 바로 편집 화면
+        p8.fill('#pinInput', PIN)
+        p8.click('#lockBtn')
+        p8.wait_for_timeout(700)
+        p8.reload(wait_until='domcontentloaded')
+        p8.wait_for_timeout(900)
+        check('cookie auth: after login + reload editor opens from cookie session (no PIN needed)',
+              p8.evaluate("() => document.getElementById('lockScreen').hidden && !document.getElementById('editorScreen').hidden && document.getElementById('bodyInput').value.trim().length > 0"))
+        ctx8.close()
 
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()

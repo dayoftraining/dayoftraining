@@ -37,8 +37,11 @@
  *   GET  ?mode=care                        → '케어' 탭 살아 있는 행 전체 (soft delete 제외, /api/care 전용 · v1.7.0)
  *   POST { action:"save_care", id?, version?, ...필드 } → '케어' 탭 새 기록·부분 필드 패치 (version 불일치 = conflict)
  *   POST { action:"delete_care", id, version } → '케어' 탭 soft delete (deletedAt 세팅 · version+1)
+ *   GET  ?mode=team                        → PropertiesService `today_team` 1건 (오늘 팀 편성 · /api/team 전용 · v1.8.0)
+ *   POST { action:"save_team", teamSize, teams, classTime?, date?, version?, updatedBy? } → today_team 저장 (version 불일치 = conflict)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
- *   단, care 조회·쓰기(mode=care · save_care · delete_care)는 API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
+ *   단, care 조회·쓰기(mode=care · save_care · delete_care)와 team 조회·쓰기(mode=team · save_team)는
+ *   API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
  *
  * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
  * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
@@ -69,7 +72,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.7.0';
+var DOT_API_VERSION = '1.8.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -87,6 +90,17 @@ var CARE_UPDATED_BY_MAX = 20;
 var CARE_MAX_ROWS = 5000;
 var CARE_ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
 var CARE_HEADER_TAG_RE = /^'[=+\-@]/;
+
+// 팀 편성 — /team·/tv (v1.8.0). 구글 시트가 아니라 PropertiesService 스크립트 속성 today_team 1건(JSON)만 저장한다.
+var TEAM_PROP_KEY = 'today_team';
+var TEAM_SIZES = [2, 3, 4];
+var TEAM_NAME_MAX = 30;
+var TEAM_MAX_TEAMS = 32;
+var TEAM_MAX_TEAM_MEMBERS = 8;
+var TEAM_MAX_MEMBERS = 80;
+var TEAM_UPDATED_BY_MAX = 20;
+var TEAM_CLASS_TIME_RE = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/;
+var TEAM_EXPIRY_MS = 90 * 60 * 1000;
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -173,6 +187,7 @@ function handle_(e, method) {
       var mode = String(params.mode || 'board').toLowerCase();
       if (mode === 'ping') return json_(ping_());
       if (mode === 'care') { requireCareSecret_(params); return json_(careList_()); }
+      if (mode === 'team') { requireTeamSecret_(params); return json_(teamGet_()); }
       if (mode === 'board') return json_(board_(params.date));
       if (mode === 'me') return json_(me_(params.name, params.last4));
       if (mode === 'wod') return json_(wod_(params.date));
@@ -180,20 +195,21 @@ function handle_(e, method) {
       if (mode === 'wod_raw') return json_(wodRaw_(params.date));
       if (mode === 'special_raw') return json_(specialRaw_(params.date));
       if (mode === 'rules') return json_(rulesList_());
-      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw, special_raw, rules 중 하나여야 합니다.' });
+      return json_({ ok: false, error: 'bad_request', message: 'mode 는 ping, board, me, wod, wod_all, wod_raw, special_raw, rules, care, team 중 하나여야 합니다.' });
     }
 
     var body = parseBody_(e);
     var action = String(body.action || 'add').toLowerCase();
     if (action === 'save_care') { requireCareSecret_(params); return json_(saveCare_(body)); }
     if (action === 'delete_care') { requireCareSecret_(params); return json_(deleteCare_(body)); }
+    if (action === 'save_team') { requireTeamSecret_(params); return json_(saveTeam_(body)); }
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
     if (action === 'update_special') return json_(updateSpecial_(body));
     if (action === 'save_rule') return json_(saveRule_(body));
     if (action === 'delete_rule') return json_(deleteRule_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care 중 하나여야 합니다.' });
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care, save_team 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -1375,6 +1391,174 @@ function careUpdate_(sh, rows, id, body) {
   range.setValues([cells]);
   var saved = careRowFromValues_(cells, hit.rowNumber);
   return { ok: true, mode: 'care', created: false, row: carePublicRow_(saved) };
+}
+
+/* ───────────────────────── 팀 편성 (/team · /tv · v1.8.0) ───────────────────────── */
+
+/**
+ * team 조회·쓰기는 API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
+ * 다른 기존 액션(ping·wod·기록·표기 규칙)의 secret 동작은 그대로 둔다.
+ */
+function requireTeamSecret_(params) {
+  var secret = getSecret_();
+  if (!secret) throw apiErr_('unauthorized', '팀 요청은 API_SECRET 이 설정되어 있어야 합니다.');
+  if (!safeEqual_(String((params && params.secret) || ''), secret)) {
+    throw apiErr_('unauthorized', 'secret 이 일치하지 않습니다.');
+  }
+}
+
+function teamScriptProps_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function teamNormTime_(v) {
+  var s = str_(v);
+  if (!s) return '';
+  var m = TEAM_CLASS_TIME_RE.exec(s);
+  if (!m) throw apiErr_('bad_request', '수업 시간은 HH:MM 형식이어야 합니다.');
+  return ('0' + m[1]).slice(-2) + ':' + m[2];
+}
+
+/** 저장된 팀 레코드를 검증하며 정리한다. 형식이 깨져 있으면 null. */
+function teamNormalizeStored_(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  var teamSize = Number(raw.teamSize);
+  if (!isFinite(teamSize) || Math.floor(teamSize) !== teamSize || TEAM_SIZES.indexOf(teamSize) < 0) return null;
+  if (!Array.isArray(raw.teams) || !raw.teams.length) return null;
+  var teams = [];
+  var total = 0;
+  for (var i = 0; i < raw.teams.length; i++) {
+    var t = raw.teams[i];
+    if (!Array.isArray(t) || !t.length) return null;
+    var names = [];
+    for (var j = 0; j < t.length; j++) {
+      var s = cleanText_(t[j]);
+      if (!s) return null;
+      names.push(Array.from(s).slice(0, TEAM_NAME_MAX).join(''));
+      total++;
+    }
+    teams.push(names);
+  }
+  if (!total) return null;
+  var ver = Number(raw.version);
+  if (!isFinite(ver) || Math.floor(ver) !== ver || ver < 0) ver = 0;
+  var ct = '';
+  try { ct = teamNormTime_(raw.classTime); } catch (e) { ct = ''; }
+  return {
+    date: str_(raw.date).slice(0, 10),
+    classTime: ct,
+    teamSize: teamSize,
+    teams: teams,
+    updatedAt: str_(raw.updatedAt),
+    updatedBy: cleanText_(raw.updatedBy).slice(0, TEAM_UPDATED_BY_MAX),
+    version: ver
+  };
+}
+
+/** PropertiesService 스크립트 속성 today_team 1건을 읽는다. 없거나 깨졌으면 null. */
+function readTeamRecord_() {
+  var raw = '';
+  try { raw = String(teamScriptProps_().getProperty(TEAM_PROP_KEY) || ''); } catch (e) { raw = ''; }
+  if (!raw) return null;
+  var obj;
+  try { obj = JSON.parse(raw); } catch (e) { return null; }
+  return teamNormalizeStored_(obj);
+}
+
+/** updatedAt 이 90분보다 오래됐으면 true. 레코드가 없거나 날짜를 읽을 수 없으면 true. */
+function teamExpired_(team, nowMs) {
+  if (!team || !team.updatedAt) return true;
+  var ts = Date.parse(team.updatedAt);
+  if (!isFinite(ts)) return true;
+  var now = (typeof nowMs === 'number') ? nowMs : Date.now();
+  return (now - ts) > TEAM_EXPIRY_MS;
+}
+
+/** GET ?mode=team — today_team 1건 (없으면 exists:false · team:null). */
+function teamGet_() {
+  var team = readTeamRecord_();
+  return { ok: true, mode: 'team', exists: !!team, team: team, expired: team ? teamExpired_(team, Date.now()) : true };
+}
+
+/** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
+function teamDuplicateNames_(teams) {
+  var counts = {};
+  var order = [];
+  for (var i = 0; i < teams.length; i++) {
+    for (var j = 0; j < teams[i].length; j++) {
+      var s = cleanText_(teams[i][j]);
+      if (!s) continue;
+      if (!hasOwnKey_(counts, s)) { counts[s] = 0; order.push(s); }
+      counts[s] += 1;
+    }
+  }
+  var out = [];
+  for (var k = 0; k < order.length; k++) { if (counts[order[k]] >= 2) out.push(order[k]); }
+  return out;
+}
+
+/** POST action=save_team — today_team 1건 저장 (LockService 8초 + version 낙관적 동시 편집). */
+function saveTeam_(body) {
+  body = body || {};
+  var teamSize = Number(body.teamSize);
+  if (!isFinite(teamSize) || Math.floor(teamSize) !== teamSize || TEAM_SIZES.indexOf(teamSize) < 0) {
+    throw apiErr_('bad_request', '팀 크기는 2인조, 3인조, 4인조 중 하나여야 합니다.');
+  }
+  if (!Array.isArray(body.teams) || !body.teams.length) throw apiErr_('bad_request', '팀 목록이 비어 있습니다.');
+  if (body.teams.length > TEAM_MAX_TEAMS) throw apiErr_('bad_request', '팀이 너무 많습니다.');
+  var teams = [];
+  var total = 0;
+  for (var i = 0; i < body.teams.length; i++) {
+    var rawTeam = body.teams[i];
+    if (!Array.isArray(rawTeam) || !rawTeam.length) throw apiErr_('bad_request', (i + 1) + '번째 팀이 비어 있습니다.');
+    if (rawTeam.length > TEAM_MAX_TEAM_MEMBERS) throw apiErr_('bad_request', (i + 1) + '번째 팀 인원이 너무 많습니다.');
+    var names = [];
+    for (var j = 0; j < rawTeam.length; j++) {
+      if (typeof rawTeam[j] !== 'string') throw apiErr_('bad_request', '이름은 문자열이어야 합니다.');
+      var s = cleanText_(rawTeam[j]);
+      if (!s) throw apiErr_('bad_request', '빈 이름은 저장할 수 없습니다.');
+      if (Array.from(s).length > TEAM_NAME_MAX) throw apiErr_('bad_request', '이름은 ' + TEAM_NAME_MAX + '자 이하로 입력해 주세요.');
+      names.push(s);
+      total++;
+    }
+    teams.push(names);
+  }
+  if (total > TEAM_MAX_MEMBERS) throw apiErr_('bad_request', '전체 인원이 너무 많습니다.');
+
+  var classTime = teamNormTime_(body.classTime);
+  var date = str_(body.date) ? validDateOrThrow_(body.date) : kstToday_();
+  var reqVer = 0;
+  if (body.version !== undefined && body.version !== null && body.version !== '') {
+    reqVer = Number(body.version);
+    if (!isFinite(reqVer) || Math.floor(reqVer) !== reqVer || reqVer < 0) {
+      throw apiErr_('bad_request', 'version 형식이 올바르지 않습니다.');
+    }
+  }
+  var updatedBy = clean_optional_(body.updatedBy, TEAM_UPDATED_BY_MAX) || 'team';
+  var duplicates = teamDuplicateNames_(teams);
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw apiErr_('busy', '저장소가 바쁩니다. 잠시 후 다시 시도해 주세요.');
+  try {
+    var current = readTeamRecord_();
+    var currentVer = current ? current.version : 0;
+    if (reqVer !== currentVer) {
+      throw apiErr_('conflict', '다른 기기에서 먼저 바꿨어요. 새로고침 후 다시 시도해 주세요.');
+    }
+    var rec = {
+      date: date,
+      classTime: classTime,
+      teamSize: teamSize,
+      teams: teams,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy,
+      version: currentVer + 1
+    };
+    teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify(rec));
+    return { ok: true, mode: 'team', created: !current, team: rec, expired: false, duplicates: duplicates };
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
 }
 
 /** POST action=delete_care — soft delete (deletedAt 세팅 · version+1). 되돌리기는 save_care { deletedAt:'' }. */

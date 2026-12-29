@@ -156,10 +156,11 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
 | `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records`·`/api/wod`·`/api/wod-edit`·`/api/care` 이 함께 씁니다 |
-| `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** (`/care` 는 필수 — 비어 있으면 503) |
-| `COACH_EDIT_PIN` | `/edit` 쓸 때 **필수** | 코치 전용 `/edit`·`/api/wod-edit` 의 PIN. Vercel **Sensitive** 로 등록(값은 저장소·코드에 없음) |
-| `CARE_PIN` | `/care` 쓸 때 **필수** | `/care`·`/api/care` 전용 PIN (`COACH_EDIT_PIN` 과 분리). Vercel **Sensitive**. **8자 이상 권장** — 코드에서 길이로 막지 않음(짧아도 동작) |
-| `SESSION_SECRET` | `/care` 쓸 때 **필수** | `/care` 세션 쿠키 서명 키 파생용 별도 시크릿. Vercel **Sensitive**. **랜덤 32자 이상 필수**(공백 제외 32자 미만이면 `/api/care` 모든 동작 503 `weak_env`). 없거나 비면 503 `missing_env` fail-closed |
+| `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** (`/care`·`/team` 은 필수 — 비어 있으면 503) |
+| `COACH_EDIT_PIN` | `/edit`·`/team` 쓸 때 **필수** | 코치 전용 `/edit`·`/api/wod-edit` 및 `/team`·`/api/team` 쓰기(PIN 로그인)의 PIN — `dot_coach_session` 쿠키 공용. Vercel **Sensitive** 로 등록(값은 저장소·코드에 없음) |
+| `CARE_PIN` | `/care` 쓸 때 **필수** | `/care`·`/api/care` 전용 PIN (`COACH_EDIT_PIN` 과 분리 · `dot_care_session` 전용). Vercel **Sensitive**. **8자 이상 권장** — 코드에서 길이로 막지 않음(짧아도 동작) |
+| `TEAM_READ_CODE` | `/team`·`/tv` 팀 보기 쓸 때 **필수** | TV 전용 읽기 코드 — **영문+숫자 8자리** (`dot_team_read` 쿠키 전용). Vercel **Sensitive**. 없거나 8자리 영문+숫자가 아니면 `/api/team` 모든 동작 503 |
+| `SESSION_SECRET` | `/care`·`/team`·`/edit` 쓸 때 **필수** | 세션 쿠키 서명 키 파생용 별도 시크릿(하나로 셋 다 씀 · 쿠키 이름·서명 컨텍스트로 도메인 분리). Vercel **Sensitive**. **랜덤 32자 이상 필수**(공백 제외 32자 미만이면 각 API 모든 동작 503 `weak_env`). 없거나 비면 503 `missing_env` fail-closed |
 
 - 위 2개만 넣으면 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다. (`WOD_SOURCE` 는 더 이상 쓰지 않습니다)
 - `/api/wod` 만 다른 웹 앱으로 따로 두고 싶으면 `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선)을 씁니다.
@@ -413,6 +414,40 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 ---
 
+## `/team` 팀 편성 · `/tv` 팀 보기 · `/edit` 쿠키 인증 — 배포 순서 (v1.8.0 · 2026-12-29)
+
+`/team`(코치 폰에서 오늘 팀 짜기)과 `/tv` 팀 화면(읽기 전용 TV)은 **구글 시트가 아니라** Apps Script `PropertiesService` 스크립트 속성 **`today_team` 1건(JSON)** 만 저장합니다 — 이름 기록이 쌓이지 않습니다. `/api/wod` 응답에는 팀 데이터를 섞지 않습니다.
+
+1. **환경변수·시크릿 확인**
+   - Vercel(day-of-training · Production): 기존 `COACH_EDIT_PIN` · `SESSION_SECRET`(**PR #65 에서 이미 설정한 32자 이상 값을 그대로 재사용**) · `RECORDS_SCRIPT_URL` · `RECORDS_API_SECRET` 에 더해 **`TEAM_READ_CODE`**(영문+숫자 8자리, Vercel Sensitive)를 새로 등록합니다. 하나라도 없거나 `SESSION_SECRET` 이 32자 미만이면 `/api/team`·`/api/wod-edit` 모든 동작이 503 fail-closed 입니다.
+   - Apps Script 스크립트 속성 `API_SECRET` 이 비어 있지 않은지 확인(비면 `mode=team`·`save_team` 은 거절).
+   - `TEAM_READ_CODE` 는 코드·문서·메모에 원문을 남기지 말고 vault/보안 카드로만 보관합니다(교체하면 기존 TV 읽기 쿠키는 즉시 무효).
+2. **Apps Script 코드 반영**
+   - **`wod.gs`**(`wod/apps-script/Code.gs`, v1.8.0) 파일 전체를 교체합니다 — `mode=team` · `action=save_team`(API_SECRET fail-closed · LockService 8초 · version 불일치 conflict · 90분 만료) 추가.
+   - **`lead.gs`** 는 통째로 붙여넣지 말고 **diff 만** 반영합니다 — `doPost` 화이트리스트에 **`save_team` 1개 추가**(`save_care`·`delete_care` 는 PR #65 에서 이미 반영). `action` 이 있는데 화이트리스트에 없으면 기존처럼 `{ ok:false, error:'unknown_action' }` 으로 거절합니다. `CONFIG.SPREADSHEET_ID`(실제 시트 ID)는 건드리지 않습니다.
+3. **배포 — "통합 API"만** 새 버전으로 올립니다. **"리드" 배포(v14)는 그대로 둡니다.**
+4. **PR #65(/care) · PR #66(/edit 장비 리본) 머지 후** 이 브랜치(`feat/team-tv-cookie`)를 `main` 위로 리베이스해 머지합니다. `/api/wod-edit.js` 와 `edit/index.html` 인증 부분만 겹치므로 리베이스 시 `edit/index.html` 은 PR #66 의 편집 기능을 유지한 채 인증 블록(잠금 화면·`state.authed`·`cookiePost`·`clearLegacyPinStorage`)만 옮깁니다.
+5. **배포 후 확인**
+   - `/team` → 코치 PIN 로그인(400일 쿠키) → 명단 16명 붙여넣기 → `3인조` → `TV에 띄우기` → TV에서 `↓`(또는 `팀` 버튼) → 8자리 `TEAM_READ_CODE` 1회 입력 → 3×2 팀 카드와 `18:30 수업` 표시 확인.
+   - `/edit` → 새로고침 시 PIN 없이 열림(쿠키) · `잠금` 후 다시 PIN 요구 · 예전에 저장된 `localStorage` `dot_edit_pin`/`dotCoachEditPin` 이 지워지는지 확인.
+   - `/api/wod` 응답에 팀 필드가 없는지, 랜딩 리드 1건이 정상 접수되는지 확인합니다.
+
+### `/team`·`/tv`·`/edit` 인증·규칙 메모
+
+- **쓰기/코치 쿠키 `dot_coach_session`** — `/team` 쓰기와 `/edit` 공용. 서명 키 = `HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + COACH_EDIT_PIN)`, `HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000`(400일) + 인증 통과 요청마다 `exp = now + 400일` 재발급(sliding renewal).
+- **TV 읽기 전용 쿠키 `dot_team_read`** — `TEAM_READ_CODE`(8자리) 로그인. 서명 키 = `HMAC-SHA256(SESSION_SECRET, 'dot-team-read-v1:' + TEAM_READ_CODE)`. 같은 400일 슬라이딩. **읽기 쿠키만으로는 저장(`save`) 불가(403 forbidden)**.
+- **도메인 분리** — `/care` 는 `dot_care_session` + `dot-care-session-v1` 컨텍스트라 이름도 서명 키도 다릅니다(서로 열지 못함). `COACH_EDIT_PIN`·`TEAM_READ_CODE`·`SESSION_SECRET` 중 하나만 바꿔도 해당 쿠키는 즉시 무효.
+- **90분 만료** — `updatedAt` 이 90분보다 오래되면 `/api/team` 이 `expired:true` → TV 는 `"아직 팀이 없어요"` 를 표시(지난 수업 팀 노출 방지). `classTime` 은 TV 상단 배지(`12/29(화) · 18:30 수업 · 16명`)와 팀 헤더에 크게 표시.
+- **분배 규칙(`/team`)** — 2인조: 팀 수 `max(1, floor(n/2))`, 남는 1명은 앞 팀부터 `+1` (`7→3·2·2`, `1→1`, `2→2`, `3→3`, `4→2·2`, `5→3·2`). 3·4인조: 팀 수 `max(1, ceil(n/size))`, 고르게 분배(`7명 4인조→4·3`, `7명 3인조→3·2·2`). `대기` 없음, `팀 수 지정` 없음.
+- **이름 안전** — 성 자동 삭제 금지(`이름만 입력` 안내), 같은 이름 2명 이상은 저장 전 경고 + `duplicates` 플래그, 모든 화면(`/team`·`/tv`)에서 `textContent` 로만 렌더(XSS 차단).
+- **TV 동작** — 푸터 `팀` 버튼(타이머 옆) · `↓` 또는 `g` 열기/닫기 · 팀 화면에서 `Esc` 닫기 · `←/→` 날짜 이동 차단 · 타이머는 백그라운드에서 계속 돌고 상단에 남은 시간 배지 · `GET /api/team` **30초 간격은 팀 화면이 열려 있을 때만**(닫거나 숨기면 즉시 중지) · Mock B 40:60 3×2(`repeat(3, 1fr)`) · `?team=1` 로 바로 열기.
+- **최소 테두리** — 새 팀 UI 는 `max(1px, …)` 테두리, 금색·샴페인 색 없음(팀 포인트는 스카이 `#4CC9F0` / 화이트 테마 `#0A7EA4`). `/team`·`/api/team` 은 `X-Robots-Tag: noindex, nofollow` · `Cache-Control: no-store` · GA4/Clarity/Pixel 미삽입.
+- **`/edit` 쿠키 전환** — 평문 `localStorage` `dot_edit_pin`·`sessionStorage` `dotCoachEditPin` 저장 제거. 불러올 때와 로그인 성공 때 두 키 모두 비우고 다시 쓰지 않습니다. `/api/wod-edit` 는 `POST {action:'login'|'session'|'logout'}` 와 `dot_coach_session` 쿠키를 지원하며, 예전 `x-coach-pin` 헤더도 호환 유지합니다. `SESSION_SECRET` 이 없거나 32자 미만이면 503.
+- **속도 제한(권장)** — Vercel Firewall Hobby 규칙 1개에 `/api/care` 와 `/api/team` 경로를 묶어 로그인 시도 제한을 겁니다.
+- **테스트** — `tests/run-tests.py`(team-api 111 · team-gs 47 · edit-cookie 28 · 기존 스위트), `tests/team-page.test.py`(390×844 · 320×568 · 49), `tests/tv-team.test.py`(1280×720 dark/white · 45), `tests/edit-page.test.py`(130) · `tests/edit-cycle.test.py`(251).
+
+---
+
 ## 보안·개인정보 메모
 
 - **공개 저장소**: 이 코드와 문서 어디에도 시트 ID·계정 이메일·전화번호·비밀값이 없습니다. 시트는 `SpreadsheetApp.getActiveSpreadsheet()` 로만 접근합니다.
@@ -420,7 +455,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 - **보드에 나가는 것**: 날짜, 실명, 종목, 기록값, 단위, 수업종류, 기록시각뿐. **뒷 4자리와 메모는 API 단계에서 잘라내고**(`api/records.js` 의 `buildBoard` / `cleanRecord`), Apps Script 의 `board_` 도 내보내지 않으며, 화면도 표시하지 않습니다.
 - **삭제**는 행을 지우지 않는 soft delete(`삭제여부=Y`)입니다.
 - **`API_SECRET`**(Apps Script 스크립트 속성) + **`RECORDS_API_SECRET`**(Vercel)을 같은 값으로 넣으면, URL 을 아는 외부인이 직접 Apps Script 를 호출해 기록을 넣거나 지울 수 없습니다. 같은 `API_SECRET` 이 `mode=wod` · `mode=wod_all` 에도 적용됩니다.
-- **스케줄 편집(`/edit`, v1.3.0)**: `api/wod-edit.js` 는 요청 헤더 `x-coach-pin` 을 Vercel `COACH_EDIT_PIN` 과 SHA-256 해시 후 `timingSafeEqual` 로 비교합니다(없거나 틀리면 401, 환경변수 없으면 503). `mode=wod_raw`(읽기)와 `action=update_wod`(쓰기)는 `API_SECRET` 으로 보호되고, 허용 탭(`WOD_TAB_NAMES`)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 건드립니다. 종류를 바꿀 때는 `M/D (요일)` 접두를 그대로 두고 `| 종류` 만 바꾸며, 값이 같은 셀은 쓰지 않습니다. 다른 탭·셀은 읽지도 쓰지도 않습니다. PIN 값은 응답·로그·저장소에 남기지 않고 브라우저 `sessionStorage` 에만 둡니다(탭을 닫거나 `잠금` 누르면 삭제).
+- **스케줄 편집(`/edit`, v1.8.0 쿠키 인증)**: `api/wod-edit.js` 는 `dot_coach_session`(400일 슬라이딩 `HttpOnly; Secure; SameSite=Strict`) 쿠키를 검증합니다(`POST {action:'login'|'session'|'logout'}` · `SESSION_SECRET` 32자 이상 fail-closed · PIN 은 SHA-256 후 `timingSafeEqual`). 예전 `x-coach-pin` 헤더는 호환용으로 유지합니다(없거나 틀리면 401, 환경변수 없으면 503). `mode=wod_raw`(읽기)와 `action=update_wod`(쓰기)는 `API_SECRET` 으로 보호되고, 허용 탭(`WOD_TAB_NAMES`)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 건드립니다. 종류를 바꿀 때는 `M/D (요일)` 접두를 그대로 두고 `| 종류` 만 바꾸며, 값이 같은 셀은 쓰지 않습니다. 다른 탭·셀은 읽지도 쓰지도 않습니다. PIN 값과 쿠키 값은 응답·로그·localStorage/sessionStorage·코드에 남기지 않습니다(`dot_edit_pin`·`dotCoachEditPin` 평문 저장은 불러올 때 지우고 다시 쓰지 않음).
 - **스페셜 클래스(v1.4.0)**: 운영 시트의 **`스페셜 클래스`** 탭(`A 날짜 YYYY-MM-DD` · `B 제목` · `C 본문`, 1행 헤더 고정, `3-4월 통합 스케줄` 바로 아래) 1개만 더 읽고 씁니다. `mode=wod`·`wod_raw` 응답에 그 날짜의 `special: { tab, row, title, body }` (없으면 `null`)이 붙고, `mode=special_raw` 는 그 날짜 행 원문(없어도 `exists:false`), `action=update_special` 은 그 날짜 행만 수정·추가·삭제(제목·본문 둘 다 비우면 행 삭제)합니다. `/edit` 의 `스페셜 클래스` 탭이 `GET /api/wod-edit?kind=special` · `POST { kind:'special' }` 로 이 경로를 씁니다.
 - **표기 규칙 · 플로팅 팝업 (2026-12-28, `/edit` v1.6.0 · `movements.js` v1.5.0 · `Code.gs` v1.6.0)**: 월간 보기 상단 한 줄 `[1주 | 4주 | 8주]`(기본 4주) + `[스페셜]` 필터 토글 + `[표기 규칙]` 버튼. 새 창 없이 뜨는 플로팅 팝업 3종(PC 모달 · 모바일 바텀시트, `×`·바깥 터치·`Esc`·뒤로가기로 닫고 스크롤·필터 유지): ① 날짜 클릭(전체 본문 + 스페셜 + `전체 편집 열기`/`스페셜 편집`) ② `전체 동작 보기`(검색 + 에르그 포함/제외 + TOP 12 제한 없는 전체 막대, 막대 클릭 시 닫히며 달력 강조) ③ `표기 규칙`(내장 77개 ON/OFF `builtin:<id>` + 코치 추가 규칙 `custom:<id>` 추가·수정·ON/OFF·삭제). 규칙은 `GET /api/wod-edit?kind=rules`·`POST {kind:'rule', action:'save_rule'|'delete_rule'}`(기존 PIN 보호)로 `표기 규칙` 탭에 저장되고 모든 기기가 즉시 동기화됩니다. 코치 추가 규칙은 평문 치환(`escapeRegex` 로 메타문자 이스케이프, `$` 리터럴)이며 규칙 문구는 `textContent` 로만 그려 XSS 안전합니다. `Treadmill` 은 이제 `Run` 으로 바꾸지 않고 그대로 둡니다(`Run Erg→Run`, `Tredmill→Treadmill`, `트레드밀→Treadmill`, `(무동력)` 만 제거 — 스케줄 시트 `1/2` 의 `Treadmill` 과 일치). 테스트: `tests/run-tests.py`(edit-movements 907 · api-wod-range 68 · wod-edit-rules 50), `tests/edit-cycle.test.py` 228, `tests/edit-page.test.py` 105.
 - **동작명 자동완성 · 표기 통일 · 전후 등장 이력 (2026-12-26, `/edit`)**: 동작 사전·표기 규칙은 `edit/movements.js` (`window.DOT_MOVEMENTS`, 외부 의존성 없음). 에르그는 **`Row` · `Ski` · `Run` · `Bike`** 로 통일(`Row Erg`/`Treadmill (무동력)`/`Tredmill`/`바이크` 등 → 표준명, `(무동력)` 표시는 쓰지 않음), `GTO→G2O`, `Push up→Push-up`, `->→→` 같은 오타·변형도 통일하되 **입력 중 본문을 몰래 고치지 않고** '표기 정리' 배너에서 한 번 누를 때만 바꿉니다(되돌리기 가능). 본문에 동작을 치면 커서 위치의 동작 토큰만 바꿔 끼우는 자동완성(↑↓·Enter/Tab·Esc·탭 선택, 한글 IME 조합 보호)이 뜹니다. `전후 등장 이력` 패널은 `/api/wod?from=&to=&bodies=1` 로 앞뒤 28일씩 두 번만 받아(메모리 캐시, 저장한 날짜가 걸린 범위만 무효화) 본문 동작의 가장 가까운 이전/다음 날짜·간격을 보여주고 3일 이내 재등장은 경고 배지로 표시합니다. 날짜를 누르면 그날 와드의 해당 문장이 펼쳐집니다. 테스트: `tests/run-tests.py`, `tests/edit-page.test.py`.
@@ -466,6 +501,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 ## 남은 설정 / 다음 작업
 
 - [ ] `/care` 배포 — 위 「`/care` 케어 보드 — 배포 순서」: Vercel `CARE_PIN`·`SESSION_SECRET`(랜덤 32자 이상) 등록 → `lead.gs` diff만 반영(`save_care`·`delete_care` + `unknown_action` 방어) → `wod.gs` 교체 → "통합 API"만 새 버전 배포 → 머지 후 케어 1건 추가·삭제 + 랜딩 리드 1건 확인
+- [ ] `/team`·`/tv` 팀 보기 배포 — 위 「`/team` 팀 편성 · `/tv` 팀 보기 · `/edit` 쿠키 인증 — 배포 순서」: Vercel `TEAM_READ_CODE`(8자리) 등록(기존 `SESSION_SECRET` 재사용) → `lead.gs` diff만 반영(`save_team` 1개 추가) → `wod.gs` v1.8.0 교체 → "통합 API"만 새 버전 배포 → PR #65·#66 머지 뒤 리베이스·머지 → `/team` 1회 편성 → TV `↓` 읽기 코드 → `/edit` 쿠키 로그인 확인
 - [ ] Apps Script 1번 배포 → Vercel `RECORDS_SCRIPT_URL` · `RECORDS_API_SECRET`(= 스크립트 속성 `API_SECRET`) 등록 (자세한 절은 위 1분 배포 가이드)
 - [ ] 실기기에서 `/wod` 확인 (인스타 인앱 브라우저 포함), `/api/records?mode=health` · `/api/wod?date=…` 로 연결 확인
 - [ ] 클로드 디자인 패스: 와드 로고 플레이트 높이, 보드에서 같은 회원이 여러 기록을 남겼을 때 표시 방식(전체 나열 vs 최고 기록만), PR 카드 그리드 폭, 빈 상태 일러스트 등

@@ -1,0 +1,927 @@
+'use strict';
+
+/**
+ * /api/team — /team 팀 편성 · /tv 팀 보기 API (Vercel 서버리스 함수 · CJS · 외부 패키지 없음)
+ *
+ * 저장소는 구글 시트가 아니라 Apps Script PropertiesService 의 단일 레코드 `today_team`(JSON) 이다.
+ *   - 필드: date, classTime, teamSize(2|3|4), teams([[이름,...],...]), updatedAt, updatedBy, version
+ *   - 저장 후 90분이 지나면 expired:true — /tv 는 "아직 팀이 없어요" 를 표시한다 (지난 수업 팀 노출 방지).
+ *   - LockService 8초 + version 낙관적 동시 편집(불일치 → HTTP 409 conflict).
+ *   - /api/wod 응답에는 팀 데이터를 절대 섞지 않는다.
+ *
+ * 인증 — /care 와 완전히 분리된 두 쿠키 (도메인 분리)
+ *   1) 쓰기/코치 쿠키 dot_coach_session — /team 쓰기 + /edit 쓰기 공용 (COACH_EDIT_PIN)
+ *      서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + COACH_EDIT_PIN)
+ *   2) TV 읽기 전용 쿠키 dot_team_read — /tv 팀 화면 전용 (TEAM_READ_CODE · 영문+숫자 8자리)
+ *      서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-team-read-v1:' + TEAM_READ_CODE)
+ *   두 쿠키 모두: HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000 (400일)
+ *     + 인증 통과한 요청마다 exp = now + 400일로 다시 서명해 sliding renewal(자동 연장).
+ *   COACH_EDIT_PIN · TEAM_READ_CODE · SESSION_SECRET 중 하나라도 바뀌면 기존 쿠키는 즉시 무효.
+ *   /care 의 dot_care_session(CARE_PIN · 'dot-care-session-v1')은 이름도 서명 키도 달라
+ *   /team·/edit 의 어떤 쿠키도 서로를 열지 못한다. 읽기 전용 쿠키는 저장(save)에 쓸 수 없다.
+ *   코드·PIN 원문은 브라우저 저장소(localStorage 등)에 저장하지 않고 응답·로그에 남기지 않는다.
+ *
+ * 환경변수 (값은 코드·GitHub에 넣지 않는다 · 하나라도 없으면 503 fail closed)
+ *   COACH_EDIT_PIN     (필수) 코치 편집 PIN — /edit 과 공용. Vercel sensitive
+ *   TEAM_READ_CODE     (필수) TV 전용 읽기 코드 — 영문+숫자 8자리. Vercel sensitive
+ *   SESSION_SECRET     (필수) 쿠키 서명 키 파생용 시크릿 — 랜덤 32자 이상 필수
+ *                            (없거나 비면 503 missing_env, 32자 미만이면 503 weak_env)
+ *   RECORDS_SCRIPT_URL (필수) 통합 Apps Script 웹 앱 URL (…/exec)
+ *   RECORDS_API_SECRET (필수) Apps Script 스크립트 속성 API_SECRET 과 같은 값 (비면 Apps Script 가 fail closed)
+ *
+ * 요청
+ *   POST /api/team?action=login       { pin }                → dot_coach_session (코치 PIN)
+ *   POST /api/team?action=read_login  { code }               → dot_team_read (8자리 TV 읽기 코드)
+ *   POST /api/team?action=session                            → { ok:true, authenticated, coach, read }
+ *   POST /api/team?action=logout                             → 두 쿠키 삭제
+ *   POST /api/team?action=save        { teamSize, teams, classTime?, date?, version?, updatedBy? }
+ *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden). version 불일치 → 409 conflict.
+ *        → { ok:true, team, duplicates:[…], expired:false }
+ *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
+ *        → { ok:true, expired:boolean, team:{…}|null }
+ *   모든 응답: X-Robots-Tag: noindex, nofollow · Cache-Control: no-store · CORS 헤더 없음.
+ */
+
+const crypto = require('crypto');
+
+const COACH_COOKIE = 'dot_coach_session';
+const COACH_CONTEXT = 'dot-coach-session-v1';
+const READ_COOKIE = 'dot_team_read';
+const READ_CONTEXT = 'dot-team-read-v1';
+const SESSION_VERSION = 'v1';
+// 400일 + 접속 시 자동 연장(대표 결정, 2026-12-29) — 브라우저 최대치.
+const SESSION_TTL_DAYS = 400;
+const SESSION_TTL_S = SESSION_TTL_DAYS * 86400; // 34560000
+const SESSION_TTL_MS = SESSION_TTL_S * 1000;
+
+const TEAM_EXPIRY_MS = 90 * 60 * 1000; // 저장 후 90분
+const TEAM_SIZES = [2, 3, 4];
+const MAX_TEAMS = 32;
+const MAX_TEAM_MEMBERS = 8;
+const MAX_MEMBERS_TOTAL = 80;
+const NAME_MAX = 30;
+const UPDATED_BY_MAX = 20;
+const TS_MAX = 40;
+const DATE_MAX = 10;
+const CLASS_TIME_MAX = 5;
+const READ_CODE_RE = /^[A-Za-z0-9]{8}$/;
+const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+const SESSION_SECRET_MIN_LEN = 32;
+const PIN_MAX_LEN = 200;
+const CODE_MAX_LEN = 32;
+const MAX_BODY_BYTES = 16 * 1024;
+const UPSTREAM_TIMEOUT_MS = 12000;
+
+// 로그인 실패 속도 제한 — IP당 10분에 8회
+const FAIL_LIMIT_MAX = 8;
+const FAIL_WINDOW_MS = 10 * 60 * 1000;
+const FAIL_DELAY_BASE_MS = 350;
+const FAIL_DELAY_MAX_MS = 1200;
+
+class ApiError extends Error {
+  constructor(status, code, message, extra) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.extra = extra || {};
+  }
+}
+
+/* ───────────────────────── 공통 유틸 ───────────────────────── */
+
+function kstToday(now) {
+  return new Date((now ? now.getTime() : Date.now()) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function isValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function charLen(s) {
+  return Array.from(String(s)).length;
+}
+
+function cleanText(v) {
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function parseIntStrict(v) {
+  if (typeof v === 'number') return isFinite(v) && Math.floor(v) === v ? v : null;
+  if (typeof v === 'string' && /^\d{1,9}$/.test(v.trim())) return Number(v.trim());
+  return null;
+}
+
+function normTime(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  const m = TIME_RE.exec(s);
+  if (!m) return null;
+  return ('0' + m[1]).slice(-2) + ':' + m[2];
+}
+
+function send(res, status, body, extraHeaders) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
+  if (extraHeaders) {
+    Object.keys(extraHeaders).forEach((k) => res.setHeader(k, extraHeaders[k]));
+  }
+  res.end(JSON.stringify(body));
+}
+
+function headerValue(req, name) {
+  const h = (req && req.headers) || {};
+  let v = h[name];
+  if (v == null) v = h[name.toLowerCase()];
+  if (v == null) v = h[name.toUpperCase()];
+  if (Array.isArray(v)) v = v[0];
+  return v == null ? '' : String(v);
+}
+
+function clientIp(req) {
+  const xff = headerValue(req, 'x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim() || 'unknown';
+  const sock = req && req.socket;
+  return (sock && (sock.remoteAddress || sock.address)) || 'unknown';
+}
+
+function isLocalHost(req) {
+  const host = headerValue(req, 'host').toLowerCase().replace(/^\[|\]$/g, '');
+  const name = host.split(':')[0];
+  return name === 'localhost' || name === '127.0.0.1' || name === '::1';
+}
+
+function parseCookies(header) {
+  const out = {};
+  String(header == null ? '' : header)
+    .split(';')
+    .forEach((part) => {
+      const i = part.indexOf('=');
+      if (i < 0) return;
+      const k = part.slice(0, i).trim();
+      const v = part.slice(i + 1).trim();
+      if (k && !(k in out)) out[k] = v;
+    });
+  return out;
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || UPSTREAM_TIMEOUT_MS);
+  try {
+    return await fetch(url, Object.assign({}, options || {}, { signal: ctrl.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ───────────────────────── PIN · 세션(쿠키) ───────────────────────── */
+
+function sha256(s) {
+  return crypto.createHash('sha256').update(String(s == null ? '' : s), 'utf8').digest();
+}
+
+function safeEqualStr(provided, expected) {
+  const a = sha256(provided);
+  const b = sha256(expected);
+  return crypto.timingSafeEqual(a, b);
+}
+
+function pinMatches(provided, expected) {
+  if (!expected) return false;
+  return safeEqualStr(provided, expected);
+}
+
+function codeMatches(provided, expected) {
+  if (!expected) return false;
+  return safeEqualStr(String(provided == null ? '' : provided).trim().toUpperCase(), String(expected).trim().toUpperCase());
+}
+
+function hmacHex(key, msg) {
+  return crypto.createHmac('sha256', String(key)).update(String(msg), 'utf8').digest('hex');
+}
+
+function randHex(bytes) {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+
+/** 서명 키 = HMAC-SHA256(SESSION_SECRET, context + ':' + credential) — context 로 도메인을 분리한다. */
+function sessionKey(credential, secret, context) {
+  return hmacHex(String(secret || ''), String(context || '') + ':' + String(credential || ''));
+}
+
+function createSessionToken(credential, secret, context, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const exp = now + SESSION_TTL_MS;
+  const nonce = randHex(12);
+  const payload = SESSION_VERSION + '.' + exp + '.' + nonce;
+  const sig = hmacHex(sessionKey(credential, secret, context), payload);
+  return { token: payload + '.' + sig, exp: exp };
+}
+
+function verifySessionToken(token, credential, secret, context, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (!credential || !secret || typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+  const parts = token.split('.');
+  if (parts.length !== 4) return { ok: false, reason: 'malformed' };
+  const [ver, expStr, nonce, sig] = parts;
+  if (ver !== SESSION_VERSION) return { ok: false, reason: 'malformed' };
+  if (!/^\d{10,16}$/.test(expStr)) return { ok: false, reason: 'malformed' };
+  if (!/^[a-f0-9]{16,64}$/.test(nonce)) return { ok: false, reason: 'malformed' };
+  if (!/^[a-f0-9]{64}$/.test(sig)) return { ok: false, reason: 'malformed' };
+  const expected = hmacHex(sessionKey(credential, secret, context), ver + '.' + expStr + '.' + nonce);
+  if (!safeEqualStr(sig, expected)) return { ok: false, reason: 'bad_sig' };
+  const exp = Number(expStr);
+  if (!isFinite(exp) || exp <= now) return { ok: false, reason: 'expired' };
+  return { ok: true, exp: exp };
+}
+
+function buildCookie(name, token, maxAgeSec, secure) {
+  return (
+    name +
+    '=' +
+    token +
+    '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
+    Math.floor(maxAgeSec) +
+    (secure ? '; Secure' : '')
+  );
+}
+
+function buildSessionCookie(name, token, maxAgeSec, secure) {
+  return buildCookie(name, token, maxAgeSec, secure);
+}
+
+function buildClearCookie(name, secure) {
+  return (
+    name + '=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT' + (secure ? '; Secure' : '')
+  );
+}
+
+/* ───────────────────────── 로그인 실패 속도 제한 ───────────────────────── */
+
+const failBuckets = new Map();
+let sleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function failDelayMs(count, jitter) {
+  const base = Math.min(FAIL_DELAY_MAX_MS, FAIL_DELAY_BASE_MS * Math.pow(2, Math.max(0, count - 1)));
+  const j = typeof jitter === 'number' ? jitter : Math.floor(Math.random() * 150);
+  return base + Math.max(0, j);
+}
+
+function failKey(ip, kind) {
+  return String(ip) + '|' + String(kind);
+}
+
+function isLockedOut(ip, kind, now) {
+  const t = typeof now === 'number' ? now : Date.now();
+  const b = failBuckets.get(failKey(ip, kind));
+  if (!b) return false;
+  if (t - b.start >= FAIL_WINDOW_MS) {
+    failBuckets.delete(failKey(ip, kind));
+    return false;
+  }
+  return b.count >= FAIL_LIMIT_MAX;
+}
+
+function noteFail(ip, kind, now) {
+  const t = typeof now === 'number' ? now : Date.now();
+  if (failBuckets.size > 5000) failBuckets.clear();
+  const key = failKey(ip, kind);
+  const b = failBuckets.get(key);
+  if (!b || t - b.start >= FAIL_WINDOW_MS) {
+    failBuckets.set(key, { start: t, count: 1 });
+    return 1;
+  }
+  b.count += 1;
+  return b.count;
+}
+
+function clearFails(ip, kind) {
+  failBuckets.delete(failKey(ip, kind));
+}
+
+/* ───────────────────────── 설정 ───────────────────────── */
+
+function scriptUrlFromEnv(env) {
+  const raw = String(env.RECORDS_SCRIPT_URL || '').trim();
+  if (!raw) return '';
+  let u;
+  try {
+    u = new URL(raw);
+  } catch (e) {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  return raw;
+}
+
+function ensureConfigured(env) {
+  const url = scriptUrlFromEnv(env);
+  if (url === '') {
+    throw new ApiError(503, 'missing_env', 'Vercel 환경변수 RECORDS_SCRIPT_URL 이 설정되지 않았습니다.', {
+      missing_env: 'RECORDS_SCRIPT_URL',
+    });
+  }
+  if (url === null) {
+    throw new ApiError(503, 'bad_env', 'RECORDS_SCRIPT_URL 은 https:// 로 시작하는 Apps Script 웹 앱 URL 이어야 합니다.', {
+      missing_env: 'RECORDS_SCRIPT_URL',
+    });
+  }
+  if (!String(env.RECORDS_API_SECRET || '').trim()) {
+    throw new ApiError(503, 'missing_env', 'Vercel 환경변수 RECORDS_API_SECRET 이 설정되지 않았습니다.', {
+      missing_env: 'RECORDS_API_SECRET',
+    });
+  }
+  return url;
+}
+
+/* ───────────────────────── Apps Script 호출 ───────────────────────── */
+
+async function callUpstream(env, opts) {
+  const base = ensureConfigured(env);
+  const secret = String(env.RECORDS_API_SECRET || '').trim();
+  const method = opts.method === 'POST' ? 'POST' : 'GET';
+
+  const url = new URL(base);
+  if (opts.params) {
+    Object.keys(opts.params).forEach((k) => {
+      const v = opts.params[k];
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+    });
+  }
+  url.searchParams.set('secret', secret);
+  url.searchParams.set('_t', String(Date.now()));
+
+  const init = {
+    method,
+    redirect: 'follow',
+    headers: { Accept: 'application/json' },
+  };
+  if (method === 'POST') {
+    init.headers['Content-Type'] = 'text/plain;charset=utf-8';
+    init.body = JSON.stringify(opts.body || {});
+  }
+
+  let res;
+  try {
+    res = await fetchWithTimeout(url.toString(), init, UPSTREAM_TIMEOUT_MS);
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    throw new ApiError(
+      502,
+      aborted ? 'upstream_timeout' : 'upstream_unreachable',
+      '팀 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    );
+  }
+
+  let text = '';
+  try {
+    text = await res.text();
+  } catch (e) {
+    text = '';
+  }
+
+  if (!res.ok) {
+    throw new ApiError(502, 'upstream_http', '팀 저장소 응답 오류 ' + res.status + ' 입니다.');
+  }
+
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    throw new ApiError(
+      502,
+      'upstream_not_json',
+      '팀 저장소 응답을 읽지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    );
+  }
+
+  if (!isPlainObject(json)) {
+    throw new ApiError(502, 'upstream_bad_json', '팀 저장소 응답 형식이 올바르지 않습니다.');
+  }
+
+  if (json.ok === false) {
+    const code = String(json.error || 'upstream_error');
+    const msg = cleanText(json.message || '').slice(0, 200);
+    if (code === 'conflict') {
+      throw new ApiError(409, 'conflict', '다른 기기에서 먼저 바꿨어요. 새로고침 후 다시 시도해 주세요.');
+    }
+    if (code === 'bad_request') throw new ApiError(400, 'bad_request', msg || '요청 값이 올바르지 않습니다.');
+    if (code === 'not_found') throw new ApiError(404, 'not_found', msg || '팀을 찾을 수 없습니다. 새로고침해 주세요.');
+    if (code === 'busy') throw new ApiError(503, 'busy', '저장소가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요.');
+    if (code === 'unauthorized') {
+      throw new ApiError(502, 'upstream_unauthorized', '팀 저장소 인증에 실패했습니다. API_SECRET 설정을 확인해 주세요.');
+    }
+    throw new ApiError(502, 'upstream_error', msg || '팀 저장소가 오류를 반환했습니다.');
+  }
+
+  return json;
+}
+
+/* ───────────────────────── 팀 레코드 정리 · 검증 ───────────────────────── */
+
+function failField(field, message) {
+  return { ok: false, field: field, message: message };
+}
+
+function strField(v, max) {
+  const s = cleanText(v);
+  return max && charLen(s) > max ? Array.from(s).slice(0, max).join('') : s;
+}
+
+function cleanNameList(rawTeams) {
+  if (!Array.isArray(rawTeams)) return [];
+  const out = [];
+  for (let i = 0; i < rawTeams.length; i++) {
+    const t = rawTeams[i];
+    if (!Array.isArray(t)) continue;
+    const names = [];
+    for (let j = 0; j < t.length; j++) {
+      const s = strField(t[j], NAME_MAX);
+      if (s) names.push(s);
+    }
+    out.push(names);
+  }
+  return out;
+}
+
+/** Apps Script 응답의 team 레코드를 정해진 모양으로 추린다. 형식이 잘못되면 null. */
+function pickTeamRecord(raw) {
+  if (!isPlainObject(raw)) return null;
+  const teamSize = parseIntStrict(raw.teamSize);
+  if (teamSize === null || TEAM_SIZES.indexOf(teamSize) < 0) return null;
+  if (!Array.isArray(raw.teams)) return null;
+  const teams = cleanNameList(raw.teams);
+  if (!teams.length) return null;
+  const total = teams.reduce((a, t) => a + t.length, 0);
+  if (!total) return null;
+  const version = parseIntStrict(raw.version);
+  const ct = normTime(raw.classTime);
+  return {
+    date: strField(raw.date, DATE_MAX),
+    classTime: ct === null ? '' : ct,
+    teamSize: teamSize,
+    teams: teams,
+    updatedAt: strField(raw.updatedAt, TS_MAX),
+    updatedBy: strField(raw.updatedBy, UPDATED_BY_MAX),
+    version: version == null ? 0 : version,
+  };
+}
+
+/** updatedAt 이 90분보다 오래됐으면 만료. 레코드가 없거나 날짜를 읽을 수 없어도 만료로 본다. */
+function computeExpired(team, nowMs) {
+  if (!team || typeof team !== 'object') return true;
+  const ts = Date.parse(String(team.updatedAt || ''));
+  if (!isFinite(ts)) return true;
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  return now - ts > TEAM_EXPIRY_MS;
+}
+
+/** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
+function findDuplicateNames(teams) {
+  const counts = {};
+  const order = [];
+  (teams || []).forEach((t) => {
+    (t || []).forEach((n) => {
+      const s = cleanText(n);
+      if (!s) return;
+      if (!(s in counts)) {
+        counts[s] = 0;
+        order.push(s);
+      }
+      counts[s] += 1;
+    });
+  });
+  return order.filter((n) => counts[n] >= 2);
+}
+
+/**
+ * POST action=save 입력 검증.
+ *   teamSize ∈ {2,3,4} · teams 는 비어 있지 않은 배열의 배열, 각 팀 1~8명, 총 80명 이하, 이름 1~30자
+ *   classTime(선택) HH:MM · date(선택) YYYY-MM-DD · version(선택, 기본 0) 0 이상 정수
+ *   동일 이름 2명 이상은 막지 않고 duplicates 로 알려 준다.
+ */
+function validateTeamSave(input) {
+  if (!isPlainObject(input)) return failField('body', '요청 본문은 JSON 객체여야 합니다.');
+
+  const teamSize = parseIntStrict(input.teamSize);
+  if (teamSize === null || TEAM_SIZES.indexOf(teamSize) < 0) {
+    return failField('teamSize', '팀 크기는 2인조, 3인조, 4인조 중 하나여야 합니다.');
+  }
+
+  if (!Array.isArray(input.teams) || !input.teams.length) {
+    return failField('teams', '팀 목록이 비어 있습니다.');
+  }
+  if (input.teams.length > MAX_TEAMS) {
+    return failField('teams', '팀이 너무 많습니다. (' + MAX_TEAMS + '팀 이하)');
+  }
+  const teams = [];
+  let total = 0;
+  for (let i = 0; i < input.teams.length; i++) {
+    const rawTeam = input.teams[i];
+    if (!Array.isArray(rawTeam)) return failField('teams', (i + 1) + '번째 팀이 배열이 아닙니다.');
+    if (!rawTeam.length) return failField('teams', (i + 1) + '번째 팀이 비어 있습니다.');
+    if (rawTeam.length > MAX_TEAM_MEMBERS) {
+      return failField('teams', (i + 1) + '번째 팀 인원이 너무 많습니다. (' + MAX_TEAM_MEMBERS + '명 이하)');
+    }
+    const names = [];
+    for (let j = 0; j < rawTeam.length; j++) {
+      const v = rawTeam[j];
+      if (typeof v !== 'string') return failField('teams', '이름은 문자열이어야 합니다.');
+      const s = cleanText(v);
+      if (!s) return failField('teams', '빈 이름은 저장할 수 없습니다.');
+      if (charLen(s) > NAME_MAX) return failField('teams', '이름은 ' + NAME_MAX + '자 이하로 입력해 주세요.');
+      names.push(s);
+      total += 1;
+    }
+    teams.push(names);
+  }
+  if (total > MAX_MEMBERS_TOTAL) {
+    return failField('teams', '전체 인원이 너무 많습니다. (' + MAX_MEMBERS_TOTAL + '명 이하)');
+  }
+
+  let classTime = '';
+  if (input.classTime != null && input.classTime !== '') {
+    if (typeof input.classTime !== 'string') return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
+    const ct = normTime(input.classTime);
+    if (ct === null) return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
+    classTime = ct;
+  }
+
+  let date = '';
+  if (input.date != null && input.date !== '') {
+    if (typeof input.date !== 'string' || !isValidDate(input.date.trim())) {
+      return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
+    }
+    date = input.date.trim();
+  }
+
+  let version = 0;
+  if (input.version != null && input.version !== '') {
+    const ver = parseIntStrict(input.version);
+    if (ver === null || ver < 0) return failField('version', 'version 형식이 올바르지 않습니다.');
+    version = ver;
+  }
+
+  let updatedBy = '';
+  if (input.updatedBy != null && input.updatedBy !== '') {
+    if (typeof input.updatedBy !== 'string') return failField('updatedBy', '수정자 값이 올바르지 않습니다.');
+    updatedBy = cleanText(input.updatedBy);
+    if (charLen(updatedBy) > UPDATED_BY_MAX) return failField('updatedBy', '수정자는 ' + UPDATED_BY_MAX + '자 이하로 입력해 주세요.');
+  }
+
+  const data = { teamSize: teamSize, teams: teams, classTime: classTime, version: version };
+  if (date) data.date = date;
+  if (updatedBy) data.updatedBy = updatedBy;
+  const duplicates = findDuplicateNames(teams);
+  return { ok: true, data: data, duplicates: duplicates };
+}
+
+function validateCredentialInput(input, field) {
+  if (!isPlainObject(input)) return failField('body', '요청 본문은 JSON 객체여야 합니다.');
+  const v = input[field];
+  if (typeof v !== 'string' || !v) {
+    return failField(field, field === 'pin' ? 'PIN 을 입력해 주세요.' : '읽기 코드를 입력해 주세요.');
+  }
+  const max = field === 'pin' ? PIN_MAX_LEN : CODE_MAX_LEN;
+  if (v.length > max) return failField(field, '입력값이 너무 깁니다.');
+  return { ok: true, value: v };
+}
+
+/* ───────────────────────── 요청 본문 ───────────────────────── */
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    if (req && req.body !== undefined && req.body !== null) {
+      if (typeof req.body === 'string') {
+        if (typeof Buffer !== 'undefined' && Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+          return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        }
+        return resolve(req.body);
+      }
+      if (typeof Buffer !== 'undefined' && Buffer.isBuffer(req.body)) {
+        if (req.body.length > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return resolve(req.body.toString('utf8'));
+      }
+      let s;
+      try {
+        s = JSON.stringify(req.body);
+      } catch (e) {
+        return reject(new ApiError(400, 'bad_request', '요청 본문을 읽을 수 없습니다.'));
+      }
+      if (s.length > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+      return resolve(s);
+    }
+    if (!req || typeof req.on !== 'function') return resolve('');
+    let size = 0;
+    const chunks = [];
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > MAX_BODY_BYTES) {
+        done = true;
+        reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return;
+      }
+      chunks.push(typeof c === 'string' ? { toString: () => c, length: c.length } : c);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(chunks.map((c) => (typeof c === 'string' ? c : c.toString('utf8'))).join(''));
+    });
+    req.on('error', () => {
+      if (done) return;
+      done = true;
+      reject(new ApiError(400, 'bad_request', '요청 본문을 읽지 못했습니다.'));
+    });
+  });
+}
+
+/* ───────────────────────── 쿠키 세션 ───────────────────────── */
+
+function readCookieSession(req, cookieName, credential, context, secret, nowMs) {
+  const cookies = parseCookies(headerValue(req, 'cookie'));
+  const token = cookies[cookieName] || '';
+  const v = verifySessionToken(token, credential, secret, context, typeof nowMs === 'number' ? nowMs : Date.now());
+  return { token: token, ok: !!v.ok, exp: v.exp || 0, reason: v.reason || '' };
+}
+
+/** 인증 통과한 요청마다 exp = now + 400일로 다시 서명한 쿠키를 발급한다 (sliding renewal). */
+function renewalCookie(cookieName, credential, context, secret, secure, nowMs) {
+  const s = createSessionToken(credential, secret, context, typeof nowMs === 'number' ? nowMs : Date.now());
+  return { cookie: buildCookie(cookieName, s.token, SESSION_TTL_S, secure), exp: s.exp };
+}
+
+function appendSetCookie(res, cookie) {
+  if (!cookie) return;
+  const prev = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
+  const next = prev == null ? cookie : Array.isArray(prev) ? prev.concat([cookie]) : [prev, cookie];
+  res.setHeader('Set-Cookie', next);
+}
+
+/* ───────────────────────── 핸들러 ───────────────────────── */
+
+module.exports = async function handler(req, res) {
+  try {
+    const method = String((req && req.method) || 'GET').toUpperCase();
+    const env = process.env || {};
+
+    /* 1) 환경변수 — 하나라도 없거나 SESSION_SECRET 이 32자 미만이면 503 (fail closed · 모든 동작) */
+    const expectedPin = String(env.COACH_EDIT_PIN || '');
+    if (!expectedPin.trim()) {
+      return send(res, 503, {
+        ok: false,
+        error: 'missing_env',
+        message: 'Vercel 환경변수 COACH_EDIT_PIN 이 설정되지 않았습니다.',
+        missing_env: 'COACH_EDIT_PIN',
+      });
+    }
+    const expectedCode = String(env.TEAM_READ_CODE || '').trim();
+    if (!expectedCode) {
+      return send(res, 503, {
+        ok: false,
+        error: 'missing_env',
+        message: 'Vercel 환경변수 TEAM_READ_CODE 이 설정되지 않았습니다.',
+        missing_env: 'TEAM_READ_CODE',
+      });
+    }
+    if (!READ_CODE_RE.test(expectedCode)) {
+      return send(res, 503, {
+        ok: false,
+        error: 'bad_env',
+        message: 'Vercel 환경변수 TEAM_READ_CODE 은 영문+숫자 8자리여야 합니다.',
+        missing_env: 'TEAM_READ_CODE',
+      });
+    }
+    const sessionSecret = String(env.SESSION_SECRET || '');
+    if (!sessionSecret.trim()) {
+      return send(res, 503, {
+        ok: false,
+        error: 'missing_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 이 설정되지 않았습니다.',
+        missing_env: 'SESSION_SECRET',
+      });
+    }
+    if (sessionSecret.trim().length < SESSION_SECRET_MIN_LEN) {
+      return send(res, 503, {
+        ok: false,
+        error: 'weak_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 은 랜덤 32자 이상이어야 합니다.',
+        missing_env: 'SESSION_SECRET',
+      });
+    }
+    ensureConfigured(env);
+
+    if (method !== 'GET' && method !== 'POST') {
+      return send(res, 405, { ok: false, error: 'method_not_allowed', message: 'GET, POST 만 지원합니다.' });
+    }
+
+    const url = new URL(String((req && req.url) || '/api/team'), 'http://localhost');
+    const secure = !isLocalHost(req);
+    const now = Date.now();
+
+    /* ── GET: 오늘 팀 (코치 쿠키 또는 TV 읽기 쿠키 필요 · 없으면 401) ── */
+    if (method === 'GET') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+      if (!coach.ok && !read.ok) {
+        return send(res, 401, { ok: false, error: 'unauthorized', message: 'TV 읽기 코드를 입력해 주세요.' });
+      }
+      if (coach.ok) appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+      if (read.ok) appendSetCookie(res, renewalCookie(READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, secure, now).cookie);
+
+      const up = await callUpstream(env, { method: 'GET', params: { mode: 'team' } });
+      const team = pickTeamRecord(up.team);
+      return send(res, 200, { ok: true, expired: computeExpired(team, Date.now()), team: team });
+    }
+
+    /* ── POST ── */
+    const raw = await readBody(req);
+    let input;
+    try {
+      input = raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문이 JSON 이 아닙니다.' });
+    }
+    if (!isPlainObject(input)) {
+      return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
+    }
+    const action = String(url.searchParams.get('action') || input.action || '').trim().toLowerCase();
+
+    /* ── 세션 확인 ── */
+    if (action === 'session') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+      if (coach.ok) appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+      else if (coach.token) appendSetCookie(res, buildClearCookie(COACH_COOKIE, secure));
+      if (read.ok) appendSetCookie(res, renewalCookie(READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, secure, now).cookie);
+      else if (read.token) appendSetCookie(res, buildClearCookie(READ_COOKIE, secure));
+      return send(res, 200, { ok: true, authenticated: coach.ok || read.ok, coach: coach.ok, read: read.ok });
+    }
+
+    /* ── 로그아웃 (두 쿠키 모두 삭제) ── */
+    if (action === 'logout') {
+      appendSetCookie(res, buildClearCookie(COACH_COOKIE, secure));
+      appendSetCookie(res, buildClearCookie(READ_COOKIE, secure));
+      return send(res, 200, { ok: true });
+    }
+
+    /* ── 코치 PIN 로그인 → dot_coach_session ── */
+    if (action === 'login') {
+      const ip = clientIp(req);
+      if (isLockedOut(ip, 'login', now)) {
+        return send(res, 429, { ok: false, error: 'rate_limited', message: 'PIN 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.' });
+      }
+      const lv = validateCredentialInput(input, 'pin');
+      if (!lv.ok) return send(res, 400, { ok: false, error: 'bad_request', field: lv.field, message: lv.message });
+      if (!pinMatches(lv.value, expectedPin)) {
+        const count = noteFail(ip, 'login');
+        try {
+          await sleepFn(failDelayMs(count));
+        } catch (e) {}
+        return send(res, 401, { ok: false, error: 'unauthorized', message: 'PIN 이 올바르지 않습니다.' });
+      }
+      clearFails(ip, 'login');
+      const s = createSessionToken(expectedPin, sessionSecret, COACH_CONTEXT, Date.now());
+      return send(
+        res,
+        200,
+        { ok: true, authenticated: true, coach: true, exp: s.exp },
+        { 'Set-Cookie': buildCookie(COACH_COOKIE, s.token, SESSION_TTL_S, secure) }
+      );
+    }
+
+    /* ── TV 8자리 읽기 코드 로그인 → dot_team_read ── */
+    if (action === 'read_login') {
+      const ip = clientIp(req);
+      if (isLockedOut(ip, 'read', now)) {
+        return send(res, 429, { ok: false, error: 'rate_limited', message: '코드 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.' });
+      }
+      const cv = validateCredentialInput(input, 'code');
+      if (!cv.ok) return send(res, 400, { ok: false, error: 'bad_request', field: cv.field, message: cv.message });
+      if (!codeMatches(cv.value, expectedCode)) {
+        const count = noteFail(ip, 'read');
+        try {
+          await sleepFn(failDelayMs(count));
+        } catch (e) {}
+        return send(res, 401, { ok: false, error: 'unauthorized', message: '읽기 코드가 올바르지 않습니다.' });
+      }
+      clearFails(ip, 'read');
+      const s = createSessionToken(expectedCode, sessionSecret, READ_CONTEXT, Date.now());
+      return send(
+        res,
+        200,
+        { ok: true, authenticated: true, read: true, exp: s.exp },
+        { 'Set-Cookie': buildCookie(READ_COOKIE, s.token, SESSION_TTL_S, secure) }
+      );
+    }
+
+    /* ── 저장: 코치(쓰기) 쿠키가 있어야 한다. 읽기 전용 쿠키만 있으면 403 ── */
+    if (action === 'save') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      if (!coach.ok) {
+        const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+        if (read.ok) {
+          return send(res, 403, { ok: false, error: 'forbidden', message: '읽기 전용 쿠키로는 저장할 수 없습니다. 코치 PIN 으로 로그인해 주세요.' });
+        }
+        return send(res, 401, { ok: false, error: 'unauthorized', message: '코치 PIN 으로 로그인해 주세요.' });
+      }
+      appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+
+      const v = validateTeamSave(input);
+      if (!v.ok) return send(res, 400, { ok: false, error: 'bad_request', field: v.field, message: v.message });
+
+      const up = await callUpstream(env, { method: 'POST', body: Object.assign({ action: 'save_team' }, v.data) });
+      const team = pickTeamRecord(up.team);
+      if (!team) throw new ApiError(502, 'upstream_bad_response', '팀 저장소 응답 형식이 올바르지 않습니다.');
+      const duplicates = Array.isArray(up.duplicates) ? up.duplicates.map((x) => strField(x, NAME_MAX)).filter(Boolean) : v.duplicates;
+      return send(res, 200, {
+        ok: true,
+        created: up.created === true,
+        expired: false,
+        team: team,
+        duplicates: duplicates,
+      });
+    }
+
+    return send(res, 400, { ok: false, error: 'bad_request', field: 'action', message: '알 수 없는 action 입니다.' });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return send(res, err.status, Object.assign({ ok: false, error: err.code, message: err.message }, err.extra || {}));
+    }
+    return send(res, 500, { ok: false, error: 'internal_error', message: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.' });
+  }
+};
+
+/* 테스트용 내부 함수 노출 (Vercel 런타임에서는 handler 만 쓰인다) */
+module.exports._internals = {
+  COACH_COOKIE,
+  COACH_CONTEXT,
+  READ_COOKIE,
+  READ_CONTEXT,
+  SESSION_VERSION,
+  SESSION_TTL_DAYS,
+  SESSION_TTL_S,
+  SESSION_TTL_MS,
+  SESSION_SECRET_MIN_LEN,
+  TEAM_EXPIRY_MS,
+  TEAM_SIZES,
+  MAX_TEAMS,
+  MAX_TEAM_MEMBERS,
+  MAX_MEMBERS_TOTAL,
+  NAME_MAX,
+  READ_CODE_RE,
+  FAIL_LIMIT_MAX,
+  FAIL_WINDOW_MS,
+  kstToday,
+  isValidDate,
+  normTime,
+  parseCookies,
+  pinMatches,
+  codeMatches,
+  safeEqualStr,
+  hmacHex,
+  sessionKey,
+  createSessionToken,
+  verifySessionToken,
+  buildCookie,
+  buildSessionCookie,
+  buildClearCookie,
+  isLocalHost,
+  failDelayMs,
+  clientIp,
+  resetFailures() {
+    failBuckets.clear();
+  },
+  setSleep(fn) {
+    sleepFn = typeof fn === 'function' ? fn : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  },
+  validateTeamSave,
+  validateCredentialInput,
+  pickTeamRecord,
+  computeExpired,
+  findDuplicateNames,
+  cleanNameList,
+  cleanText,
+  strField,
+};

@@ -992,15 +992,10 @@
   <section id="lockScreen" class="card lock-card" aria-labelledby="lockTitle">
     <div class="lock-icon" aria-hidden="true">🔒</div>
     <h1 id="lockTitle" class="lock-title">코치 전용 WOD 편집</h1>
-    <p class="sub">PIN 을 입력하면 오늘 WOD를 불러와 고칠 수 있어요. 인증은 이 탭을 닫으면 풀립니다.</p>
+    <p class="sub">PIN 을 입력하면 오늘 WOD를 불러와 고칠 수 있어요. 인증은 이 기기에 400일 동안 유지되고, 상단 잠금을 누르면 바로 풀려요.</p>
     <form id="lockForm" autocomplete="off" novalidate>
       <label class="field-label" for="pinInput">PIN</label>
       <input id="pinInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="PIN 입력">
-      <label class="remember-row" for="rememberInput">
-        <input id="rememberInput" type="checkbox" checked>
-        <span>이 기기에서 기억하기</span>
-      </label>
-      <p class="remember-hint">체크하면 이 기기에 PIN을 저장해 다음부터 PIN 없이 바로 열려요. 공용 기기에서는 꺼 두세요.</p>
       <p id="lockError" class="form-msg" role="alert" hidden></p>
       <button type="submit" id="lockBtn" class="btn-primary">잠금 해제</button>
     </form>
@@ -1233,8 +1228,8 @@
   /* 코치 WOD 편집 v1.8.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
-  var PIN_KEY = 'dotCoachEditPin';
-  var REMEMBER_KEY = 'dot_edit_pin';
+  // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
+  var LEGACY_PIN_KEYS = ['dotCoachEditPin', 'dot_edit_pin'];
   var THEME_KEY = 'dot_edit_theme';
   var THEMES = ['dark', 'white'];
   var THEME_LABELS = { dark: '다크', white: '화이트' };
@@ -1245,7 +1240,6 @@
   var el = {
     brandLogo: $('brandLogo'), themeToast: $('themeToast'),
     lockScreen: $('lockScreen'), lockForm: $('lockForm'), pinInput: $('pinInput'),
-    rememberInput: $('rememberInput'),
     lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
     editorScreen: $('editorScreen'),
     dateNav: $('dateNav'), dateTools: $('dateTools'), metaCard: $('metaCard'),
@@ -1283,7 +1277,7 @@
   };
 
   var state = {
-    pin: '',
+    authed: false,
     date: '',
     tab: 'wod',     // 'wod' 정규 WOD | 'special' 스페셜 클래스 | 'cycle' 월간 보기
     fromCycle: false, // 월간 보기에서 날짜/스페셜 배지를 눌러 들어온 화면인지 (← 월간 보기 버튼 표시)
@@ -1462,41 +1456,34 @@
     loadRules(false); // 표기 규칙(시트 '표기 규칙' 탭)을 켜 둔다 — 실패해도 편집은 그대로 된다
   }
 
-  /* ── PIN 기억하기 ──
-   * '이 기기에서 기억하기'를 체크하고 로그인하면 localStorage(dot_edit_pin)에 저장해
-   * 다음 방문 때 PIN 화면을 건너뛴다. 체크하지 않으면 이 탭(sessionStorage)에만 둔다. */
-  function readSavedPin() {
-    var p = '';
-    try { p = (localStorage.getItem(REMEMBER_KEY) || '').trim(); } catch (e) { p = ''; }
-    if (p) return p;
-    try { p = (sessionStorage.getItem(PIN_KEY) || '').trim(); } catch (e) { p = ''; }
-    return p;
+  /* ── 쿠키 인증 (v1.8.0) ──
+   * 로그인하면 서버가 HttpOnly; Secure; SameSite=Strict 세션 쿠키 dot_coach_session(400일 · 요청 시 자동 연장)을
+   * 내려 준다. 브라우저 스크립트는 쿠키 값을 읽지도 저장하지도 않고, 예전 평문 PIN 저장(localStorage 의
+   * dot_edit_pin · sessionStorage 의 dotCoachEditPin)은 불러올 때와 로그인 성공 때 반드시 지운다. */
+  function clearLegacyPinStorage() {
+    for (var i = 0; i < LEGACY_PIN_KEYS.length; i++) {
+      try { localStorage.removeItem(LEGACY_PIN_KEYS[i]); } catch (e) {}
+      try { sessionStorage.removeItem(LEGACY_PIN_KEYS[i]); } catch (e) {}
+    }
   }
 
-  function clearSavedPin() {
-    try { localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
-    try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
-  }
-
-  function savePinChoice(pin) {
-    var remember = !!(el.rememberInput && el.rememberInput.checked);
-    try {
-      if (remember) {
-        localStorage.setItem(REMEMBER_KEY, pin);
-        sessionStorage.removeItem(PIN_KEY);
-      } else {
-        localStorage.removeItem(REMEMBER_KEY);
-        sessionStorage.setItem(PIN_KEY, pin);
-      }
-    } catch (e) {}
+  function cookiePost(payload) {
+    return fetch('/api/wod-edit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify(payload)
+    });
   }
 
   function lockNow() {
-    state.pin = '';
+    state.authed = false;
     state.loaded = null;
     state.special = null;
     state.dirty = false;
-    clearSavedPin();
+    clearLegacyPinStorage();
+    try { cookiePost({ action: 'logout' }).catch(function () {}); } catch (e) {}
     showLock('');
   }
 
@@ -1607,14 +1594,14 @@
 
   /* ── API 호출 ── */
   function apiHeaders() {
-    return { 'x-coach-pin': state.pin, 'Accept': 'application/json' };
+    return { 'Accept': 'application/json' };
   }
 
   function handleAuthFailure(res) {
     if (res.status === 401) {
-      state.pin = '';
-      clearSavedPin();
-      showLock('PIN 이 올바르지 않거나 인증이 만료되었어요. 다시 입력해 주세요.');
+      state.authed = false;
+      clearLegacyPinStorage();
+      showLock('인증이 만료되었어요. PIN 을 다시 입력해 주세요.');
       return true;
     }
     if (res.status === 429) {
@@ -1629,15 +1616,16 @@
   }
 
   function verifyPin(pin) {
-    var d = kstToday();
-    return fetch('/api/wod-edit?date=' + encodeURIComponent(d) + '&_=' + Date.now(), {
-      method: 'GET',
-      headers: { 'x-coach-pin': pin, 'Accept': 'application/json' },
-      cache: 'no-store'
-    }).then(function (res) {
-      if (res.status === 200 || res.status === 404) return { ok: true, res: res };
+    // 쿠키 로그인 — 성공하면 400일 dot_coach_session 쿠키가 내려온다.
+    return cookiePost({ action: 'login', pin: pin }).then(function (res) {
+      if (res.status === 200) {
+        return parseJsonSafe(res).then(function (j) {
+          var good = !!(j && j.ok === true && j.authenticated !== false);
+          return { ok: good, status: good ? 200 : res.status, json: j || {} };
+        });
+      }
       return parseJsonSafe(res).then(function (j) {
-        return { ok: false, status: res.status, json: j };
+        return { ok: false, status: res.status, json: j || {} };
       });
     });
   }
@@ -4238,7 +4226,7 @@
   }
 
   function loadRules(force) {
-    if (!state.pin) return Promise.resolve();
+    if (!state.authed) return Promise.resolve();
     if (ruleState.loading) return Promise.resolve();
     if (ruleState.loaded && !force) return Promise.resolve();
     ruleState.loading = true;
@@ -5263,8 +5251,8 @@
     verifyPin(pin).then(function (r) {
       el.lockBtn.disabled = false;
       if (r.ok) {
-        state.pin = pin;
-        savePinChoice(pin);
+        state.authed = true;
+        clearLegacyPinStorage();
         showEditor();
         loadCurrent();
         return;
@@ -5474,14 +5462,27 @@
     applyTabUI();
     try { history.replaceState(histState(state.tab, state.date, false), '', histUrl(state.tab, state.date)); } catch (e) {}
 
-    var savedPin = readSavedPin();
-    if (savedPin) {
-      state.pin = savedPin;
-      showEditor();
-      loadCurrent();
-    } else {
+    // 예전 평문 PIN 저장(localStorage dot_edit_pin · sessionStorage dotCoachEditPin)을 먼저 지우고
+    // 400일 쿠키 세션을 확인한다 (불러올 때마다 서버가 쿠키를 자동 연장).
+    clearLegacyPinStorage();
+    cookiePost({ action: 'session' }).then(function (res) {
+      return parseJsonSafe(res).then(function (j) {
+        if (res.status === 200 && j && j.ok === true && j.authenticated === true) {
+          state.authed = true;
+          clearLegacyPinStorage();
+          showEditor();
+          loadCurrent();
+          return;
+        }
+        if (res.status === 503) {
+          showLock('지금은 사용할 수 없어요. 설정을 확인해 주세요. (' + ((j && j.missing_env) || '환경변수') + ' 미설정)');
+          return;
+        }
+        showLock('');
+      });
+    }).catch(function () {
       showLock('');
-    }
+    });
   })();
 })();
 </script>
