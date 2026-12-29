@@ -34,7 +34,11 @@
  *   POST { action:"update_special", date, title, body } → '스페셜 클래스' 탭 그 날짜 행 저장 (둘 다 비우면 행 삭제)
  *   POST { action:"save_rule", id?, from?, to?, enabled?, note? } → '표기 규칙' 탭 규칙 추가/수정 (코치 /edit)
  *   POST { action:"delete_rule", id } → '표기 규칙' 탭 규칙 삭제
+ *   GET  ?mode=care                        → '케어' 탭 살아 있는 행 전체 (soft delete 제외, /api/care 전용 · v1.7.0)
+ *   POST { action:"save_care", id?, version?, ...필드 } → '케어' 탭 새 기록·부분 필드 패치 (version 불일치 = conflict)
+ *   POST { action:"delete_care", id, version } → '케어' 탭 soft delete (deletedAt 세팅 · version+1)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
+ *   단, care 조회·쓰기(mode=care · save_care · delete_care)는 API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
  *
  * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
  * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
@@ -48,6 +52,12 @@
  * 표기 규칙(v1.6.0): '표기 규칙' 탭(A id · B from · C to · D enabled · E note · F updatedAt)을
  *   mode=rules 로 읽고 action=save_rule · delete_rule 로 저장·삭제한다. 이 탭 하나만 읽고 쓴다.
  *   id 'builtin:<id>' 는 /edit 내장 규칙 ON/OFF, 'custom:<id>' 는 코치 추가 규칙(평문 찾기/바꾸기)이다.
+ * 케어 보드(v1.7.0): '케어' 탭(A id … U version, 21열)을 mode=care 로 읽고 save_care · delete_care 로 쓴다.
+ *   이름·전화번호·코칭 메모가 들어가는 탭이므로 이 세 액션은 API_SECRET 이 비면 거절(fail-closed),
+ *   LockService.tryLock(8초) · 수식 인젝션 ' 이스케이프 · phone 텍스트 서식 · version 낙관적 동시 편집(충돌 시 conflict) · soft delete.
+ *   save_care 새 기록에 refId(= /api/care 의 1회용 clientKey 'care_<uuid>')가 이미 살아 있는 행에 있으면
+ *   새로 만들지 않고 그 행을 돌려준다 (created:false, deduped:true — M5 멱등키).
+ *   새 행 번호가 시트 maxRows 를 넘으면 insertRowsAfter 로 늘리고 phone 열 @ 서식을 다시 잡는다 (Low).
  * 표기 규칙 v1.6.1: LockService 대기 8초(API 타임아웃 12초보다 짧게) · ON/OFF 토글은 enabled 만 ·
  *   없는 custom id 는 오류(삭제된 규칙 부활 방지) · updatedAt 이 다르면 conflict · 같은 from(정규화)은 새 행 대신 갱신 ·
  *   내장 규칙 id 화이트리스트 · 500행 상한을 모든 새 행에 적용 · =, +, -, @ 시작 값 거부 + 쓰기 앞 ' 이스케이프.
@@ -59,7 +69,24 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.6.1';
+var DOT_API_VERSION = '1.7.0';
+
+// 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
+var CARE_TAB_NAME = '케어';
+var CARE_HEADER = ['id', 'visitDate', 'visitTime', 'name', 'phone', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy', 'deletedAt', 'version'];
+var CARE_COL = { id: 1, visitDate: 2, visitTime: 3, name: 4, phone: 5, kind: 6, source: 7, refId: 8, leadKey: 9, status: 10, outcome: 11, sms1At: 12, callAt: 13, sms2At: 14, followUpAt: 15, memo: 16, createdAt: 17, updatedAt: 18, updatedBy: 19, deletedAt: 20, version: 21 };
+var CARE_KINDS = ['체험', '드랍인', '리드'];
+var CARE_SOURCES = ['네이버', '랜딩', '인스타', '당근', '지인', '기타'];
+var CARE_STATUSES = ['예정', '방문', '노쇼', '취소'];
+var CARE_OUTCOMES = ['미정', '등록', '미등록', '보류'];
+var CARE_NAME_MAX = 30;
+var CARE_MEMO_MAX = 300;
+var CARE_REF_MAX = 120;
+var CARE_TS_MAX = 40;
+var CARE_UPDATED_BY_MAX = 20;
+var CARE_MAX_ROWS = 5000;
+var CARE_ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
+var CARE_HEADER_TAG_RE = /^'[=+\-@]/;
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -145,6 +172,7 @@ function handle_(e, method) {
     if (method === 'GET') {
       var mode = String(params.mode || 'board').toLowerCase();
       if (mode === 'ping') return json_(ping_());
+      if (mode === 'care') { requireCareSecret_(params); return json_(careList_()); }
       if (mode === 'board') return json_(board_(params.date));
       if (mode === 'me') return json_(me_(params.name, params.last4));
       if (mode === 'wod') return json_(wod_(params.date));
@@ -157,13 +185,15 @@ function handle_(e, method) {
 
     var body = parseBody_(e);
     var action = String(body.action || 'add').toLowerCase();
+    if (action === 'save_care') { requireCareSecret_(params); return json_(saveCare_(body)); }
+    if (action === 'delete_care') { requireCareSecret_(params); return json_(deleteCare_(body)); }
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
     if (action === 'update_special') return json_(updateSpecial_(body));
     if (action === 'save_rule') return json_(saveRule_(body));
     if (action === 'delete_rule') return json_(deleteRule_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule 중 하나여야 합니다.' });
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -1036,6 +1066,349 @@ function deleteRule_(body) {
     return { ok: true, mode: 'rules', deleted: id, removed: removed, count: rules.length, rules: rules };
   } finally {
     lock.releaseLock();
+  }
+}
+
+/* ───────────────────────── 케어 보드 (/care · v1.7.0) ───────────────────────── */
+
+/**
+ * care 조회·쓰기는 API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
+ * 다른 기존 액션(ping·wod·기록·표기 규칙)의 secret 동작은 그대로 둔다.
+ */
+function requireCareSecret_(params) {
+  var secret = getSecret_();
+  if (!secret) throw apiErr_('unauthorized', '케어 요청은 API_SECRET 이 설정되어 있어야 합니다.');
+  if (!safeEqual_(String((params && params.secret) || ''), secret)) {
+    throw apiErr_('unauthorized', 'secret 이 일치하지 않습니다.');
+  }
+}
+
+function careSheet_() {
+  return activeSpreadsheetOrThrow_().getSheetByName(CARE_TAB_NAME);
+}
+
+/** '케어' 탭이 없으면 만들고 헤더를 쓴다. 이미 있으면 내용을 건드리지 않는다. */
+function ensureCareSheet_() {
+  var ss = activeSpreadsheetOrThrow_();
+  var sh = ss.getSheetByName(CARE_TAB_NAME);
+  var created = false;
+  /* 새 행 추가 시 maxRows 초과는 ensureCareCapacity_ 가 처리한다 */
+  if (!sh) { sh = ss.insertSheet(CARE_TAB_NAME); created = true; }
+  if (sh.getLastRow() < 1 || !str_(sh.getRange(1, 1).getValue())) {
+    sh.getRange(1, 1, 1, CARE_HEADER.length).setValues([CARE_HEADER]);
+    created = true;
+  }
+  if (created) {
+    try { sh.getRange(2, CARE_COL.phone, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); } catch (e) {}
+  }
+  return sh;
+}
+
+function careDigits_(v) {
+  return String(v == null ? '' : v).replace(/[^0-9]/g, '');
+}
+
+/** 시트에 쓸 때 수식 앞에 붙인 ' 를 읽을 때 되돌린다 (=, +, -, @ 로 시작하는 값만) */
+function careUnescape_(v) {
+  var s = str_(v);
+  return CARE_HEADER_TAG_RE.test(s) ? s.slice(1) : s;
+}
+
+function careNormalizePhone_(v) {
+  var d = careDigits_(v);
+  if (!/^01[0-9][0-9]{7,8}$/.test(d)) throw apiErr_('bad_request', '휴대폰 번호가 올바르지 않습니다.');
+  return d;
+}
+
+function careNormalizeTime_(v) {
+  var s = str_(v);
+  if (!s) return '';
+  var m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s);
+  if (!m) throw apiErr_('bad_request', '시간은 HH:MM 형식이어야 합니다.');
+  return ('0' + m[1]).slice(-2) + ':' + m[2];
+}
+
+function careEnum_(label, v, list) {
+  var s = str_(v);
+  if (list.indexOf(s) < 0) throw apiErr_('bad_request', label + ' 은(는) ' + list.join(', ') + ' 중 하나여야 합니다.');
+  return s;
+}
+
+function careRowFromValues_(row, rowNumber) {
+  row = row || [];
+  var ver = Number(str_(row[CARE_COL.version - 1]));
+  if (!isFinite(ver) || ver < 1 || Math.floor(ver) !== ver) ver = 1;
+  return {
+    rowNumber: rowNumber,
+    id: str_(row[CARE_COL.id - 1]),
+    visitDate: dateOnly_(row[CARE_COL.visitDate - 1]),
+    visitTime: str_(row[CARE_COL.visitTime - 1]),
+    name: careUnescape_(row[CARE_COL.name - 1]),
+    phone: careDigits_(row[CARE_COL.phone - 1]),
+    kind: str_(row[CARE_COL.kind - 1]),
+    source: str_(row[CARE_COL.source - 1]),
+    refId: careUnescape_(row[CARE_COL.refId - 1]),
+    leadKey: careUnescape_(row[CARE_COL.leadKey - 1]),
+    status: str_(row[CARE_COL.status - 1]),
+    outcome: str_(row[CARE_COL.outcome - 1]),
+    sms1At: isoString_(row[CARE_COL.sms1At - 1]),
+    callAt: isoString_(row[CARE_COL.callAt - 1]),
+    sms2At: isoString_(row[CARE_COL.sms2At - 1]),
+    followUpAt: str_(row[CARE_COL.followUpAt - 1]),
+    memo: careUnescape_(row[CARE_COL.memo - 1]),
+    createdAt: isoString_(row[CARE_COL.createdAt - 1]),
+    updatedAt: isoString_(row[CARE_COL.updatedAt - 1]),
+    updatedBy: careUnescape_(row[CARE_COL.updatedBy - 1]),
+    deletedAt: isoString_(row[CARE_COL.deletedAt - 1]),
+    version: ver
+  };
+}
+
+/** 시트에 쓸 21칸 배열 — 텍스트 필드는 수식 인젝션 방어로 ' 를 앞에 붙인다. phone 은 숫자 문자열 그대로. */
+function careCellsFromRow_(r) {
+  return [
+    r.id, r.visitDate, r.visitTime, escapeFormula_(r.name), r.phone, r.kind, r.source,
+    escapeFormula_(r.refId), escapeFormula_(r.leadKey), r.status, r.outcome,
+    r.sms1At, r.callAt, r.sms2At, r.followUpAt, escapeFormula_(r.memo),
+    r.createdAt, r.updatedAt, escapeFormula_(r.updatedBy), r.deletedAt, r.version
+  ];
+}
+
+function carePublicRow_(r) {
+  return {
+    id: r.id,
+    visitDate: r.visitDate,
+    visitTime: r.visitTime,
+    name: r.name,
+    phone: r.phone,
+    kind: r.kind,
+    source: r.source,
+    refId: r.refId,
+    leadKey: r.leadKey,
+    status: r.status,
+    outcome: r.outcome,
+    sms1At: r.sms1At,
+    callAt: r.callAt,
+    sms2At: r.sms2At,
+    followUpAt: r.followUpAt,
+    memo: r.memo,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    updatedBy: r.updatedBy,
+    deletedAt: r.deletedAt,
+    version: r.version
+  };
+}
+
+function readCareRows_(sh) {
+  if (!sh) return [];
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sh.getRange(2, 1, lastRow - 1, CARE_HEADER.length).getValues();
+  var out = [];
+  for (var i = 0; i < values.length; i++) {
+    var r = careRowFromValues_(values[i], i + 2);
+    if (!r.id) continue;
+    out.push(r);
+  }
+  return out;
+}
+
+function newCareId_(rows, now) {
+  var stamp = Utilities.formatDate(now, tz_(), 'yyyyMMdd');
+  var existing = {};
+  for (var i = 0; i < rows.length; i++) existing[rows[i].id] = true;
+  for (var attempt = 0; attempt < 20; attempt++) {
+    var rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+    if (rand.length < 6) rand = (rand + '000000').slice(0, 6);
+    var id = 'C' + stamp + '-' + rand;
+    if (!existing[id]) return id;
+  }
+  return 'C' + stamp + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+}
+
+/** GET ?mode=care — '케어' 탭의 살아 있는 행(soft delete 제외). 기간 필터는 /api/care 가 한다. */
+function careList_() {
+  var ss = activeSpreadsheetOrThrow_();
+  var sh = ss.getSheetByName(CARE_TAB_NAME);
+  var rows = [];
+  if (sh) {
+    var all = readCareRows_(sh);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].deletedAt) continue;
+      rows.push(carePublicRow_(all[i]));
+    }
+  }
+  return { ok: true, mode: 'care', tab: CARE_TAB_NAME, exists: !!sh, count: rows.length, rows: rows };
+}
+
+/** POST action=save_care — id 없으면 새 기록, id+version 이면 부분 필드 패치. */
+function saveCare_(body) {
+  body = body || {};
+  var id = str_(body.id);
+  if (id && !CARE_ID_RE.test(id)) throw apiErr_('bad_request', '기록 id 형식이 올바르지 않습니다.');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw apiErr_('busy', '저장소가 바쁩니다. 잠시 후 다시 시도해 주세요.');
+  try {
+    var sh = ensureCareSheet_();
+    var rows = readCareRows_(sh);
+    if (!id) return careCreate_(sh, rows, body);
+    return careUpdate_(sh, rows, id, body);
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function careCreate_(sh, rows, body) {
+  var name = clean_required_(body.name, CARE_NAME_MAX, '이름');
+  var phone = careNormalizePhone_(body.phone);
+  if (!str_(body.visitDate)) throw apiErr_('bad_request', '방문 날짜를 입력해 주세요.');
+  var visitDate = validDateOrThrow_(body.visitDate);
+  var visitTime = careNormalizeTime_(body.visitTime);
+  var kind = (hasOwnKey_(body, 'kind') && str_(body.kind)) ? careEnum_('구분', body.kind, CARE_KINDS) : '체험';
+  var source = (hasOwnKey_(body, 'source') && str_(body.source)) ? careEnum_('유입', body.source, CARE_SOURCES) : '기타';
+  var status = (hasOwnKey_(body, 'status') && str_(body.status)) ? careEnum_('상태', body.status, CARE_STATUSES) : '예정';
+  var outcome = (hasOwnKey_(body, 'outcome') && str_(body.outcome)) ? careEnum_('결과', body.outcome, CARE_OUTCOMES) : '미정';
+  var refId = clean_optional_(body.refId, CARE_REF_MAX);
+  var leadKey = clean_optional_(body.leadKey, CARE_REF_MAX);
+  var memo = clean_optional_(body.memo, CARE_MEMO_MAX);
+  var sms1At = clean_optional_(body.sms1At, CARE_TS_MAX);
+  var callAt = clean_optional_(body.callAt, CARE_TS_MAX);
+  var sms2At = clean_optional_(body.sms2At, CARE_TS_MAX);
+  var followUpAt = str_(body.followUpAt) ? validDateOrThrow_(body.followUpAt) : '';
+  var updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
+  if (rows.length >= CARE_MAX_ROWS) throw apiErr_('bad_request', '케어 기록이 너무 많습니다.');
+  // M5 멱등키 — refId 는 /api/care 가 보낸 1회용 clientKey('care_<uuid>') 이기도 하다.
+  // 같은 키의 살아 있는 행이 이미 있으면 새로 만들지 않고 그 행을 돌려준다 (타임아웃 후 재시도 대비).
+  if (refId) {
+    for (var ri = 0; ri < rows.length; ri++) {
+      if (!rows[ri].deletedAt && rows[ri].refId === refId) {
+        return { ok: true, mode: 'care', created: false, deduped: true, row: carePublicRow_(rows[ri]) };
+      }
+    }
+  }
+  var now = new Date();
+  var nowIso = now.toISOString();
+  var rec = {
+    rowNumber: 0,
+    id: newCareId_(rows, now),
+    visitDate: visitDate, visitTime: visitTime, name: name, phone: phone,
+    kind: kind, source: source, refId: refId, leadKey: leadKey, status: status, outcome: outcome,
+    sms1At: sms1At, callAt: callAt, sms2At: sms2At, followUpAt: followUpAt, memo: memo,
+    createdAt: nowIso, updatedAt: nowIso, updatedBy: updatedBy, deletedAt: '', version: 1
+  };
+  var rowNo = Math.max(sh.getLastRow(), 1) + 1;
+  ensureCareCapacity_(sh, rowNo);
+  rec.rowNumber = rowNo;
+  var range = sh.getRange(rowNo, 1, 1, CARE_HEADER.length);
+  range.setNumberFormat('@');
+  range.setValues([careCellsFromRow_(rec)]);
+  return { ok: true, mode: 'care', created: true, row: carePublicRow_(rec) };
+}
+
+/**
+ * Low: 기본 1,000행을 다 써서 새 행 번호가 현재 maxRows 를 넘으면 행을 늘린다.
+ * 늘어난 행의 phone 열은 텍스트 서식(@)으로 맞춰 앞자리 0 이 보존되게 한다 (셀 단위 @ 서식은 쓰기 범위에도 따로 적용).
+ */
+function ensureCareCapacity_(sh, rowNo) {
+  var maxRows = sh.getMaxRows();
+  if (rowNo <= maxRows) return false;
+  var need = Math.max(rowNo - maxRows, 100);
+  sh.insertRowsAfter(maxRows, need);
+  try { sh.getRange(maxRows + 1, CARE_COL.phone, need, 1).setNumberFormat('@'); } catch (e) {}
+  return true;
+}
+
+function careUpdate_(sh, rows, id, body) {
+  var hit = null;
+  for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { hit = rows[i]; break; } }
+  if (!hit) throw apiErr_('not_found', '기록을 찾을 수 없습니다. 새로고침해 주세요.');
+  var reqVer = Number(body.version);
+  if (body.version === '' || body.version == null || !isFinite(reqVer) || Math.floor(reqVer) !== reqVer) {
+    throw apiErr_('bad_request', 'version 이 필요합니다.');
+  }
+  if (reqVer !== hit.version) throw apiErr_('conflict', '다른 기기에서 먼저 수정됐어요. 새로고침 후 다시 시도해 주세요.');
+  var hasDel = hasOwnKey_(body, 'deletedAt') && body.deletedAt !== undefined && body.deletedAt !== null;
+  var restore = hasDel && str_(body.deletedAt) === '';
+  if (hasDel && !restore) throw apiErr_('bad_request', 'deletedAt 은 삭제 해제("")에만 쓸 수 있습니다.');
+  if (hit.deletedAt && !restore) throw apiErr_('not_found', '삭제된 기록입니다. 새로고침해 주세요.');
+
+  var patchKeys = ['name', 'phone', 'visitDate', 'visitTime', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'deletedAt'];
+  var changed = 0;
+  var out = {
+    rowNumber: hit.rowNumber, id: hit.id, visitDate: hit.visitDate, visitTime: hit.visitTime, name: hit.name, phone: hit.phone,
+    kind: hit.kind, source: hit.source, refId: hit.refId, leadKey: hit.leadKey, status: hit.status, outcome: hit.outcome,
+    sms1At: hit.sms1At, callAt: hit.callAt, sms2At: hit.sms2At, followUpAt: hit.followUpAt, memo: hit.memo,
+    createdAt: hit.createdAt, updatedAt: hit.updatedAt, updatedBy: hit.updatedBy, deletedAt: hit.deletedAt, version: hit.version
+  };
+  for (var k = 0; k < patchKeys.length; k++) {
+    var key = patchKeys[k];
+    if (!hasOwnKey_(body, key) || body[key] === undefined) continue;
+    changed++;
+    if (key === 'name') out.name = clean_required_(body.name, CARE_NAME_MAX, '이름');
+    else if (key === 'phone') out.phone = careNormalizePhone_(body.phone);
+    else if (key === 'visitDate') {
+      if (!str_(body.visitDate)) throw apiErr_('bad_request', '방문 날짜를 입력해 주세요.');
+      out.visitDate = validDateOrThrow_(body.visitDate);
+    }
+    else if (key === 'visitTime') out.visitTime = careNormalizeTime_(body.visitTime);
+    else if (key === 'kind') out.kind = careEnum_('구분', body.kind, CARE_KINDS);
+    else if (key === 'source') out.source = careEnum_('유입', body.source, CARE_SOURCES);
+    else if (key === 'status') out.status = careEnum_('상태', body.status, CARE_STATUSES);
+    else if (key === 'outcome') out.outcome = careEnum_('결과', body.outcome, CARE_OUTCOMES);
+    else if (key === 'refId') out.refId = clean_optional_(body.refId, CARE_REF_MAX);
+    else if (key === 'leadKey') out.leadKey = clean_optional_(body.leadKey, CARE_REF_MAX);
+    else if (key === 'sms1At') out.sms1At = clean_optional_(body.sms1At, CARE_TS_MAX);
+    else if (key === 'callAt') out.callAt = clean_optional_(body.callAt, CARE_TS_MAX);
+    else if (key === 'sms2At') out.sms2At = clean_optional_(body.sms2At, CARE_TS_MAX);
+    else if (key === 'followUpAt') out.followUpAt = str_(body.followUpAt) ? validDateOrThrow_(body.followUpAt) : '';
+    else if (key === 'memo') out.memo = clean_optional_(body.memo, CARE_MEMO_MAX);
+    else if (key === 'deletedAt') out.deletedAt = '';
+  }
+  if (!changed) throw apiErr_('bad_request', '변경할 내용이 없습니다.');
+  out.updatedAt = new Date().toISOString();
+  out.updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
+  out.version = hit.version + 1;
+  var cells = careCellsFromRow_(out);
+  var range = sh.getRange(hit.rowNumber, 1, 1, CARE_HEADER.length);
+  range.setNumberFormat('@');
+  range.setValues([cells]);
+  var saved = careRowFromValues_(cells, hit.rowNumber);
+  return { ok: true, mode: 'care', created: false, row: carePublicRow_(saved) };
+}
+
+/** POST action=delete_care — soft delete (deletedAt 세팅 · version+1). 되돌리기는 save_care { deletedAt:'' }. */
+function deleteCare_(body) {
+  body = body || {};
+  var id = str_(body.id);
+  if (!CARE_ID_RE.test(id)) throw apiErr_('bad_request', '삭제할 기록 id 가 필요합니다.');
+  var reqVer = Number(body.version);
+  if (body.version === '' || body.version == null || !isFinite(reqVer) || Math.floor(reqVer) !== reqVer) {
+    throw apiErr_('bad_request', 'version 이 필요합니다.');
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw apiErr_('busy', '저장소가 바쁩니다. 잠시 후 다시 시도해 주세요.');
+  try {
+    var sh = ensureCareSheet_();
+    var rows = readCareRows_(sh);
+    var hit = null;
+    for (var i = 0; i < rows.length; i++) { if (rows[i].id === id) { hit = rows[i]; break; } }
+    if (!hit) throw apiErr_('not_found', '기록을 찾을 수 없습니다. 새로고침해 주세요.');
+    if (hit.deletedAt) throw apiErr_('not_found', '이미 삭제된 기록입니다. 새로고침해 주세요.');
+    if (reqVer !== hit.version) throw apiErr_('conflict', '다른 기기에서 먼저 수정됐어요. 새로고침 후 다시 시도해 주세요.');
+    var nowIso = new Date().toISOString();
+    hit.deletedAt = nowIso;
+    hit.updatedAt = nowIso;
+    hit.updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
+    hit.version = hit.version + 1;
+    var cells = careCellsFromRow_(hit);
+    var range = sh.getRange(hit.rowNumber, 1, 1, CARE_HEADER.length);
+    range.setNumberFormat('@');
+    range.setValues([cells]);
+    var saved = careRowFromValues_(cells, hit.rowNumber);
+    return { ok: true, mode: 'care', deleted: id, row: carePublicRow_(saved) };
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
   }
 }
 

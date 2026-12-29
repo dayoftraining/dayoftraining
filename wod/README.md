@@ -132,9 +132,9 @@
 
 > ⚠️ 운영 시트에 바인딩된 Apps Script 프로젝트에는 파일이 두 개입니다 — 랜딩·`/quiz` 리드 접수용 **`lead.gs`**(구 `리드 수집.gs`, 배포 "리드" v5)와 **`wod.gs`**(구 `와드 회원기록 API.gs`, 이 저장소의 `Code.gs`, 통합 API 배포).
 >
-> - `lead.gs` 가 프로젝트의 웹 앱 진입점(`doGet`/`doPost`)이고, 리드 접수 외의 요청을 `wod.gs` 의 **`dotApiGet_` / `dotApiPost_`** 로 넘깁니다. `doPost` 는 `action` 이 `add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule` 일 때, `doGet` 은 `mode` 가 있을 때 넘어갑니다.
+> - `lead.gs` 가 프로젝트의 웹 앱 진입점(`doGet`/`doPost`)이고, 리드 접수 외의 요청을 `wod.gs` 의 **`dotApiGet_` / `dotApiPost_`** 로 넘깁니다. `doPost` 는 `action` 이 `add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule`·`save_care`·`delete_care` 일 때 `dotApiPost_` 로 넘어가고, **`action` 이 있는데 화이트리스트에 없으면 리드로 접수하지 않고 `{ ok:false, error:"unknown_action" }` 으로 거절합니다**(H1 — 실수로 리드 탭·알림 메일로 새는 일 방지). `doGet` 은 `mode` 가 있을 때 넘어갑니다.
 > - 그래서 `wod.gs`(= 이 저장소의 `Code.gs`)에는 `doGet`/`doPost`/`VERSION` 이 아니라 **`dotApiGet_` / `dotApiPost_` / `DOT_API_VERSION`** 이 있습니다. 저장소 `Code.gs` 는 운영 `wod.gs` 와 같은 이름을 쓰므로, 그대로 붙여 넣어도 `lead.gs` 와 이름이 충돌하지 않습니다(예전 `doGet`/`doPost` 이름을 쓰면 충돌합니다).
-> - **`lead.gs` 와 "리드" 배포는 덮어쓰거나 지우지 말고**, `wod.gs` 만 이 저장소의 `Code.gs` 로 바꾼 뒤 "통합 API" 배포를 새 버전으로 올립니다. 모든 `mode` 조회와 `action` 쓰기(`add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule`)는 `wod.gs` 의 `handle_` 에서 `API_SECRET` 을 먼저 확인합니다.
+> - **`lead.gs` 와 "리드" 배포는 덮어쓰거나 지우지 말고 — 저장소 사본을 통째로 붙여넣지 말고 diff 만 반영합니다**(저장소 사본 `wod/apps-script/lead.gs` 는 `CONFIG.SPREADSHEET_ID` 가 `YOUR_SHEET_ID` 플레이스홀더이고, 운영 `lead.gs` 는 실제 시트 ID 를 그대로 둡니다). `wod.gs` 만 이 저장소의 `Code.gs` 로 바꾼 뒤 "통합 API" 배포를 새 버전으로 올립니다. 모든 `mode` 조회와 `action` 쓰기(`add`·`delete`·`update_wod`·`update_special`·`save_rule`·`delete_rule`·`save_care`·`delete_care`)는 `wod.gs` 의 `handle_` 에서 `API_SECRET` 을 먼저 확인합니다. (케어 3개 액션 `mode=care`·`save_care`·`delete_care` 는 `API_SECRET` 이 비어 있으면 무조건 거절 — fail closed)
 
 1. 운영 시트에서 **확장 프로그램 → Apps Script** 를 엽니다. (반드시 그 시트에 바인딩된 스크립트여야 합니다)
 2. **`wod.gs`** 파일을 열어 이 저장소의 **`wod/apps-script/Code.gs`** 전체로 바꿔 붙여넣고 저장합니다. (`lead.gs` 는 그대로 둡니다)
@@ -155,9 +155,11 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
-| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records`·`/api/wod`·`/api/wod-edit` 이 함께 씁니다 |
-| `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** |
+| `RECORDS_SCRIPT_URL` | **필수** | 2)에서 복사한 Apps Script 웹 앱 URL (`…/exec`). `/api/records`·`/api/wod`·`/api/wod-edit`·`/api/care` 이 함께 씁니다 |
+| `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** (`/care` 는 필수 — 비어 있으면 503) |
 | `COACH_EDIT_PIN` | `/edit` 쓸 때 **필수** | 코치 전용 `/edit`·`/api/wod-edit` 의 PIN. Vercel **Sensitive** 로 등록(값은 저장소·코드에 없음) |
+| `CARE_PIN` | `/care` 쓸 때 **필수** | `/care`·`/api/care` 전용 PIN (`COACH_EDIT_PIN` 과 분리). Vercel **Sensitive**. **8자 이상 권장** — 코드에서 길이로 막지 않음(짧아도 동작) |
+| `SESSION_SECRET` | `/care` 쓸 때 **필수** | `/care` 세션 쿠키 서명 키 파생용 별도 시크릿. Vercel **Sensitive**. **랜덤 32자 이상 필수**(공백 제외 32자 미만이면 `/api/care` 모든 동작 503 `weak_env`). 없거나 비면 503 `missing_env` fail-closed |
 
 - 위 2개만 넣으면 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다. (`WOD_SOURCE` 는 더 이상 쓰지 않습니다)
 - `/api/wod` 만 다른 웹 앱으로 따로 두고 싶으면 `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선)을 씁니다.
@@ -378,6 +380,39 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 ---
 
+## `/care` 케어 보드 — 배포 순서 (H1 · 2026-12-29 검수 반영)
+
+`/care`(코치·대표용 체험·드랍인·리드 현장 케어 보드)는 `/api/care` → 통합 Apps Script(`wod.gs`) → 운영 시트 **`케어`** 탭(21열)으로 연결됩니다. **아래 순서대로** 반영합니다.
+
+1. **환경변수·시크릿 확인**
+   - Vercel(day-of-training · Production): `CARE_PIN`(Sensitive · 8자 이상 권장), `SESSION_SECRET`(Sensitive · **랜덤 32자 이상 필수** — 32자 미만이면 `weak_env`), `RECORDS_SCRIPT_URL`(통합 Apps Script `…/exec`), `RECORDS_API_SECRET` — **네 개 모두 있어야** `/api/care` 가 동작합니다(하나라도 없거나 비면, `SESSION_SECRET` 이 32자 미만이면 모든 동작 503).
+   - Apps Script → 프로젝트 설정 → 스크립트 속성 **`API_SECRET`** 이 비어 있지 않은지 확인(비면 케어 저장·조회는 거절).
+2. **Apps Script 코드 반영**
+   - **`wod.gs`** 파일 전체를 이 저장소의 `wod/apps-script/Code.gs` 로 교체합니다.
+   - **`lead.gs`** 는 통째로 붙여넣지 말고 **diff 만** 반영합니다 — ① `doPost` 첫 부분 화이트리스트에 `save_care` · `delete_care` 2개 추가 ② 화이트리스트에 없는 `action` 이 오면 리드로 접수하지 않고 `{ ok:false, error:'unknown_action' }` 으로 거절하는 방어줄. 리드 접수 코드와 `CONFIG.SPREADSHEET_ID`(실제 시트 ID)는 건드리지 않습니다. (저장소 사본은 시트 ID 가 `YOUR_SHEET_ID` 플레이스홀더입니다)
+3. **배포 — "통합 API"만** 새 버전으로 올립니다 (배포 → 배포 관리 → "통합 API" 편집(연필) → 버전: 새 버전 → 배포). **"리드" 배포(v14)는 새 버전으로 올리지 않습니다.**
+4. **PR #65 머지 → 확인**: `/care` PIN 로그인 → 케어 테스트 1건 추가(저장)·삭제(되돌리기) → 랜딩 `/` 리드 폼 1건이 정상 접수되는지 확인하고 해당 테스트 행을 지웁니다. 랜딩의 `action` 없는 리드 폼은 기존 `"리드"` 배포(v14)가 그대로 처리합니다(그래서 "리드" 배포는 유지).
+
+### `/care` 인증·규칙 메모 (검수 반영분)
+
+- **세션 쿠키(B1)**: `dot_care_session=v1.<exp ms>.<nonce>.<HMAC-SHA256 hex>`, 만료 400일(`Max-Age=34560000`) + 인증 통과한 요청마다 `exp = now + 400일` 재발급(sliding renewal). 속성 `HttpOnly; Secure; SameSite=Strict; Path=/`(localhost 개발 호스트만 `Secure` 생략).
+  - 서명 키 = `HMAC-SHA256(SESSION_SECRET, 'dot-care-session-v1:' + CARE_PIN)` → 공개 문자열·PIN 만으로는 쿠키 위조나 오프라인 PIN 대입이 불가능합니다. **`CARE_PIN` 을 바꿔도 `SESSION_SECRET` 을 바꿔도** 기존 쿠키는 즉시 무효(서명 불일치)가 됩니다.
+- **목록 필터(H2 · M3)** — `api/care.js` `filterCareRows` 와 `care/index.html` `filterLocal` 이 완전히 같은 규칙입니다. 미완료 = `status !== '취소'` 이고 `outcome !== '등록'`.
+  - `오늘`: 오늘·내일(KST) 방문 **또는** 후속 연락일(`followUpAt`)이 오늘인 미완료 건
+  - `이번주`: 오늘~+7일 방문 **또는** `followUpAt` 이 오늘~+7일인 미완료 건
+  - `후속 추적`: 최근 14일(오늘 포함) 방문의 미완료 건 **또는** 방문일과 무관하게 `followUpAt <= 오늘` 인 미완료 건(방문일이 15일 넘게 지났어도 `followUpAt` 이 도래하면 반드시 여기 나옵니다). 단 **오늘 방문·`status=예정` 이면서 `followUpAt` 이 도래 전이거나 없으면 제외**(M3).
+- **편집 시트(M4)**: 이름 · 휴대폰 번호 · 방문 날짜 · 방문 시간 + 전화 확인함 · 상태 · 결과 · 후속 연락일 · 메모를 부분 패치(`version` 필수 → 409 충돌 시 시트 유지).
+- **멱등키(M5)**: 수동 추가는 1회용 `clientKey`(`care_<uuid>`)를 보내고, `/api/care` 가 비어 있는 `refId` 컬럼에 그대로 저장합니다(21컬럼 스키마 그대로). 같은 키의 살아 있는 행이 `케어` 탭에 이미 있으면 새로 만들지 않고 기존 행을 돌려줍니다(`created:false, deduped:true`).
+- **409(M6 · R1)**: 편집 저장이 409면 시트를 닫지 않고 최신 서버 값을 안내("새로고침해서 최신값 불러오기" 버튼 + 작성 중 메모 유지·복사)합니다. **새로고침하면 내가 실제로 바꾼 항목만 남기고 나머지(이름·번호·날짜·시간·상태·결과·후속일·메모·전화 확인함)는 서버 최신값으로 채웁니다** — 안 바꾼 메모가 서버의 새 메모를 덮어쓰지 않습니다. 전화 번호는 숫자만 비교해 형식만 다른 값은 변경으로 치지 않습니다. 안내: "내가 바꾼 항목은 그대로 두었어요".
+- **빠른 결과 되돌리기(M7)**: `등록`/`보류`/`미등록`/`노쇼` 탭 뒤 약 6초 동안 `되돌리기` 토스트로 원래 `status`/`outcome` 으로 원복(`save_care`, 최신 `version`).
+- **재조회 실패(Low 1)**: 목록이 이미 떠 있는 같은 화면의 재조회(자동 재조회 등)가 실패하면 목록을 지우지 않고 오류 토스트(`목록을 새로고침하지 못했어요`)만 띄웁니다. 다른 탭으로 전환하다 실패하면 기존처럼 오류 카드 + 다시 시도.
+- **수동 추가 멱등키(Low 2)**: 응답 유실 후 **내용 그대로** 재시도하면 같은 `clientKey`(멱등) → `이미 추가된 기록이에요`. 실패 뒤 내용을 고쳐 보내면 새 `clientKey` 로 회전 → 고친 내용으로 새 행이 만들어집니다.
+- **시크릿 길이(Low 3)**: `SESSION_SECRET` 은 **랜덤 32자 이상 필수** — 공백 제외 32자 미만이면 `/api/care` 모든 동작 503 `weak_env`(`missing_env: SESSION_SECRET`).
+- **시트 행 늘리기(Low)**: 새 행 번호가 시트 `maxRows` 를 넘으면 `insertRowsAfter` 로 늘리고 `phone` 열 텍스트 서식(`@`)을 다시 잡습니다.
+- 테스트: `tests/run-tests.py` (care-api · care-gs), `tests/care-page.test.py` (Playwright 390×844 · 320×568).
+
+---
+
 ## 보안·개인정보 메모
 
 - **공개 저장소**: 이 코드와 문서 어디에도 시트 ID·계정 이메일·전화번호·비밀값이 없습니다. 시트는 `SpreadsheetApp.getActiveSpreadsheet()` 로만 접근합니다.
@@ -429,6 +464,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 ## 남은 설정 / 다음 작업
 
+- [ ] `/care` 배포 — 위 「`/care` 케어 보드 — 배포 순서」: Vercel `CARE_PIN`·`SESSION_SECRET`(랜덤 32자 이상) 등록 → `lead.gs` diff만 반영(`save_care`·`delete_care` + `unknown_action` 방어) → `wod.gs` 교체 → "통합 API"만 새 버전 배포 → 머지 후 케어 1건 추가·삭제 + 랜딩 리드 1건 확인
 - [ ] Apps Script 1번 배포 → Vercel `RECORDS_SCRIPT_URL` · `RECORDS_API_SECRET`(= 스크립트 속성 `API_SECRET`) 등록 (자세한 절은 위 1분 배포 가이드)
 - [ ] 실기기에서 `/wod` 확인 (인스타 인앱 브라우저 포함), `/api/records?mode=health` · `/api/wod?date=…` 로 연결 확인
 - [ ] 클로드 디자인 패스: 와드 로고 플레이트 높이, 보드에서 같은 회원이 여러 기록을 남겼을 때 표시 방식(전체 나열 vs 최고 기록만), PR 카드 그리드 폭, 빈 상태 일러스트 등

@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0F1214">
+<meta name="color-scheme" content="dark">
+<title>케어 보드 · 데이오브 트레이닝 모란점</title>
+<meta name="description" content="데이오브 트레이닝 모란점 코치 전용 체험·드랍인·리드 케어 보드">
+<link rel="icon" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  /* /care — 추적 코드 없음(GA4·Clarity·GTM·Meta Pixel 미삽입). 색은 중립 다크 + 스카이/민트/코랄 (금색 계열 없음) */
+  :root {
+    color-scheme: dark;
+    --bg: #0F1214;
+    --surface: #181C20;
+    --surface-2: #22272D;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #F4F6F8;
+    --muted: #98A2AE;
+    --accent: #4CC9F0;
+    --accent-ink: #06141A;
+    --accent-fg: #8FE0FA;
+    --accent-10: rgba(76, 201, 240, 0.12);
+    --accent-25: rgba(76, 201, 240, 0.30);
+    --ok: #34D399;
+    --ok-bg: rgba(52, 211, 153, 0.13);
+    --ok-border: rgba(52, 211, 153, 0.44);
+    --ok-fg: #7EF0C0;
+    --hold: #A78BFA;
+    --hold-bg: rgba(167, 139, 250, 0.14);
+    --hold-border: rgba(167, 139, 250, 0.46);
+    --hold-fg: #CFC1FF;
+    --danger: #FF5C39;
+    --danger-bg: rgba(255, 92, 57, 0.13);
+    --danger-border: rgba(255, 92, 57, 0.46);
+    --danger-fg: #FFB3A1;
+    --toast-bg: #F4F6F8;
+    --toast-fg: #0F1214;
+    --radius: 18px;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+  body.sheet-open { overflow: hidden; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button, a, input, select, textarea { font-family: inherit; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 10px 12px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 상단 바 */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    min-height: 48px; gap: 10px;
+  }
+  .brand img { display: block; height: 19px; width: auto; }
+  .top-right { display: flex; align-items: center; gap: 6px; }
+  .top-tag {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
+    border-radius: 999px; border: 1px solid var(--accent-25);
+    background: var(--accent-10); color: var(--accent-fg);
+    font-size: 11px; font-weight: 900; letter-spacing: 0.08em;
+  }
+  .lock-btn {
+    min-height: 40px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--muted); font-size: 13px; font-weight: 800; cursor: pointer;
+  }
+  .add-btn {
+    min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 14px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .add-btn:active, .lock-btn:active { transform: scale(0.97); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+
+  /* 로그인 */
+  .login-card { margin-top: 12vh; display: flex; flex-direction: column; gap: 10px; }
+  .login-card h1 { margin: 0; font-size: 24px; font-weight: 900; letter-spacing: -0.01em; }
+  .login-card .sub { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); line-height: 1.55; }
+  .lock-icon {
+    width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+    background: var(--accent-10); border: 1px solid var(--accent-25); font-size: 22px;
+  }
+  .login-form { display: flex; flex-direction: column; gap: 10px; }
+  .login-form label, .field > span {
+    font-size: 12px; font-weight: 800; color: var(--muted);
+  }
+  .login-form input {
+    width: 100%; min-height: 50px; padding: 10px 14px;
+    border-radius: 13px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    font-size: 17px; font-weight: 700; letter-spacing: 0.06em;
+  }
+  .form-msg { margin: 0; color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.4; }
+
+  .btn-primary {
+    min-height: 50px; border-radius: 14px; border: 0;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 16px; font-weight: 900; cursor: pointer;
+  }
+  .btn-primary:disabled { opacity: 0.55; cursor: default; }
+  .btn-secondary {
+    min-height: 46px; padding: 0 14px; border-radius: 13px;
+    border: 1px solid var(--border-strong); background: var(--surface-2);
+    color: var(--text); font-size: 14px; font-weight: 800; cursor: pointer;
+  }
+  .btn-danger {
+    min-height: 50px; border-radius: 14px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    color: var(--danger-fg); font-size: 15px; font-weight: 900; cursor: pointer;
+  }
+  .btn-danger-solid {
+    min-height: 46px; padding: 0 14px; border-radius: 12px; border: 0;
+    background: var(--danger); color: #1B0A04; font-size: 14px; font-weight: 900; cursor: pointer;
+  }
+
+  /* 배너 */
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 13px; margin-bottom: 8px;
+    background: var(--danger-bg); border: 1px solid var(--danger-border);
+    color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.35;
+  }
+  .banner-btn {
+    flex: 0 0 auto; min-height: 40px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--danger-border); background: var(--surface);
+    color: var(--text); font-size: 13px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+
+  /* 탭 */
+  .tabs {
+    position: sticky; top: 0; z-index: 5;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    padding: 6px 0 8px;
+    background: linear-gradient(var(--bg) 82%, rgba(15, 18, 20, 0));
+  }
+  .tab {
+    min-height: 46px; padding: 0 4px; border-radius: 13px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--muted); font-size: 14px; font-weight: 900; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .tab.is-on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .tab-count { font-size: 11.5px; font-weight: 900; opacity: 0.85; }
+  .view-hint { margin: 0 2px 10px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+
+  /* 로딩·빈 상태·오류 */
+  .loading-card { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 22px 16px; font-size: 14px; font-weight: 700; color: var(--muted); }
+  .spinner {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid var(--border-strong); border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty-card { padding: 26px 16px; text-align: center; color: var(--muted); font-size: 14px; font-weight: 700; line-height: 1.5; }
+  .empty-card p { margin: 0; }
+  .error-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px 16px; text-align: center; }
+  .error-card p { margin: 0; color: var(--muted); font-size: 14px; font-weight: 700; }
+
+  /* 카드 목록 */
+  .card-list { display: flex; flex-direction: column; gap: 10px; }
+  .care-card {
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .care-card.is-dim { opacity: 0.74; }
+  .care-card.is-busy { opacity: 0.6; pointer-events: none; }
+
+  .card-open {
+    display: flex; flex-direction: column; gap: 5px;
+    width: 100%; min-height: 44px; padding: 0; margin: 0;
+    border: 0; background: none; color: inherit; text-align: left; cursor: pointer;
+  }
+  .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .name-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .name { font-size: 18px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; }
+  .badge {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+    border-radius: 999px; border: 1px solid transparent;
+    font-size: 11.5px; font-weight: 900; white-space: nowrap;
+  }
+  .badge.kind-체험 { background: var(--accent-10); border-color: var(--accent-25); color: var(--accent-fg); }
+  .badge.kind-드랍인 { background: var(--hold-bg); border-color: var(--hold-border); color: var(--hold-fg); }
+  .badge.kind-리드 { background: rgba(255, 255, 255, 0.08); border-color: var(--border-strong); color: #DDE3EA; }
+  .badge.repeat { background: rgba(52, 211, 153, 0.10); border-color: var(--ok-border); color: var(--ok-fg); }
+  .when { flex: 0 0 auto; margin-top: 3px; font-size: 13px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+
+  .card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .meta-chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+    border-radius: 999px; background: var(--surface-2); color: var(--muted);
+    font-size: 11.5px; font-weight: 800; white-space: nowrap;
+  }
+  .meta-chip.st-방문 { background: var(--ok-bg); color: var(--ok-fg); }
+  .meta-chip.st-노쇼 { background: var(--danger-bg); color: var(--danger-fg); }
+  .meta-chip.st-취소 { background: rgba(154, 166, 178, 0.14); color: #C3CCD6; }
+  .meta-chip.is-follow { background: var(--hold-bg); color: var(--hold-fg); }
+  .meta-chip.is-called { background: var(--accent-10); color: var(--accent-fg); }
+
+  .memo {
+    margin: 0; font-size: 14px; font-weight: 700; line-height: 1.4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .memo.is-empty { color: var(--muted); font-weight: 600; }
+
+  .quick-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .quick {
+    min-height: 44px; padding: 0 2px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--muted); font-size: 13.5px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .quick:active { transform: scale(0.97); }
+  .quick.q-등록.is-on { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+  .quick.q-보류.is-on { background: var(--hold-bg); border-color: var(--hold-border); color: var(--hold-fg); }
+  .quick.q-미등록.is-on { background: rgba(154, 166, 178, 0.16); border-color: rgba(154, 166, 178, 0.5); color: #DCE3EB; }
+  .quick.q-노쇼.is-on { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+
+  .card-actions { display: grid; grid-template-columns: 1fr 1fr 0.82fr; gap: 6px; }
+  .act {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--text); font-size: 14px; font-weight: 900;
+    text-decoration: none; cursor: pointer;
+  }
+  .act:active { transform: scale(0.97); }
+  .act-call { background: var(--accent-10); border-color: var(--accent-25); color: var(--accent-fg); }
+  .act-copy { color: var(--muted); }
+  .sms-note { margin: -3px 0 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+
+  /* 바텀시트 */
+  .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); }
+  .sheet {
+    position: fixed; left: 50%; bottom: 0; z-index: 50;
+    transform: translateX(-50%);
+    width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto;
+    padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.5);
+    animation: sheetUp 0.18s ease-out;
+    overscroll-behavior: contain;
+  }
+  @keyframes sheetUp { from { transform: translate(-50%, 22px); opacity: 0.4; } to { transform: translate(-50%, 0); opacity: 1; } }
+  .sheet-grip { width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); margin: 2px auto 10px; }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.01em; }
+  .sheet-sub { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .sheet-close {
+    flex: 0 0 auto; min-width: 44px; min-height: 44px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    font-size: 16px; font-weight: 800; cursor: pointer;
+  }
+  .sheet-body { display: flex; flex-direction: column; gap: 12px; }
+
+  .phone-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 50px; padding: 5px 8px 5px 14px;
+    border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .phone-text { font-size: 17px; font-weight: 900; letter-spacing: 0.01em; }
+  .chip-btn {
+    min-height: 40px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    color: var(--text); font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+
+  .check-row {
+    display: flex; align-items: center; gap: 10px;
+    min-height: 50px; padding: 0 12px; border-radius: 13px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 14px; font-weight: 800; cursor: pointer;
+  }
+  .check-row input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+  .check-time { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
+
+  .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field input, .field select, .field textarea {
+    width: 100%; min-height: 46px; padding: 10px 12px;
+    border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    font-size: 16px; font-weight: 700;
+  }
+  .field textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
+  .field select { appearance: none; -webkit-appearance: none; }
+  .date-clear { display: flex; gap: 6px; }
+  .date-clear input { flex: 1 1 auto; min-width: 0; }
+  .hint { margin: -4px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+
+  .dup-warn {
+    margin: 0; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.45;
+  }
+
+  /* 409 충돌 — 바텀시트 안에서 최신값 안내 + 새로고침 버튼 */
+  .conflict-box {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.45;
+  }
+  .conflict-box p { margin: 0; }
+  .conflict-box .hint { margin: 0; color: var(--text); font-weight: 600; }
+  .conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .conflict-actions .btn-secondary { flex: 1 1 auto; min-height: 44px; padding: 0 10px; font-size: 13.5px; }
+  .conflict-actions .chip-btn { min-height: 44px; }
+
+  .sheet-actions { display: grid; grid-template-columns: 0.82fr 1.4fr; gap: 8px; }
+  .confirm-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    font-size: 13px; font-weight: 800;
+  }
+  .confirm-row span { flex: 1 1 auto; }
+
+  /* 토스트 */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 80;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    max-width: calc(100vw - 28px); padding: 9px 12px 9px 14px;
+    border-radius: 14px; background: var(--toast-bg); color: var(--toast-fg);
+    font-size: 13.5px; font-weight: 800;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  .toast button {
+    flex: 0 0 auto; min-height: 40px; padding: 0 12px; border-radius: 10px; border: 0;
+    background: var(--toast-fg); color: var(--toast-bg); font-size: 13px; font-weight: 900; cursor: pointer;
+  }
+  /* 바텀시트가 열려 있을 때는 토스트를 화면 위쪽에 띄워 시트 버튼을 가리지 않게 한다 */
+  body.sheet-open .toast { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinner, .sheet { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="/images/logo-light.png" alt="DAY OF [TRAINING]®" width="127" height="19">
+    </div>
+    <div class="top-right">
+      <span class="top-tag">CARE</span>
+      <button type="button" id="lockBtn" class="lock-btn" hidden>잠금</button>
+      <button type="button" id="addBtn" class="add-btn" hidden>+ 추가</button>
+    </div>
+  </header>
+
+  <div id="boot" class="card loading-card" style="margin-top:14px">
+    <span class="spinner" aria-hidden="true"></span><span>확인 중…</span>
+  </div>
+
+  <!-- PIN 로그인 -->
+  <section id="loginScreen" class="card login-card" aria-labelledby="loginTitle" hidden>
+    <div class="lock-icon" aria-hidden="true">🔒</div>
+    <h1 id="loginTitle">케어 보드</h1>
+    <p class="sub">체험·드랍인·리드 현장 케어 보드예요.<br>PIN을 입력하면 열려요.</p>
+    <form id="loginForm" class="login-form" autocomplete="off" novalidate>
+      <label for="pinInput">PIN</label>
+      <input id="pinInput" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="PIN 입력" aria-describedby="loginError">
+      <p id="loginError" class="form-msg" role="alert" hidden></p>
+      <button type="submit" id="loginBtn" class="btn-primary">잠금 해제</button>
+    </form>
+  </section>
+
+  <!-- 보드 -->
+  <section id="boardScreen" aria-label="케어 보드" hidden>
+    <div id="conflictBanner" class="banner" role="alert" hidden>
+      <span>다른 기기에서 먼저 수정됐어요 — 새로고침</span>
+      <button type="button" id="conflictReloadBtn" class="banner-btn">새로고침</button>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="케어 보기">
+      <button type="button" class="tab is-on" id="tabToday" data-view="today" role="tab" aria-selected="true">오늘<span class="tab-count" id="countToday"></span></button>
+      <button type="button" class="tab" id="tabWeek" data-view="week" role="tab" aria-selected="false">이번주<span class="tab-count" id="countWeek"></span></button>
+      <button type="button" class="tab" id="tabFollowup" data-view="followup" role="tab" aria-selected="false">후속 추적<span class="tab-count" id="countFollowup"></span></button>
+    </div>
+    <p id="viewHint" class="view-hint"></p>
+
+    <div id="listMsg" class="card loading-card" role="status" hidden>
+      <span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span>
+    </div>
+    <div id="errorCard" class="card error-card" role="alert" hidden>
+      <p>불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+      <button type="button" id="retryBtn" class="btn-secondary">다시 시도</button>
+    </div>
+    <div id="emptyCard" class="card empty-card" hidden><p id="emptyText"></p></div>
+    <div id="cardList" class="card-list"></div>
+  </section>
+</div>
+
+<!-- 바텀시트 배경 -->
+<div id="sheetBackdrop" class="backdrop" hidden></div>
+
+<!-- 편집 바텀시트 -->
+<section id="editSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <h2 id="editSheetTitle">기록</h2>
+      <div id="editSheetSub" class="sheet-sub"></div>
+    </div>
+    <button type="button" id="editCloseBtn" class="sheet-close" aria-label="닫기">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="phone-row">
+      <span id="editPhone" class="phone-text"></span>
+      <button type="button" id="copyPhoneBtn" class="chip-btn">번호 복사</button>
+    </div>
+
+    <label class="field" for="editName">
+      <span>이름</span>
+      <input id="editName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
+    </label>
+    <div class="field-grid">
+      <label class="field" for="editPhoneInput">
+        <span>휴대폰 번호</span>
+        <input id="editPhoneInput" type="tel" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="010-0000-0000">
+      </label>
+      <label class="field" for="editVisitDate">
+        <span>방문 날짜</span>
+        <input id="editVisitDate" type="date">
+      </label>
+    </div>
+    <label class="field" for="editVisitTime">
+      <span>방문 시간</span>
+      <input id="editVisitTime" type="time" step="300">
+    </label>
+
+    <label class="check-row" for="editCallDone">
+      <input id="editCallDone" type="checkbox">
+      <span>전화 확인함</span>
+      <span id="editCallAtText" class="check-time"></span>
+    </label>
+
+    <div class="field-grid">
+      <label class="field">
+        <span>상태</span>
+        <select id="editStatus">
+          <option value="예정">예정</option>
+          <option value="방문">방문</option>
+          <option value="노쇼">노쇼</option>
+          <option value="취소">취소</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>결과</span>
+        <select id="editOutcome">
+          <option value="미정">미정</option>
+          <option value="등록">등록</option>
+          <option value="미등록">미등록</option>
+          <option value="보류">보류</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="field">
+      <span>후속 연락일</span>
+      <div class="date-clear">
+        <input id="editFollowUp" type="date">
+        <button type="button" id="editFollowUpClear" class="chip-btn">지우기</button>
+      </div>
+    </label>
+
+    <label class="field">
+      <span>메모</span>
+      <textarea id="editMemo" rows="2" maxlength="300" placeholder="코칭 메모만 (예: 점프 주의, 어깨 부담)"></textarea>
+    </label>
+    <p class="hint">진단명 같은 건강 정보는 적지 마세요. 수업 진행에 필요한 코칭 메모만 남겨요.</p>
+
+    <p id="editMsg" class="form-msg" role="alert" hidden></p>
+
+    <div id="editConflictBox" class="conflict-box" role="alert" hidden>
+      <p>다른 기기에서 먼저 수정됐어요.</p>
+      <p id="editConflictDetail" class="hint">최신 서버 값을 불러오는 중…</p>
+      <div class="conflict-actions">
+        <button type="button" id="editConflictReloadBtn" class="btn-secondary">새로고침해서 최신값 불러오기</button>
+        <button type="button" id="editDraftCopyBtn" class="chip-btn">메모 복사</button>
+      </div>
+    </div>
+
+    <div id="editActions" class="sheet-actions">
+      <button type="button" id="editDeleteBtn" class="btn-danger">삭제</button>
+      <button type="button" id="editSaveBtn" class="btn-primary">저장</button>
+    </div>
+    <div id="editConfirm" class="confirm-row" role="alertdialog" aria-label="삭제 확인" hidden>
+      <span>이 기록을 삭제할까요?</span>
+      <button type="button" id="editCancelDelete" class="btn-secondary">취소</button>
+      <button type="button" id="editConfirmDelete" class="btn-danger-solid">삭제</button>
+    </div>
+  </div>
+</section>
+
+<!-- 수동 추가 바텀시트 -->
+<section id="addSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <h2 id="addSheetTitle">수동 추가</h2>
+      <div class="sheet-sub">인스타·당근·지인 예약을 직접 적어요.</div>
+    </div>
+    <button type="button" id="addCloseBtn" class="sheet-close" aria-label="닫기">✕</button>
+  </div>
+  <div class="sheet-body">
+    <label class="field">
+      <span>이름</span>
+      <input id="addName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
+    </label>
+    <label class="field">
+      <span>휴대폰 번호</span>
+      <input id="addPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="010-0000-0000">
+    </label>
+    <div class="field-grid">
+      <label class="field">
+        <span>방문 날짜</span>
+        <input id="addDate" type="date">
+      </label>
+      <label class="field">
+        <span>방문 시간</span>
+        <input id="addTime" type="time" step="300">
+      </label>
+    </div>
+    <div class="field-grid">
+      <label class="field">
+        <span>구분</span>
+        <select id="addKind">
+          <option value="체험">체험</option>
+          <option value="드랍인">드랍인</option>
+          <option value="리드">리드</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>유입</span>
+        <select id="addSource">
+          <option value="네이버">네이버</option>
+          <option value="랜딩">랜딩</option>
+          <option value="인스타">인스타</option>
+          <option value="당근">당근</option>
+          <option value="지인">지인</option>
+          <option value="기타" selected>기타</option>
+        </select>
+      </label>
+    </div>
+
+    <p id="addDupWarn" class="dup-warn" role="alert" hidden></p>
+    <p id="addMsg" class="form-msg" role="alert" hidden></p>
+
+    <div class="sheet-actions" style="grid-template-columns:1fr">
+      <button type="button" id="addSaveBtn" class="btn-primary">추가</button>
+    </div>
+  </div>
+</section>
+
+<!-- 토스트 -->
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span id="toastText"></span>
+  <button type="button" id="toastAction" hidden></button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var API = '/api/care';
+  var KST_OFFSET = 9 * 3600 * 1000;
+  var QUICK = ['등록', '보류', '미등록', '노쇼'];
+  var STATUSES = ['예정', '방문', '노쇼', '취소'];
+  var OUTCOMES = ['미정', '등록', '미등록', '보류'];
+  var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  var HINTS = {
+    today: '오늘·내일 예정된 체험·드랍인·리드와 오늘 후속 연락할 기록이에요.',
+    week: '오늘부터 7일 뒤까지 예정된 기록과 이번 주 후속 연락할 기록이에요.',
+    followup: '최근 14일 중 미정·보류·미등록·노쇼와 후속 연락일이 지난 기록이에요.'
+  };
+  var EMPTY_TEXT = {
+    today: '오늘·내일 예정된 기록이 없어요.',
+    week: '이번 주 예정된 기록이 없어요.',
+    followup: '후속 추적할 기록이 없어요.'
+  };
+  var COUNT_KEYS = { today: 'countToday', week: 'countWeek', followup: 'countFollowup' };
+
+  var AUTO_REFRESH_MIN_MS = 30000;
+  var state = {
+    view: 'today',
+    rows: [],
+    index: [],
+    counts: { today: 0, week: 0, followup: 0 },
+    today: '',
+    loading: false,
+    pending: false,
+    loginPending: false,
+    logoutPending: false,
+    editId: null,
+    editOrig: null,
+    editConflictRow: null,
+    lastFocus: null,
+    toastTimer: null,
+    authEpoch: 0,
+    ctrl: (typeof AbortController === 'function') ? new AbortController() : null,
+    lastAutoRefreshAt: 0,
+    addClientKey: '',
+    addKeySig: '',
+    addKeyByPayload: {}
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  /* ── 날짜·번호 도우미 ── */
+  function kstToday() { return new Date(Date.now() + KST_OFFSET).toISOString().slice(0, 10); }
+  function addDays(iso, n) {
+    var p = String(iso || '').split('-').map(Number);
+    if (p.length !== 3) return '';
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+  }
+  function isValidDateStr(s) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
+    var p = s.split('-').map(Number);
+    var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return d.getUTCFullYear() === p[0] && d.getUTCMonth() === p[1] - 1 && d.getUTCDate() === p[2];
+  }
+  function weekdayKo(iso) {
+    if (!isValidDateStr(iso)) return '';
+    var p = iso.split('-').map(Number);
+    return WEEKDAYS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()];
+  }
+  function fmtDate(iso) {
+    if (!isValidDateStr(iso)) return iso || '';
+    var p = iso.split('-').map(Number);
+    return p[1] + '/' + p[2] + ' (' + weekdayKo(iso) + ')';
+  }
+  function fmtDateShort(iso) {
+    if (!isValidDateStr(iso)) return iso || '';
+    var p = iso.split('-').map(Number);
+    return p[1] + '/' + p[2];
+  }
+  function fmtDateTime(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return String(iso || '');
+    var k = new Date(d.getTime() + KST_OFFSET);
+    return (k.getUTCMonth() + 1) + '/' + k.getUTCDate() + ' ' + pad2(k.getUTCHours()) + ':' + pad2(k.getUTCMinutes());
+  }
+  function digits(s) { return String(s == null ? '' : s).replace(/[^0-9]/g, ''); }
+  function fmtPhone(p) {
+    var d = digits(p);
+    if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d;
+  }
+  function normTime(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    var m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s);
+    if (!m) return null;
+    return pad2(Number(m[1])) + ':' + m[2];
+  }
+
+  /* ── API ── */
+  function parseRes(res, epoch) {
+    return res.json().catch(function () { return {}; }).then(function (body) {
+      return { status: res.status, ok: !!(res.ok && body && body.ok !== false), body: body || {}, epoch: epoch };
+    });
+  }
+  function apiGet(view) {
+    var epoch = state.authEpoch;
+    var opts = { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
+    if (state.ctrl) opts.signal = state.ctrl.signal;
+    return fetch(API + '?view=' + encodeURIComponent(view), opts)
+      .then(function (res) { return parseRes(res, epoch); })
+      .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
+  }
+  function apiPost(payload) {
+    var epoch = state.authEpoch;
+    var opts = {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    };
+    if (state.ctrl) opts.signal = state.ctrl.signal;
+    return fetch(API, opts)
+      .then(function (res) { return parseRes(res, epoch); })
+      .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
+  }
+  /** 로그아웃 등으로 요청 세대(authEpoch)가 바뀐 뒤 늦게 도착한 응답은 무시한다 (M1). */
+  function isStale(res) { return !res || res.epoch !== state.authEpoch; }
+  /** 요청 세대를 올리고 진행 중인 모든 요청을 AbortController 로 취소한다 (M1). */
+  function newEpoch() {
+    state.authEpoch += 1;
+    try { if (state.ctrl && state.ctrl.abort) state.ctrl.abort(); } catch (e) {}
+    state.ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    return state.authEpoch;
+  }
+
+  /* ── 목록 필터 (api/care.js filterCareRows 와 완전히 같은 규칙) ── */
+  function followupEligible(r) {
+    if (r.status === '취소') return false;
+    if (r.outcome === '등록') return false;
+    return r.status === '노쇼' || r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
+  }
+  function followUpInRange(r, from, to) {
+    if (!followupEligible(r)) return false;
+    return !!r.followUpAt && r.followUpAt >= from && r.followUpAt <= to;
+  }
+  function filterLocal(rows, view, today) {
+    var active = rows.filter(function (r) { return !r.deletedAt; });
+    var list;
+    if (view === 'today') {
+      var tm = addDays(today, 1);
+      list = active.filter(function (r) {
+        return r.visitDate === today || r.visitDate === tm || followUpInRange(r, today, today);
+      });
+    } else if (view === 'week') {
+      var we = addDays(today, 7);
+      list = active.filter(function (r) {
+        return (r.visitDate >= today && r.visitDate <= we) || followUpInRange(r, today, we);
+      });
+    } else {
+      var s14 = addDays(today, -14);
+      list = active.filter(function (r) {
+        if (!followupEligible(r)) return false;
+        var byVisit = r.visitDate >= s14 && r.visitDate <= today;
+        var due = !!r.followUpAt && r.followUpAt <= today;
+        if (!byVisit && !due) return false;
+        // M3: 오늘 방문 '예정'이면서 후속 연락일이 도래 전/없음 이면 아직 후속 추적 대상이 아니다
+        if (r.visitDate === today && r.status === '예정' && !due) return false;
+        return true;
+      });
+    }
+    return list.sort(function (a, b) {
+      var ka = a.visitDate + ' ' + (a.visitTime || '99:99');
+      var kb = b.visitDate + ' ' + (b.visitTime || '99:99');
+      if (ka !== kb) return ka < kb ? -1 : 1;
+      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
+  }
+  /** 이력 N 배지 재계산 — 활성 index 전체(다른 탭 포함) 기준으로 지금 화면 행의 historyCount 를 다시 센다 (Low). */
+  function recalcHistory() {
+    var counts = {};
+    (state.index || []).forEach(function (k) {
+      var p = digits(k && k.phone);
+      if (!p) return;
+      counts[p] = (counts[p] || 0) + 1;
+    });
+    state.rows.forEach(function (r) {
+      var p = digits(r.phone);
+      r.historyCount = p ? (counts[p] || 0) : 0;
+    });
+  }
+
+  function findRow(id) {
+    for (var i = 0; i < state.rows.length; i++) if (state.rows[i].id === id) return state.rows[i];
+    return null;
+  }
+  function upsertRow(next, prev) {
+    var merged = Object.assign({}, prev || {}, next);
+    if ((merged.historyCount == null || merged.historyCount === 0) && prev && prev.historyCount) merged.historyCount = prev.historyCount;
+    var found = -1;
+    for (var i = 0; i < state.rows.length; i++) if (state.rows[i].id === merged.id) { found = i; break; }
+    if (found >= 0) state.rows[found] = merged; else state.rows.push(merged);
+    if (!merged.deletedAt) {
+      var idx = -1;
+      for (var j = 0; j < state.index.length; j++) if (state.index[j].id === merged.id) { idx = j; break; }
+      var key = { id: merged.id, name: merged.name, phone: merged.phone, visitDate: merged.visitDate, visitTime: merged.visitTime };
+      if (idx >= 0) state.index[idx] = key; else state.index.push(key);
+    }
+    return merged;
+  }
+  function dropRow(id) {
+    state.rows = state.rows.filter(function (r) { return r.id !== id; });
+    state.index = state.index.filter(function (k) { return k.id !== id; });
+  }
+
+  /* ── 화면 전환 ── */
+  function loginError(msg) {
+    var p = $('loginError');
+    if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
+  }
+  function showLogin(msg) {
+    closeSheets(true);
+    $('boot').hidden = true;
+    $('loginScreen').hidden = false;
+    $('boardScreen').hidden = true;
+    $('addBtn').hidden = true;
+    $('lockBtn').hidden = true;
+    $('pinInput').value = '';
+    loginError(msg || '');
+    if (msg) setTimeout(function () { try { $('pinInput').focus(); } catch (e) {} }, 40);
+  }
+  function showBoard() {
+    $('boot').hidden = true;
+    $('loginScreen').hidden = true;
+    $('boardScreen').hidden = false;
+    $('addBtn').hidden = false;
+    $('lockBtn').hidden = false;
+  }
+
+  /* ── 탭 ── */
+  function updateTabs() {
+    var tabs = document.querySelectorAll('.tab');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-view') === state.view;
+      tabs[i].classList.toggle('is-on', on);
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    $('viewHint').textContent = HINTS[state.view] || '';
+  }
+  function updateCounts() {
+    Object.keys(COUNT_KEYS).forEach(function (k) {
+      var n = state.counts[k] || 0;
+      $(COUNT_KEYS[k]).textContent = n > 0 ? String(n) : '';
+    });
+  }
+
+  /* ── 목록 불러오기 ── */
+  function applyListPayload(body) {
+    state.rows = body.rows;
+    state.index = Array.isArray(body.index) ? body.index : [];
+    if (body.counts && typeof body.counts === 'object') {
+      state.counts = {
+        today: Number(body.counts.today) || 0,
+        week: Number(body.counts.week) || 0,
+        followup: Number(body.counts.followup) || 0
+      };
+    }
+    state.today = body.today || kstToday();
+    recalcHistory();
+    renderList();
+  }
+  function loadList(view) {
+    // Low 1: 같은 화면을 다시 불러오다(자동 재조회 등) 실패하면 이미 떠 있는 목록을 지우지 않는다
+    var keepOnFail = view === state.view && $('cardList').children.length > 0;
+    state.view = view;
+    updateTabs();
+    $('errorCard').hidden = true;
+    $('emptyCard').hidden = true;
+    $('listMsg').hidden = false;
+    return apiGet(view).then(function (res) {
+      if (isStale(res)) return;
+      $('listMsg').hidden = true;
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !Array.isArray(res.body.rows)) {
+        if (keepOnFail) {
+          showToast('목록을 새로고침하지 못했어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        $('errorCard').hidden = false;
+        $('cardList').textContent = '';
+        return;
+      }
+      state.lastAutoRefreshAt = Date.now();
+      $('conflictBanner').hidden = true;
+      applyListPayload(res.body);
+    });
+  }
+
+  function renderList() {
+    var listEl = $('cardList');
+    listEl.textContent = '';
+    recalcHistory();
+    var rows = filterLocal(state.rows, state.view, state.today || kstToday());
+    state.counts[state.view] = rows.length;
+    updateCounts();
+    if (!rows.length) {
+      $('emptyCard').hidden = false;
+      $('emptyText').textContent = EMPTY_TEXT[state.view] || '표시할 기록이 없어요.';
+      return;
+    }
+    $('emptyCard').hidden = true;
+    rows.forEach(function (r) { listEl.appendChild(buildCard(r)); });
+  }
+
+  /* ── 날짜 변경·복귀 시 자동 재조회 (M2) ── */
+  function sheetsOpen() { return !$('editSheet').hidden || !$('addSheet').hidden; }
+  function maybeAutoRefresh() {
+    if ($('boardScreen').hidden || !$('loginScreen').hidden) return false;
+    if (sheetsOpen()) return false; // 편집 중에는 방해하지 않고 보류한다
+    var now = Date.now();
+    var dateChanged = !!state.today && kstToday() !== state.today;
+    if (!dateChanged && now - state.lastAutoRefreshAt < AUTO_REFRESH_MIN_MS) return false;
+    state.lastAutoRefreshAt = now;
+    loadList(state.view);
+    return true;
+  }
+  function onVisibilityChange() {
+    if (document.visibilityState === 'visible') maybeAutoRefresh();
+  }
+
+  function buildCard(row) {
+    var art = el('article', 'care-card');
+    art.setAttribute('data-id', row.id);
+    if (row.status === '노쇼' || row.status === '취소') art.classList.add('is-dim');
+
+    var open = el('button', 'card-open');
+    open.type = 'button';
+    open.setAttribute('aria-label', row.name + ' 기록 편집');
+
+    var top = el('div', 'card-top');
+    var nameWrap = el('div', 'name-wrap');
+    nameWrap.appendChild(el('strong', 'name', row.name));
+    if (row.kind) nameWrap.appendChild(el('span', 'badge kind-' + row.kind, row.kind));
+    if ((row.historyCount || 0) > 1) nameWrap.appendChild(el('span', 'badge repeat', '이력 ' + row.historyCount));
+    top.appendChild(nameWrap);
+    top.appendChild(el('span', 'when', fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')));
+    open.appendChild(top);
+
+    var meta = el('div', 'card-meta');
+    if (row.source) meta.appendChild(el('span', 'meta-chip', row.source));
+    if (row.status && row.status !== '예정') meta.appendChild(el('span', 'meta-chip st-' + row.status, row.status));
+    if (row.followUpAt) meta.appendChild(el('span', 'meta-chip is-follow', '후속 ' + fmtDateShort(row.followUpAt)));
+    if (row.callAt) meta.appendChild(el('span', 'meta-chip is-called', '전화 확인'));
+    open.appendChild(meta);
+
+    open.appendChild(el('p', 'memo' + (row.memo ? '' : ' is-empty'), row.memo || '메모 없음 · 탭해서 추가'));
+    art.appendChild(open);
+
+    var quickRow = el('div', 'quick-row');
+    quickRow.setAttribute('role', 'group');
+    quickRow.setAttribute('aria-label', '결과 빠른 선택');
+    QUICK.forEach(function (v) {
+      var on = v === '노쇼' ? row.status === '노쇼' : row.outcome === v;
+      var b = el('button', 'quick q-' + v + (on ? ' is-on' : ''), v);
+      b.type = 'button';
+      b.setAttribute('data-quick', v);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      quickRow.appendChild(b);
+    });
+    art.appendChild(quickRow);
+
+    var acts = el('div', 'card-actions');
+    var tel = el('a', 'act act-call', '전화');
+    tel.href = 'tel:' + digits(row.phone);
+    tel.setAttribute('aria-label', row.name + '에게 전화');
+    var sms = el('a', 'act act-sms', '문자');
+    sms.href = 'sms:' + digits(row.phone);
+    sms.setAttribute('aria-label', row.name + '에게 문자');
+    var cp = el('button', 'act act-copy', '복사');
+    cp.type = 'button';
+    cp.setAttribute('data-copy', digits(row.phone));
+    cp.setAttribute('aria-label', row.name + ' 번호 복사');
+    acts.appendChild(tel);
+    acts.appendChild(sms);
+    acts.appendChild(cp);
+    art.appendChild(acts);
+
+    art.appendChild(el('p', 'sms-note', '공식 안내 문자는 바디코디 경유를 권장해요.'));
+    return art;
+  }
+
+  function setCardBusy(id, busy) {
+    var cards = $('cardList').querySelectorAll('.care-card');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].getAttribute('data-id') === id) cards[i].classList.toggle('is-busy', !!busy);
+    }
+  }
+
+  /* ── 빠른 결과 버튼 ── */
+  function quickPatch(row, value) {
+    if (value === '노쇼') {
+      if (row.status === '노쇼' && row.outcome === '미정') return null;
+      return { status: '노쇼', outcome: '미정' };
+    }
+    if (row.outcome === value && row.status === '방문') return null;
+    return { outcome: value, status: '방문' };
+  }
+
+  function quickOutcome(id, value) {
+    if (state.pending) return;
+    var row = findRow(id);
+    if (!row) return;
+    var patch = quickPatch(row, value);
+    if (!patch) return;
+    var prev = { status: row.status, outcome: row.outcome };
+    state.pending = true;
+    setCardBusy(id, true);
+    apiPost(Object.assign({ action: 'save_care', id: row.id, version: row.version }, patch)).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      setCardBusy(id, false);
+      if (res.status === 409) { showConflict(); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !res.body.row) {
+        showToast('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      var saved = upsertRow(res.body.row, row);
+      renderList();
+      // M7: 실수 탭 되돌리기 토스트(약 6초) — 이전 status/outcome 스냅샷으로 원클릭 원복
+      showToast('저장했어요', '되돌리기', function () { undoQuick(saved.id, prev); }, 6000);
+    });
+  }
+  function undoQuick(id, prev) {
+    if (state.pending) return;
+    var cur = findRow(id);
+    if (!cur) return;
+    state.pending = true;
+    setCardBusy(id, true);
+    apiPost({ action: 'save_care', id: cur.id, version: cur.version, status: prev.status, outcome: prev.outcome }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      setCardBusy(id, false);
+      if (res.status === 409) { showConflict(); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !res.body.row) {
+        showToast('되돌리지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      upsertRow(res.body.row, cur);
+      renderList();
+      showToast('되돌렸어요');
+    });
+  }
+
+  /* ── 바텀시트 열기/닫기 ── */
+  function hideSheetsDom() {
+    $('editSheet').hidden = true;
+    $('addSheet').hidden = true;
+    $('sheetBackdrop').hidden = true;
+    document.body.classList.remove('sheet-open');
+  }
+  function openSheet(id, focusSel) {
+    hideSheetsDom();
+    hideToast();
+    state.lastFocus = document.activeElement;
+    $('sheetBackdrop').hidden = false;
+    $(id).hidden = false;
+    document.body.classList.add('sheet-open');
+    if (focusSel) {
+      setTimeout(function () {
+        try { var f = $(id).querySelector(focusSel); if (f) f.focus(); } catch (e) {}
+      }, 40);
+    }
+  }
+  function closeSheets(skipFocusRestore) {
+    hideSheetsDom();
+    state.editId = null;
+    state.editOrig = null;
+    state.editConflictRow = null;
+    if (!skipFocusRestore && state.lastFocus && typeof state.lastFocus.focus === 'function') {
+      try { state.lastFocus.focus(); } catch (e) {}
+    }
+    state.lastFocus = null;
+  }
+
+  /* ── 편집 바텀시트 ── */
+  function editError(msg) {
+    var p = $('editMsg');
+    if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
+  }
+  function editSubText(row) {
+    return [row.kind, row.source, fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')].filter(Boolean).join(' · ');
+  }
+  function syncEditPhoneDisplay() {
+    var d = digits($('editPhoneInput').value);
+    $('editPhone').textContent = fmtPhone(d);
+    $('copyPhoneBtn').setAttribute('data-copy', d);
+  }
+  function hideEditConflict() {
+    $('editConflictBox').hidden = true;
+    $('editConflictDetail').textContent = '';
+    $('editConflictReloadBtn').disabled = false;
+    state.editConflictRow = null;
+  }
+  /* ── R1: 편집 폼 값을 행과 같은 형태로 읽고 채운다 (충돌 새로고침 때 '내가 바꾼 항목'만 가려내기 위함) ── */
+  function normFormTime(v) {
+    var t = normTime(v);
+    return t === null ? String(v == null ? '' : v).trim() : t;
+  }
+  function readEditForm() {
+    return {
+      name: $('editName').value.trim(),
+      phone: digits($('editPhoneInput').value),
+      visitDate: $('editVisitDate').value.trim(),
+      visitTime: normFormTime($('editVisitTime').value),
+      status: $('editStatus').value,
+      outcome: $('editOutcome').value,
+      followUpAt: $('editFollowUp').value.trim(),
+      memo: $('editMemo').value.trim(),
+      callChecked: $('editCallDone').checked
+    };
+  }
+  function editableFromRow(row) {
+    return {
+      name: row.name || '',
+      phone: digits(row.phone),
+      visitDate: row.visitDate || '',
+      visitTime: normFormTime(row.visitTime || ''),
+      status: STATUSES.indexOf(row.status) >= 0 ? row.status : '예정',
+      outcome: OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정',
+      followUpAt: row.followUpAt || '',
+      memo: row.memo || '',
+      callChecked: !!row.callAt
+    };
+  }
+  function fillEditForm(row) {
+    $('editSheetTitle').textContent = row.name || '';
+    $('editSheetSub').textContent = editSubText(row);
+    $('editName').value = row.name || '';
+    $('editPhoneInput').value = fmtPhone(row.phone);
+    $('editVisitDate').value = row.visitDate || '';
+    $('editVisitTime').value = row.visitTime || '';
+    $('editCallDone').checked = !!row.callAt;
+    $('editCallAtText').textContent = row.callAt ? ('확인 ' + fmtDateTime(row.callAt)) : '';
+    $('editStatus').value = STATUSES.indexOf(row.status) >= 0 ? row.status : '예정';
+    $('editOutcome').value = OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정';
+    $('editFollowUp').value = row.followUpAt || '';
+    $('editMemo').value = row.memo || '';
+    syncEditPhoneDisplay();
+  }
+  function overlayEditForm(mine, fresh) {
+    if ('name' in mine) $('editName').value = mine.name;
+    if ('phone' in mine) $('editPhoneInput').value = fmtPhone(mine.phone);
+    if ('visitDate' in mine) $('editVisitDate').value = mine.visitDate;
+    if ('visitTime' in mine) $('editVisitTime').value = mine.visitTime;
+    if ('status' in mine) $('editStatus').value = mine.status;
+    if ('outcome' in mine) $('editOutcome').value = mine.outcome;
+    if ('followUpAt' in mine) $('editFollowUp').value = mine.followUpAt;
+    if ('memo' in mine) $('editMemo').value = mine.memo;
+    if ('callChecked' in mine) $('editCallDone').checked = mine.callChecked;
+    syncEditPhoneDisplay();
+    if (fresh) {
+      // 제목·부제도 내가 바꾼 이름·날짜·시간을 우선해 맞춘다
+      var shown = Object.assign({}, fresh, {
+        name: $('editName').value.trim() || fresh.name || '',
+        visitDate: $('editVisitDate').value.trim() || fresh.visitDate || '',
+        visitTime: $('editVisitTime').value.trim() || fresh.visitTime || ''
+      });
+      $('editSheetTitle').textContent = shown.name;
+      $('editSheetSub').textContent = editSubText(shown);
+    }
+  }
+  function openEdit(id) {
+    var row = findRow(id);
+    if (!row) return;
+    state.editId = id;
+    state.editOrig = Object.assign({}, row);
+    hideEditConflict();
+    fillEditForm(row);
+    editError('');
+    $('editActions').hidden = false;
+    $('editConfirm').hidden = true;
+    $('editSaveBtn').disabled = false;
+    $('editSaveBtn').textContent = '저장';
+    openSheet('editSheet');
+  }
+  function setEditSaving(on) {
+    $('editSaveBtn').disabled = !!on;
+    $('editSaveBtn').textContent = on ? '저장 중…' : '저장';
+  }
+  function saveEdit() {
+    if (state.pending || !state.editOrig) return;
+    var orig = state.editOrig;
+    var patch = {};
+    var name = $('editName').value.trim();
+    var phoneDigits = digits($('editPhoneInput').value);
+    var visitDate = $('editVisitDate').value.trim();
+    var nt = normTime($('editVisitTime').value);
+    var status = $('editStatus').value;
+    var outcome = $('editOutcome').value;
+    var follow = $('editFollowUp').value.trim();
+    var memo = $('editMemo').value.trim();
+    var callChecked = $('editCallDone').checked;
+    if (!name) { editError('이름을 입력해 주세요.'); return; }
+    if (name.length > 30) { editError('이름은 30자 이하로 입력해 주세요.'); return; }
+    if (!/^01[0-9][0-9]{7,8}$/.test(phoneDigits)) { editError('휴대폰 번호를 확인해 주세요.'); return; }
+    if (!isValidDateStr(visitDate)) { editError('방문 날짜를 선택해 주세요.'); return; }
+    if (nt === null) { editError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
+    if (memo.length > 300) { editError('메모는 300자 이하로 입력해 주세요.'); return; }
+    if (follow && !isValidDateStr(follow)) { editError('후속 연락일이 올바르지 않습니다.'); return; }
+    if (name !== (orig.name || '')) patch.name = name;
+    if (phoneDigits !== digits(orig.phone)) patch.phone = phoneDigits;
+    if (visitDate !== (orig.visitDate || '')) patch.visitDate = visitDate;
+    if (nt !== (orig.visitTime || '')) patch.visitTime = nt;
+    if (status !== orig.status) patch.status = status;
+    if (outcome !== orig.outcome) patch.outcome = outcome;
+    if (follow !== (orig.followUpAt || '')) patch.followUpAt = follow;
+    if (memo !== (orig.memo || '')) patch.memo = memo;
+    if (callChecked !== !!orig.callAt) patch.callAt = callChecked ? new Date().toISOString() : '';
+    if (!Object.keys(patch).length) { closeSheets(); showToast('변경된 내용이 없어요'); return; }
+    state.pending = true;
+    setEditSaving(true);
+    editError('');
+    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch)).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      setEditSaving(false);
+      if (res.status === 409) { showEditConflict(orig); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (res.status === 400) { editError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
+      if (!res.ok || !res.body || !res.body.row) { editError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      upsertRow(res.body.row, orig);
+      closeSheets();
+      renderList();
+      showToast('저장했어요');
+    });
+  }
+
+  /* ── 409 충돌: 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ── */
+  function describeServerRow(r) {
+    var bits = [];
+    bits.push('상태 ' + (r.status || '-'));
+    bits.push('결과 ' + (r.outcome || '-'));
+    if (r.followUpAt) bits.push('후속 ' + fmtDateShort(r.followUpAt));
+    bits.push(r.memo ? "메모 '" + r.memo + "'" : '메모 없음');
+    if (r.updatedAt) bits.push('수정 ' + fmtDateTime(r.updatedAt));
+    return bits.join(' · ');
+  }
+  function showEditConflict(orig) {
+    state.editConflictRow = null;
+    $('editConflictBox').hidden = false;
+    $('editConflictDetail').textContent = '최신 서버 값을 불러오는 중…';
+    $('editConflictReloadBtn').disabled = true;
+    editError('');
+    showConflict();
+    apiGet(state.view).then(function (res) {
+      if (isStale(res)) return;
+      if (!res.ok || !res.body || !Array.isArray(res.body.rows)) {
+        $('editConflictDetail').textContent = '최신값을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+        $('editConflictReloadBtn').disabled = false;
+        return;
+      }
+      applyListPayload(res.body);
+      var fresh = findRow(orig.id);
+      $('editConflictReloadBtn').disabled = false;
+      if (fresh) {
+        state.editConflictRow = fresh;
+        $('editConflictDetail').textContent = '최신 서버 값: ' + describeServerRow(fresh);
+      } else {
+        state.editConflictRow = null;
+        $('editConflictDetail').textContent = '이 기록은 다른 기기에서 삭제됐거나 이 목록에서 빠졌어요. 새로고침하면 목록을 다시 불러와요.';
+      }
+    });
+  }
+  function applyConflictReload() {
+    var fresh = state.editConflictRow;
+    if (!fresh) {
+      hideEditConflict();
+      closeSheets();
+      loadList(state.view);
+      showToast('목록을 새로고침했어요');
+      return;
+    }
+    // R1: 서버 최신값으로 채우기 전에, 내가 실제로 바꾼 항목만 골라 둔다 (안 바꾼 항목은 서버 값이 이긴다)
+    var old = state.editOrig;
+    var mine = {};
+    if (old) {
+      var cur = readEditForm();
+      var before = editableFromRow(old);
+      Object.keys(before).forEach(function (k) {
+        if (cur[k] !== before[k]) mine[k] = cur[k];
+      });
+    }
+    state.editOrig = Object.assign({}, fresh);
+    state.editId = fresh.id;
+    fillEditForm(fresh);
+    var mineKeys = Object.keys(mine);
+    if (mineKeys.length) overlayEditForm(mine, fresh);
+    hideEditConflict();
+    $('conflictBanner').hidden = true;
+    editError('최신값을 불러왔어요.' + (mineKeys.length ? ' 내가 바꾼 항목은 그대로 두었어요' : '') + ' — 다시 저장을 눌러 주세요.');
+  }
+  function confirmDelete() {
+    if (state.pending || !state.editOrig) return;
+    var orig = state.editOrig;
+    state.pending = true;
+    $('editConfirmDelete').disabled = true;
+    $('editConfirmDelete').textContent = '삭제 중…';
+    apiPost({ action: 'delete_care', id: orig.id, version: orig.version }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      $('editConfirmDelete').disabled = false;
+      $('editConfirmDelete').textContent = '삭제';
+      if (res.status === 409) { $('editConfirm').hidden = true; $('editActions').hidden = false; showEditConflict(orig); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !res.body.row) {
+        $('editConfirm').hidden = true;
+        $('editActions').hidden = false;
+        editError((res.status === 404 ? '이미 삭제된 기록이에요. 새로고침해 주세요.' : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'));
+        return;
+      }
+      var deletedRow = res.body.row;
+      dropRow(orig.id);
+      closeSheets();
+      renderList();
+      showToast('삭제했어요', '되돌리기', function () { undoDelete(deletedRow); });
+    });
+  }
+  function undoDelete(deletedRow) {
+    if (state.pending) return;
+    state.pending = true;
+    apiPost({ action: 'save_care', id: deletedRow.id, version: deletedRow.version, deletedAt: '' }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      if (res.status === 409) { showConflict(); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !res.body.row) { showToast('되돌리지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      upsertRow(res.body.row, deletedRow);
+      renderList();
+      showToast('되돌렸어요');
+    });
+  }
+
+  /* ── 수동 추가 바텀시트 ── */
+  function addError(msg) {
+    var p = $('addMsg');
+    if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
+  }
+  function findDuplicate(phone, date, time, excludeId) {
+    var p = digits(phone);
+    var d = String(date || '');
+    var nt = normTime(time);
+    var t = nt === null ? String(time || '').trim() : nt;
+    if (!p || !d) return null;
+    var list = state.index || [];
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i];
+      if (!k || k.id === excludeId) continue;
+      if (digits(k.phone) === p && k.visitDate === d && String(k.visitTime || '') === t) return k;
+    }
+    return null;
+  }
+  function updateAddDup() {
+    var dup = findDuplicate($('addPhone').value, $('addDate').value, $('addTime').value, null);
+    var box = $('addDupWarn');
+    if (dup) {
+      box.hidden = false;
+      box.textContent = '같은 번호·날짜·시간의 기록이 이미 있어요: ' + dup.name + ' (' + fmtDateShort(dup.visitDate) + (dup.visitTime ? ' ' + dup.visitTime : '') + ')';
+      $('addSaveBtn').textContent = '그래도 추가';
+    } else {
+      box.hidden = true;
+      box.textContent = '';
+      $('addSaveBtn').textContent = '추가';
+    }
+    return dup;
+  }
+  function newClientKey() {
+    var s = '';
+    try { if (window.crypto && typeof window.crypto.randomUUID === 'function') s = window.crypto.randomUUID(); } catch (e) {}
+    if (!s) s = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + Math.random().toString(36).slice(2, 10);
+    return 'care_' + s;
+  }
+  function addPayloadSig() {
+    return JSON.stringify([
+      $('addName').value.trim(),
+      digits($('addPhone').value),
+      $('addDate').value,
+      normFormTime($('addTime').value),
+      $('addKind').value,
+      $('addSource').value
+    ]);
+  }
+  /** Low 2: 실패(응답 유실) 뒤 내용을 고쳐 다시 보내면 새 clientKey 로 — 옛 키의 기존 행으로 중복 처리돼 새 내용이 버려지지 않게.
+      내용이 그대로면(또는 되돌리면) 그 내용에 썼던 키를 그대로 재사용해 멱등성을 지킨다.
+      같은 내용에 blur/change 가 또 와도 키는 그대로다(addKeySig 비교). */
+  function ensureAddKeyForPayload() {
+    var sig = addPayloadSig();
+    if (state.addClientKey && state.addKeySig === sig) return sig;
+    state.addClientKey = state.addKeyByPayload[sig] || newClientKey();
+    state.addKeySig = sig;
+    return sig;
+  }
+  function syncAddClientKey() {
+    if (!state.addClientKey) return;
+    ensureAddKeyForPayload();
+  }
+  function openAdd() {
+    $('addName').value = '';
+    $('addPhone').value = '';
+    $('addDate').value = state.today || kstToday();
+    $('addTime').value = '';
+    $('addKind').value = '체험';
+    $('addSource').value = '기타';
+    addError('');
+    $('addDupWarn').hidden = true;
+    $('addSaveBtn').textContent = '추가';
+    $('addSaveBtn').disabled = false;
+    // M5: 수동 추가 1회용 멱등키 — 타임아웃 후 재시도해도 서버가 같은 키를 찾으면 중복 생성하지 않고 기존 행을 돌려준다
+    state.addClientKey = newClientKey();
+    state.addKeySig = addPayloadSig();
+    state.addKeyByPayload = {};
+    openSheet('addSheet', '#addName');
+  }
+  function submitAdd() {
+    if (state.pending) return;
+    var name = $('addName').value.trim();
+    var phone = digits($('addPhone').value);
+    var date = $('addDate').value;
+    var nt = normTime($('addTime').value);
+    var kind = $('addKind').value;
+    var source = $('addSource').value;
+    if (!name) { addError('이름을 입력해 주세요.'); return; }
+    if (!/^01[0-9][0-9]{7,8}$/.test(phone)) { addError('휴대폰 번호를 확인해 주세요.'); return; }
+    if (!isValidDateStr(date)) { addError('방문 날짜를 선택해 주세요.'); return; }
+    if (nt === null) { addError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
+    updateAddDup();
+    if (!state.addClientKey) { state.addClientKey = newClientKey(); state.addKeySig = ''; }
+    var sig = ensureAddKeyForPayload();
+    if (!state.addKeyByPayload[sig]) state.addKeyByPayload[sig] = state.addClientKey;
+    state.pending = true;
+    $('addSaveBtn').disabled = true;
+    var label = $('addSaveBtn').textContent;
+    $('addSaveBtn').textContent = '추가 중…';
+    addError('');
+    apiPost({ action: 'save_care', clientKey: state.addClientKey, name: name, phone: phone, visitDate: date, visitTime: nt, kind: kind, source: source }).then(function (res) {
+      $('addSaveBtn').disabled = false;
+      $('addSaveBtn').textContent = label;
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      if (res.status === 409) { closeSheets(); showConflict(); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (res.status === 400) { addError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
+      if (!res.ok || !res.body || !res.body.row) { addError('추가하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      var deduped = res.body.created === false || res.body.deduped === true;
+      state.addClientKey = '';
+      state.addKeySig = '';
+      state.addKeyByPayload = {};
+      closeSheets();
+      showToast(deduped ? '이미 추가된 기록이에요' : '추가했어요');
+      loadList(state.view);
+    });
+  }
+
+  /* ── 번호 복사 ── */
+  function fallbackCopy(txt) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  }
+  function copyText(text, okMsg, failMsg) {
+    var t = String(text == null ? '' : text);
+    if (!t) return;
+    function done(ok) { showToast(ok ? okMsg : failMsg); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { done(true); }).catch(function () { done(fallbackCopy(t)); });
+    } else {
+      done(fallbackCopy(t));
+    }
+  }
+  function copyPhone(num) {
+    var d = digits(num);
+    if (!d) return;
+    copyText(d, '번호를 복사했어요', '복사하지 못했어요. 길게 눌러 복사해 주세요.');
+  }
+
+  /* ── 토스트 ── */
+  function hideToast() {
+    clearTimeout(state.toastTimer);
+    $('toast').hidden = true;
+    $('toastAction').hidden = true;
+    $('toastAction').onclick = null;
+  }
+  function showToast(text, actionLabel, actionFn, durationMs) {
+    clearTimeout(state.toastTimer);
+    $('toastText').textContent = text;
+    var btn = $('toastAction');
+    if (actionLabel && typeof actionFn === 'function') {
+      btn.hidden = false;
+      btn.textContent = actionLabel;
+      btn.onclick = function () { hideToast(); actionFn(); };
+      state.toastTimer = setTimeout(hideToast, durationMs || 7000);
+    } else {
+      btn.hidden = true;
+      btn.onclick = null;
+      state.toastTimer = setTimeout(hideToast, 2600);
+    }
+    $('toast').hidden = false;
+  }
+
+  /* ── 409 충돌 배너 ── */
+  function showConflict() {
+    $('conflictBanner').hidden = false;
+    try { $('conflictBanner').scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+
+  /* ── 이벤트 연결 ── */
+  function bindEvents() {
+    $('loginForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var pin = $('pinInput').value;
+      if (!pin) { loginError('PIN을 입력해 주세요.'); return; }
+      if (state.loginPending) return;
+      state.loginPending = true;
+      $('loginBtn').disabled = true;
+      $('loginBtn').textContent = '확인 중…';
+      loginError('');
+      apiPost({ action: 'login', pin: pin }).then(function (res) {
+        state.loginPending = false;
+        $('loginBtn').disabled = false;
+        $('loginBtn').textContent = '잠금 해제';
+        if (isStale(res)) return;
+        if (res.ok && res.body && res.body.ok && res.body.authenticated !== false) {
+          $('pinInput').value = '';
+          showBoard();
+          loadList(state.view);
+          return;
+        }
+        if (res.status === 401) loginError('PIN이 올바르지 않아요.');
+        else if (res.status === 429) loginError('시도가 너무 많아요. 잠시 후 다시 시도해 주세요.');
+        else if (res.status === 503) loginError('지금은 사용할 수 없어요. 설정을 확인해 주세요.');
+        else loginError('확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        $('pinInput').select();
+      });
+    });
+
+    $('lockBtn').addEventListener('click', function () {
+      if (state.logoutPending) return;
+      state.logoutPending = true;
+      // M1: 진행 중인 요청 취소 + 요청 세대 증가 — 뒤늦게 도착한 응답은 isStale 로 무시된다
+      newEpoch();
+      state.pending = false;
+      state.loginPending = false;
+      apiPost({ action: 'logout' }).then(function (res) {
+        state.logoutPending = false;
+        if (isStale(res)) return;
+        if (res.ok && res.body && res.body.ok) {
+          resetBoard();
+          showLogin();
+          return;
+        }
+        // 실패: 로그인 화면으로 넘기지 않고 오류를 보여 준 뒤 목록을 다시 맞춘다
+        $('listMsg').hidden = true;
+        showToast('잠그지 못했어요. 다시 시도해 주세요.');
+        loadList(state.view);
+      });
+    });
+
+    $('addBtn').addEventListener('click', openAdd);
+    $('retryBtn').addEventListener('click', function () { loadList(state.view); });
+    $('conflictReloadBtn').addEventListener('click', function () { loadList(state.view); });
+
+    var tabs = document.querySelectorAll('.tab');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].addEventListener('click', function () {
+        var v = this.getAttribute('data-view');
+        if (v && v !== state.view) loadList(v);
+      });
+    }
+
+    $('cardList').addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var copyBtn = t.closest('.act-copy');
+      if (copyBtn) { copyPhone(copyBtn.getAttribute('data-copy')); return; }
+      var quickBtn = t.closest('.quick');
+      if (quickBtn) {
+        var card = quickBtn.closest('.care-card');
+        if (card) quickOutcome(card.getAttribute('data-id'), quickBtn.getAttribute('data-quick'));
+        return;
+      }
+      var openBtn = t.closest('.card-open');
+      if (openBtn) {
+        var card2 = openBtn.closest('.care-card');
+        if (card2) openEdit(card2.getAttribute('data-id'));
+      }
+    });
+
+    $('sheetBackdrop').addEventListener('click', function () { closeSheets(); });
+    $('editCloseBtn').addEventListener('click', function () { closeSheets(); });
+    $('addCloseBtn').addEventListener('click', function () { closeSheets(); });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && (!$('editSheet').hidden || !$('addSheet').hidden)) closeSheets();
+    });
+
+    $('copyPhoneBtn').addEventListener('click', function () {
+      copyPhone(this.getAttribute('data-copy'));
+    });
+    $('editPhoneInput').addEventListener('input', syncEditPhoneDisplay);
+    $('editConflictReloadBtn').addEventListener('click', applyConflictReload);
+    $('editDraftCopyBtn').addEventListener('click', function () {
+      var draft = $('editMemo').value;
+      if (!draft) { showToast('복사할 메모가 없어요'); return; }
+      copyText(draft, '메모를 복사했어요', '복사하지 못했어요. 길게 눌러 복사해 주세요.');
+    });
+
+    $('editSaveBtn').addEventListener('click', saveEdit);
+    $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; });
+    $('editDeleteBtn').addEventListener('click', function () {
+      $('editActions').hidden = true;
+      $('editConfirm').hidden = false;
+      editError('');
+    });
+    $('editCancelDelete').addEventListener('click', function () {
+      $('editConfirm').hidden = true;
+      $('editActions').hidden = false;
+    });
+    $('editConfirmDelete').addEventListener('click', confirmDelete);
+
+    $('addSaveBtn').addEventListener('click', submitAdd);
+    ['addName', 'addPhone', 'addDate', 'addTime', 'addKind', 'addSource'].forEach(function (id) {
+      $(id).addEventListener('input', updateAddDup);
+      $(id).addEventListener('change', updateAddDup);
+      $(id).addEventListener('input', syncAddClientKey);
+      $(id).addEventListener('change', syncAddClientKey);
+    });
+
+    // M2: 앱으로 돌아올 때(visibilitychange) / KST 날짜가 바뀔 때 자동 재조회 (편집 중이면 보류)
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      if (!state.today || kstToday() === state.today) return;
+      maybeAutoRefresh();
+    }, 60000);
+  }
+
+  /* 로그아웃 성공 시 보드 상태를 비운다 */
+  function resetBoard() {
+    state.rows = [];
+    state.index = [];
+    state.counts = { today: 0, week: 0, followup: 0 };
+    state.pending = false;
+    state.loginPending = false;
+    state.logoutPending = false;
+    state.lastAutoRefreshAt = 0;
+    $('cardList').textContent = '';
+    $('listMsg').hidden = true;
+    $('errorCard').hidden = true;
+    $('emptyCard').hidden = true;
+    $('conflictBanner').hidden = true;
+    updateCounts();
+    hideToast();
+  }
+
+  /* ── 시작 ── */
+  function init() {
+    bindEvents();
+    apiPost({ action: 'session' }).then(function (res) {
+      if (isStale(res)) return;
+      if (res.status === 503) { showLogin('지금은 사용할 수 없어요. 설정을 확인해 주세요.'); return; }
+      if (res.ok && res.body && res.body.authenticated) {
+        showBoard();
+        loadList(state.view);
+      } else {
+        showLogin();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  /* 테스트용 훅 (화면 동작에는 쓰지 않는다) */
+  window.__DOT_CARE = {
+    fmtDate: fmtDate,
+    fmtPhone: fmtPhone,
+    normTime: normTime,
+    filterLocal: filterLocal,
+    followupEligible: followupEligible,
+    findDuplicate: findDuplicate,
+    quickPatch: quickPatch,
+    recalcHistory: recalcHistory,
+    autoRefresh: maybeAutoRefresh,
+    setLastRefreshAt: function (ms) { state.lastAutoRefreshAt = ms; },
+    snapshot: function () {
+      return {
+        view: state.view, today: state.today, epoch: state.authEpoch,
+        addClientKey: state.addClientKey, lastAutoRefreshAt: state.lastAutoRefreshAt,
+        editConflict: !$('editConflictBox').hidden
+      };
+    }
+  };
+})();
+</script>
+</body>
+</html>
