@@ -640,7 +640,9 @@
     authEpoch: 0,
     ctrl: (typeof AbortController === 'function') ? new AbortController() : null,
     lastAutoRefreshAt: 0,
-    addClientKey: ''
+    addClientKey: '',
+    addKeySig: '',
+    addKeyByPayload: {}
   };
 
   function $(id) { return document.getElementById(id); }
@@ -873,6 +875,8 @@
     renderList();
   }
   function loadList(view) {
+    // Low 1: 같은 화면을 다시 불러오다(자동 재조회 등) 실패하면 이미 떠 있는 목록을 지우지 않는다
+    var keepOnFail = view === state.view && $('cardList').children.length > 0;
     state.view = view;
     updateTabs();
     $('errorCard').hidden = true;
@@ -883,6 +887,10 @@
       $('listMsg').hidden = true;
       if (res.status === 401) { showLogin(); return; }
       if (!res.ok || !res.body || !Array.isArray(res.body.rows)) {
+        if (keepOnFail) {
+          showToast('목록을 새로고침하지 못했어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
         $('errorCard').hidden = false;
         $('cardList').textContent = '';
         return;
@@ -1100,16 +1108,40 @@
     $('editConflictReloadBtn').disabled = false;
     state.editConflictRow = null;
   }
-  function openEdit(id) {
-    var row = findRow(id);
-    if (!row) return;
-    state.editId = id;
-    state.editOrig = Object.assign({}, row);
-    hideEditConflict();
-    $('editSheetTitle').textContent = row.name;
+  /* ── R1: 편집 폼 값을 행과 같은 형태로 읽고 채운다 (충돌 새로고침 때 '내가 바꾼 항목'만 가려내기 위함) ── */
+  function normFormTime(v) {
+    var t = normTime(v);
+    return t === null ? String(v == null ? '' : v).trim() : t;
+  }
+  function readEditForm() {
+    return {
+      name: $('editName').value.trim(),
+      phone: digits($('editPhoneInput').value),
+      visitDate: $('editVisitDate').value.trim(),
+      visitTime: normFormTime($('editVisitTime').value),
+      status: $('editStatus').value,
+      outcome: $('editOutcome').value,
+      followUpAt: $('editFollowUp').value.trim(),
+      memo: $('editMemo').value.trim(),
+      callChecked: $('editCallDone').checked
+    };
+  }
+  function editableFromRow(row) {
+    return {
+      name: row.name || '',
+      phone: digits(row.phone),
+      visitDate: row.visitDate || '',
+      visitTime: normFormTime(row.visitTime || ''),
+      status: STATUSES.indexOf(row.status) >= 0 ? row.status : '예정',
+      outcome: OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정',
+      followUpAt: row.followUpAt || '',
+      memo: row.memo || '',
+      callChecked: !!row.callAt
+    };
+  }
+  function fillEditForm(row) {
+    $('editSheetTitle').textContent = row.name || '';
     $('editSheetSub').textContent = editSubText(row);
-    $('editPhone').textContent = fmtPhone(row.phone);
-    $('copyPhoneBtn').setAttribute('data-copy', digits(row.phone));
     $('editName').value = row.name || '';
     $('editPhoneInput').value = fmtPhone(row.phone);
     $('editVisitDate').value = row.visitDate || '';
@@ -1120,6 +1152,37 @@
     $('editOutcome').value = OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정';
     $('editFollowUp').value = row.followUpAt || '';
     $('editMemo').value = row.memo || '';
+    syncEditPhoneDisplay();
+  }
+  function overlayEditForm(mine, fresh) {
+    if ('name' in mine) $('editName').value = mine.name;
+    if ('phone' in mine) $('editPhoneInput').value = fmtPhone(mine.phone);
+    if ('visitDate' in mine) $('editVisitDate').value = mine.visitDate;
+    if ('visitTime' in mine) $('editVisitTime').value = mine.visitTime;
+    if ('status' in mine) $('editStatus').value = mine.status;
+    if ('outcome' in mine) $('editOutcome').value = mine.outcome;
+    if ('followUpAt' in mine) $('editFollowUp').value = mine.followUpAt;
+    if ('memo' in mine) $('editMemo').value = mine.memo;
+    if ('callChecked' in mine) $('editCallDone').checked = mine.callChecked;
+    syncEditPhoneDisplay();
+    if (fresh) {
+      // 제목·부제도 내가 바꾼 이름·날짜·시간을 우선해 맞춘다
+      var shown = Object.assign({}, fresh, {
+        name: $('editName').value.trim() || fresh.name || '',
+        visitDate: $('editVisitDate').value.trim() || fresh.visitDate || '',
+        visitTime: $('editVisitTime').value.trim() || fresh.visitTime || ''
+      });
+      $('editSheetTitle').textContent = shown.name;
+      $('editSheetSub').textContent = editSubText(shown);
+    }
+  }
+  function openEdit(id) {
+    var row = findRow(id);
+    if (!row) return;
+    state.editId = id;
+    state.editOrig = Object.assign({}, row);
+    hideEditConflict();
+    fillEditForm(row);
     editError('');
     $('editActions').hidden = false;
     $('editConfirm').hidden = true;
@@ -1224,26 +1287,24 @@
       showToast('목록을 새로고침했어요');
       return;
     }
-    var draftMemo = $('editMemo').value; // 작성 중 메모는 그대로 둔다
+    // R1: 서버 최신값으로 채우기 전에, 내가 실제로 바꾼 항목만 골라 둔다 (안 바꾼 항목은 서버 값이 이긴다)
+    var old = state.editOrig;
+    var mine = {};
+    if (old) {
+      var cur = readEditForm();
+      var before = editableFromRow(old);
+      Object.keys(before).forEach(function (k) {
+        if (cur[k] !== before[k]) mine[k] = cur[k];
+      });
+    }
     state.editOrig = Object.assign({}, fresh);
     state.editId = fresh.id;
-    $('editSheetTitle').textContent = fresh.name;
-    $('editSheetSub').textContent = editSubText(fresh);
-    $('editPhone').textContent = fmtPhone(fresh.phone);
-    $('copyPhoneBtn').setAttribute('data-copy', digits(fresh.phone));
-    $('editName').value = fresh.name || '';
-    $('editPhoneInput').value = fmtPhone(fresh.phone);
-    $('editVisitDate').value = fresh.visitDate || '';
-    $('editVisitTime').value = fresh.visitTime || '';
-    $('editCallDone').checked = !!fresh.callAt;
-    $('editCallAtText').textContent = fresh.callAt ? ('확인 ' + fmtDateTime(fresh.callAt)) : '';
-    $('editStatus').value = STATUSES.indexOf(fresh.status) >= 0 ? fresh.status : '예정';
-    $('editOutcome').value = OUTCOMES.indexOf(fresh.outcome) >= 0 ? fresh.outcome : '미정';
-    $('editFollowUp').value = fresh.followUpAt || '';
-    $('editMemo').value = draftMemo;
+    fillEditForm(fresh);
+    var mineKeys = Object.keys(mine);
+    if (mineKeys.length) overlayEditForm(mine, fresh);
     hideEditConflict();
     $('conflictBanner').hidden = true;
-    editError('최신값을 불러왔어요. 내가 쓴 메모는 그대로 두었어요 — 다시 저장을 눌러 주세요.');
+    editError('최신값을 불러왔어요.' + (mineKeys.length ? ' 내가 바꾼 항목은 그대로 두었어요' : '') + ' — 다시 저장을 눌러 주세요.');
   }
   function confirmDelete() {
     if (state.pending || !state.editOrig) return;
@@ -1325,6 +1386,30 @@
     if (!s) s = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + Math.random().toString(36).slice(2, 10);
     return 'care_' + s;
   }
+  function addPayloadSig() {
+    return JSON.stringify([
+      $('addName').value.trim(),
+      digits($('addPhone').value),
+      $('addDate').value,
+      normFormTime($('addTime').value),
+      $('addKind').value,
+      $('addSource').value
+    ]);
+  }
+  /** Low 2: 실패(응답 유실) 뒤 내용을 고쳐 다시 보내면 새 clientKey 로 — 옛 키의 기존 행으로 중복 처리돼 새 내용이 버려지지 않게.
+      내용이 그대로면(또는 되돌리면) 그 내용에 썼던 키를 그대로 재사용해 멱등성을 지킨다.
+      같은 내용에 blur/change 가 또 와도 키는 그대로다(addKeySig 비교). */
+  function ensureAddKeyForPayload() {
+    var sig = addPayloadSig();
+    if (state.addClientKey && state.addKeySig === sig) return sig;
+    state.addClientKey = state.addKeyByPayload[sig] || newClientKey();
+    state.addKeySig = sig;
+    return sig;
+  }
+  function syncAddClientKey() {
+    if (!state.addClientKey) return;
+    ensureAddKeyForPayload();
+  }
   function openAdd() {
     $('addName').value = '';
     $('addPhone').value = '';
@@ -1338,6 +1423,8 @@
     $('addSaveBtn').disabled = false;
     // M5: 수동 추가 1회용 멱등키 — 타임아웃 후 재시도해도 서버가 같은 키를 찾으면 중복 생성하지 않고 기존 행을 돌려준다
     state.addClientKey = newClientKey();
+    state.addKeySig = addPayloadSig();
+    state.addKeyByPayload = {};
     openSheet('addSheet', '#addName');
   }
   function submitAdd() {
@@ -1353,7 +1440,9 @@
     if (!isValidDateStr(date)) { addError('방문 날짜를 선택해 주세요.'); return; }
     if (nt === null) { addError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
     updateAddDup();
-    if (!state.addClientKey) state.addClientKey = newClientKey();
+    if (!state.addClientKey) { state.addClientKey = newClientKey(); state.addKeySig = ''; }
+    var sig = ensureAddKeyForPayload();
+    if (!state.addKeyByPayload[sig]) state.addKeyByPayload[sig] = state.addClientKey;
     state.pending = true;
     $('addSaveBtn').disabled = true;
     var label = $('addSaveBtn').textContent;
@@ -1370,6 +1459,8 @@
       if (!res.ok || !res.body || !res.body.row) { addError('추가하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
       var deduped = res.body.created === false || res.body.deduped === true;
       state.addClientKey = '';
+      state.addKeySig = '';
+      state.addKeyByPayload = {};
       closeSheets();
       showToast(deduped ? '이미 추가된 기록이에요' : '추가했어요');
       loadList(state.view);
@@ -1556,6 +1647,8 @@
     ['addName', 'addPhone', 'addDate', 'addTime', 'addKind', 'addSource'].forEach(function (id) {
       $(id).addEventListener('input', updateAddDup);
       $(id).addEventListener('change', updateAddDup);
+      $(id).addEventListener('input', syncAddClientKey);
+      $(id).addEventListener('change', syncAddClientKey);
     });
 
     // M2: 앱으로 돌아올 때(visibilitychange) / KST 날짜가 바뀔 때 자동 재조회 (편집 중이면 보류)

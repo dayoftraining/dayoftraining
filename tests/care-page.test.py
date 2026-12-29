@@ -10,7 +10,8 @@
   · 390×844 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음
   · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_edit_sheet_mobile.png /
               care_add_dup_warning_mobile.png / care_undo_toast_mobile.png /
-              care_quick_undo_toast_mobile.png / care_edit_conflict_mobile.png
+              care_quick_undo_toast_mobile.png / care_edit_conflict_mobile.png /
+              care_edit_conflict_reload_mobile.png (R1: 409 새로고침 후 내 변경 보존 + 서버 최신값)
 
   데이터는 전부 가짜다 (김민수 같은 더미 이름, 010-0000-000X 번호). 실제 회원 정보 없음.
 """
@@ -413,6 +414,26 @@ def main():
         page.click('#editCloseBtn')
         page.wait_for_selector('#editSheet', state='hidden')
 
+        # ── 2-c. Low 1: 자동 재조회 실패 시 이미 떠 있는 목록은 그대로 두고 오류 토스트만 ──
+        cards_before = page.locator('.care-card').count()
+        check(cards_before == 3, 'Low 1 setup: 3 cards shown before failed auto refresh', cards_before)
+        backend.fail_next_get = True
+        page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now() - 31000); document.dispatchEvent(new Event('visibilitychange')); }")
+        page.wait_for_function("() => !document.getElementById('toast').hidden && document.getElementById('toastText').textContent.indexOf('새로고침하지 못했어요') >= 0")
+        page.wait_for_timeout(150)
+        check(page.locator('.care-card').count() == cards_before,
+              'Low 1: failed auto refresh keeps the existing cards visible (list is not blanked)', page.locator('.care-card').count())
+        check(page.is_hidden('#errorCard'), 'Low 1: failed auto refresh does not replace the list with the error card')
+        check(page.is_hidden('#listMsg'), 'Low 1: loading indicator hidden after failed auto refresh')
+        check('목록을 새로고침하지 못했어요' in page.inner_text('#toast'),
+              'Low 1: failed auto refresh shows an error toast instead', page.inner_text('#toast'))
+        check(page.evaluate("() => window.__DOT_CARE.snapshot().view") == 'today', 'Low 1: view stays on today after failed auto refresh')
+        # 다음 성공 재조회는 정상적으로 목록을 갱신한다
+        page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now() - 31000); document.dispatchEvent(new Event('visibilitychange')); }")
+        page.wait_for_timeout(250)
+        check(page.locator('.care-card').count() == cards_before and page.is_hidden('#errorCard'),
+              'Low 1: a later successful auto refresh still refreshes the list')
+
         # ── 3. 빠른 결과 버튼: 등록 ──
         before = len(backend.calls)
         page.locator('.care-card[data-id="C20261229-BBBBBB"] .quick[data-quick="등록"]').click()
@@ -652,6 +673,65 @@ def main():
         py_hits = [r for r in backend.rows if r['name'] == '박영희' and not r.get('deletedAt')]
         check(len(py_hits) == 1 and py_hits[0].get('refId') == k1, 'M5: exactly one row exists after lost-response retry (idempotent)', [(r['id'], r.get('refId')) for r in py_hits])
 
+        # ── 8-c. Low 2: 응답 유실 후 내용을 고쳐 재시도 → clientKey 회전(새 내용 저장), 그대로면 재사용(멱등) ──
+        page.click('#addBtn')
+        page.wait_for_selector('#addSheet:not([hidden])')
+        page.fill('#addName', '최수민')
+        page.fill('#addPhone', '010-0000-0096')
+        page.fill('#addDate', '2027-01-07')
+        page.fill('#addTime', '16:00')
+        k1 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        before = len(backend.calls)
+        backend.lose_next_api_response = True
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addMsg:not([hidden])')
+        lost_call = [c for c in backend.calls[before:] if c['action'] == 'save_care'][0]
+        check(lost_call['body'].get('clientKey') == k1, 'Low 2: first attempt (lost response) sends clientKey k1', lost_call['body'].get('clientKey'))
+        # 내용을 고친다: 이름을 바꾸면 새 clientKey 로 회전해야 새 내용이 옛 행으로 덮이지 않는다
+        page.fill('#addName', '최수민2')
+        k2 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        check(k2.startswith('care_') and k2 != k1, 'Low 2: editing an add-form input after a failed submit rotates clientKey', [k1, k2])
+        before = len(backend.calls)
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addSheet', state='hidden')
+        page.wait_for_timeout(150)
+        retry_calls = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        check(len(retry_calls) == 1 and retry_calls[0]['body'].get('clientKey') == k2 and retry_calls[0]['body'].get('name') == '최수민2',
+              'Low 2: edited retry sends the rotated clientKey and the edited name', retry_calls)
+        check('추가했어요' in page.inner_text('#toast'), 'Low 2: edited retry creates a new row with the edited values (not stale dedup)', page.inner_text('#toast'))
+        cm_hits = [r for r in backend.rows if r['name'].startswith('최수민') and not r.get('deletedAt')]
+        edited_hits = [r for r in cm_hits if r['name'] == '최수민2']
+        check(len(edited_hits) == 1 and edited_hits[0].get('refId') == k2 and edited_hits[0].get('phone') == '01000000096',
+              'Low 2: edited row exists with the edited name and the rotated key', [(r['name'], r.get('refId')) for r in cm_hits])
+        # 같은 내용으로 되돌리면 처음에 썼던 키를 다시 사용한다
+        page.click('#addBtn')
+        page.wait_for_selector('#addSheet:not([hidden])')
+        page.fill('#addName', '최수민')
+        page.fill('#addPhone', '010-0000-0096')
+        page.fill('#addDate', '2027-01-07')
+        page.fill('#addTime', '16:00')
+        k3 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        backend.lose_next_api_response = True
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addMsg:not([hidden])')
+        page.fill('#addName', '최수민임시')
+        k4 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        check(k4 != k3, 'Low 2: changing an input rotates away from the failed key', [k3, k4])
+        page.fill('#addName', '최수민')
+        k5 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        check(k5 == k3, 'Low 2: reverting to the exact submitted payload reuses that payload key (idempotent)', [k3, k4, k5])
+        cm_before = len([r for r in backend.rows if r['name'] == '최수민' and not r.get('deletedAt')])
+        before = len(backend.calls)
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addSheet', state='hidden')
+        page.wait_for_timeout(150)
+        revert_calls = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        check(len(revert_calls) == 1 and revert_calls[0]['body'].get('clientKey') == k3 and '이미 추가된 기록이에요' in page.inner_text('#toast'),
+              'Low 2: reverted retry reuses the original key → dedup toast, no duplicate row', revert_calls)
+        cm2_hits = [r for r in backend.rows if r['name'] == '최수민' and not r.get('deletedAt')]
+        check(len(cm2_hits) == cm_before and len([r for r in cm2_hits if r.get('refId') == k3]) == 1,
+              'Low 2: reverted retry adds no row (exactly one row holds the k3 refId)', [(r['id'], r.get('refId')) for r in cm2_hits])
+
         # ── 9. 오류 상태 + 다시 시도 ──
         backend.fail_next_get = True
         page.click('#tabWeek')
@@ -728,6 +808,196 @@ def main():
         page.wait_for_timeout(280)
         check(page.is_visible('#loginScreen') and page.is_hidden('#boardScreen') and page.locator('.care-card').count() == 0,
               'M1: late response after logout is ignored (board stays empty on login screen)', [fulfilled, page.locator('.care-card').count()])
+
+        # ── 12. R1 (클로드 재검수): 409 충돌 새로고침 — 내가 바꾼 항목만 보존, 나머지는 서버 최신값 ──
+        def new_care_page(width, height, rows_fixture):
+            be = MockBackend()
+            be.auth = True
+            be.rows = rows_fixture
+            c2 = browser.new_context(viewport={'width': width, 'height': height}, device_scale_factor=1, locale='ko-KR')
+            p2 = c2.new_page()
+            errs = []
+            p2.on('pageerror', lambda e: errs.append(str(e)))
+
+            def r2(route):
+                req = route.request
+                url = req.url
+                if url.startswith(ORIGIN + '/api/care'):
+                    status, data = be.handle(req.method, url, req.post_data)
+                    route.fulfill(status=status, content_type='application/json; charset=utf-8',
+                                  headers={'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow'},
+                                  body=json.dumps(data, ensure_ascii=False))
+                    return
+                u = urlparse(url)
+                if u.netloc == 'care.test' and u.path in ('/care', '/care/'):
+                    route.fulfill(status=200, content_type='text/html; charset=utf-8', body=html)
+                    return
+                if u.netloc == 'care.test' and (u.path.startswith('/images/') or u.path == '/favicon.png'):
+                    fp = os.path.join(ROOT, u.path.lstrip('/'))
+                    if os.path.exists(fp):
+                        ctype = 'image/png' if fp.endswith('.png') else 'image/jpeg'
+                        route.fulfill(status=200, content_type=ctype, body=open(fp, 'rb').read())
+                        return
+                route.abort()
+
+            c2.route('**/*', r2)
+            p2.goto(ORIGIN + '/care')
+            p2.wait_for_load_state('domcontentloaded')
+            p2.wait_for_selector('.care-card')
+            return c2, p2, be, errs
+
+        def r1_scenario(width, height, tag, shot_name=None):
+            fixture = [row(id='C20261229-R1A001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000021',
+                           kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                p2.locator('.care-card[data-id="C20261229-R1A001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editMemo') == '첫 방문' and p2.input_value('#editOutcome') == '미정',
+                      'R1 [%s]: A opens the edit sheet with memo=첫 방문, outcome=미정' % tag,
+                      [p2.input_value('#editMemo'), p2.input_value('#editOutcome')])
+                # B updates the server row: memo → 무릎 주의 (version 1 → 2)
+                other = next(r for r in be.rows if r['id'] == 'C20261229-R1A001')
+                other['memo'] = '무릎 주의'
+                other['version'] = 2
+                other['updatedAt'] = '2026-12-29T02:50:00.000Z'
+                # A changes ONLY outcome → 보류 (memo untouched), saves → 409
+                p2.select_option('#editOutcome', '보류')
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editConflictBox:not([hidden])')
+                conflict_calls = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                check(len(conflict_calls) == 1 and conflict_calls[0]['body'].get('version') == 1 and conflict_calls[0]['body'].get('outcome') == '보류'
+                      and 'memo' not in conflict_calls[0]['body'],
+                      'R1 [%s]: A sends only outcome=보류 against stale version 1 → 409' % tag, conflict_calls)
+                p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+                check('무릎 주의' in p2.inner_text('#editConflictDetail'),
+                      'R1 [%s]: conflict box announces the server memo (무릎 주의)' % tag, p2.inner_text('#editConflictDetail'))
+                # A clicks conflict reload
+                p2.click('#editConflictReloadBtn')
+                p2.wait_for_selector('#editConflictBox', state='hidden')
+                check(p2.input_value('#editMemo') == '무릎 주의',
+                      'R1 [%s]: after reload, the untouched memo takes the server value (무릎 주의)' % tag, p2.input_value('#editMemo'))
+                check(p2.input_value('#editOutcome') == '보류',
+                      'R1 [%s]: after reload, A changed outcome (보류) is preserved' % tag, p2.input_value('#editOutcome'))
+                check(p2.input_value('#editStatus') == '예정',
+                      'R1 [%s]: untouched status refreshed from server (예정)' % tag, p2.input_value('#editStatus'))
+                msg = p2.inner_text('#editMsg')
+                check('내가 바꾼 항목은 그대로 두었어요' in msg,
+                      'R1 [%s]: message says 내가 바꾼 항목은 그대로 두었어요' % tag, msg)
+                check(p2.is_visible('#editSheet'), 'R1 [%s]: sheet stays open after conflict reload' % tag)
+                if shot_name:
+                    p2.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = s.scrollHeight; }")
+                    p2.wait_for_timeout(120)
+                    shot_path = os.path.join(SHOT_DIR, shot_name)
+                    p2.screenshot(path=shot_path)
+                    print('       saved ' + shot_path)
+                # A clicks Save → success with the latest version
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                sb2 = resaves[0]['body'] if resaves else {}
+                check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('outcome') == '보류'
+                      and sb2.get('memo') in (None, '무릎 주의') and sb2.get('memo') != '첫 방문',
+                      'R1 [%s]: save after reload carries latest version 2 + outcome=보류 and leaves memo=무릎 주의' % tag, sb2)
+                final = next(r for r in be.rows if r['id'] == 'C20261229-R1A001')
+                check(final['version'] == 3 and final['outcome'] == '보류' and final['memo'] == '무릎 주의',
+                      'R1 [%s]: final row keeps the server memo (무릎 주의) and A outcome (보류)' % tag,
+                      {k: final[k] for k in ('version', 'outcome', 'memo')})
+                check(p2.is_hidden('#conflictBanner'), 'R1 [%s]: conflict banner cleared after resolution' % tag)
+                check(not errs, 'R1 [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        r1_scenario(390, 844, '390px', shot_name='care_edit_conflict_reload_mobile.png')
+        r1_scenario(320, 568, '320px')
+
+        # ── 12-b. R1 역방향: A 는 메모만 바꿈, B 는 결과·상태를 바꿈 → 서버 결과·상태 + 내 메모 ──
+        def r1_reverse_scenario():
+            fixture = [row(id='C20261229-R1B001', visitDate=TODAY, visitTime='12:00', name='한지민', phone='01000000022',
+                           kind='체험', source='인스타', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(390, 844, fixture)
+            try:
+                p2.locator('.care-card[data-id="C20261229-R1B001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                other = next(r for r in be.rows if r['id'] == 'C20261229-R1B001')
+                other['outcome'] = '등록'
+                other['status'] = '방문'
+                other['version'] = 2
+                # A changes ONLY memo
+                p2.fill('#editMemo', '어깨 조심')
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editConflictBox:not([hidden])')
+                p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+                p2.click('#editConflictReloadBtn')
+                p2.wait_for_selector('#editConflictBox', state='hidden')
+                check(p2.input_value('#editMemo') == '어깨 조심',
+                      'R1 reverse: A changed memo (어깨 조심) is preserved after reload', p2.input_value('#editMemo'))
+                check(p2.input_value('#editOutcome') == '등록' and p2.input_value('#editStatus') == '방문',
+                      'R1 reverse: server outcome/status (등록/방문) come from the server after reload',
+                      [p2.input_value('#editOutcome'), p2.input_value('#editStatus')])
+                check('내가 바꾼 항목은 그대로 두었어요' in p2.inner_text('#editMsg'),
+                      'R1 reverse: message mentions the preserved changed fields', p2.inner_text('#editMsg'))
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                sb2 = resaves[0]['body'] if resaves else {}
+                check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('memo') == '어깨 조심'
+                      and sb2.get('outcome') in (None, '등록') and sb2.get('status') in (None, '방문'),
+                      'R1 reverse: save after reload sends version 2 + memo=어깨 조심 and keeps server outcome=등록', sb2)
+                final = next(r for r in be.rows if r['id'] == 'C20261229-R1B001')
+                check(final['outcome'] == '등록' and final['status'] == '방문' and final['memo'] == '어깨 조심' and final['version'] == 3,
+                      'R1 reverse: final row has server outcome=등록 + A memo=어깨 조심',
+                      {k: final[k] for k in ('version', 'status', 'outcome', 'memo')})
+            finally:
+                c2.close()
+
+        r1_reverse_scenario()
+
+        # ── 12-c. R1 전화·체크박스: 안 건드린 '형식 있는 번호'는 변경으로 치지 않는다 · 전화 확인함은 내 값 유지 ──
+        def r1_phone_check_scenario():
+            fixture = [row(id='C20261229-R1C001', visitDate=TODAY, visitTime='13:00', name='오세훈', phone='01000000023',
+                           kind='체험', source='기타', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(390, 844, fixture)
+            try:
+                p2.locator('.care-card[data-id="C20261229-R1C001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editPhoneInput') == '010-0000-0023', 'R1 phone: prefilled formatted phone', p2.input_value('#editPhoneInput'))
+                other = next(r for r in be.rows if r['id'] == 'C20261229-R1C001')
+                other['phone'] = '01000000077'
+                other['memo'] = '무릎 주의'
+                other['version'] = 2
+                # A leaves the formatted phone untouched, only checks 전화 확인함
+                p2.check('#editCallDone')
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editConflictBox:not([hidden])')
+                p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+                p2.click('#editConflictReloadBtn')
+                p2.wait_for_selector('#editConflictBox', state='hidden')
+                check(p2.input_value('#editPhoneInput') == '010-0000-0077',
+                      'R1 phone: untouched formatted phone is not treated as changed — server phone (010-0000-0077) wins after reload',
+                      p2.input_value('#editPhoneInput'))
+                check(p2.is_checked('#editCallDone'), 'R1 phone: A checked 전화 확인함 is preserved after reload')
+                check(p2.input_value('#editMemo') == '무릎 주의', 'R1 phone: untouched memo takes the server value', p2.input_value('#editMemo'))
+                check(p2.inner_text('#editPhone') == '010-0000-0077', 'R1 phone: phone display follows server phone after reload', p2.inner_text('#editPhone'))
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                sb2 = resaves[0]['body'] if resaves else {}
+                check(len(resaves) == 1 and sb2.get('version') == 2 and 'phone' not in sb2 and 'memo' not in sb2
+                      and str(sb2.get('callAt', '')).endswith('Z'),
+                      'R1 phone: save after reload sends version 2 + callAt only (no phone/memo overwrite)', sb2)
+                final = next(r for r in be.rows if r['id'] == 'C20261229-R1C001')
+                check(final['phone'] == '01000000077' and final['memo'] == '무릎 주의' and str(final.get('callAt', '')).endswith('Z'),
+                      'R1 phone: final row keeps server phone/memo and A checked callAt',
+                      {k: final[k] for k in ('phone', 'memo', 'callAt')})
+            finally:
+                c2.close()
+
+        r1_phone_check_scenario()
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         # 콘솔 오류: favicon/font 차단과 의도적으로 유발한 401/409/500 응답의 브라우저 리소스 로그는 제외하고

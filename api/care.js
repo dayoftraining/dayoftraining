@@ -10,6 +10,7 @@
  *   - 모든 응답에 Cache-Control: no-store · X-Robots-Tag: noindex, nofollow.
  *   - Vercel 환경변수 CARE_PIN · SESSION_SECRET · RECORDS_SCRIPT_URL · RECORDS_API_SECRET 중 하나라도 없으면
  *     503 (fail closed) — 모든 동작(로그인·세션 확인·목록·저장·삭제)이 503.
+ *     SESSION_SECRET 이 32자 미만(공백 제외)이어도 503 weak_env (missing_env: SESSION_SECRET).
  *
  * 인증 (별도 CARE_PIN, /edit 의 COACH_EDIT_PIN 과 분리)
  *   POST { action:'login', pin }      → 성공 시 만료 있는 HttpOnly; Secure; SameSite=Strict 세션 쿠키
@@ -44,7 +45,7 @@
  *
  * 환경변수 (값은 코드·GitHub에 넣지 않는다)
  *   CARE_PIN             (필수) /care 전용 PIN — Vercel sensitive (vault CARE_PIN). 8자 이상 권장(코드에서 길이 차단 없음)
- *   SESSION_SECRET       (필수) 쿠키 서명 키 파생용 별도 시크릿 — Vercel sensitive. 32자 이상 권장. 없거나 비면 503
+ *   SESSION_SECRET       (필수) 쿠키 서명 키 파생용 별도 시크릿 — Vercel sensitive. 랜덤 32자 이상 필수. 없거나 비면 503 missing_env, 32자 미만이면 503 weak_env
  *   RECORDS_SCRIPT_URL   (필수) 통합 Apps Script 웹 앱 URL (…/exec)
  *   RECORDS_API_SECRET   (필수) Apps Script 스크립트 속성 API_SECRET 과 같은 값
  */
@@ -69,6 +70,7 @@ const FAIL_DELAY_BASE_MS = 350;
 const FAIL_DELAY_MAX_MS = 1200;
 
 const PIN_MAX_LEN = 200;
+const SESSION_SECRET_MIN_LEN = 32; // 랜덤 32자 이상 필수 — 짧은 시크릿은 오프라인 무차별 대입에 취약(Low)
 const NAME_MAX = 30;
 const MEMO_MAX = 300;
 const REF_MAX = 120;
@@ -929,6 +931,14 @@ module.exports = async function handler(req, res) {
         missing_env: 'SESSION_SECRET',
       });
     }
+    if (sessionSecret.trim().length < SESSION_SECRET_MIN_LEN) {
+      return send(res, 503, {
+        ok: false,
+        error: 'weak_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 은 랜덤 32자 이상이어야 합니다.',
+        missing_env: 'SESSION_SECRET',
+      });
+    }
     ensureConfigured(env);
 
     if (method !== 'GET' && method !== 'POST') {
@@ -1054,6 +1064,7 @@ module.exports._internals = {
   SESSION_TTL_DAYS,
   SESSION_TTL_S,
   SESSION_TTL_MS,
+  SESSION_SECRET_MIN_LEN,
   FAIL_LIMIT_MAX,
   FAIL_WINDOW_MS,
   CARE_VIEWS,

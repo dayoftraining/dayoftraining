@@ -378,6 +378,31 @@
     res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
     ok(res.statusCode === 503 && res.body.missing_env === 'SESSION_SECRET', 'B1: whitespace-only SESSION_SECRET → 503 fail closed', [res.statusCode, res.body]);
 
+    /* Low: SESSION_SECRET 은 랜덤 32자 이상 필수 — 31자면 503 weak_env, 32자면 통과 (공백은 길이에서 제외) */
+    var secret31 = 'x'.repeat(31);
+    var secret32 = 'y'.repeat(32);
+    ok(I.SESSION_SECRET_MIN_LEN === 32, 'Low: SESSION_SECRET_MIN_LEN is 32', I.SESSION_SECRET_MIN_LEN);
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: secret31, RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env' && res.body.missing_env === 'SESSION_SECRET',
+      'Low: SESSION_SECRET length 31 → 503 weak_env fail closed (session)', [res.statusCode, res.body]);
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/care?view=today' }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env' && res.body.missing_env === 'SESSION_SECRET',
+      'Low: SESSION_SECRET length 31 → 503 weak_env for GET list too', [res.statusCode, res.body]);
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'login', pin: GOOD_ENV.CARE_PIN }) }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env', 'Low: SESSION_SECRET length 31 → 503 weak_env for login', [res.statusCode, res.body]);
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: '  ' + secret31 + '  ', RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env', 'Low: trimmed length is used (31 chars + spaces → 503 weak_env)', [res.statusCode, res.body]);
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: secret32, RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.authenticated === false,
+      'Low: SESSION_SECRET length 32 is accepted (session 200)', [res.statusCode, res.body]);
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'login', pin: GOOD_ENV.CARE_PIN }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === true,
+      'Low: SESSION_SECRET length 32 is accepted (login 200)', [res.statusCode, res.body]);
+    I.resetFailures();
+
     window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: GOOD_ENV.SESSION_SECRET, RECORDS_SCRIPT_URL: '', RECORDS_API_SECRET: 's' };
     res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
     ok(res.statusCode === 503 && res.body.missing_env === 'RECORDS_SCRIPT_URL', 'handler: missing RECORDS_SCRIPT_URL → 503', res.body);

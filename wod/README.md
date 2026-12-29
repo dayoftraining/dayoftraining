@@ -159,7 +159,7 @@ Vercel 프로젝트 **day-of-training** → Settings → Environment Variables (
 | `RECORDS_API_SECRET` | 선택(권장) | Apps Script 스크립트 속성 `API_SECRET` 과 **같은 값** (`/care` 는 필수 — 비어 있으면 503) |
 | `COACH_EDIT_PIN` | `/edit` 쓸 때 **필수** | 코치 전용 `/edit`·`/api/wod-edit` 의 PIN. Vercel **Sensitive** 로 등록(값은 저장소·코드에 없음) |
 | `CARE_PIN` | `/care` 쓸 때 **필수** | `/care`·`/api/care` 전용 PIN (`COACH_EDIT_PIN` 과 분리). Vercel **Sensitive**. **8자 이상 권장** — 코드에서 길이로 막지 않음(짧아도 동작) |
-| `SESSION_SECRET` | `/care` 쓸 때 **필수** | `/care` 세션 쿠키 서명 키 파생용 별도 시크릿. Vercel **Sensitive**. **32자 이상 권장**. 없거나 비면 `/api/care` 모든 동작 503 fail-closed |
+| `SESSION_SECRET` | `/care` 쓸 때 **필수** | `/care` 세션 쿠키 서명 키 파생용 별도 시크릿. Vercel **Sensitive**. **랜덤 32자 이상 필수**(공백 제외 32자 미만이면 `/api/care` 모든 동작 503 `weak_env`). 없거나 비면 503 `missing_env` fail-closed |
 
 - 위 2개만 넣으면 `/tv` + `/wod` + `회원기록` 이 한 번에 연결됩니다. (`WOD_SOURCE` 는 더 이상 쓰지 않습니다)
 - `/api/wod` 만 다른 웹 앱으로 따로 두고 싶으면 `WOD_SCRIPT_URL`(`RECORDS_SCRIPT_URL` 보다 우선) · `WOD_API_SECRET`(`RECORDS_API_SECRET` 보다 우선)을 씁니다.
@@ -385,7 +385,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 `/care`(코치·대표용 체험·드랍인·리드 현장 케어 보드)는 `/api/care` → 통합 Apps Script(`wod.gs`) → 운영 시트 **`케어`** 탭(21열)으로 연결됩니다. **아래 순서대로** 반영합니다.
 
 1. **환경변수·시크릿 확인**
-   - Vercel(day-of-training · Production): `CARE_PIN`(Sensitive · 8자 이상 권장), `SESSION_SECRET`(Sensitive · 32자 이상 권장), `RECORDS_SCRIPT_URL`(통합 Apps Script `…/exec`), `RECORDS_API_SECRET` — **네 개 모두 있어야** `/api/care` 가 동작합니다(하나라도 없거나 비면 모든 동작 503).
+   - Vercel(day-of-training · Production): `CARE_PIN`(Sensitive · 8자 이상 권장), `SESSION_SECRET`(Sensitive · **랜덤 32자 이상 필수** — 32자 미만이면 `weak_env`), `RECORDS_SCRIPT_URL`(통합 Apps Script `…/exec`), `RECORDS_API_SECRET` — **네 개 모두 있어야** `/api/care` 가 동작합니다(하나라도 없거나 비면, `SESSION_SECRET` 이 32자 미만이면 모든 동작 503).
    - Apps Script → 프로젝트 설정 → 스크립트 속성 **`API_SECRET`** 이 비어 있지 않은지 확인(비면 케어 저장·조회는 거절).
 2. **Apps Script 코드 반영**
    - **`wod.gs`** 파일 전체를 이 저장소의 `wod/apps-script/Code.gs` 로 교체합니다.
@@ -403,10 +403,13 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
   - `후속 추적`: 최근 14일(오늘 포함) 방문의 미완료 건 **또는** 방문일과 무관하게 `followUpAt <= 오늘` 인 미완료 건(방문일이 15일 넘게 지났어도 `followUpAt` 이 도래하면 반드시 여기 나옵니다). 단 **오늘 방문·`status=예정` 이면서 `followUpAt` 이 도래 전이거나 없으면 제외**(M3).
 - **편집 시트(M4)**: 이름 · 휴대폰 번호 · 방문 날짜 · 방문 시간 + 전화 확인함 · 상태 · 결과 · 후속 연락일 · 메모를 부분 패치(`version` 필수 → 409 충돌 시 시트 유지).
 - **멱등키(M5)**: 수동 추가는 1회용 `clientKey`(`care_<uuid>`)를 보내고, `/api/care` 가 비어 있는 `refId` 컬럼에 그대로 저장합니다(21컬럼 스키마 그대로). 같은 키의 살아 있는 행이 `케어` 탭에 이미 있으면 새로 만들지 않고 기존 행을 돌려줍니다(`created:false, deduped:true`).
-- **409(M6)**: 편집 저장이 409면 시트를 닫지 않고 최신 서버 값을 안내("새로고침해서 최신값 불러오기" 버튼 + 작성 중 메모 유지·복사)합니다.
+- **409(M6 · R1)**: 편집 저장이 409면 시트를 닫지 않고 최신 서버 값을 안내("새로고침해서 최신값 불러오기" 버튼 + 작성 중 메모 유지·복사)합니다. **새로고침하면 내가 실제로 바꾼 항목만 남기고 나머지(이름·번호·날짜·시간·상태·결과·후속일·메모·전화 확인함)는 서버 최신값으로 채웁니다** — 안 바꾼 메모가 서버의 새 메모를 덮어쓰지 않습니다. 전화 번호는 숫자만 비교해 형식만 다른 값은 변경으로 치지 않습니다. 안내: "내가 바꾼 항목은 그대로 두었어요".
 - **빠른 결과 되돌리기(M7)**: `등록`/`보류`/`미등록`/`노쇼` 탭 뒤 약 6초 동안 `되돌리기` 토스트로 원래 `status`/`outcome` 으로 원복(`save_care`, 최신 `version`).
+- **재조회 실패(Low 1)**: 목록이 이미 떠 있는 같은 화면의 재조회(자동 재조회 등)가 실패하면 목록을 지우지 않고 오류 토스트(`목록을 새로고침하지 못했어요`)만 띄웁니다. 다른 탭으로 전환하다 실패하면 기존처럼 오류 카드 + 다시 시도.
+- **수동 추가 멱등키(Low 2)**: 응답 유실 후 **내용 그대로** 재시도하면 같은 `clientKey`(멱등) → `이미 추가된 기록이에요`. 실패 뒤 내용을 고쳐 보내면 새 `clientKey` 로 회전 → 고친 내용으로 새 행이 만들어집니다.
+- **시크릿 길이(Low 3)**: `SESSION_SECRET` 은 **랜덤 32자 이상 필수** — 공백 제외 32자 미만이면 `/api/care` 모든 동작 503 `weak_env`(`missing_env: SESSION_SECRET`).
 - **시트 행 늘리기(Low)**: 새 행 번호가 시트 `maxRows` 를 넘으면 `insertRowsAfter` 로 늘리고 `phone` 열 텍스트 서식(`@`)을 다시 잡습니다.
-- 테스트: `tests/run-tests.py` (care-api · care-gs), `tests/care-page.test.py` (Playwright 390×844).
+- 테스트: `tests/run-tests.py` (care-api · care-gs), `tests/care-page.test.py` (Playwright 390×844 · 320×568).
 
 ---
 
@@ -461,7 +464,7 @@ Apps Script 연결 확인용. `{ ok:true, upstream:true, tab:"회원기록", row
 
 ## 남은 설정 / 다음 작업
 
-- [ ] `/care` 배포 — 위 「`/care` 케어 보드 — 배포 순서」: Vercel `CARE_PIN`·`SESSION_SECRET` 등록 → `lead.gs` diff만 반영(`save_care`·`delete_care` + `unknown_action` 방어) → `wod.gs` 교체 → "통합 API"만 새 버전 배포 → 머지 후 케어 1건 추가·삭제 + 랜딩 리드 1건 확인
+- [ ] `/care` 배포 — 위 「`/care` 케어 보드 — 배포 순서」: Vercel `CARE_PIN`·`SESSION_SECRET`(랜덤 32자 이상) 등록 → `lead.gs` diff만 반영(`save_care`·`delete_care` + `unknown_action` 방어) → `wod.gs` 교체 → "통합 API"만 새 버전 배포 → 머지 후 케어 1건 추가·삭제 + 랜딩 리드 1건 확인
 - [ ] Apps Script 1번 배포 → Vercel `RECORDS_SCRIPT_URL` · `RECORDS_API_SECRET`(= 스크립트 속성 `API_SECRET`) 등록 (자세한 절은 위 1분 배포 가이드)
 - [ ] 실기기에서 `/wod` 확인 (인스타 인앱 브라우저 포함), `/api/records?mode=health` · `/api/wod?date=…` 로 연결 확인
 - [ ] 클로드 디자인 패스: 와드 로고 플레이트 높이, 보드에서 같은 회원이 여러 기록을 남겼을 때 표시 방식(전체 나열 vs 최고 기록만), PR 카드 그리드 폭, 빈 상태 일러스트 등
