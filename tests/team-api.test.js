@@ -1,0 +1,518 @@
+/* eslint-disable no-console */
+/**
+ * /api/team 단위 테스트 — 두 쿠키(코치 쓰기 공용 dot_coach_session · TV 읽기 dot_team_read),
+ * /care 와의 도메인 분리, SESSION_SECRET 32자 fail-closed, 400일 쿠키 + 자동 연장,
+ * 읽기 전용 쿠키 저장 차단(403), 교체 즉시 무효화, 90분 만료, 409 version conflict, 검증·XSS.
+ *
+ * 실행: python3 tests/run-tests.py  (tests/care-crypto-shim.js 로 crypto 를 흉내 낸 Chromium 페이지)
+ * 테스트용 PIN/코드/SECRET 은 전부 가짜 값이다. 실제 값은 코드·테스트에 없다.
+ */
+(function () {
+  'use strict';
+
+  var results = [];
+  function record(name, ok, detail) {
+    results.push({ name: name, ok: !!ok, detail: ok ? '' : String(detail == null ? '' : detail).slice(0, 600) });
+  }
+  function eq(actual, expected, name) {
+    var a = JSON.stringify(actual), b = JSON.stringify(expected);
+    record(name, a === b, 'expected ' + b + ' got ' + a);
+  }
+  function ok(cond, name, detail) { record(name, cond, detail); }
+
+  var handler = window.module && window.module.exports;
+  var I = handler && handler._internals;
+  if (!I) {
+    results.push({ name: 'api/team.js loaded', ok: false, detail: 'module.exports._internals missing' });
+    finish();
+    return;
+  }
+  var shim = window.__DOT_CARE_SHIM;
+  // /care 의 확정 스킴(api/care.js 와 같은 규칙)을 테스트에서 독립 구현해 도메인 분리 교차 검증에 쓴다.
+  // (api/care.js 와 api/team.js 는 최상위 const 가 겹쳐 한 페이지에 함께 올릴 수 없다)
+  var CARE = {
+    SESSION_COOKIE: 'dot_care_session',
+    SESSION_CONTEXT: 'dot-care-session-v1',
+    SESSION_VERSION: 'v1',
+    sessionKey: function (pin, secret) { return shim.hmacHex(secret, 'dot-care-session-v1:' + pin); },
+    createSessionToken: function (pin, secret, nowMs) {
+      var exp = nowMs + 400 * 86400 * 1000;
+      var payload = 'v1.' + exp + '.abcdef0123456789abcdef01';
+      return { token: payload + '.' + shim.hmacHex(CARE.sessionKey(pin, secret), payload), exp: exp };
+    },
+    verifySessionToken: function (token, pin, secret, nowMs) {
+      if (!pin || !secret || typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+      var p = token.split('.');
+      if (p.length !== 4) return { ok: false, reason: 'malformed' };
+      var expected = shim.hmacHex(CARE.sessionKey(pin, secret), p[0] + '.' + p[1] + '.' + p[2]);
+      if (p[3] !== expected) return { ok: false, reason: 'bad_sig' };
+      if (Number(p[1]) <= nowMs) return { ok: false, reason: 'expired' };
+      return { ok: true, exp: Number(p[1]) };
+    }
+  };
+
+  var GOOD_ENV = {
+    COACH_EDIT_PIN: 'test-edit-pin-1234',
+    TEAM_READ_CODE: 'AB12CD34',
+    SESSION_SECRET: 'test-session-secret-0123456789abcdef-fedcba9876543210',
+    RECORDS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
+    RECORDS_API_SECRET: 'test-secret-xyz'
+  };
+  var sleeps = [];
+  I.setSleep(function (ms) { sleeps.push(ms); return Promise.resolve(); });
+
+  function fakeRes() {
+    return {
+      statusCode: 0,
+      headers: {},
+      body: null,
+      setHeader: function (k, v) { this.headers[String(k).toLowerCase()] = v; },
+      getHeader: function (k) { return this.headers[String(k).toLowerCase()]; },
+      end: function (b) { this.body = b ? JSON.parse(b) : null; }
+    };
+  }
+  function fakeReq(opts) {
+    opts = opts || {};
+    var headers = {};
+    Object.keys(opts.headers || {}).forEach(function (k) { headers[k.toLowerCase()] = opts.headers[k]; });
+    return {
+      method: opts.method || 'POST',
+      url: opts.url || '/api/team',
+      headers: headers,
+      body: opts.body
+    };
+  }
+  var origFetch = window.fetch;
+  function mockFetch(responder) {
+    var calls = [];
+    window.fetch = function (url, init) {
+      calls.push({ url: String(url), init: init || {} });
+      var out = responder(String(url), init || {}, calls.length);
+      var status = out && out.status ? out.status : 200;
+      var payload = out && typeof out === 'object' && 'payload' in out ? out.payload : out;
+      return Promise.resolve({
+        ok: status >= 200 && status < 300,
+        status: status,
+        text: function () { return Promise.resolve(typeof payload === 'string' ? payload : JSON.stringify(payload)); }
+      });
+    };
+    return calls;
+  }
+  function restoreFetch() { window.fetch = origFetch; }
+
+  function setCookies(res) {
+    var sc = res.headers['set-cookie'];
+    if (sc == null) return [];
+    return Array.isArray(sc) ? sc : [sc];
+  }
+  function findCookie(res, name) {
+    var list = setCookies(res);
+    for (var i = 0; i < list.length; i++) {
+      var m = new RegExp('(?:^|\\s)' + name + '=([^;]*)').exec(list[i]);
+      if (m) return { full: list[i], value: m[1] };
+    }
+    return null;
+  }
+  function teamRecord(over) {
+    var base = {
+      date: '2026-12-29', classTime: '18:30', teamSize: 3,
+      teams: [['민수', '지연', '태호'], ['서연', '현우', '유진'], ['도윤', '하은', '준서']],
+      updatedAt: new Date().toISOString(), updatedBy: 'coach', version: 1
+    };
+    Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
+    return base;
+  }
+
+  async function run() {
+    ok(!!CARE && !!shim, 'care-api internals + crypto shim available for cross-domain checks');
+    ok(handler && typeof handler === 'function', 'api/team.js exports a handler function');
+
+    /* ── 1. 상수·도메인 분리 ── */
+    eq([I.COACH_COOKIE, I.READ_COOKIE], ['dot_coach_session', 'dot_team_read'], 'cookie names: dot_coach_session (coach write) + dot_team_read (TV read)');
+    eq([I.COACH_CONTEXT, I.READ_CONTEXT], ['dot-coach-session-v1', 'dot-team-read-v1'], 'HMAC contexts domain-separated');
+    ok(CARE && CARE.SESSION_COOKIE === 'dot_care_session' && CARE.SESSION_CONTEXT === 'dot-care-session-v1',
+      'care uses its own cookie name and context');
+    ok(I.COACH_COOKIE !== (CARE && CARE.SESSION_COOKIE) && I.COACH_CONTEXT !== (CARE && CARE.SESSION_CONTEXT),
+      'team coach cookie is distinct from care cookie (name + context)');
+
+    var SECRET_A = GOOD_ENV.SESSION_SECRET;
+    var SECRET_B = 'another-session-secret-9876543210-0123456789abcdef';
+    var PIN = GOOD_ENV.COACH_EDIT_PIN;
+    var CODE = GOOD_ENV.TEAM_READ_CODE;
+
+    eq(I.sessionKey(PIN, SECRET_A, I.COACH_CONTEXT), shim.hmacHex(SECRET_A, 'dot-coach-session-v1:' + PIN),
+      'coach sessionKey = HMAC-SHA256(SESSION_SECRET, "dot-coach-session-v1:" + COACH_EDIT_PIN)');
+    eq(I.sessionKey(CODE, SECRET_A, I.READ_CONTEXT), shim.hmacHex(SECRET_A, 'dot-team-read-v1:' + CODE),
+      'TV read sessionKey = HMAC-SHA256(SESSION_SECRET, "dot-team-read-v1:" + TEAM_READ_CODE)');
+    ok(I.sessionKey(PIN, SECRET_A, I.COACH_CONTEXT) !== CARE.sessionKey(PIN, SECRET_A),
+      'same PIN + same SESSION_SECRET still derives a different key for /team vs /care');
+    ok(I.sessionKey(CODE, SECRET_A, I.READ_CONTEXT) !== I.sessionKey(PIN, SECRET_A, I.COACH_CONTEXT),
+      'read-code key differs from coach PIN key even if code == pin');
+
+    /* ── 2. 토큰 — 400일 · 만료 · 교체 무효 ── */
+    var nowMs = Date.UTC(2026, 11, 29, 2, 0, 0);
+    ok(I.SESSION_TTL_DAYS === 400 && I.SESSION_TTL_S === 34560000 && I.SESSION_TTL_MS === 400 * 86400 * 1000,
+      'session TTL is 400 days / Max-Age 34560000', [I.SESSION_TTL_DAYS, I.SESSION_TTL_S]);
+
+    var coachTok = I.createSessionToken(PIN, SECRET_A, I.COACH_CONTEXT, nowMs);
+    var readTok = I.createSessionToken(CODE, SECRET_A, I.READ_CONTEXT, nowMs);
+    ok(coachTok.exp === nowMs + 400 * 86400 * 1000, 'coach token exp = now + 400 days');
+    ok(/^v1\.\d+\.[a-f0-9]{24}\.[a-f0-9]{64}$/.test(coachTok.token), 'token format v1.<exp>.<nonce>.<hmac hex>');
+    ok(I.verifySessionToken(coachTok.token, PIN, SECRET_A, I.COACH_CONTEXT, nowMs + 1000).ok === true, 'coach token verifies');
+    ok(I.verifySessionToken(coachTok.token, PIN, SECRET_A, I.COACH_CONTEXT, coachTok.exp + 1).reason === 'expired', 'expired coach token rejected');
+    ok(I.verifySessionToken(coachTok.token, 'wrong-pin', SECRET_A, I.COACH_CONTEXT, nowMs + 1000).reason === 'bad_sig',
+      'COACH_EDIT_PIN rotation immediately invalidates coach cookie');
+    ok(I.verifySessionToken(coachTok.token, PIN, SECRET_B, I.COACH_CONTEXT, nowMs + 1000).reason === 'bad_sig',
+      'SESSION_SECRET rotation immediately invalidates coach cookie');
+    ok(I.verifySessionToken(readTok.token, CODE, SECRET_A, I.READ_CONTEXT, nowMs + 1000).ok === true, 'read token verifies');
+    ok(I.verifySessionToken(readTok.token, 'ZZ99ZZ99', SECRET_A, I.READ_CONTEXT, nowMs + 1000).reason === 'bad_sig',
+      'TEAM_READ_CODE rotation immediately invalidates TV read cookie');
+    ok(I.verifySessionToken(readTok.token, 'ZZ99ZZ99', SECRET_A, I.READ_CONTEXT, nowMs + 1000).ok === false &&
+      I.verifySessionToken(readTok.token, CODE, SECRET_B, I.READ_CONTEXT, nowMs + 1000).ok === false,
+      'read cookie also depends on SESSION_SECRET');
+    // 교차 검증: /care 토큰은 /team 코치/읽기 키로, /team 토큰은 /care 키로 절대 통과하지 않는다.
+    var careTok = CARE.createSessionToken(PIN, SECRET_A, nowMs); // pin = same as COACH_EDIT_PIN on purpose
+    ok(I.verifySessionToken(careTok.token, PIN, SECRET_A, I.COACH_CONTEXT, nowMs + 1000).reason === 'bad_sig',
+      'valid dot_care_session token never verifies as team coach session');
+    ok(CARE.verifySessionToken(coachTok.token, PIN, SECRET_A, nowMs + 1000).reason === 'bad_sig',
+      'team coach token never verifies as care session');
+    ok(I.verifySessionToken(coachTok.token, CODE, SECRET_A, I.READ_CONTEXT, nowMs + 1000).reason === 'bad_sig',
+      'coach token never verifies as TV read token (and vice versa)');
+    ok(coachTok.token.indexOf(PIN) < 0 && coachTok.token.indexOf(SECRET_A) < 0 &&
+      readTok.token.indexOf(CODE) < 0 && readTok.token.indexOf(SECRET_A) < 0,
+      'tokens contain neither credential nor SESSION_SECRET');
+    var tampered = coachTok.token.slice(0, -1) + (coachTok.token.slice(-1) === 'a' ? 'b' : 'a');
+    ok(I.verifySessionToken(tampered, PIN, SECRET_A, I.COACH_CONTEXT, nowMs + 1000).reason === 'bad_sig', 'tampered signature rejected');
+    ok(I.verifySessionToken('', PIN, SECRET_A, I.COACH_CONTEXT, nowMs).ok === false &&
+      I.verifySessionToken('v1.123.zz.00', PIN, SECRET_A, I.COACH_CONTEXT, nowMs).ok === false, 'empty/malformed token rejected');
+
+    /* ── 3. 쿠키 속성 ── */
+    var prodCookie = I.buildCookie(I.COACH_COOKIE, coachTok.token, I.SESSION_TTL_S, true);
+    ok(/^dot_coach_session=/.test(prodCookie) && /HttpOnly/.test(prodCookie) && /Secure/.test(prodCookie) &&
+      /SameSite=Strict/.test(prodCookie) && /Path=\//.test(prodCookie) && /Max-Age=34560000/.test(prodCookie),
+      'coach cookie: HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000 (400 days)', prodCookie.slice(0, 100));
+    var readCookie = I.buildCookie(I.READ_COOKIE, readTok.token, I.SESSION_TTL_S, true);
+    ok(/^dot_team_read=/.test(readCookie) && /HttpOnly/.test(readCookie) && /Secure/.test(readCookie) &&
+      /SameSite=Strict/.test(readCookie) && /Max-Age=34560000/.test(readCookie),
+      'TV read cookie: HttpOnly; Secure; SameSite=Strict; Max-Age=34560000', readCookie.slice(0, 100));
+    var localCookie = I.buildCookie(I.COACH_COOKIE, coachTok.token, I.SESSION_TTL_S, false);
+    ok(localCookie.indexOf('; Secure') < 0 && /HttpOnly/.test(localCookie) && /SameSite=Strict/.test(localCookie),
+      'localhost dev omits Secure only; HttpOnly/SameSite kept');
+    ok(I.buildClearCookie(I.READ_COOKIE, true).indexOf('dot_team_read=;') === 0 &&
+      /Max-Age=0/.test(I.buildClearCookie(I.READ_COOKIE, true)) && /Secure/.test(I.buildClearCookie(I.READ_COOKIE, true)),
+      'clear cookie: Max-Age=0 + Secure');
+    ok(I.isLocalHost({ headers: { host: 'localhost:3000' } }) === true &&
+      I.isLocalHost({ headers: { host: 'dayoftraining.vercel.app' } }) === false, 'isLocalHost detection');
+    eq(I.parseCookies('a=1; dot_team_read=abc.def; b=2'), { a: '1', dot_team_read: 'abc.def', b: '2' }, 'parseCookies parses pairs');
+
+    /* ── 4. 90분 만료 ── */
+    var now = Date.UTC(2026, 11, 29, 12, 0, 0);
+    ok(I.TEAM_EXPIRY_MS === 90 * 60 * 1000, 'TEAM_EXPIRY_MS is 90 minutes');
+    ok(I.computeExpired({ updatedAt: new Date(now - 89 * 60000).toISOString() }, now) === false, '89 minutes old → not expired');
+    ok(I.computeExpired({ updatedAt: new Date(now - 90 * 60000).toISOString() }, now) === false, 'exactly 90 minutes old → not expired');
+    ok(I.computeExpired({ updatedAt: new Date(now - 90 * 60000 - 1).toISOString() }, now) === true, '90 minutes + 1ms old → expired');
+    ok(I.computeExpired(null, now) === true && I.computeExpired({ updatedAt: 'nope' }, now) === true, 'missing/invalid updatedAt → expired');
+
+    /* ── 5. 입력 검증 ── */
+    var good = { teamSize: 3, teams: [['민수', '지연', '태호'], ['서연', '현우']], classTime: '9:05', version: 0 };
+    var v = I.validateTeamSave(good);
+    ok(v.ok === true && v.data.teamSize === 3 && v.data.classTime === '09:05' && v.data.version === 0 && v.duplicates.length === 0,
+      'valid save input accepted and classTime padded', v);
+    ok(I.validateTeamSave({ teamSize: 5, teams: [['a']] }).field === 'teamSize', 'teamSize 5 rejected');
+    ok(I.validateTeamSave({ teamSize: 1, teams: [['a']] }).field === 'teamSize', 'teamSize 1 rejected');
+    ok(I.validateTeamSave({ teamSize: 'abc', teams: [['a']] }).field === 'teamSize', 'non-numeric teamSize rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [] }).field === 'teams', 'empty teams rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [[]] }).field === 'teams', 'empty team rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a', '  ']] }).field === 'teams', 'blank name rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [[42]] }).field === 'teams', 'non-string name rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['가'.repeat(31)]] }).field === 'teams', 'name over 30 chars rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '25:00' }).field === 'classTime', 'invalid classTime rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], date: '2026-02-30' }).field === 'date', 'invalid date rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], version: -1 }).field === 'version', 'negative version rejected');
+    var dup = I.validateTeamSave({ teamSize: 2, teams: [['민수', '지연'], ['민수', '태호']], version: 0 });
+    ok(dup.ok === true && JSON.stringify(dup.duplicates) === JSON.stringify(['민수']),
+      'duplicate names are flagged (not blocked) in duplicates[]', dup.duplicates);
+    eq(I.findDuplicateNames([['a', 'b'], ['b', 'c'], ['c']]), ['b', 'c'], 'findDuplicateNames lists names appearing 2+ times');
+
+    var picked = I.pickTeamRecord(teamRecord());
+    ok(picked && picked.teamSize === 3 && picked.teams.length === 3 && picked.version === 1, 'pickTeamRecord accepts valid record');
+    ok(I.pickTeamRecord({ teamSize: 3, teams: [] }) === null && I.pickTeamRecord(null) === null &&
+      I.pickTeamRecord({ teamSize: 7, teams: [['a']] }) === null, 'pickTeamRecord rejects invalid records');
+
+    /* ── 6. handler — env fail-closed ── */
+    var res;
+    window.process.env = Object.assign({}, GOOD_ENV, { COACH_EDIT_PIN: '' });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.error === 'missing_env' && res.body.missing_env === 'COACH_EDIT_PIN', 'missing COACH_EDIT_PIN → 503');
+    window.process.env = Object.assign({}, GOOD_ENV, { TEAM_READ_CODE: '' });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.error === 'missing_env' && res.body.missing_env === 'TEAM_READ_CODE', 'missing TEAM_READ_CODE → 503');
+    window.process.env = Object.assign({}, GOOD_ENV, { TEAM_READ_CODE: 'SHORT12' });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.error === 'bad_env' && res.body.missing_env === 'TEAM_READ_CODE', 'TEAM_READ_CODE not 8 alnum chars → 503 bad_env');
+    window.process.env = Object.assign({}, GOOD_ENV, { SESSION_SECRET: '' });
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 503 && res.body.missing_env === 'SESSION_SECRET', 'missing SESSION_SECRET → 503');
+    ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''),
+      '503 still sends X-Robots-Tag noindex + Cache-Control no-store');
+    window.process.env = Object.assign({}, GOOD_ENV, { SESSION_SECRET: 'x'.repeat(31) });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env' && res.body.missing_env === 'SESSION_SECRET',
+      'SESSION_SECRET 31 chars → 503 weak_env for GET');
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'login', pin: GOOD_ENV.COACH_EDIT_PIN }) }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env', 'SESSION_SECRET 31 chars → 503 weak_env for login');
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'read_login', code: GOOD_ENV.TEAM_READ_CODE }) }), res);
+    ok(res.statusCode === 503 && res.body.error === 'weak_env', 'SESSION_SECRET 31 chars → 503 weak_env for read_login');
+    window.process.env = Object.assign({}, GOOD_ENV, { SESSION_SECRET: 'y'.repeat(32) });
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 200 && res.body.ok === true, 'SESSION_SECRET 32 chars accepted');
+    window.process.env = Object.assign({}, GOOD_ENV, { RECORDS_SCRIPT_URL: '' });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.missing_env === 'RECORDS_SCRIPT_URL', 'missing RECORDS_SCRIPT_URL → 503');
+    window.process.env = Object.assign({}, GOOD_ENV, { RECORDS_API_SECRET: '' });
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/team' }), res);
+    ok(res.statusCode === 503 && res.body.missing_env === 'RECORDS_API_SECRET', 'missing RECORDS_API_SECRET → 503 fail closed');
+
+    window.process.env = GOOD_ENV;
+    I.resetFailures();
+
+    /* ── 7. login / read_login / session / logout ── */
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === false && res.body.coach === false && res.body.read === false && !setCookies(res).length,
+      'session without cookies → authenticated:false, no Set-Cookie', res.body);
+
+    sleeps.length = 0;
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify({ action: 'login', pin: 'wrong-pin' }) }), res);
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized', 'coach login wrong PIN → 401');
+    ok(sleeps.length === 1 && sleeps[0] >= 350 && sleeps[0] <= 1400, 'wrong PIN: server-side delay with jitter applied', sleeps);
+    ok(JSON.stringify(res.body).indexOf(GOOD_ENV.COACH_EDIT_PIN) < 0 && JSON.stringify(res.body).indexOf('wrong-pin') < 0, 'login error never echoes PIN');
+    var lastStatus = 0;
+    for (var k = 0; k < I.FAIL_LIMIT_MAX; k++) {
+      res = fakeRes();
+      await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify({ action: 'login', pin: 'wrong-pin' }) }), res);
+      lastStatus = res.statusCode;
+    }
+    ok(lastStatus === 429 && res.body.error === 'rate_limited', 'too many coach PIN failures → 429 rate_limited');
+    I.resetFailures();
+
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.8' }, body: JSON.stringify({ action: 'login', pin: GOOD_ENV.COACH_EDIT_PIN }) }), res);
+    var coachCookie = findCookie(res, 'dot_coach_session');
+    ok(res.statusCode === 200 && res.body.authenticated === true && res.body.coach === true, 'coach login correct PIN → 200');
+    ok(coachCookie && /Max-Age=34560000/.test(coachCookie.full) && /HttpOnly/.test(coachCookie.full) && /Secure/.test(coachCookie.full) && /SameSite=Strict/.test(coachCookie.full),
+      'coach login Set-Cookie: dot_coach_session Max-Age=34560000 + HttpOnly + Secure + SameSite=Strict', coachCookie && coachCookie.full.slice(-130));
+    ok(JSON.stringify(res.body).indexOf(coachCookie.value) < 0 && JSON.stringify(res.body).indexOf(GOOD_ENV.COACH_EDIT_PIN) < 0 &&
+      JSON.stringify(res.body).indexOf(GOOD_ENV.SESSION_SECRET) < 0, 'login body never contains token, PIN or SESSION_SECRET');
+    ok(I.verifySessionToken(coachCookie.value, GOOD_ENV.COACH_EDIT_PIN, GOOD_ENV.SESSION_SECRET, I.COACH_CONTEXT, Date.now()).ok === true,
+      'coach login cookie verifies with COACH_EDIT_PIN + SESSION_SECRET + coach context');
+
+    // query ?action=login + localhost Secure omission
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', url: '/api/team?action=login', headers: { host: 'localhost:3000', 'x-forwarded-for': '203.0.113.9' }, body: JSON.stringify({ pin: GOOD_ENV.COACH_EDIT_PIN }) }), res);
+    ok(res.statusCode === 200 && (findCookie(res, 'dot_coach_session').full.indexOf('; Secure') < 0), 'query ?action=login works; localhost omits Secure only');
+
+    // read_login
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.10' }, body: JSON.stringify({ action: 'read_login', code: 'WRONG123' }) }), res);
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized', 'read_login wrong code → 401');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.11' }, body: JSON.stringify({ action: 'read_login', code: 'ab12cd34' }) }), res);
+    var tvCookie = findCookie(res, 'dot_team_read');
+    ok(res.statusCode === 200 && res.body.read === true && !!tvCookie, 'read_login correct code (case-insensitive) → 200 + dot_team_read');
+    ok(tvCookie && /Max-Age=34560000/.test(tvCookie.full) && /HttpOnly/.test(tvCookie.full) && /Secure/.test(tvCookie.full) && /SameSite=Strict/.test(tvCookie.full),
+      'TV read Set-Cookie: dot_team_read Max-Age=34560000 + HttpOnly + Secure + SameSite=Strict');
+    ok(I.verifySessionToken(tvCookie.value, GOOD_ENV.TEAM_READ_CODE, GOOD_ENV.SESSION_SECRET, I.READ_CONTEXT, Date.now()).ok === true,
+      'TV read cookie verifies with TEAM_READ_CODE + SESSION_SECRET + read context');
+
+    /* ── 8. session · 자동 연장 · 교체 무효 · logout ── */
+    var oldCoachTok = coachCookie.value;
+    await new Promise(function (r) { setTimeout(r, 5); });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + oldCoachTok }, body: JSON.stringify({ action: 'session' }) }), res);
+    var renewedCoach = findCookie(res, 'dot_coach_session');
+    ok(res.body.authenticated === true && res.body.coach === true && renewedCoach && renewedCoach.value !== oldCoachTok,
+      'session with valid coach cookie → coach:true + renewed token (sliding renewal)');
+    ok(renewedCoach && /Max-Age=34560000/.test(renewedCoach.full) &&
+      I.verifySessionToken(renewedCoach.value, GOOD_ENV.COACH_EDIT_PIN, GOOD_ENV.SESSION_SECRET, I.COACH_CONTEXT, Date.now()).ok === true,
+      'renewed coach cookie verifies and keeps 400-day Max-Age');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.body.authenticated === true && res.body.read === true && res.body.coach === false && !!findCookie(res, 'dot_team_read'),
+      'session with TV read cookie → read:true, coach:false, renewed dot_team_read');
+
+    // /care 쿠키는 /team 세션으로 전혀 인정되지 않는다 (같은 PIN 이라도)
+    window.process.env = GOOD_ENV;
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + careTok.token }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === false && res.body.coach === false && res.body.read === false,
+      'a valid dot_care_session never authenticates /api/team (domain separation)', res.body);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + careTok.token }, url: '/api/team' }), res);
+    ok(res.statusCode === 401, 'GET /api/team with only dot_care_session → 401');
+
+    // PIN 교체·코드 교체·SECRET 교체 즉시 무효
+    window.process.env = Object.assign({}, GOOD_ENV, { COACH_EDIT_PIN: 'changed-pin-9999' });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.body.authenticated === false && res.body.coach === false, 'after COACH_EDIT_PIN change: existing coach cookie invalid');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.body.authenticated === true && res.body.read === true && res.body.coach === false,
+      'COACH_EDIT_PIN change does not invalidate the separate TV read cookie');
+    window.process.env = Object.assign({}, GOOD_ENV, { TEAM_READ_CODE: 'ZZ99ZZ99' });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.body.authenticated === false && res.body.read === false, 'after TEAM_READ_CODE change: existing TV read cookie invalid immediately');
+    window.process.env = Object.assign({}, GOOD_ENV, { SESSION_SECRET: SECRET_B });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.body.authenticated === false && res.body.coach === false, 'after SESSION_SECRET change: existing coach cookie invalid immediately');
+    window.process.env = GOOD_ENV;
+
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value + '; dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'logout' }) }), res);
+    var logoutCookies = setCookies(res);
+    ok(res.statusCode === 200 && logoutCookies.some(function (c) { return /^dot_coach_session=;/.test(c) && /Max-Age=0/.test(c); }) &&
+      logoutCookies.some(function (c) { return /^dot_team_read=;/.test(c) && /Max-Age=0/.test(c); }),
+      'logout clears both dot_coach_session and dot_team_read (Max-Age=0)', logoutCookies);
+
+    /* ── 9. GET — 인증·만료·업스트림 ── */
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app' }, url: '/api/team' }), res);
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized', 'GET without cookie → 401');
+    ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || '') && res.headers['access-control-allow-origin'] === undefined,
+      '401 response: X-Robots-Tag + no-store + no CORS');
+
+    // TV read cookie 로 GET → 200 + 자동 연장
+    var upTeam = teamRecord({ updatedAt: new Date().toISOString() });
+    var calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: upTeam, expired: false } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.expired === false && res.body.team && res.body.team.teamSize === 3 && res.body.team.teams.length === 3,
+      'GET with TV read cookie → 200 { ok, expired:false, team }', [res.statusCode, res.body]);
+    var gUrl = new URL(calls[0].url);
+    ok(gUrl.searchParams.get('mode') === 'team' && gUrl.searchParams.get('secret') === GOOD_ENV.RECORDS_API_SECRET,
+      'GET calls Apps Script mode=team with secret');
+    ok(/dot_team_read=/.test((findCookie(res, 'dot_team_read') || {}).full || '') && /Max-Age=34560000/.test(findCookie(res, 'dot_team_read').full),
+      'GET with TV read cookie renews dot_team_read (sliding renewal)');
+    ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'GET headers: X-Robots-Tag + Cache-Control no-store');
+    ok(JSON.stringify(res.body).indexOf(GOOD_ENV.RECORDS_API_SECRET) < 0, 'response never contains API secret');
+
+    // 코치 쿠키로 GET → 200 + 갱신
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: upTeam } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === false && !!findCookie(res, 'dot_coach_session'), 'GET with coach cookie → 200 + coach cookie renewal');
+
+    // 90분 만료 (91분 전 updatedAt) → expired:true
+    var oldTeam = teamRecord({ updatedAt: new Date(Date.now() - 91 * 60000).toISOString() });
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: oldTeam } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team && res.body.team.version === 1,
+      'team older than 90 minutes → expired:true', [res.body.expired]);
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: false, team: null } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null, 'no team saved → expired:true, team:null');
+
+    // 업스트림 unauthorized → 502 (시크릿 노출 없음)
+    calls = mockFetch(function () { return { ok: true, payload: { ok: false, error: 'unauthorized', message: 'secret 이 일치하지 않습니다.' } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 502 && res.body.error === 'upstream_unauthorized' && JSON.stringify(res.body).indexOf(GOOD_ENV.RECORDS_API_SECRET) < 0,
+      'upstream unauthorized (API_SECRET fail-closed) → 502 without leaking secret');
+
+    /* ── 10. save — 읽기 전용 쿠키 차단 · 검증 · 409 ── */
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 }) }), res);
+    ok(res.statusCode === 401, 'save without cookie → 401');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'forbidden', 'save with TV read-only cookie → 403 forbidden');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + careTok.token }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 }) }), res);
+    ok(res.statusCode === 401, 'save with only dot_care_session → 401');
+
+    // 검증 실패 → 업스트림 호출 없음
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'save', teamSize: 9, teams: [['민수']], version: 1 }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 400 && res.body.field === 'teamSize' && calls.length === 0, 'save invalid teamSize → 400 without upstream call');
+    ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save 400 response still renews 400-day coach cookie');
+
+    // 정상 저장 + 멱등/version 전달 + duplicates
+    calls = mockFetch(function () {
+      return { ok: true, payload: { ok: true, mode: 'team', created: false, team: teamRecord({ version: 2, updatedAt: new Date().toISOString() }), duplicates: ['민수'] } };
+    });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수', '지연'], ['민수', '태호']], classTime: '18:30', version: 1, updatedBy: 'coach' })
+    }), res);
+    restoreFetch();
+    var sentBody = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.team.version === 2 && res.body.expired === false && JSON.stringify(res.body.duplicates) === JSON.stringify(['민수']),
+      'save → 200 with updated team + duplicates flag', [res.statusCode, res.body]);
+    ok(sentBody.action === 'save_team' && sentBody.teamSize === 3 && sentBody.classTime === '18:30' && sentBody.version === 1 &&
+      sentBody.teams.length === 2 && sentBody.updatedBy === 'coach', 'save forwards action=save_team + validated fields', sentBody);
+    ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save renews coach session cookie (sliding renewal)');
+
+    // 409 version conflict
+    calls = mockFetch(function () { return { ok: true, payload: { ok: false, error: 'conflict', message: '다른 기기에서 먼저 바꿨어요.' } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 409 && res.body.error === 'conflict', 'upstream version mismatch → HTTP 409 conflict', [res.statusCode, res.body]);
+
+    // XSS 성격의 이름은 일반 문자열로만 전달·반환된다 (JSON · textContent 렌더링은 페이지 테스트에서 확인)
+    var xssName = '<img src=x onerror=alert(1)>';
+    calls = mockFetch(function (u, init) {
+      var body = JSON.parse(init.body);
+      return { ok: true, payload: { ok: true, mode: 'team', team: teamRecord({ version: 2, teams: [body.teams] }), duplicates: [] } };
+    });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [[xssName]], version: 1 })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.team.teams[0][0] === xssName &&
+      res.headers['content-type'].indexOf('application/json') === 0, 'XSS-like name round-trips as plain JSON string (no HTML content-type)');
+
+    // 지원하지 않는 메서드·action
+    res = fakeRes();
+    await handler(fakeReq({ method: 'DELETE', headers: { host: 'dayoftraining.vercel.app' } }), res);
+    ok(res.statusCode === 405, 'DELETE → 405');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'nope' }) }), res);
+    ok(res.statusCode === 400 && res.body.field === 'action', 'unknown action → 400');
+  }
+
+  function finish() {
+    var failed = results.filter(function (r) { return !r.ok; }).length;
+    window.__DOT_TEAM_API_TEST_RESULTS = {
+      suite: 'team-api',
+      total: results.length,
+      passed: results.length - failed,
+      failed: failed,
+      results: results
+    };
+  }
+
+  run().then(finish).catch(function (e) {
+    results.push({ name: 'team-api suite ran', ok: false, detail: (e && e.stack) || String(e) });
+    finish();
+  });
+})();

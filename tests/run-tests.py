@@ -8,6 +8,9 @@
   tests/wod-edit-rules.test.js   /api/wod-edit 표기 규칙 검증
   tests/care-api.test.js         /api/care PIN·세션 쿠키(400일·자동 연장)·검증·목록 필터·409 변환
   tests/care-gs.test.js          wod.gs(Code.gs) 케어 함수·lead.gs 화이트리스트 (가짜 시트)
+  tests/team-api.test.js         /api/team 코치·TV 읽기 쿠키·/care 도메인 분리·400일·90분 만료·409
+  tests/team-gs.test.js          wod.gs(Code.gs) 팀 함수(PropertiesService today_team)·lead.gs 화이트리스트
+  tests/edit-cookie.test.js      /api/wod-edit 쿠키 인증 전환(dot_coach_session 400일·SESSION_SECRET 32자·logout)
 """
 import json
 import os
@@ -100,7 +103,7 @@ def run_code_gs_suite(browser):
         rec('H2: Code.gs defines dotApiGet_/dotApiPost_ and leaves doGet/doPost/VERSION to lead.gs',
             typeof dotApiGet_ === 'function' && typeof dotApiPost_ === 'function' && typeof doGet === 'undefined' && typeof doPost === 'undefined' && typeof VERSION === 'undefined',
             [typeof dotApiGet_, typeof dotApiPost_, typeof doGet, typeof doPost, typeof VERSION]);
-        rec('H2: DOT_API_VERSION is 1.7.0', DOT_API_VERSION === '1.7.0', DOT_API_VERSION);
+        rec('H2: DOT_API_VERSION is 1.8.0', DOT_API_VERSION === '1.8.0', DOT_API_VERSION);
         rec('M4: escapeFormula_ prefixes a single quote for =, +, -, @ (and leading spaces)',
             escapeFormula_('=1+1') === "'=1+1" && escapeFormula_('+A1') === "'+A1" && escapeFormula_('-cmd') === "'-cmd" && escapeFormula_('@sum') === "'@sum" && escapeFormula_('  =x') === "'  =x" && escapeFormula_('Wall Ball') === 'Wall Ball',
             [escapeFormula_('=1+1'), escapeFormula_('Wall Ball')]);
@@ -164,6 +167,68 @@ def run_care_gs_suite(browser):
     return out
 
 
+def run_team_api_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.evaluate("""() => {
+      window.module = { exports: {} };
+      window.process = { env: {} };
+    }""")
+    page.add_script_tag(content=read('tests/care-crypto-shim.js'))
+    page.add_script_tag(content=read('api/team.js'))
+    page.add_script_tag(content=read('tests/team-api.test.js'))
+    try:
+        page.wait_for_function('() => !!window.__DOT_TEAM_API_TEST_RESULTS', timeout=20000)
+    except Exception:
+        pass
+    out = page.evaluate('() => window.__DOT_TEAM_API_TEST_RESULTS || null')
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('team-api suite crashed: ' + '; '.join(errors))
+    return out
+
+
+def run_team_gs_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.add_script_tag(content=read('wod/apps-script/Code.gs'))
+    page.add_script_tag(content=read('wod/apps-script/lead.gs'))
+    page.add_script_tag(content=read('tests/team-gs.test.js'))
+    out = page.evaluate('() => window.__DOT_TEAM_GS_TEST_RESULTS || null')
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('team-gs suite crashed: ' + '; '.join(errors))
+    return out
+
+
+def run_edit_cookie_suite(browser):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(PAGE_HTML)
+    page.evaluate("""() => {
+      window.module = { exports: {} };
+      window.process = { env: {} };
+      window.Buffer = window.Buffer || { byteLength: function (s) { return String(s).length; } };
+    }""")
+    page.add_script_tag(content=read('tests/care-crypto-shim.js'))
+    page.add_script_tag(content=read('api/wod-edit.js'))
+    page.add_script_tag(content=read('tests/edit-cookie.test.js'))
+    try:
+        page.wait_for_function('() => !!window.__DOT_EDIT_COOKIE_TEST_RESULTS', timeout=20000)
+    except Exception:
+        pass
+    out = page.evaluate('() => window.__DOT_EDIT_COOKIE_TEST_RESULTS || null')
+    page.close()
+    if errors and out is None:
+        raise RuntimeError('edit-cookie suite crashed: ' + '; '.join(errors))
+    return out
+
+
 def print_suite(res):
     if not res:
         print('  (no result)')
@@ -180,7 +245,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            for fn in (run_movements_suite, run_api_suite, run_wod_edit_suite, run_code_gs_suite, run_care_api_suite, run_care_gs_suite):
+            for fn in (run_movements_suite, run_api_suite, run_wod_edit_suite, run_code_gs_suite, run_care_api_suite, run_care_gs_suite, run_team_api_suite, run_team_gs_suite, run_edit_cookie_suite):
                 try:
                     failures += print_suite(fn(browser))
                 except Exception as e:  # noqa: BLE001

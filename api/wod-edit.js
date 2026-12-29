@@ -14,16 +14,24 @@
  *   POST /api/wod-edit  { kind:'rule', action:'delete_rule', id } → action=delete_rule
  *        (builtin:<id> 행은 내장 규칙 ON/OFF · custom:<id> 행은 코치 추가 규칙)
  *
- * 인증: 요청 헤더 x-coach-pin 이 Vercel 환경변수 COACH_EDIT_PIN 과 같아야 한다.
- *   양쪽을 SHA-256 으로 해시한 뒤 crypto.timingSafeEqual 로 비교한다(길이가 달라도 안전).
- *   PIN 이 없거나 틀리면 401. COACH_EDIT_PIN / RECORDS_SCRIPT_URL 이 없으면 503.
+ * 인증 (v1.8.0 — 400일 슬라이딩 쿠키로 전환, 평문 localStorage PIN 저장 제거)
+ *   POST { action:'login', pin }   → 성공 시 HttpOnly; Secure; SameSite=Strict 쿠키 dot_coach_session (Max-Age 34560000 = 400일)
+ *   POST { action:'session' }      → { ok:true, authenticated:true|false }
+ *   POST { action:'logout' }       → 쿠키 삭제
+ *   그 밖의 요청은 dot_coach_session 쿠키(서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + COACH_EDIT_PIN))
+ *   또는 예전 방식의 x-coach-pin 헤더가 유효해야 한다. 인증 통과한 요청마다 exp = now + 400일로 다시 서명해
+ *   sliding renewal(자동 연장)한다. COACH_EDIT_PIN 또는 SESSION_SECRET 을 바꾸면 기존 쿠키는 즉시 무효.
+ *   /care(dot_care_session · CARE_PIN) 및 /team 읽기 쿠키(dot_team_read)와는 이름·서명 키가 모두 달라 서로 열지 못한다.
+ *   PIN 비교·서명 비교는 SHA-256 뒤 crypto.timingSafeEqual. PIN·SESSION_SECRET 은 localStorage 등에 저장하지 않는다.
+ *   SESSION_SECRET 이 없거나 비면 503 missing_env, 공백 제외 32자 미만이면 503 weak_env (fail closed — 모든 동작).
  *
  * 환경변수 (값은 코드·GitHub에 넣지 않는다)
- *   COACH_EDIT_PIN       (필수) 코치 편집 페이지 PIN — Vercel sensitive
+ *   COACH_EDIT_PIN       (필수) 코치 편집 페이지 PIN — Vercel sensitive (/team 쓰기 쿠키와 공용)
+ *   SESSION_SECRET       (필수) 쿠키 서명 키 파생용 시크릿 — 랜덤 32자 이상 필수. PR #65(/care)에서 이미 설정한 값을 그대로 쓴다
  *   RECORDS_SCRIPT_URL   (필수) 통합 Apps Script 웹 앱 URL (…/exec) — /api/records·/api/wod 와 같은 배포
  *   RECORDS_API_SECRET   (선택) Apps Script 스크립트 속성 API_SECRET 과 같은 값
  *
- * 모든 응답은 Cache-Control: no-store. PIN·시크릿은 응답이나 로그에 남기지 않는다.
+ * 모든 응답은 Cache-Control: no-store · X-Robots-Tag: noindex, nofollow. PIN·시크릿은 응답이나 로그에 남기지 않는다.
  */
 
 const crypto = require('crypto');
@@ -65,6 +73,16 @@ const FORMULA_ERROR = '=, +, -, @ 로 시작하는 값은 입력할 수 없습�
 const MAX_BODY_BYTES = 32 * 1024;
 const UPSTREAM_TIMEOUT_MS = 12000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+// 400일 슬라이딩 세션 쿠키 — /team 쓰기 쿠키(dot_coach_session)와 같은 이름·같은 서명 키를 쓴다.
+const SESSION_COOKIE = 'dot_coach_session';
+const SESSION_VERSION = 'v1';
+const SESSION_CONTEXT = 'dot-coach-session-v1';
+const SESSION_TTL_DAYS = 400;
+const SESSION_TTL_S = SESSION_TTL_DAYS * 86400; // 34560000
+const SESSION_TTL_MS = SESSION_TTL_S * 1000;
+const SESSION_SECRET_MIN_LEN = 32;
+const PIN_MAX_LEN = 200;
 
 // PIN 추측 제한: IP당 10분에 20회 틀리면 잠시 429
 const FAIL_LIMIT_MAX = 20;
@@ -120,6 +138,8 @@ function send(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.end(JSON.stringify(body));
@@ -154,6 +174,115 @@ function headerPin(req) {
   if (v == null) v = h['X-Coach-Pin'];
   if (Array.isArray(v)) v = v[0];
   return v == null ? '' : String(v);
+}
+
+/* ───────────────────────── 세션 쿠키 (400일 · 자동 연장) ───────────────────────── */
+
+function hmacHex(key, msg) {
+  return crypto.createHmac('sha256', String(key)).update(String(msg), 'utf8').digest('hex');
+}
+
+function randHex(bytes) {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+
+/** 서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + COACH_EDIT_PIN) — /team 쓰기 쿠키와 같은 키. */
+function sessionKey(pin, secret) {
+  return hmacHex(String(secret || ''), SESSION_CONTEXT + ':' + String(pin || ''));
+}
+
+function createSessionToken(pin, secret, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const exp = now + SESSION_TTL_MS;
+  const nonce = randHex(12);
+  const payload = SESSION_VERSION + '.' + exp + '.' + nonce;
+  const sig = hmacHex(sessionKey(pin, secret), payload);
+  return { token: payload + '.' + sig, exp: exp };
+}
+
+function verifySessionToken(token, pin, secret, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (!pin || !secret || typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+  const parts = token.split('.');
+  if (parts.length !== 4) return { ok: false, reason: 'malformed' };
+  const [ver, expStr, nonce, sig] = parts;
+  if (ver !== SESSION_VERSION) return { ok: false, reason: 'malformed' };
+  if (!/^\d{10,16}$/.test(expStr)) return { ok: false, reason: 'malformed' };
+  if (!/^[a-f0-9]{16,64}$/.test(nonce)) return { ok: false, reason: 'malformed' };
+  if (!/^[a-f0-9]{64}$/.test(sig)) return { ok: false, reason: 'malformed' };
+  const expected = hmacHex(sessionKey(pin, secret), ver + '.' + expStr + '.' + nonce);
+  if (!safeEqualStr(sig, expected)) return { ok: false, reason: 'bad_sig' };
+  const exp = Number(expStr);
+  if (!isFinite(exp) || exp <= now) return { ok: false, reason: 'expired' };
+  return { ok: true, exp: exp };
+}
+
+function safeEqualStr(provided, expected) {
+  const a = sha256(provided);
+  const b = sha256(expected);
+  return crypto.timingSafeEqual(a, b);
+}
+
+function buildSessionCookie(token, maxAgeSec, secure) {
+  return (
+    SESSION_COOKIE +
+    '=' +
+    token +
+    '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
+    Math.floor(maxAgeSec) +
+    (secure ? '; Secure' : '')
+  );
+}
+
+function buildClearCookie(secure) {
+  return (
+    SESSION_COOKIE +
+    '=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT' +
+    (secure ? '; Secure' : '')
+  );
+}
+
+function headerValue(req, name) {
+  const h = (req && req.headers) || {};
+  let v = h[name];
+  if (v == null) v = h[name.toLowerCase()];
+  if (v == null) v = h[name.toUpperCase()];
+  if (Array.isArray(v)) v = v[0];
+  return v == null ? '' : String(v);
+}
+
+function parseCookies(header) {
+  const out = {};
+  String(header == null ? '' : header)
+    .split(';')
+    .forEach((part) => {
+      const i = part.indexOf('=');
+      if (i < 0) return;
+      const k = part.slice(0, i).trim();
+      const v = part.slice(i + 1).trim();
+      if (k && !(k in out)) out[k] = v;
+    });
+  return out;
+}
+
+function isLocalHost(req) {
+  const host = headerValue(req, 'host').toLowerCase().replace(/^\[|\]$/g, '');
+  const name = host.split(':')[0];
+  return name === 'localhost' || name === '127.0.0.1' || name === '::1';
+}
+
+function sessionFromReq(req, pin, secret, nowMs) {
+  const cookies = parseCookies(headerValue(req, 'cookie'));
+  const token = cookies[SESSION_COOKIE] || '';
+  const v = verifySessionToken(token, pin, secret, typeof nowMs === 'number' ? nowMs : Date.now());
+  return { token: token, ok: !!v.ok, exp: v.exp || 0, reason: v.reason || '' };
+}
+
+function appendSetCookie(res, cookie) {
+  if (!cookie) return;
+  const prev = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
+  const next = prev == null ? cookie : Array.isArray(prev) ? prev.concat([cookie]) : [prev, cookie];
+  res.setHeader('Set-Cookie', next);
 }
 
 const failBuckets = new Map();
@@ -601,7 +730,7 @@ module.exports = async function handler(req, res) {
     const method = String((req && req.method) || 'GET').toUpperCase();
     const env = process.env || {};
 
-    // 1) 환경변수 — COACH_EDIT_PIN · RECORDS_SCRIPT_URL 이 없으면 503
+    // 1) 환경변수 — COACH_EDIT_PIN · SESSION_SECRET(32자 이상) · RECORDS_SCRIPT_URL 이 없으면 503 (fail closed)
     const expectedPin = String(env.COACH_EDIT_PIN || '');
     if (!expectedPin) {
       return send(res, 503, {
@@ -611,33 +740,115 @@ module.exports = async function handler(req, res) {
         missing_env: 'COACH_EDIT_PIN',
       });
     }
+    const sessionSecret = String(env.SESSION_SECRET || '');
+    if (!sessionSecret.trim()) {
+      return send(res, 503, {
+        ok: false,
+        error: 'missing_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 이 설정되지 않았습니다.',
+        missing_env: 'SESSION_SECRET',
+      });
+    }
+    if (sessionSecret.trim().length < SESSION_SECRET_MIN_LEN) {
+      return send(res, 503, {
+        ok: false,
+        error: 'weak_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 은 랜덤 32자 이상이어야 합니다.',
+        missing_env: 'SESSION_SECRET',
+      });
+    }
     ensureConfigured(env);
 
     if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
       return send(res, 405, { ok: false, error: 'method_not_allowed', message: 'GET, POST 만 지원합니다.' });
     }
 
-    // 2) PIN 확인 (x-coach-pin 헤더)
-    const ip = clientIp(req);
-    if (isLockedOut(ip)) {
-      return send(res, 429, { ok: false, error: 'rate_limited', message: 'PIN 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
-    }
-    const provided = headerPin(req);
-    if (!provided || !pinMatches(provided, expectedPin)) {
-      if (provided) noteFail(ip);
-      return send(res, 401, {
-        ok: false,
-        error: 'unauthorized',
-        message: provided ? 'PIN 이 올바르지 않습니다.' : 'PIN 이 필요합니다.',
-      });
-    }
-    clearFails(ip);
-
     const url = new URL(String((req && req.url) || '/api/wod-edit'), 'http://localhost');
     const q = url.searchParams;
+    const ip = clientIp(req);
+    const secure = !isLocalHost(req);
+
+    /* ── POST 본문은 인증 전에 한 번만 읽는다 (login/session/logout · 기존 쓰기 요청 공용) ── */
+    let input = null;
+    if (method === 'POST') {
+      const raw = await readBody(req);
+      try {
+        input = raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문이 JSON 이 아닙니다.' });
+      }
+      if (!isPlainObject(input)) {
+        return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
+      }
+    }
+    const actionIn = method === 'POST'
+      ? String(q.get('action') || (input && input.action) || '').trim().toLowerCase()
+      : String(q.get('action') || '').trim().toLowerCase();
+
+    /* ── 세션 확인 ── */
+    if (method === 'POST' && actionIn === 'session') {
+      const sess = sessionFromReq(req, expectedPin, sessionSecret, Date.now());
+      if (sess.ok) {
+        const s = createSessionToken(expectedPin, sessionSecret, Date.now());
+        appendSetCookie(res, buildSessionCookie(s.token, SESSION_TTL_S, secure));
+        return send(res, 200, { ok: true, authenticated: true, exp: s.exp });
+      }
+      if (sess.token) appendSetCookie(res, buildClearCookie(secure));
+      return send(res, 200, { ok: true, authenticated: false });
+    }
+
+    /* ── 로그아웃 (쿠키 삭제) ── */
+    if (actionIn === 'logout') {
+      res.setHeader('Set-Cookie', buildClearCookie(secure));
+      return send(res, 200, { ok: true });
+    }
+
+    /* ── PIN 로그인 → dot_coach_session (400일) ── */
+    if (method === 'POST' && actionIn === 'login') {
+      if (isLockedOut(ip)) {
+        return send(res, 429, { ok: false, error: 'rate_limited', message: 'PIN 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+      }
+      const pin = input && input.pin;
+      if (typeof pin !== 'string' || !pin) {
+        return send(res, 400, { ok: false, error: 'bad_request', field: 'pin', message: 'PIN 을 입력해 주세요.' });
+      }
+      if (pin.length > PIN_MAX_LEN) {
+        return send(res, 400, { ok: false, error: 'bad_request', field: 'pin', message: 'PIN 이 너무 깁니다.' });
+      }
+      if (!pinMatches(pin, expectedPin)) {
+        noteFail(ip);
+        return send(res, 401, { ok: false, error: 'unauthorized', message: 'PIN 이 올바르지 않습니다.' });
+      }
+      clearFails(ip);
+      const s = createSessionToken(expectedPin, sessionSecret, Date.now());
+      res.setHeader('Set-Cookie', buildSessionCookie(s.token, SESSION_TTL_S, secure));
+      return send(res, 200, { ok: true, authenticated: true, exp: s.exp });
+    }
+
+    // 2) 인증 — dot_coach_session 쿠키(400일 · 인증 통과 시 자동 연장) 또는 예전 x-coach-pin 헤더
+    const cookieSess = sessionFromReq(req, expectedPin, sessionSecret, Date.now());
+    const provided = headerPin(req);
+    if (!cookieSess.ok) {
+      if (isLockedOut(ip)) {
+        return send(res, 429, { ok: false, error: 'rate_limited', message: 'PIN 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+      }
+      if (!provided || !pinMatches(provided, expectedPin)) {
+        if (provided) noteFail(ip);
+        return send(res, 401, {
+          ok: false,
+          error: 'unauthorized',
+          message: provided ? 'PIN 이 올바르지 않습니다.' : 'PIN 이 필요합니다.',
+        });
+      }
+      clearFails(ip);
+    } else {
+      // 인증 통과한 모든 요청에 exp = now + 400일 쿠키를 새로 발급해 자동 연장한다 (sliding renewal).
+      const s = createSessionToken(expectedPin, sessionSecret, Date.now());
+      res.setHeader('Set-Cookie', buildSessionCookie(s.token, SESSION_TTL_S, secure));
+    }
 
     /* ── 읽기: 그 날짜 셀 원문 / 스페셜 클래스 ── */
-    if (method === 'GET' || method === 'HEAD') {
+    if (method === 'GET' || method === 'HEAD') { 
       let date = String(q.get('date') || '').trim();
       if (!date) date = kstToday();
       if (!isValidDate(date)) {
@@ -661,17 +872,6 @@ module.exports = async function handler(req, res) {
     }
 
     /* ── 쓰기: 와드 수정 ── */
-    const raw = await readBody(req);
-    let input;
-    try {
-      input = raw ? JSON.parse(raw) : {};
-    } catch (e) {
-      return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문이 JSON 이 아닙니다.' });
-    }
-    if (!isPlainObject(input)) {
-      return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
-    }
-
     const isSpecial = String(input.kind || '').trim().toLowerCase() === 'special' || String(input.action || '').trim().toLowerCase() === 'update_special';
     if (isSpecial) {
       const sv = validateSpecial(input);
@@ -755,6 +955,20 @@ module.exports._internals = {
   pickSpecialResult,
   cleanText,
   cellString,
+  SESSION_COOKIE,
+  SESSION_CONTEXT,
+  SESSION_TTL_DAYS,
+  SESSION_TTL_S,
+  SESSION_TTL_MS,
+  SESSION_SECRET_MIN_LEN,
+  hmacHex,
+  sessionKey,
+  createSessionToken,
+  verifySessionToken,
+  buildSessionCookie,
+  buildClearCookie,
+  parseCookies,
+  sessionFromReq,
   resetFailures() {
     failBuckets.clear();
   },

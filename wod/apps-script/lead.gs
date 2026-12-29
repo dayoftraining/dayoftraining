@@ -3,7 +3,7 @@
  *
  * ⚠️⚠️ 이 파일은 저장소에 남긴 사본이다. 운영 프로젝트의 lead.gs · "리드" 배포(v14)는 그대로 유지한다.
  *   운영 lead.gs 에는 통째로 붙여넣지 말고 아래 두 가지 diff 만 반영한다.
- *     1) doPost 화이트리스트에 save_care · delete_care 2개 추가 (action 이 있는데 화이트리스트에 없으면
+ *     1) doPost 화이트리스트에 save_care · delete_care · save_team 3개 추가 (action 이 있는데 화이트리스트에 없으면
  *        리드로 접수하지 않고 { ok:false, error:'unknown_action' } 으로 거절 — 리드 탭·알림 메일로 새는 일 방지)
  *     2) CONFIG.SPREADSHEET_ID 는 저장소에 쓰지 않는다 — 운영에는 실제 시트 ID 를 그대로 둔다 (아래 YOUR_SHEET_ID 는 플레이스홀더)
  *   /care(v1.7.0) 반영을 위한 배포 순서는 wod/README.md 의 「/care 케어 보드 — 배포 순서」 참고.
@@ -37,8 +37,8 @@ function doPost(e) {
     var _b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var _action = (_b && _b.action != null) ? String(_b.action).trim() : '';
     if (_action) {
-      // 통합 API(wod.gs)로 넘기는 화이트리스트 — save_care · delete_care 2개만 추가됨
-      if (_action === 'add' || _action === 'delete' || _action === 'update_wod' || _action === 'update_special' || _action === 'save_rule' || _action === 'delete_rule' || _action === 'save_care' || _action === 'delete_care') return dotApiPost_(e);
+      // 통합 API(wod.gs)로 넘기는 화이트리스트 — save_care · delete_care · save_team 3개만 추가됨
+      if (_action === 'add' || _action === 'delete' || _action === 'update_wod' || _action === 'update_special' || _action === 'save_rule' || _action === 'delete_rule' || _action === 'save_care' || _action === 'delete_care' || _action === 'save_team') return dotApiPost_(e);
       // H1: action 이 있는데 화이트리스트에 없으면 리드 접수(리드 탭·알림 메일)로 보내지 않고 원천 거절한다.
       return json_({ v: VERSION, ok: false, error: 'unknown_action' });
     }

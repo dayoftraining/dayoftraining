@@ -143,18 +143,45 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, status, data, ctype='application/json; charset=utf-8'):
+    def _send(self, status, data, ctype='application/json; charset=utf-8', extra_headers=None):
         data = data if isinstance(data, bytes) else data.encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(data)
 
-    def _json(self, status, obj):
-        self._send(status, json.dumps(obj, ensure_ascii=False))
+    def _json(self, status, obj, extra_headers=None):
+        self._send(status, json.dumps(obj, ensure_ascii=False), extra_headers=extra_headers)
+
+    def _cookie_authed(self):
+        # /edit 쿠키 인증(v1.8.0) — mock 세션 쿠키
+        return 'dot_coach_session=mock-session' in (self.headers.get('Cookie') or '')
+
+    def _wod_edit_auth(self):
+        # 새 세션 쿠키 또는 예전 x-coach-pin 헤더(레거시 호환) 모두 허용
+        if (self.headers.get('x-coach-pin') or '') == PIN:
+            return True
+        return self._cookie_authed()
+
+    def _cookie_auth_action(self, p):
+        action = str((p or {}).get('action') or '').strip().lower()
+        if action == 'login':
+            if (p or {}).get('pin') == PIN:
+                return self._json(200, {'ok': True, 'authenticated': True}, {'Set-Cookie': 'dot_coach_session=mock-session; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000'})
+            return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 올바르지 않습니다.'})
+        if action == 'session':
+            if self._cookie_authed():
+                return self._json(200, {'ok': True, 'authenticated': True}, {'Set-Cookie': 'dot_coach_session=mock-session; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000'})
+            return self._json(200, {'ok': True, 'authenticated': False})
+        if action == 'logout':
+            return self._json(200, {'ok': True}, {'Set-Cookie': 'dot_coach_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'})
+        return None
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -189,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {'ok': True, 'date': d, 'classType': x['classType'], 'title': x['title'], 'body': x['body'],
                                     'lines': [], 'updatedAt': None, 'special': None})
         if u.path == '/api/wod-edit':
-            if (self.headers.get('x-coach-pin') or '') != PIN:
+            if not self._wod_edit_auth():
                 return self._json(401, {'ok': False, 'error': 'unauthorized'})
             if (q.get('kind') or [''])[0] == 'rules':
                 if self.server.rules_get_delay:
@@ -223,9 +250,12 @@ class Handler(BaseHTTPRequestHandler):
         self.server.log.append(('POST', self.path))
         if u.path != '/api/wod-edit':
             return self._json(404, {'ok': False})
-        if (self.headers.get('x-coach-pin') or '') != PIN:
+        p = json.loads(raw.decode('utf-8')) if raw else {}
+        handled = self._cookie_auth_action(p)
+        if handled is not None:
+            return handled
+        if not self._wod_edit_auth():
             return self._json(401, {'ok': False, 'error': 'unauthorized'})
-        p = json.loads(raw.decode('utf-8'))
         if p.get('kind') == 'rule' or p.get('action') in ('save_rule', 'delete_rule'):
             self.server.rule_payloads.append(dict(p))
             act = p.get('action') or ''
@@ -450,7 +480,8 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         ctx = browser.new_context(viewport={'width': 1366, 'height': 900})
-        ctx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         page = ctx.new_page()
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -1863,7 +1894,8 @@ def main():
 
         # ── 18) PC 가로폭 확장 — 월간 보기 탭에서만, 1440px 기준 ──
         ctxw = browser.new_context(viewport={'width': 1440, 'height': 900})
-        ctxw.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxw.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxw.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pw = ctxw.new_page()
         werr = []
         pw.on('pageerror', lambda e: werr.append(str(e)))
@@ -1932,7 +1964,8 @@ def main():
         ov_results = []
         for wv in widths:
             cx = browser.new_context(viewport={'width': wv, 'height': 900})
-            cx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+            cx.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+            cx.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
             px = cx.new_page()
             px.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
             px.goto(base + '/edit?date=' + f8, wait_until='domcontentloaded')
@@ -1971,7 +2004,8 @@ def main():
 
         # ── 17) 모바일 (<820px): 주별 세로 카드 리스트 ──
         ctxm = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctxm.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxm.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxm.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pm = ctxm.new_page()
         merr = []
         pm.on('pageerror', lambda e: merr.append(str(e)))
@@ -2142,7 +2176,8 @@ def main():
 
         # ── 19-b) 360px 폭: 상단 버튼 터치 영역 >= 40px · 한 줄 유지 · 넘침 없음 (Low) ──
         ctx360 = browser.new_context(viewport={'width': 360, 'height': 780})
-        ctx360.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx360.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx360.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         p360 = ctx360.new_page()
         err360 = []
         p360.on('pageerror', lambda e: err360.append(str(e)))
@@ -2187,7 +2222,8 @@ def main():
 
         # 1) 12/28 요청이 늦게 도착할 때 이미 12/29로 이동했다면 12/29 제목·본문이 절대 안 덮임
         ctxB1 = browser.new_context(viewport={'width': 1366, 'height': 900})
-        ctxB1.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxB1.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxB1.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pb1 = b1_page(ctxB1, dB_b1)
         srv.get_delays[dA_b1] = 1.0
         pb1.evaluate("(d) => { const i = document.getElementById('dateInput'); i.value = d; i.dispatchEvent(new Event('change', {bubbles:true})); }", dA_b1)
@@ -2202,7 +2238,8 @@ def main():
 
         # 2) 12/28 저장 중 12/29로 이동 → 저장 완료돼도 12/29 입력란이 안 덮이고, 12/28 오버라이드만 월간 칸에 반영
         ctxB2 = browser.new_context(viewport={'width': 1366, 'height': 900})
-        ctxB2.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxB2.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxB2.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pb2 = b1_page(ctxB2, dA_b1)
         pb2.evaluate("""() => {
             const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -2242,7 +2279,8 @@ def main():
 
         # 3) loadDate 로딩 중 월간 보기 탭 이동 시 편집 폼이 아래에 노출되지 않음
         ctxB3 = browser.new_context(viewport={'width': 1366, 'height': 900})
-        ctxB3.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxB3.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxB3.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pb3 = b1_page(ctxB3, dB_b1)
         srv.get_delays[dA_b1] = 1.0
         pb3.evaluate("(d) => { const i = document.getElementById('dateInput'); i.value = d; i.dispatchEvent(new Event('change', {bubbles:true})); }", dA_b1)
@@ -2290,7 +2328,8 @@ def main():
         EQ_ROPE = sorted([d(5), d(11), d(12), d(14), d(24)])
         # 앞선 테스트가 남긴 페이지와 무관하게 새 컨텍스트로 접속 (같은 목 서버)
         ctxE = browser.new_context(viewport={'width': 1440, 'height': 900})
-        ctxE.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxE.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxE.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pe = ctxE.new_page()
         eerr = []
         pe.on('pageerror', lambda e: eerr.append(str(e)))
@@ -2415,7 +2454,8 @@ def main():
 
         # 모바일 390×844 — 주별 카드에도 색 띠·배지·단독이 붙고 가로 넘침 없음
         ctxM = browser.new_context(viewport={'width': 390, 'height': 844})
-        ctxM.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctxM.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxM.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
         pm = ctxM.new_page()
         merr_eq = []
         pm.on('pageerror', lambda e: merr_eq.append(str(e)))
