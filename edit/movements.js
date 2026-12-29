@@ -1,5 +1,5 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 와드 동작명 사전 (v1.7.1)
+ * DOT Movements — 데이오브 트레이닝 모란점 WOD 동작명 사전 (v1.8.0)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
@@ -12,6 +12,8 @@
  *   6) 묶김(v1.7.0) — 집계·검색·이력에서만 복합 동작을 나누고(Burpee Bench Hop → Burpee + Bench Hop 등),
  *      Burpee 변형을 Burpee 로 합치며, 수식어(Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed)를 떼어 기본 동작에 묶는다.
  *      시트·TV 원문과 표기 정리 결과는 그대로 둔다 (Weighted · Reverse · Incline/Decline · Narrow · Sumo · Strict · DB/KB Box Step-up 유지).
+ *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0) — 슬레드 / 랜드마인·T-bar / 로프 키워드를 본문·제목에서 찾고(구분선 줄·※ 안내줄 제외),
+ *      월~토 영업일 기준 앞뒤 1영업일 연속 여부로 '단독' 세팅 날을 판정한다. or Rest 대소문자 무관 규칙(or Rest) 자동 삽입 계획·중복 방지도 여기서 계산한다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -22,7 +24,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.7.1';
+  var VERSION = '1.8.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -1381,9 +1383,165 @@
     };
   }
 
+  /* ───────────────────────── 7. 장비 세팅 감지 · 연속성 · or Rest 자동 안내 (v1.8.0) ─────────────────────────
+   * 매칭 규칙 (테스트로 고정):
+   *   - 슬레드  : '슬레드' 또는 영어 단어 sled / sleds (\bsleds?\b) — Sledge 는 제외
+   *   - 랜드마인/T-bar : '랜드마인' · 'landmine' · t-bar / t bar / tbar (\bt[\s-]?bar\b) · '티바' — T2B(Toes to Bar) 는 제외
+   *   - 로프    : '로프' · '로프 클라임' · rope / ropes (\bropes?\b) — 'jump rope' / 'jumping rope' / '줄넘기' 는 같은 구간을 지운 뒤 검사해 제외.
+   *     맨몸 '클라임' 단독은 잡지 않는다('월 클라임' · '스텝 클라임' · '마운틴 클라이머' 오탐 방지).
+   *   - 제목 + 본문(없으면 preview)만 본다. 줄이 구분선(3자 이상 ─━—–-_=)이면 그 줄은 건너뛰고 아래 본문은 계속 본다(본문 중간 구분선 뒤에도 실제 동작이 이어진다).
+   *     '※' 로 시작하는 안내줄은 건너뛴다.
+   *     (예: '※ ... 슬레드 2대' 같은 단순 장비 대수 안내는 실제 운동 항목이 아니므로 세지 않는다.
+   *      단, 제목 줄에 적힌 '(★슬레드 2대·로프 2줄 활용 가능)' 같은 메모는 제목이므로 잡힌다.)
+   */
+  var EQUIPMENT_KINDS = [
+    { key: 'sled', label: '슬레드' },
+    { key: 'landmine', label: '랜드마인/T-bar' },
+    { key: 'rope', label: '로프' }
+  ];
+  var EQUIPMENT_KEYS = ['sled', 'landmine', 'rope'];
+  var EQUIP_SEP_RE = /^[\u2500\u2501\u2014\u2013\-_=]{3,}$/;
+  var EQUIP_SLED_RE = /슬레드|\bsleds?\b/i;
+  var EQUIP_LANDMINE_RE = /랜드마인|landmine|티바|\bt[\s-]?bars?\b/i;
+  var EQUIP_ROPE_RE = /로프\s*클라임|로프|\bropes?\b/i;
+  var EQUIP_NOT_ROPE_RE = /줄넘기|jump(?:ing)?\s*ropes?/gi;
+
+  /** 장비 감지용 줄만 추린다 — 구분선 줄과 '※' 안내줄은 건너뛰고 본문은 끝까지 본다 */
+  function equipmentScanLines(text) {
+    var out = [];
+    var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) continue;
+      if (EQUIP_SEP_RE.test(t)) continue;
+      if (/^※/.test(t)) continue;
+      out.push(t);
+    }
+    return out;
+  }
+
+  function emptyEquipment() { return { sled: false, landmine: false, rope: false }; }
+
+  /** 텍스트(제목 + 본문)에서 장비 3종 등장 여부 → { sled, landmine, rope } */
+  function detectEquipment(text) {
+    var res = emptyEquipment();
+    var lines = equipmentScanLines(text);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!res.sled && EQUIP_SLED_RE.test(line)) res.sled = true;
+      if (!res.landmine && EQUIP_LANDMINE_RE.test(line)) res.landmine = true;
+      if (!res.rope) {
+        var ropeLine = line.replace(EQUIP_NOT_ROPE_RE, ' ');
+        if (EQUIP_ROPE_RE.test(ropeLine)) res.rope = true;
+      }
+    }
+    return res;
+  }
+
+  /** 하루 WOD 객체({ title, body, preview })에서 장비 3종 등장 여부 */
+  function detectDayEquipment(day) {
+    var d = day || {};
+    var body = d.body != null && d.body !== '' ? d.body : (d.preview || '');
+    return detectEquipment(String(d.title || '') + '\n' + String(body || ''));
+  }
+
+  /** ISO 날짜의 요일 (0=일 … 6=토) */
+  function isoDow(iso) {
+    var p = String(iso).split('-').map(Number);
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+  }
+  /** 앞 영업일(월~토, 일요일 건너뜀) — 월요일이면 지난 토요일(2일 전) */
+  function prevBusinessIso(iso) {
+    var d = shiftIso(iso, -1);
+    if (isoDow(d) === 0) d = shiftIso(d, -1);
+    return d;
+  }
+  /** 다음 영업일(월~토, 일요일 건너뜀) — 토요일이면 다음 월요일(2일 후) */
+  function nextBusinessIso(iso) {
+    var d = shiftIso(iso, 1);
+    if (isoDow(d) === 0) d = shiftIso(d, 1);
+    return d;
+  }
+
+  /**
+   * 장비별 단독 세팅 날 판정 — 앞뒤 1영업일(월~토 · 일요일 건너뜀)에 같은 장비가 이어지지 않는 날.
+   * dayEq: { 'YYYY-MM-DD': { sled, landmine, rope } } — 장비가 있는 날만 넣어도 되고 전 날짜를 넣어도 된다.
+   * from·to: 지금 보고 있는 범위(월요일~토요일). 범위 밖 이웃 영업일은 알 수 없으므로 단독으로 단정하지 않는다(오탐 방지).
+   * 반환: { 'YYYY-MM-DD': { sled: true, ... } } — 단독인 장비만 true.
+   */
+  function equipmentContinuity(dayEq, from, to) {
+    var out = {};
+    var eq = dayEq || {};
+    if (!isValidIso(from) || !isValidIso(to)) return out;
+    var keys = Object.keys(eq).filter(function (d) { return isValidIso(d) && d >= from && d <= to; });
+    for (var i = 0; i < keys.length; i++) {
+      var d = keys[i];
+      if (isoDow(d) === 0) continue;
+      var cur = eq[d] || {};
+      var prev = prevBusinessIso(d);
+      var next = nextBusinessIso(d);
+      var prevKnown = prev >= from && prev <= to;
+      var nextKnown = next >= from && next <= to;
+      if (!prevKnown || !nextKnown) continue;   // 범위 밖 이웃은 모른다 → 단독 경고하지 않는다
+      var prevEq = eq[prev] || {};
+      var nextEq = eq[next] || {};
+      for (var k = 0; k < EQUIPMENT_KEYS.length; k++) {
+        var key = EQUIPMENT_KEYS[k];
+        if (!cur[key]) continue;
+        if (prevEq[key] || nextEq[key]) continue;
+        if (!out[d]) out[d] = {};
+        out[d][key] = true;
+      }
+    }
+    return out;
+  }
+
+  /* ── 저장 시 최하단 ※ 안내 자동 삽입 (or Rest 1종) ──
+   * 본문에 'or Rest'(대소문자 무관, 띄어쓰기 여러 개 허용)가 있고, 아직 ※ 줄에 or Rest 안내가 없으면
+   * 구분선 ───────────── 아래 '※ 초·중급 2인조: "or Rest" 선택 가능' 을 붙인다.
+   * 'Rest or …'(예: Rest or Hanging Hollow)는 순서가 반대라 잡히지 않는다.
+   */
+  var OR_REST_SEP = '─────────────';
+  var OR_REST_NOTE = '※ 초·중급 2인조: "or Rest" 선택 가능';
+  var OR_REST_PHRASE_RE = /(^|[^A-Za-z0-9])or[ \t]+rest(?![A-Za-z0-9])/i;
+
+  /** 본문에 'or Rest' 구문이 있는지 (Rest or 는 아님) */
+  function hasOrRestPhrase(text) {
+    return OR_REST_PHRASE_RE.test(String(text == null ? '' : text));
+  }
+  /** 이미 ※ 안내줄에 or Rest 관련 문구가 있는지 (중복 삽입 방지) */
+  function hasOrRestNote(text) {
+    var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) continue;
+      if (/^※/.test(t) && /or\s*rest/i.test(t)) return true;
+    }
+    return false;
+  }
+  /** 구분선 + ※ 문구를 본문 맨 아래에 붙인다 (이미 마지막 줄이 구분선이면 ※ 줄만) */
+  function addOrRestNote(body) {
+    var src = String(body == null ? '' : body).replace(/\r\n?/g, '\n');
+    var trimmed = src.replace(/\s+$/, '');
+    var lines = trimmed ? trimmed.split('\n') : [];
+    var last = lines.length ? lines[lines.length - 1].trim() : '';
+    var tail = EQUIP_SEP_RE.test(last) ? OR_REST_NOTE : (OR_REST_SEP + '\n' + OR_REST_NOTE);
+    return trimmed ? (trimmed + '\n' + tail) : tail;
+  }
+  /**
+   * or Rest 안내 삽입 계획 — 저장 전 미리보기 배지·저장 직전 본문 변환에 같이 쓴다.
+   * 반환: { hasOrRest, already, needed, text }  (needed 이면 text 가 삽입 후 본문)
+   */
+  function planOrRestNote(body) {
+    var src = String(body == null ? '' : body);
+    var has = hasOrRestPhrase(src);
+    var already = hasOrRestNote(src);
+    var needed = has && !already;
+    return { hasOrRest: has, already: already, needed: needed, text: needed ? addOrRestNote(src) : src };
+  }
+
   return {
-    VERSION: VERSION,
-    ERG_NAMES: ERG_NAMES,
+    VERSION: VERSION, ERG_NAMES: ERG_NAMES,
     WINDOW_DAYS: WINDOW_DAYS,
     WARN_DAYS: WARN_DAYS,
     RANGE_MAX_DAYS: RANGE_MAX_DAYS,
@@ -1416,6 +1574,20 @@
     isoDiff: isoDiff,
     historyWindows: historyWindows,
     isValidIso: isValidIso,
-    gapLabel: gapLabel
+    gapLabel: gapLabel,
+    EQUIPMENT_KINDS: EQUIPMENT_KINDS,
+    equipmentScanLines: equipmentScanLines,
+    detectEquipment: detectEquipment,
+    detectDayEquipment: detectDayEquipment,
+    isoDow: isoDow,
+    prevBusinessIso: prevBusinessIso,
+    nextBusinessIso: nextBusinessIso,
+    equipmentContinuity: equipmentContinuity,
+    OR_REST_SEP: OR_REST_SEP,
+    OR_REST_NOTE: OR_REST_NOTE,
+    hasOrRestPhrase: hasOrRestPhrase,
+    hasOrRestNote: hasOrRestNote,
+    addOrRestNote: addOrRestNote,
+    planOrRestNote: planOrRestNote
   };
 });

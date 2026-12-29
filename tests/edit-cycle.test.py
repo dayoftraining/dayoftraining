@@ -1856,8 +1856,8 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
-        check('v1.7.1: movements.js VERSION is 1.7.1 and script tag is ?v=1.7.1',
-              mv_ver == '1.7.1' and '<script src="/edit/movements.js?v=1.7.1"></script>' in html, mv_ver)
+        check('v1.8.0: movements.js VERSION is 1.8.0 and script tag is ?v=1.8.0',
+              mv_ver == '1.8.0' and '<script src="/edit/movements.js?v=1.8.0"></script>' in html, mv_ver)
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
@@ -2257,6 +2257,194 @@ def main():
         srv.get_delays.pop(dA_b1, None)
         ctxB3.close()
         check('B1 contexts: no page errors', len(b1_errs) == 0, b1_errs[:3])
+
+        # ── 21) v1.8.0 장비 세팅 색 띠 · 배지 · 범례 필터 · 단독 경고 ──
+        # 합성 4주 범위(a0 = 오늘 주 월요일)에 장비 세팅을 통제된 데이터로 심는다.
+        backup_days = {k: dict(v) for k, v in DAYS.items()}
+        d = lambda off: iso(a0 + timedelta(days=off))
+        EQ_FIX = {
+            0: ('스트렝스', '상체 Focus', '1. 10 BB Bench Press\n2. 10 Row'),
+            1: ('스트렝스', '하체 세션', '1. 10 BB Back Squat\n2. 20m Sled Push'),
+            2: ('스트렝스', '하이브리드 세션', '1. 1R Sled Shuttle Run\n2. 16 BB Landmine Thruster'),
+            3: ('스트렝스', '컨디셔닝 세션', '1. 1R Sled Pull & Sprint\n2. 20 Burpee'),
+            4: ('컨디셔닝', 'Team of 2', '1. 20 Burpee\n2. 500m Row'),
+            5: ('하이브리드', 'Team of 3', '1. 5 Rope Climb\n2. 10 Burpee'),
+            7: ('컨디셔닝', 'Team of 2', '1. 10 DL\n2. 20 Burpee'),
+            8: ('컨디셔닝', 'Team of 2', '1. BB T-bar Row\n2. 10 Burpee'),
+            9: ('하이브리드', 'Team of 3', '1. 12 DB Thruster\n2. 250m Ski'),
+            11: ('하이브리드', 'Team of 3', '1. 5 Rope Climb'),
+            12: ('하이브리드', 'Team of 3', '1. 15 Ropes'),
+            14: ('스트렝스', '로프 세션', '1. 로프 클라임 5'),
+            15: ('컨디셔닝', 'Team of 2', '1. 20 Burpee'),
+            18: ('스트렝스', '상체 세션', '1. 16 BB Landmine Thruster'),
+            19: ('하이브리드', 'Team of 3', '1. Landmine Row'),
+            23: ('컨디셔닝', 'Team of 2', '1. 10 Burpee\n※ 슬레드 2대·로프 2줄 활용 가능'),
+            24: ('하이브리드', '[실현기 공란] 코치 직접 작성 예정 (★슬레드 2대·로프 2줄 활용 가능)', '1. 10 Burpee'),
+            25: ('컨디셔닝', 'Team of 2', '1. Jump Rope 100\n2. 10 Burpee'),
+        }
+        for off, (ct, ti, bo) in EQ_FIX.items():
+            DAYS[d(off)] = {'classType': ct, 'title': ti, 'body': bo}
+        # 4주(27일) 안에서 장비가 있는 날과 단독 세팅 날 (규칙: 앞뒤 1영업일 · 일요일 건너뜀 · 범위 경계 보수적)
+        EQ_SLED = sorted([d(1), d(2), d(3), d(24)])
+        EQ_LANDMINE = sorted([d(2), d(8), d(18), d(19)])
+        EQ_ROPE = sorted([d(5), d(11), d(12), d(14), d(24)])
+        # 앞선 테스트가 남긴 페이지와 무관하게 새 컨텍스트로 접속 (같은 목 서버)
+        ctxE = browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctxE.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        pe = ctxE.new_page()
+        eerr = []
+        pe.on('pageerror', lambda e: eerr.append(str(e)))
+        pe.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        pe.goto(base + '/edit?date=' + f4, wait_until='domcontentloaded')
+        pe.wait_for_timeout(700)
+        pe.click('#tabCycleBtn')
+        pe.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=8000)
+        pe.wait_for_timeout(200)
+        EQ_JS = """(d) => {
+            const cell = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]');
+            if (!cell) return null;
+            const ribbon = cell.querySelector('.cy-eqribbon');
+            const chips = [...cell.querySelectorAll('.cy-eqchip')].map(c => ({text: c.textContent, alone: c.classList.contains('is-alone'), cls: c.className, title: c.title}));
+            const tags = [...cell.querySelectorAll('.cy-eqalone')].map(c => c.textContent);
+            return {
+                equip: cell.getAttribute('data-equip') || '',
+                chips: chips, tags: tags,
+                ribbon: ribbon ? {bg: ribbon.style.background, color: getComputedStyle(ribbon).backgroundColor, h: ribbon.getBoundingClientRect().height, w: ribbon.getBoundingClientRect().width} : null,
+                aria: (cell.querySelector('.cy-main') || {}).getAttribute ? cell.querySelector('.cy-main').getAttribute('aria-label') : '',
+                spBadgeLast: (() => { const b = cell.querySelector('.cy-spbadge'); return b ? cell.lastElementChild === b : null; })()
+            };
+        }"""
+        legs = pe.evaluate("""() => [...document.querySelectorAll('#cyEquipLegend .cy-eqleg')].map(b => ({key: b.getAttribute('data-equip'), text: b.innerText.replace(/\\s+/g, ' ').trim(), pressed: b.getAttribute('aria-pressed'), color: getComputedStyle(b).color}))""")
+        check('v1.8.0: legend shows 3 equipment toggles with day counts',
+              [x['key'] for x in legs] == ['sled', 'landmine', 'rope']
+              and [x['text'] for x in legs] == ['슬레드 4', '랜드마인/T-bar 4', '로프 5']
+              and all(x['pressed'] == 'false' for x in legs)
+              and not pe.evaluate("() => document.getElementById('cyEquipLegend').hidden"), legs)
+        c1229 = pe.evaluate(EQ_JS, d(1))
+        check('v1.8.0: sled day gets a thin colored ribbon and 슬레드 chip (not standalone in a 3-day run)',
+              c1229['equip'] == 'sled' and len(c1229['chips']) == 1 and c1229['chips'][0]['text'] == '슬레드'
+              and not c1229['chips'][0]['alone'] and c1229['tags'] == [] and c1229['ribbon'] is not None
+              and c1229['ribbon']['w'] >= 2 and c1229['ribbon']['color'] == 'rgb(45, 212, 191)', c1229)
+        c1230 = pe.evaluate(EQ_JS, d(2))
+        check('v1.8.0: multi-equipment day shows both chips and a split ribbon (landmine standalone marked 단독)',
+              c1230['equip'] == 'sled landmine' and [c['text'] for c in c1230['chips']] == ['슬레드', '랜드마인/T-bar']
+              and [c['alone'] for c in c1230['chips']] == [False, True] and c1230['tags'] == ['단독']
+              and 'linear-gradient' in (c1230['ribbon'] or {}).get('bg', ''), c1230)
+        c1231 = pe.evaluate(EQ_JS, d(3))
+        check('v1.8.0: third consecutive sled day stays continued (no 단독)', c1231['equip'] == 'sled' and c1231['tags'] == [], c1231)
+        c102 = pe.evaluate(EQ_JS, d(5))
+        check('v1.8.0: lone rope day (1/2 Sat) is marked standalone with dashed chip + 단독 tag',
+              c102['equip'] == 'rope' and c102['chips'][0]['text'] == '로프' and c102['chips'][0]['alone'] and c102['tags'] == ['단독']
+              and 'dashed' in pe.evaluate("(d) => getComputedStyle(document.querySelector('#cyGrid .cy-cell[data-date=\"' + d + '\"] .cy-eqchip')).borderTopStyle", d(5)), c102)
+        c105 = pe.evaluate(EQ_JS, d(8))
+        check('v1.8.0: lone landmine/T-bar day (1/5) is standalone', c105['equip'] == 'landmine' and c105['tags'] == ['단독'] and c105['chips'][0]['text'] == '랜드마인/T-bar', c105)
+        rope_run = {k: pe.evaluate(EQ_JS, d(k)) for k in (11, 12, 14)}
+        check('v1.8.0: Fri–Sat–Mon rope days are consecutive (Sunday skipped), no 단독',
+              all(rope_run[k]['equip'] == 'rope' and rope_run[k]['tags'] == [] and not rope_run[k]['chips'][0]['alone'] for k in rope_run), rope_run)
+        lm_run = {k: pe.evaluate(EQ_JS, d(k)) for k in (18, 19)}
+        check('v1.8.0: Fri–Sat landmine/T-bar days are consecutive',
+              all(lm_run[k]['equip'] == 'landmine' and lm_run[k]['tags'] == [] for k in lm_run), lm_run)
+        c120 = pe.evaluate(EQ_JS, d(23))
+        check('v1.8.0: ※ note-only mention (슬레드 2대·로프 2줄) is NOT counted as equipment',
+              c120['equip'] == '' and c120['chips'] == [] and c120['ribbon'] is None, c120)
+        c121 = pe.evaluate(EQ_JS, d(24))
+        check('v1.8.0: title note (★슬레드 2대·로프 2줄) detects both equipment and marks both standalone',
+              c121['equip'] == 'sled rope' and [c['text'] for c in c121['chips']] == ['슬레드', '로프']
+              and [c['alone'] for c in c121['chips']] == [True, True] and c121['tags'] == ['단독', '단독']
+              and '장비: 슬레드 단독, 로프 단독' in c121['aria'], c121)
+        c122 = pe.evaluate(EQ_JS, d(25))
+        check('v1.8.0: Jump Rope day is NOT detected as rope', c122['equip'] == '' and c122['chips'] == [], c122)
+        c123 = pe.evaluate(EQ_JS, d(26))
+        check('v1.8.0: special badge still stays the last element child of its cell', c123 is not None and c123['spBadgeLast'] is True, c123)
+
+        # 범례 토글 필터 — 해당 장비가 있는 날만 강조, 다시 누르면 해제
+        def eq_filter(key):
+            pe.click('#cyEquipLegend .cy-eqleg[data-equip="%s"]' % key)
+            pe.wait_for_timeout(160)
+            return pe.evaluate("""() => ({match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')), dim: document.querySelectorAll('#cyGrid .cy-cell.is-dim').length, pressed: document.querySelector('#cyEquipLegend .cy-eqleg[aria-pressed=\"true\"]') ? document.querySelector('#cyEquipLegend .cy-eqleg[aria-pressed=\"true\"]').getAttribute('data-equip') : ''})""")
+        fs = eq_filter('sled')
+        check('v1.8.0: sled legend toggle highlights only sled days (4) and dims the rest',
+              fs['match'] == EQ_SLED and fs['dim'] == 24 - len(EQ_SLED) and fs['pressed'] == 'sled', (fs, EQ_SLED))
+        pe.click('#cyEquipLegend .cy-eqleg[data-equip="sled"]')
+        pe.wait_for_timeout(120)
+        check('v1.8.0: clicking sled legend again clears the equipment filter', pe.evaluate("() => document.querySelectorAll('#cyGrid .cy-cell.is-match').length === 0 && document.querySelectorAll('#cyGrid .cy-cell.is-dim').length === 0"))
+        fl = eq_filter('landmine')
+        check('v1.8.0: landmine/T-bar legend toggle highlights only landmine days (4)', fl['match'] == EQ_LANDMINE and fl['dim'] == 24 - len(EQ_LANDMINE), (fl, EQ_LANDMINE))
+        pe.click('#cyEquipLegend .cy-eqleg[data-equip="landmine"]')
+        pe.wait_for_timeout(120)
+        fr = eq_filter('rope')
+        check('v1.8.0: rope legend toggle highlights only rope days (5)', fr['match'] == EQ_ROPE and fr['dim'] == 24 - len(EQ_ROPE), (fr, EQ_ROPE))
+        pe.click('#cyEquipLegend .cy-eqleg[data-equip="rope"]')
+        pe.wait_for_timeout(120)
+        # 수업 종류 칩 + 장비 필터 AND 조합
+        pe.click('#cyTypeChips .cy-chip[data-type="스트렝스"]')
+        pe.click('#cyEquipLegend .cy-eqleg[data-equip="sled"]')
+        pe.wait_for_timeout(160)
+        combo_eq = pe.evaluate("() => [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date'))")
+        check('v1.8.0: class chip + equipment legend combine as AND', combo_eq == sorted([d(1), d(2), d(3)]), combo_eq)
+        pe.click('#cyTypeChips .cy-chip[data-type="스트렝스"]')
+        pe.click('#cyEquipLegend .cy-eqleg[data-equip="sled"]')
+        pe.wait_for_timeout(120)
+
+        # 1주 보기 — 범례 카운트가 범위에 맞게 바뀌고, 범위 경계 토요일(1/2)은 보수적으로 단독 표시 안 함
+        pe.click('#cySpan1')
+        pe.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 1 && document.getElementById('cyState').hidden", timeout=6000)
+        pe.wait_for_timeout(200)
+        legs1 = pe.evaluate("""() => [...document.querySelectorAll('#cyEquipLegend .cy-eqleg')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())""")
+        check('v1.8.0: 1주 view recalculates equipment legend counts (슬레드 3 · 랜드마인 1 · 로프 1)', legs1 == ['슬레드 3', '랜드마인/T-bar 1', '로프 1'], legs1)
+        cw1 = pe.evaluate(EQ_JS, d(2))
+        cw2 = pe.evaluate(EQ_JS, d(5))
+        check('v1.8.0: 1주 view keeps in-range standalone (12/30 landmine) but not range-edge Saturday (1/2 rope)',
+              cw1['tags'] == ['단독'] and cw2['equip'] == 'rope' and cw2['tags'] == [], (cw1, cw2))
+        pe.click('#cySpan4')
+        pe.wait_for_function("() => document.querySelectorAll('#cyGrid .cy-row').length === 4 && document.getElementById('cyState').hidden", timeout=6000)
+        pe.wait_for_timeout(200)
+
+        # 화이트 테마 — 색 토큰이 흰 배경용으로 바뀌고 대비 유지
+        pe.click('#brandLogo')
+        pe.wait_for_timeout(250)
+        white_eq = pe.evaluate("""(d) => {
+            const chip = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"] .cy-eqchip.cy-eq-sled');
+            const leg = document.querySelector('#cyEquipLegend .cy-eqleg[data-equip="sled"]');
+            return {theme: document.documentElement.getAttribute('data-theme'), chip: chip ? getComputedStyle(chip).color : '', leg: leg ? getComputedStyle(leg).color : '', overflow: document.documentElement.scrollWidth - window.innerWidth};
+        }""", d(1))
+        check('v1.8.0: white theme uses a distinct high-contrast equipment color and no overflow',
+              white_eq['theme'] == 'white' and white_eq['chip'] == 'rgb(15, 118, 110)' and white_eq['leg'] == 'rgb(15, 118, 110)' and white_eq['overflow'] <= 1, white_eq)
+        check('v1.8.0: equipment ribbons/chips did not add page errors', len(eerr) == 0, eerr[:3])
+        ctxE.close()
+
+        # 모바일 390×844 — 주별 카드에도 색 띠·배지·단독이 붙고 가로 넘침 없음
+        ctxM = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxM.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        pm = ctxM.new_page()
+        merr_eq = []
+        pm.on('pageerror', lambda e: merr_eq.append(str(e)))
+        pm.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        pm.goto(base + '/edit?date=' + f4, wait_until='domcontentloaded')
+        pm.wait_for_timeout(700)
+        pm.click('#tabCycleBtn')
+        pm.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=8000)
+        pm.wait_for_timeout(200)
+        mob_eq = pm.evaluate("""(ds) => {
+            const out = {};
+            for (const [name, dt] of Object.entries(ds)) {
+                const card = document.querySelector('#cyList .cy-card[data-date="' + dt + '"]');
+                out[name] = card ? {equip: card.getAttribute('data-equip') || '', chips: card.querySelectorAll('.cy-eqchip').length, tags: [...card.querySelectorAll('.cy-eqalone')].map(x => x.textContent), ribbon: !!card.querySelector('.cy-eqribbon')} : null;
+            }
+            out.overflow = document.documentElement.scrollWidth - window.innerWidth;
+            out.legend = [...document.querySelectorAll('#cyEquipLegend .cy-eqleg')].map(b => b.innerText.replace(/\\s+/g, ' ').trim());
+            return out;
+        }""", {'multi': d(2), 'alone': d(24), 'none': d(23)})
+        check('v1.8.0 mobile: week cards carry ribbons/chips/단독 and legend counts with no horizontal overflow',
+              mob_eq['multi'] == {'equip': 'sled landmine', 'chips': 2, 'tags': ['단독'], 'ribbon': True}
+              and mob_eq['alone'] == {'equip': 'sled rope', 'chips': 2, 'tags': ['단독', '단독'], 'ribbon': True}
+              and mob_eq['none'] == {'equip': '', 'chips': 0, 'tags': [], 'ribbon': False}
+              and mob_eq['overflow'] <= 1 and mob_eq['legend'] == ['슬레드 4', '랜드마인/T-bar 4', '로프 5'], mob_eq)
+        check('v1.8.0 mobile: no page errors', len(merr_eq) == 0, merr_eq[:3])
+        ctxM.close()
+        # 원래 합성 데이터로 복원
+        DAYS.clear()
+        DAYS.update(backup_days)
         browser.close()
 
     srv.shutdown()
