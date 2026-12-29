@@ -12,7 +12,7 @@
  *   6) 묶김(v1.7.0) — 집계·검색·이력에서만 복합 동작을 나누고(Burpee Bench Hop → Burpee + Bench Hop 등),
  *      Burpee 변형을 Burpee 로 합치며, 수식어(Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed)를 떼어 기본 동작에 묶는다.
  *      시트·TV 원문과 표기 정리 결과는 그대로 둔다 (Weighted · Reverse · Incline/Decline · Narrow · Sumo · Strict · DB/KB Box Step-up 유지).
- *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0) — 슬레드 / 랜드마인·T-bar / 로프 키워드를 본문·제목에서 찾고(※ 안내줄·구분선 아래 메모 제외),
+ *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0) — 슬레드 / 랜드마인·T-bar / 로프 키워드를 본문·제목에서 찾고(구분선 줄·※ 안내줄 제외),
  *      월~토 영업일 기준 앞뒤 1영업일 연속 여부로 '단독' 세팅 날을 판정한다. or Rest 대소문자 무관 규칙(or Rest) 자동 삽입 계획·중복 방지도 여기서 계산한다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
@@ -1387,8 +1387,10 @@
    * 매칭 규칙 (테스트로 고정):
    *   - 슬레드  : '슬레드' 또는 영어 단어 sled / sleds (\bsleds?\b) — Sledge 는 제외
    *   - 랜드마인/T-bar : '랜드마인' · 'landmine' · t-bar / t bar / tbar (\bt[\s-]?bar\b) · '티바' — T2B(Toes to Bar) 는 제외
-   *   - 로프    : '로프' · '클라임' · rope / ropes (\bropes?\b) — 'jump rope' / 'jumping rope' / '줄넘기' 는 같은 구간을 지운 뒤 검사해 제외
-   *   - 제목 + 본문(없으면 preview)만 본다. 줄이 구분선(3자 이상 ─━—–-_=)이면 그 아래는 메모 구역으로 끊고, '※' 로 시작하는 안내줄은 건너뛴다.
+   *   - 로프    : '로프' · '로프 클라임' · rope / ropes (\bropes?\b) — 'jump rope' / 'jumping rope' / '줄넘기' 는 같은 구간을 지운 뒤 검사해 제외.
+   *     맨몸 '클라임' 단독은 잡지 않는다('월 클라임' · '스텝 클라임' · '마운틴 클라이머' 오탐 방지).
+   *   - 제목 + 본문(없으면 preview)만 본다. 줄이 구분선(3자 이상 ─━—–-_=)이면 그 줄은 건너뛰고 아래 본문은 계속 본다(본문 중간 구분선 뒤에도 실제 동작이 이어진다).
+   *     '※' 로 시작하는 안내줄은 건너뛴다.
    *     (예: '※ ... 슬레드 2대' 같은 단순 장비 대수 안내는 실제 운동 항목이 아니므로 세지 않는다.
    *      단, 제목 줄에 적힌 '(★슬레드 2대·로프 2줄 활용 가능)' 같은 메모는 제목이므로 잡힌다.)
    */
@@ -1401,17 +1403,17 @@
   var EQUIP_SEP_RE = /^[\u2500\u2501\u2014\u2013\-_=]{3,}$/;
   var EQUIP_SLED_RE = /슬레드|\bsleds?\b/i;
   var EQUIP_LANDMINE_RE = /랜드마인|landmine|티바|\bt[\s-]?bars?\b/i;
-  var EQUIP_ROPE_RE = /로프|클라임|\bropes?\b/i;
+  var EQUIP_ROPE_RE = /로프\s*클라임|로프|\bropes?\b/i;
   var EQUIP_NOT_ROPE_RE = /줄넘기|jump(?:ing)?\s*ropes?/gi;
 
-  /** 장비 감지용 줄만 추린다 — 구분선 아래 메모 구역은 끊고 '※' 안내줄은 건너뛴다 */
+  /** 장비 감지용 줄만 추린다 — 구분선 줄과 '※' 안내줄은 건너뛰고 본문은 끝까지 본다 */
   function equipmentScanLines(text) {
     var out = [];
     var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
     for (var i = 0; i < lines.length; i++) {
       var t = lines[i].trim();
       if (!t) continue;
-      if (EQUIP_SEP_RE.test(t)) break;
+      if (EQUIP_SEP_RE.test(t)) continue;
       if (/^※/.test(t)) continue;
       out.push(t);
     }
@@ -1540,7 +1542,6 @@
 
   return {
     VERSION: VERSION, ERG_NAMES: ERG_NAMES,
-    ERG_NAMES: ERG_NAMES,
     WINDOW_DAYS: WINDOW_DAYS,
     WARN_DAYS: WARN_DAYS,
     RANGE_MAX_DAYS: RANGE_MAX_DAYS,

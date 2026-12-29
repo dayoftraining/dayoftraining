@@ -1178,8 +1178,9 @@
     var r = M.detectEquipment(p[0]);
     eq([r.sled, r.landmine, r.rope], [false, p[1], false], 'v1.8.0 landmine/T-bar detection: ' + p[0]);
   });
-  // 12-c) 장비 감지 — 로프 (jump rope / 줄넘기 오탐 금지)
-  [['로프 클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['클라임 10', true],
+  // 12-c) 장비 감지 — 로프 (jump rope / 줄넘기 · 맨몸 '클라임' 단독 오탐 금지)
+  [['로프 클라임 5', true], ['로프클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['Battle Rope 30', true],
+    ['클라임 10', false], ['월 클라임 20', false], ['스텝 클라임 20', false], ['마운틴 클라이머 20', false],
     ['Jump Rope 100', false], ['jumping rope 50', false], ['Jumping Ropes', false], ['줄넘기 100회', false], ['property', false], ['Europe 2027', false]
   ].forEach(function (p) {
     var r = M.detectEquipment(p[0]);
@@ -1187,17 +1188,23 @@
   });
   eq(M.detectEquipment('Jump Rope + Rope Climb').rope, true, 'v1.8.0 rope still detected when jump rope and rope climb share a line');
 
-  // 12-d) ※ 안내줄·구분선 아래 메모는 감지에서 제외 (제목은 포함)
+  // 12-d) ※ 안내줄은 감지에서 제외, 구분선은 그 줄만 건너뛰고 아래 본문은 계속 본다 (제목은 포함)
   var sepLine = '─────────────';
-  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in note after separator is ignored');
-  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').rope, false, 'v1.8.0 rope in note after separator is ignored');
+  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in ※ note after separator is ignored');
+  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').rope, false, 'v1.8.0 rope in ※ note after separator is ignored');
   eq(M.detectEquipment('1. 10 Burpee\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in standalone ※ note line is ignored');
   eq(M.detectEquipment('1. 10 Sled Push\n' + sepLine + '\n※ 상급자 2인조').sled, true, 'v1.8.0 sled in workout line before notes is kept');
+  // 본문 중간 구분선 뒤에 실제 동작이 이어지는 실시트 구조 — 구분선은 건너뛰고 계속 스캔
+  eq(M.detectEquipment('Part A\n---\nPart B: Sled Push').sled, true, 'v1.8.0 mid-body --- separator does not stop scan (sled after separator detected)');
+  var afterSepNote = M.detectEquipment('Part A\n' + sepLine + '\n※ 슬레드 2대·로프 2줄');
+  eq([afterSepNote.sled, afterSepNote.landmine, afterSepNote.rope], [false, false, false], 'v1.8.0 ※ equipment-count note after separator is still excluded (sled/rope false)');
+  var afterSep = M.detectEquipment('Part A\n' + sepLine + '\nPart B: 20m Sled Push');
+  eq([afterSep.sled, afterSep.landmine, afterSep.rope], [true, false, false], 'v1.8.0 real workout line after box-drawing separator is scanned');
   var dayTitleNote = M.detectDayEquipment({ title: '[실현기 공란] 코치 직접 작성 예정 (★슬레드 2대·로프 2줄 활용 가능)', body: '' });
   eq([dayTitleNote.sled, dayTitleNote.landmine, dayTitleNote.rope], [true, false, true], 'v1.8.0 title note (★슬레드 2대·로프 2줄) is detected from title');
   var dayPrev = M.detectDayEquipment({ title: '', body: '', preview: '20m Sled Shuttle Run' });
   eq(dayPrev.sled, true, 'v1.8.0 detectDayEquipment falls back to preview when body is empty');
-  eq(M.equipmentScanLines('1. 10 Sled Push\n' + sepLine + '\n※ 슬레드 2대'), ['1. 10 Sled Push'], 'v1.8.0 equipmentScanLines stops at separator and skips ※ lines');
+  eq(M.equipmentScanLines('1. 10 Sled Push\n' + sepLine + '\n※ 슬레드 2대\n2. 20m Sled Pull'), ['1. 10 Sled Push', '2. 20m Sled Pull'], 'v1.8.0 equipmentScanLines skips the separator line and ※ lines but keeps scanning lines after the separator');
 
   // 12-e) 영업일 기준(월~토 · 일요일 건너뜀) 이웃과 연속/단독 판정
   eq(M.prevBusinessIso('2027-01-11'), '2027-01-09', 'v1.8.0 Monday previous business day is Saturday (skip Sunday)');
