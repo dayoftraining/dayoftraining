@@ -963,7 +963,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.7.1', 'VERSION is 1.7.1');
+  eq(M.VERSION, '1.8.0', 'VERSION is 1.8.0');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1159,6 +1159,108 @@
   eq(datesOf(idxV171, 'BB Row'), ['2027-01-04', '2027-01-15', '2027-01-29', '2027-02-28'], 'v1.7.1 BB Row single index key collects every variant');
   ok(!Object.keys(idxV171.byMovement).some(function (n) { return /Bent|Barbell/i.test(n); }), 'v1.7.1 no Bent/Barbell key in index', Object.keys(idxV171.byMovement).join(','));
   ok(M.rankCandidates('BB Bent', 8).every(function (x) { return x.name !== 'BB Bent Over Row'; }), 'v1.7.1 rankCandidates has no BB Bent Over Row entry');
+
+  /* ── 12. v1.8.0 — 장비 세팅 감지 · 영업일 연속/단독 판정 · or Rest 안내 자동 삽입 ── */
+  ok(typeof M.detectEquipment === 'function' && typeof M.equipmentContinuity === 'function' && typeof M.planOrRestNote === 'function', 'v1.8.0 equipment/auto-note API exposed');
+  eq(M.EQUIPMENT_KINDS.map(function (k) { return k.key; }), ['sled', 'landmine', 'rope'], 'v1.8.0 equipment kinds are sled / landmine / rope');
+
+  // 12-a) 장비 감지 — 슬레드
+  [['10m Sled Push MAX', true], ['1R Sled Pull & Sprint', true], ['20m Sled Shuttle Run', true], ['1R Sleds', true],
+    ['★슬레드 주간', true], ['슬레드 연속', true], ['Sledgehammer 10', false], ['12 Slide Board', false], ['30 Burpee', false]
+  ].forEach(function (p) {
+    var r = M.detectEquipment(p[0]);
+    eq([r.sled, r.landmine, r.rope], [p[1], false, false], 'v1.8.0 sled detection: ' + p[0]);
+  });
+  // 12-b) 장비 감지 — 랜드마인 / T-bar (T2B · Toes to Bar 오탐 금지)
+  [['16 BB Landmine Thruster', true], ['BB T-bar Row', true], ['T bar row 10', true], ['Tbar Row', true], ['티바 로우 12', true], ['랜드마인 스러스터', true],
+    ['12 T2B', false], ['Toes to Bar 12', false], ['Burpee Bar Touch', false], ['12 BB Row', false], ['T-Bone?', false]
+  ].forEach(function (p) {
+    var r = M.detectEquipment(p[0]);
+    eq([r.sled, r.landmine, r.rope], [false, p[1], false], 'v1.8.0 landmine/T-bar detection: ' + p[0]);
+  });
+  // 12-c) 장비 감지 — 로프 (jump rope / 줄넘기 오탐 금지)
+  [['로프 클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['클라임 10', true],
+    ['Jump Rope 100', false], ['jumping rope 50', false], ['Jumping Ropes', false], ['줄넘기 100회', false], ['property', false], ['Europe 2027', false]
+  ].forEach(function (p) {
+    var r = M.detectEquipment(p[0]);
+    eq([r.sled, r.landmine, r.rope], [false, false, p[1]], 'v1.8.0 rope detection: ' + p[0]);
+  });
+  eq(M.detectEquipment('Jump Rope + Rope Climb').rope, true, 'v1.8.0 rope still detected when jump rope and rope climb share a line');
+
+  // 12-d) ※ 안내줄·구분선 아래 메모는 감지에서 제외 (제목은 포함)
+  var sepLine = '─────────────';
+  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in note after separator is ignored');
+  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').rope, false, 'v1.8.0 rope in note after separator is ignored');
+  eq(M.detectEquipment('1. 10 Burpee\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in standalone ※ note line is ignored');
+  eq(M.detectEquipment('1. 10 Sled Push\n' + sepLine + '\n※ 상급자 2인조').sled, true, 'v1.8.0 sled in workout line before notes is kept');
+  var dayTitleNote = M.detectDayEquipment({ title: '[실현기 공란] 코치 직접 작성 예정 (★슬레드 2대·로프 2줄 활용 가능)', body: '' });
+  eq([dayTitleNote.sled, dayTitleNote.landmine, dayTitleNote.rope], [true, false, true], 'v1.8.0 title note (★슬레드 2대·로프 2줄) is detected from title');
+  var dayPrev = M.detectDayEquipment({ title: '', body: '', preview: '20m Sled Shuttle Run' });
+  eq(dayPrev.sled, true, 'v1.8.0 detectDayEquipment falls back to preview when body is empty');
+  eq(M.equipmentScanLines('1. 10 Sled Push\n' + sepLine + '\n※ 슬레드 2대'), ['1. 10 Sled Push'], 'v1.8.0 equipmentScanLines stops at separator and skips ※ lines');
+
+  // 12-e) 영업일 기준(월~토 · 일요일 건너뜀) 이웃과 연속/단독 판정
+  eq(M.prevBusinessIso('2027-01-11'), '2027-01-09', 'v1.8.0 Monday previous business day is Saturday (skip Sunday)');
+  eq(M.nextBusinessIso('2027-01-16'), '2027-01-18', 'v1.8.0 Saturday next business day is Monday (skip Sunday)');
+  eq(M.prevBusinessIso('2027-01-12'), '2027-01-11', 'v1.8.0 Tuesday previous business day is Monday');
+  eq(M.nextBusinessIso('2027-01-15'), '2027-01-16', 'v1.8.0 Friday next business day is Saturday');
+  var sledWeek = {
+    '2027-01-11': { sled: true }, '2027-01-12': { sled: true }, '2027-01-13': { sled: true },
+    '2027-01-14': { sled: true }, '2027-01-15': { sled: true }
+  };
+  eq(M.equipmentContinuity(sledWeek, '2027-01-11', '2027-01-16'), {}, 'v1.8.0 Mon~Fri sled week has no standalone day');
+  var single = { '2027-01-13': { sled: true } };
+  eq(M.equipmentContinuity(single, '2027-01-11', '2027-01-16'), { '2027-01-13': { sled: true } }, 'v1.8.0 single sled day is flagged standalone');
+  var satMon = { '2027-01-16': { sled: true }, '2027-01-18': { sled: true } };
+  eq(M.equipmentContinuity(satMon, '2027-01-11', '2027-01-23'), {}, 'v1.8.0 Saturday and following Monday are consecutive (Sunday skipped)');
+  var friMon = { '2027-01-15': { sled: true }, '2027-01-18': { sled: true } };
+  eq(M.equipmentContinuity(friMon, '2027-01-11', '2027-01-23'), { '2027-01-15': { sled: true }, '2027-01-18': { sled: true } }, 'v1.8.0 Friday and Monday are NOT consecutive (Saturday is a business day between them)');
+  var multi = {
+    '2027-01-12': { sled: true, landmine: true },
+    '2027-01-13': { landmine: true }
+  };
+  eq(M.equipmentContinuity(multi, '2027-01-11', '2027-01-16'), { '2027-01-12': { sled: true } }, 'v1.8.0 per-equipment standalone (sled alone on 1/12, landmine continues on 1/13)');
+  eq(M.equipmentContinuity({ '2027-01-11': { sled: true } }, '2027-01-11', '2027-01-16'), {}, 'v1.8.0 range-edge Monday (prev Saturday outside range) is not flagged standalone (conservative)');
+  eq(M.equipmentContinuity({ '2027-01-12': { sled: true } }, '2027-01-11', '2027-01-16'), { '2027-01-12': { sled: true } }, 'v1.8.0 non-edge day with both business neighbours in range is judged normally');
+  eq(M.equipmentContinuity({ '2027-01-13': { sled: true } }, '2027-01-11', '2027-01-11'), {}, 'v1.8.0 invalid/short range returns nothing');
+
+  // 12-f) or Rest 구문 판별 (대소문자 무관, Rest or 제외)
+  ok(M.hasOrRestPhrase('6 BB Close Grip Bench Press → 6 Pull-up or Rest') === true, 'v1.8.0 or Rest phrase detected');
+  ok(M.hasOrRestPhrase('10 Push-up OR REST') === true, 'v1.8.0 OR REST uppercase detected');
+  ok(M.hasOrRestPhrase('12 KB Thruster or\tRest') === true, 'v1.8.0 or<TAB>Rest detected');
+  ok(M.hasOrRestPhrase('12 KB Thruster or   Rest.') === true, 'v1.8.0 extra spaces + period detected');
+  ok(M.hasOrRestPhrase('6/6 Single DB OHP / Rest or Hanging Hollow') === false, 'v1.8.0 Rest or Hanging Hollow is NOT or Rest');
+  ok(M.hasOrRestPhrase('Rest or Rx') === false, 'v1.8.0 Rest or Rx is NOT or Rest');
+  ok(M.hasOrRestPhrase('12 DB Thruster or Restful') === false, 'v1.8.0 or Restful is NOT or Rest');
+  ok(M.hasOrRestPhrase('12 DB Thruster or Rest') === true, 'v1.8.0 plain or Rest detected');
+
+  // 12-g) or Rest 안내 계획 — 구분선 + 문구, 중복 방지, 구분선 존재
+  var plan1 = M.planOrRestNote('1. 10 BB Bench Press\n2. 16 Push-up or Rest');
+  ok(plan1.hasOrRest === true && plan1.already === false && plan1.needed === true, 'v1.8.0 plan.needed is true for fresh or Rest body', plan1);
+  ok(plan1.text.indexOf('1. 10 BB Bench Press') === 0, 'v1.8.0 original body text is preserved at the top');
+  ok(plan1.text.split('\n').indexOf('─────────────') >= 0, 'v1.8.0 adds the ───────────── separator line');
+  ok(plan1.text.slice(-('─────────────\n※ 초·중급 2인조: "or Rest" 선택 가능'.length)) === '─────────────\n※ 초·중급 2인조: "or Rest" 선택 가능', 'v1.8.0 appends separator + exact ※ note at the bottom', plan1.text.slice(-80));
+  eq(M.OR_REST_SEP.length, 13, 'v1.8.0 separator is 13 box-drawing characters (matches sheet)');
+  eq(M.OR_REST_NOTE, '※ 초·중급 2인조: "or Rest" 선택 가능', 'v1.8.0 note text matches sheet B9');
+  var planRestOr = M.planOrRestNote('1. 12 BB Zercher Lunge\n2. 6/6 Single DB OHP / Rest or Hanging Hollow');
+  ok(planRestOr.hasOrRest === false && planRestOr.needed === false && planRestOr.text === '1. 12 BB Zercher Lunge\n2. 6/6 Single DB OHP / Rest or Hanging Hollow', 'v1.8.0 Rest or body is left untouched', planRestOr);
+  var withNote = '1. 16 Push-up or Rest\n─────────────\n※ 초·중급 2인조: "or Rest" 선택 가능';
+  var planDup = M.planOrRestNote(withNote);
+  ok(planDup.already === true && planDup.needed === false && planDup.text === withNote, 'v1.8.0 does not duplicate note when ※ or Rest note already exists', planDup);
+  var withCustomNote = '1. 16 Push-up or Rest\n─────────────\n※ 벤치프레스 템포 강조 / 초·중급 2인조: "or Rest" 선택 가능';
+  ok(M.planOrRestNote(withCustomNote).needed === false, 'v1.8.0 detects existing combined ※ note mentioning or Rest');
+  var otherNote = '1. 16 Push-up or Rest\n─────────────\n※ 상급자 바벨 우선선택';
+  var planOther = M.planOrRestNote(otherNote);
+  ok(planOther.needed === true && planOther.already === false && planOther.text.indexOf(otherNote) === 0, 'v1.8.0 unrelated ※ note does not block insertion');
+  var trailingSep = M.addOrRestNote('1. 16 Push-up or Rest\n─────────────');
+  eq(trailingSep.split('\n').filter(function (l) { return l === '─────────────'; }).length, 1, 'v1.8.0 existing trailing separator is not duplicated');
+  eq(M.planOrRestNote(trailingSep).needed, false, 'v1.8.0 applied note is idempotent (second plan.needed false)');
+  var crlf = M.planOrRestNote('1. 16 Push-up or Rest\r\n2. 10 Burpee\r\n');
+  ok(crlf.needed === true && crlf.text.indexOf('\r') < 0 && /\n─────────────\n※ 초·중급/.test(crlf.text), 'v1.8.0 CRLF body is normalized to LF before appending');
+  var trailingWs = M.addOrRestNote('1. 16 Push-up or Rest   \n\n');
+  ok(trailingWs.indexOf('or Rest\n─────────────\n※') > 0, 'v1.8.0 trailing spaces/newlines trimmed before separator', JSON.stringify(trailingWs.slice(-70)));
+  ok(M.hasOrRestNote('※ OR REST 선택 가능') === true, 'v1.8.0 existing note detection is case-insensitive');
+  ok(M.hasOrRestNote('※ Rest or Hanging Hollow') === false, 'v1.8.0 Rest or note line is not treated as an or Rest note');
 
   finish();
 

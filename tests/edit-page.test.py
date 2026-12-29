@@ -656,6 +656,78 @@ def main():
         check('/wod renders numbered lines 1./2./3. with 6 BB … text', len(wod_nums) >= 3 and wod_nums[0].startswith('1.') and '6 BB Hang Clean & Jerk' in wod_nums[0] and wod_nums[2].startswith('3.'), wod_nums[:5])
         ctx6.close()
 
+        # ── 11) 저장 시 or Rest 안내 자동 삽입 — 배지 · 1회 해제 · 중복 방지 ──
+        OR_NOTE = '※ 초·중급 2인조: "or Rest" 선택 가능'
+        OR_SEP = '─────────────'
+        ctx7 = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctx7.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        p7 = ctx7.new_page()
+        p7.on('pageerror', lambda e: errors.append('orrest: ' + str(e)))
+        p7.route('**/*', route)
+        p7.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
+        p7.wait_for_timeout(900)
+        p7.keyboard.press('Escape')
+        init_or = p7.evaluate("""() => ({
+            body: document.getElementById('bodyInput').value,
+            bannerShown: !document.getElementById('autoNoteBanner').hidden,
+            title: document.getElementById('autoNoteTitle').textContent,
+            preview: document.getElementById('autoNotePreview').textContent,
+            badgeShown: !document.getElementById('previewAutoNoteBadge').hidden,
+            badgeText: document.getElementById('previewAutoNoteBadge').textContent,
+            checked: document.getElementById('autoNoteSkipInput').checked
+        })""")
+        check('or Rest: loading does not silently rewrite body (banner explains instead)',
+              'or Rest' in init_or['body'] and OR_SEP not in init_or['body'] and init_or['bannerShown'] and init_or['checked'] is False,
+              init_or)
+        check('or Rest: banner title/preview show exact separator + note',
+              init_or['title'] == '저장 시 or Rest 안내 자동 추가' and init_or['preview'] == OR_SEP + '\n' + OR_NOTE, init_or)
+        check('or Rest: preview card badge says 저장 시 or Rest 안내 자동 추가', init_or['badgeShown'] and init_or['badgeText'] == '저장 시 or Rest 안내 자동 추가', init_or)
+
+        # 체크 한 번으로 이번 저장 1회 해제 → 저장 시 본문이 바뀌지 않고, 저장 후 다시 배지가 돌아온다
+        p7.click('.autonote-skip')
+        p7.wait_for_timeout(120)
+        skip_on = p7.evaluate("""() => ({title: document.getElementById('autoNoteTitle').textContent, previewHidden: document.getElementById('autoNotePreview').hidden, badgeHidden: document.getElementById('previewAutoNoteBadge').hidden, checked: document.getElementById('autoNoteSkipInput').checked})""")
+        check('or Rest: skip checkbox hides preview badge for this save only', skip_on['checked'] and skip_on['previewHidden'] and skip_on['badgeHidden'] and '자동 추가하지 않아요' in skip_on['title'], skip_on)
+        raw_or = '1. 6 BB Close Grip Bench Press → 6 Pull-up or Rest\n2. 12 KB Sumo Row'
+        p7.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", raw_or)
+        p7.wait_for_timeout(200)
+        p7.keyboard.press('Escape')
+        p7.click('#saveBtn')
+        p7.wait_for_timeout(700)
+        check('or Rest: skipped save posts body unchanged (no note inserted)',
+              DAYS['2026-12-28']['body'] == raw_or and OR_SEP not in DAYS['2026-12-28']['body'], repr(DAYS['2026-12-28']['body']))
+        after_skip = p7.evaluate("""() => ({bannerShown: !document.getElementById('autoNoteBanner').hidden, checked: document.getElementById('autoNoteSkipInput').checked, title: document.getElementById('autoNoteTitle').textContent})""")
+        check('or Rest: skip is consumed after one save — banner returns unchecked',
+              after_skip['bannerShown'] and not after_skip['checked'] and after_skip['title'] == '저장 시 or Rest 안내 자동 추가', after_skip)
+
+        # 이번에는 체크 없이 저장 → 구분선 + ※ 문구가 본문 끝에 한 번만 붙는다
+        p7.click('#saveBtn')
+        p7.wait_for_timeout(700)
+        saved_or = DAYS['2026-12-28']['body']
+        check('or Rest: save appends separator + exact note at the bottom',
+              saved_or.startswith(raw_or) and saved_or == raw_or + '\n' + OR_SEP + '\n' + OR_NOTE, repr(saved_or))
+        after_save = p7.evaluate("""() => ({body: document.getElementById('bodyInput').value, bannerHidden: document.getElementById('autoNoteBanner').hidden, badgeHidden: document.getElementById('previewAutoNoteBadge').hidden})""")
+        check('or Rest: saved body with note is shown and banner disappears (no duplicate)',
+              after_save['body'] == saved_or and after_save['bannerHidden'] and after_save['badgeHidden'], after_save)
+
+        # 다시 저장해도 중복 삽입 없음
+        p7.click('#saveBtn')
+        p7.wait_for_timeout(700)
+        saved_or2 = DAYS['2026-12-28']['body']
+        check('or Rest: saving again never duplicates the note', saved_or2 == saved_or and saved_or2.count(OR_NOTE) == 1 and saved_or2.count(OR_SEP) == 1, repr(saved_or2))
+
+        # 'Rest or'(상급 옵션)는 배지도 안내도 뜨지 않는다
+        rest_or = '1. 12 BB Zercher Lunge\n2. 6/6 Single DB OHP / Rest or Hanging Hollow'
+        p7.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", rest_or)
+        p7.wait_for_timeout(200)
+        rest_or_ui = p7.evaluate("""() => ({bannerHidden: document.getElementById('autoNoteBanner').hidden, badgeHidden: document.getElementById('previewAutoNoteBadge').hidden})""")
+        check('Rest or: advanced option does not show the or Rest banner or badge', rest_or_ui['bannerHidden'] and rest_or_ui['badgeHidden'], rest_or_ui)
+        p7.keyboard.press('Escape')
+        p7.click('#saveBtn')
+        p7.wait_for_timeout(700)
+        check('Rest or: save leaves body untouched (no note inserted)', DAYS['2026-12-28']['body'] == rest_or, repr(DAYS['2026-12-28']['body']))
+        ctx7.close()
+
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()
 

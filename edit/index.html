@@ -531,6 +531,33 @@
   .num-note { margin: 0; font-size: 11.5px; font-weight: 800; color: var(--danger); line-height: 1.45; word-break: keep-all; }
   .num-more { font-size: 11px; font-weight: 700; color: var(--muted); padding: 2px 4px; }
 
+  /* ── 저장 시 or Rest 안내 자동 삽입 배지 (v1.8.0) ── */
+  .autonote-banner {
+    display: flex; flex-direction: column; gap: 6px;
+    margin-top: 10px; padding: 10px 12px; border-radius: 14px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-left: 4px solid #2dd4bf;
+  }
+  html[data-theme="white"] .autonote-banner { border-left-color: #0f766e; }
+  .autonote-banner.is-skip { border-left-color: var(--muted); }
+  .autonote-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .autonote-title { font-size: 12px; font-weight: 900; letter-spacing: 0.02em; color: var(--text); word-break: keep-all; }
+  .autonote-skip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 800; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .autonote-skip input { width: 15px; height: 15px; accent-color: var(--text); margin: 0; }
+  .autonote-preview {
+    margin: 0; padding: 7px 9px; border-radius: 9px;
+    background: var(--surface); border: 1px dashed var(--border);
+    font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1.45;
+    color: var(--text); white-space: pre-wrap; word-break: keep-all;
+  }
+  .preview-autonote {
+    display: inline-flex; align-items: center; align-self: flex-start;
+    margin: -2px 0 10px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid #2dd4bf; background: rgba(45, 212, 191, 0.12);
+    color: #2dd4bf; font-size: 10.5px; font-weight: 900; line-height: 1.5; white-space: nowrap;
+  }
+  html[data-theme="white"] .preview-autonote { color: #0f766e; background: rgba(15, 118, 110, 0.10); border-color: #0f766e; }
+
   .history-card { padding: 14px 16px 12px; }
   .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
   .hist-head .field-label { margin: 0; }
@@ -605,6 +632,13 @@
     --cy-special-bg: rgba(199, 160, 242, 0.15);
     --cy-off-bg: rgba(154, 149, 140, 0.15);
     --cy-track: rgba(255, 255, 255, 0.10);
+    /* 장비 세팅 3종 — 선명한 청록 · 로즈핑크 · 라임 (기존 수업 종류 색과 구분) */
+    --cy-eq-sled: #2dd4bf;
+    --cy-eq-landmine: #f472b6;
+    --cy-eq-rope: #a3e635;
+    --cy-eq-sled-bg: rgba(45, 212, 191, 0.16);
+    --cy-eq-landmine-bg: rgba(244, 114, 182, 0.16);
+    --cy-eq-rope-bg: rgba(163, 230, 53, 0.16);
   }
   html[data-theme="white"] {
     --cy-strength: #b03a22;
@@ -618,6 +652,12 @@
     --cy-special-bg: rgba(103, 57, 159, 0.09);
     --cy-off-bg: rgba(102, 97, 90, 0.09);
     --cy-track: rgba(17, 17, 17, 0.09);
+    --cy-eq-sled: #0f766e;
+    --cy-eq-landmine: #be185d;
+    --cy-eq-rope: #4d7c0f;
+    --cy-eq-sled-bg: rgba(15, 118, 110, 0.12);
+    --cy-eq-landmine-bg: rgba(190, 24, 93, 0.11);
+    --cy-eq-rope-bg: rgba(77, 124, 15, 0.13);
   }
 
   /* 주기화 탭에서만 넓은 화면의 본문 폭을 크게 넓힌다 (정규 WOD·스페셜 클래스 탭 폭은 그대로)
@@ -693,6 +733,41 @@
   .cy-spinner { border-color: var(--border); border-top-color: var(--text); }
   .cy-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; }
   .cy-errtext { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; color: var(--danger); word-break: keep-all; }
+
+  /* ── 장비 세팅 연속성 색 띠 · 배지 · 범례 (v1.8.0) ── */
+  .cy-eqlegend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 6px; min-width: 0; }
+  .cy-eqlabel { font-size: 11px; font-weight: 900; letter-spacing: 0.04em; color: var(--muted); }
+  .cy-eqlegs { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .cy-eqleg { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; font-family: inherit; font-size: 11.5px; font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cy-eqleg .cy-eqdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+  .cy-eqleg .cy-eqn { font-weight: 900; }
+  .cy-eqleg.cy-eq-sled { color: var(--cy-eq-sled); border-color: var(--cy-eq-sled); }
+  .cy-eqleg.cy-eq-landmine { color: var(--cy-eq-landmine); border-color: var(--cy-eq-landmine); }
+  .cy-eqleg.cy-eq-rope { color: var(--cy-eq-rope); border-color: var(--cy-eq-rope); }
+  .cy-eqleg.is-zero { opacity: 0.45; }
+  .cy-eqleg[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .cy-eqleg:active { transform: scale(0.97); }
+  .cy-eqnote { font-size: 10.5px; font-weight: 700; color: var(--muted); word-break: keep-all; }
+  .cy-eqalone { display: inline-flex; align-items: center; font-size: 8.5px; font-weight: 900; line-height: 1.35; padding: 0 4px; border-radius: 999px; border: 1px dashed currentColor; white-space: nowrap; }
+  .cy-eqalone.cy-eq-sled { color: var(--cy-eq-sled); }
+  .cy-eqalone.cy-eq-landmine { color: var(--cy-eq-landmine); }
+  .cy-eqalone.cy-eq-rope { color: var(--cy-eq-rope); }
+  .cy-eqlegend .cy-eqalone { color: var(--muted); background: transparent; }
+
+  .cy-cell, .cy-card { position: relative; }
+  .cy-eqribbon { position: absolute; left: 3px; top: 6px; bottom: 6px; width: 3px; border-radius: 999px; pointer-events: none; }
+  #cycleView[data-weeks="8"] .cy-eqribbon { left: 2px; top: 4px; bottom: 4px; width: 2.5px; }
+  .cy-eqrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; }
+  .cy-eqchip { display: inline-flex; align-items: center; font-size: 9.5px; font-weight: 900; line-height: 1.35; padding: 1px 5px; border-radius: 5px; border: 1px solid currentColor; white-space: nowrap; }
+  .cy-eqchip.cy-eq-sled { color: var(--cy-eq-sled); background: var(--cy-eq-sled-bg); }
+  .cy-eqchip.cy-eq-landmine { color: var(--cy-eq-landmine); background: var(--cy-eq-landmine-bg); }
+  .cy-eqchip.cy-eq-rope { color: var(--cy-eq-rope); background: var(--cy-eq-rope-bg); }
+  .cy-eqchip.is-alone { border-style: dashed; }
+  #cycleView[data-weeks="8"] .cy-eqchip { font-size: 9px; padding: 0 4px; }
+  #cycleView[data-weeks="8"] .cy-eqalone { font-size: 8px; padding: 0 3px; }
+  @media (max-width: 819.98px) {
+    .cy-eqleg { min-height: 34px; }
+  }
 
   .cy-gridwrap { display: flex; flex-direction: column; gap: 6px; }
   .cy-grid { display: none; }
@@ -989,6 +1064,7 @@
           <div id="cyRange" class="cy-range"></div>
           <p id="cyMarchNote" class="cy-note" hidden>※ 3~4월 시트는 아직 연동 전이라 빈 칸으로 표시돼요.</p>
         </div>
+        <div id="cyEquipLegend" class="cy-eqlegend" role="group" aria-label="장비 세팅 범례 (누르면 해당 장비가 있는 날만 강조)" hidden></div>
         <div class="cy-searchwrap">
           <label class="sr-only" for="cySearch">동작 검색</label>
           <input id="cySearch" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="동작 검색 (예: DL, Squat, Row)">
@@ -1085,6 +1161,18 @@
         <p class="hint" id="bodyHint">줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV WOD 화면에도 그대로 보여요.</p>
       </div>
 
+      <!-- 저장 시 or Rest 안내 자동 삽입 배지 — 본문을 몰래 바꾸지 않고 저장 직전에만 반영 (이번 저장 1회 해제 가능) -->
+      <div id="autoNoteBanner" class="autonote-banner" hidden>
+        <div class="autonote-head">
+          <span id="autoNoteTitle" class="autonote-title">저장 시 or Rest 안내 자동 추가</span>
+          <label class="autonote-skip" for="autoNoteSkipInput">
+            <input id="autoNoteSkipInput" type="checkbox">
+            <span>이번 저장은 빼기</span>
+          </label>
+        </div>
+        <pre id="autoNotePreview" class="autonote-preview"></pre>
+      </div>
+
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
 
       <div class="actions">
@@ -1105,6 +1193,7 @@
           <span class="field-label">미리보기</span>
           <button type="button" id="previewToggle" class="preview-toggle" aria-expanded="true" aria-controls="previewBody">접기</button>
         </div>
+        <span id="previewAutoNoteBadge" class="preview-autonote" hidden>저장 시 or Rest 안내 자동 추가</span>
         <div id="previewBody" class="preview-body">
           <div class="pv-meta" id="previewMeta" hidden>
             <div class="pv-plate"><img id="previewLogo" alt="" decoding="async"></div>
@@ -1137,11 +1226,11 @@
 </div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.7.1"></script>
+<script src="/edit/movements.js?v=1.8.0"></script>
 <script>
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.7.1 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본)
+  /* 코치 WOD 편집 v1.8.0 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   var PIN_KEY = 'dotCoachEditPin';
@@ -1170,7 +1259,7 @@
     cyRange: $('cyRange'), cyMarchNote: $('cyMarchNote'), cySearch: $('cySearch'), cySearchClear: $('cySearchClear'),
     cySummary: $('cySummary'), cySummaryToggle: $('cySummaryToggle'), cyTypeChips: $('cyTypeChips'), cyTopMoves: $('cyTopMoves'),
     cyMovesLabel: $('cyMovesLabel'),
-    cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'),
+    cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'), cyEquipLegend: $('cyEquipLegend'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
     cyPopup: $('cyPopup'), cyPopupSheet: $('cyPopupSheet'), cyPopupTitle: $('cyPopupTitle'), cyPopupClose: $('cyPopupClose'), cyPopupBody: $('cyPopupBody'),
@@ -1184,6 +1273,8 @@
     normApplyBtn: $('normApplyBtn'), normUndoBtn: $('normUndoBtn'), normDismissBtn: $('normDismissBtn'),
     numberBanner: $('numberBanner'), numSummary: $('numSummary'), numPreview: $('numPreview'),
     numNote: $('numNote'), numApplyBtn: $('numApplyBtn'), numUndoBtn: $('numUndoBtn'), numDismissBtn: $('numDismissBtn'),
+    autoNoteBanner: $('autoNoteBanner'), autoNoteTitle: $('autoNoteTitle'), autoNotePreview: $('autoNotePreview'),
+    autoNoteSkipInput: $('autoNoteSkipInput'), previewAutoNoteBadge: $('previewAutoNoteBadge'),
     historyCard: $('historyCard'), histMeta: $('histMeta'), historyBody: $('historyBody'),
     previewToggle: $('previewToggle'), previewBody: $('previewBody'), previewMeta: $('previewMeta'),
     previewLogo: $('previewLogo'), previewClass: $('previewClass'), previewLines: $('previewLines'),
@@ -1205,6 +1296,7 @@
     ac: { open: false, items: [], active: -1, context: null, muted: false, composing: false, pointerAt: 0, pointer: null },
     norm: { applied: null, dismissed: '' },
     num: { applied: null, dismissed: '' },
+    autoNote: { skip: false },   // 저장 시 or Rest 안내 자동 삽입 1회 해제 체크
     history: { key: '', status: 'idle', days: null, index: null, failed: 0, open: null, openDir: null }
   };
 
@@ -1482,6 +1574,7 @@
       ? '줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 스페셜 화면에도 그대로 보여요.'
       : '줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV WOD 화면에도 그대로 보여요.';
     updateDeleteBtn();
+    updateAutoNoteBanner();
   }
 
   function setTab(tab) {
@@ -1623,7 +1716,8 @@
     var targetDate = state.date;
     var targetTab = 'wod';
     var targetTitle = el.titleInput.value;
-    var targetBody = el.bodyInput.value;
+    var rawBody = el.bodyInput.value;
+    var targetBody = applyAutoNoteForSave(rawBody).body;
     var targetType = el.typeInput.value.trim();
     var targetTabName = state.loaded.tab;
     state.saving = true;
@@ -1686,6 +1780,7 @@
         loadHistory(targetDate);
         updateNormalizeBanner();
         updateNumberBanner();
+        updateAutoNoteBanner();
         return;
       }
       if (seq !== saveWodSeq) return;
@@ -1695,12 +1790,14 @@
       if (out.json && out.json.field) msg = out.json.message || msg;
       setMsg(el.saveMsg, msg);
       el.saveBtn.disabled = false;
+      updateAutoNoteBanner();
     }).catch(function () {
       if (seq !== saveWodSeq) return;
       state.saving = false;
       if (!sameView()) return;
       el.saveBtn.disabled = false;
       setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      updateAutoNoteBanner();
     });
   }
 
@@ -1788,6 +1885,7 @@
     closeAutocomplete();
     loadHistory(state.date);
     updateNormalizeBanner();
+    updateAutoNoteBanner();
   }
 
   function postSpecial(title, body) {
@@ -1831,12 +1929,14 @@
       var msg = (out.json && out.json.message) ? out.json.message : '저장하지 못했어요.';
       setMsg(el.saveMsg, msg);
       el.saveBtn.disabled = false;
+      updateAutoNoteBanner();
     }).catch(function () {
       if (seq !== postSpecialSeq) return;
       state.saving = false;
       if (!sameView()) return;
       el.saveBtn.disabled = false;
       setMsg(el.saveMsg, '네트워크 오류로 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      updateAutoNoteBanner();
     });
   }
 
@@ -1854,7 +1954,7 @@
       postSpecial('', '');
       return;
     }
-    postSpecial(el.titleInput.value, el.bodyInput.value);
+    postSpecial(el.titleInput.value, applyAutoNoteForSave(el.bodyInput.value).body);
   }
 
   function deleteSpecial() {
@@ -2675,6 +2775,7 @@
     renderHistory();
     updateNormalizeBanner();
     updateNumberBanner();
+    updateAutoNoteBanner();
   }
 
   /* ── 표기 정리 배너 (누를 때만 바꾼다) ── */
@@ -2879,6 +2980,46 @@
     state.num.dismissed = text;
     if (state.num.applied && state.num.applied.text === text) state.num.applied = null;
     hideNumberBanner();
+  }
+
+  /* ── 저장 시 or Rest 안내 자동 삽입 배지 (v1.8.0) ──
+   * 본문에 or Rest 가 있고 아직 ※ or Rest 안내가 없으면 배지로 미리 알리고,
+   * 저장을 누른 순간에만 본문 끝에 구분선 + ※ 문구를 붙인다 (입력 중에는 몰래 고치지 않는다).
+   * '이번 저장은 빼기' 체크는 다음 저장 1회만 건너뛴다. */
+  function orRestPlanFor(body) {
+    if (MOV && MOV.planOrRestNote) {
+      try { return MOV.planOrRestNote(body); } catch (e) {}
+    }
+    return { hasOrRest: false, already: false, needed: false, text: String(body == null ? '' : body) };
+  }
+  function updateAutoNoteBanner() {
+    var tabOk = state.tab === 'wod' || state.tab === 'special';
+    var text = (tabOk && el.bodyInput) ? (el.bodyInput.value || '') : '';
+    var plan = orRestPlanFor(text);
+    var visible = !!(plan.needed && el.formFields && !el.formFields.hidden && tabOk);
+    var skip = !!state.autoNote.skip;
+    if (el.autoNoteBanner) {
+      el.autoNoteBanner.hidden = !visible;
+      el.autoNoteBanner.classList.toggle('is-skip', skip);
+    }
+    if (el.previewAutoNoteBadge) el.previewAutoNoteBadge.hidden = !(visible && !skip);
+    if (!visible) return;
+    if (el.autoNoteTitle) el.autoNoteTitle.textContent = skip ? '이번 저장은 or Rest 안내를 자동 추가하지 않아요' : '저장 시 or Rest 안내 자동 추가';
+    if (el.autoNotePreview) {
+      el.autoNotePreview.hidden = skip;
+      var tail = plan.text;
+      var srcTrim = String(text).replace(/\s+$/, '');
+      if (srcTrim && tail.indexOf(srcTrim) === 0) tail = tail.slice(srcTrim.length).replace(/^\n+/, '');
+      el.autoNotePreview.textContent = skip ? '' : tail;
+    }
+    if (el.autoNoteSkipInput) el.autoNoteSkipInput.checked = skip;
+  }
+  /** 저장 직전 본문에 or Rest 안내를 붙인다 — 체크된 '이번 저장 1회 해제'는 여기서 소비 */
+  function applyAutoNoteForSave(body) {
+    var plan = orRestPlanFor(body);
+    var use = !!(plan.needed && !state.autoNote.skip);
+    state.autoNote.skip = false;
+    return use ? { body: plan.text, added: true } : { body: body, added: false };
   }
 
   /* ── 전후 등장 이력 (±4주) ──
@@ -3163,6 +3304,12 @@
     '스페셜': 'cy-t-special',
     '휴강': 'cy-t-off'
   };
+  // 장비 세팅 3종 (KEY · 라벨) — 감지·연속성 판정은 movements.js v1.8.0 detectEquipment · equipmentContinuity
+  var CYCLE_EQUIP_KINDS = [
+    { key: 'sled', label: '슬레드' },
+    { key: 'landmine', label: '랜드마인/T-bar' },
+    { key: 'rope', label: '로프' }
+  ];
   var cycleCache = {};   // 'from|to' → { at, days, staleAt }
   var cycleReqSeq = 0;
   var cycleSearchTimer = null;
@@ -3176,6 +3323,7 @@
     filterType: '',
     query: '',
     movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
+    equipFilter: '', // 장비 세팅 범례에서 고른 장비 키 ('' | sled | landmine | rope)
     hideErg: true,   // 주요 동작에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부 — 2026-12-27 대표: 기본값 에르그 제외
     summaryOpen: false, // 모바일에서 요약 펼침 여부 (기본 접힘 · 데스크톱은 CSS 로 항상 펼침)
     freshNext: false,   // 다음 주기화 조회를 fresh 로 강제할지 (스페셜 저장 직후)
@@ -3387,6 +3535,32 @@
         }
       }
     });
+    // 장비 세팅(슬레드 · 랜드마인/T-bar · 로프) — 정규 WOD의 제목·본문에서만 감지
+    // (※ 안내줄·구분선 아래 메모는 movements.js 가 걸러 낸다). 앞뒤 1영업일 연속성으로 '단독' 판정.
+    var equipCounts = { sled: 0, landmine: 0, rope: 0 };
+    var equipDays = {};
+    dates.forEach(function (dt) {
+      var info = dayInfo[dt];
+      var eq = { sled: false, landmine: false, rope: false };
+      if (info && info.day && !info.holiday && !info.specialOnly) {
+        if (MOV && MOV.detectDayEquipment) { try { eq = MOV.detectDayEquipment(info.day); } catch (e) { eq = { sled: false, landmine: false, rope: false }; } }
+      }
+      info.equip = eq;
+      info.equipAlone = {};
+      if (eq.sled || eq.landmine || eq.rope) equipDays[dt] = eq;
+    });
+    var equipAlone = {};
+    if (MOV && MOV.equipmentContinuity) { try { equipAlone = MOV.equipmentContinuity(equipDays, r.from, r.to); } catch (e) { equipAlone = {}; } }
+    dates.forEach(function (dt) {
+      var info = dayInfo[dt];
+      var a = equipAlone[dt] || {};
+      CYCLE_EQUIP_KINDS.forEach(function (meta) {
+        if (info && info.equip && info.equip[meta.key]) {
+          equipCounts[meta.key]++;
+          if (a[meta.key]) info.equipAlone[meta.key] = true;
+        }
+      });
+    });
     // '스페셜' 칩 카운트 = 실제 스페셜 보유 일수 (정규 WOD와 겹치는 날도 포함)
     typeCounts['스페셜'] = specialDays;
     var index = { byMovement: {}, dayCount: 0 };
@@ -3406,6 +3580,7 @@
       from: r.from, to: r.to, dates: dates, dayInfo: dayInfo, days: days,
       typeCounts: typeCounts, extraTypes: extraTypes, withData: withData,
       index: index, top: top, topAll: topAll, topNoErg: topNoErg, full: full, fullCount: full.length, hideErg: cycle.hideErg,
+      equipCounts: equipCounts,
       maxCount: full.length ? full[0].count : 0,
       today: today, thisWeek: cycleWeekStart(today)
     };
@@ -3661,8 +3836,43 @@
     el.cySearchClear.hidden = !(el.cySearch.value || '').length;
   }
 
+  function renderCycleEquipLegend() {
+    var box = el.cyEquipLegend;
+    if (!box) return;
+    clearNode(box);
+    var m = cycle.model;
+    if (!m) return;
+    box.appendChild(pvEl('span', 'cy-eqlabel', '장비'));
+    var legs = pvEl('div', 'cy-eqlegs');
+    CYCLE_EQUIP_KINDS.forEach(function (meta) {
+      var count = (m.equipCounts && m.equipCounts[meta.key]) || 0;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cy-eqleg cy-eq-' + meta.key + (count === 0 ? ' is-zero' : '');
+      btn.setAttribute('data-equip', meta.key);
+      btn.setAttribute('aria-pressed', cycle.equipFilter === meta.key ? 'true' : 'false');
+      btn.title = meta.label + ' 세팅이 있는 날만 강조';
+      var dot = pvEl('span', 'cy-eqdot');
+      dot.setAttribute('aria-hidden', 'true');
+      btn.appendChild(dot);
+      btn.appendChild(document.createTextNode(meta.label + ' '));
+      btn.appendChild(pvEl('span', 'cy-eqn', String(count)));
+      btn.addEventListener('click', function () {
+        cycle.equipFilter = cycle.equipFilter === meta.key ? '' : meta.key;
+        syncCycleFilterUI();
+        renderCycleGrid();
+      });
+      legs.appendChild(btn);
+    });
+    box.appendChild(legs);
+    var alone = pvEl('span', 'cy-eqalone', '단독');
+    box.appendChild(alone);
+    box.appendChild(pvEl('span', 'cy-eqnote', '앞뒤 영업일 연결 없음'));
+  }
+
   function renderCycleSummary() {
     var m = cycle.model;
+    renderCycleEquipLegend();
     clearNode(el.cyTypeChips);
     var order = CYCLE_BASE_TYPES.concat(m.extraTypes);
     order.forEach(function (t) {
@@ -3735,6 +3945,10 @@
       chips[i].setAttribute('aria-pressed', chips[i].getAttribute('data-type') === cycle.filterType ? 'true' : 'false');
     }
     if (el.cySpecialToggle) el.cySpecialToggle.setAttribute('aria-pressed', cycle.filterType === '스페셜' ? 'true' : 'false');
+    var legs = el.cyEquipLegend ? el.cyEquipLegend.querySelectorAll('.cy-eqleg') : [];
+    for (var l = 0; l < legs.length; l++) {
+      legs[l].setAttribute('aria-pressed', legs[l].getAttribute('data-equip') === cycle.equipFilter ? 'true' : 'false');
+    }
     var moves = el.cyTopMoves.querySelectorAll('.cy-move');
     for (var j = 0; j < moves.length; j++) {
       var on = moves[j].getAttribute('data-movement') === cycle.movement;
@@ -3788,12 +4002,34 @@
     try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { try { target.scrollIntoView(); } catch (e2) {} }
   }
 
+  function buildCycleEquipRow(eqMeta, eqAlone) {
+    var row = pvEl('span', 'cy-eqrow');
+    eqMeta.forEach(function (k) {
+      var alone = !!(eqAlone && eqAlone[k.key]);
+      var chip = pvEl('span', 'cy-eqchip cy-eq-' + k.key + (alone ? ' is-alone' : ''), k.label);
+      chip.title = k.label + (alone ? ' · 앞뒤 영업일 연결 없음(단독)' : ' 세팅');
+      row.appendChild(chip);
+      if (alone) {
+        var tag = pvEl('span', 'cy-eqalone cy-eq-' + k.key, '단독');
+        tag.title = '앞뒤 영업일(월~토)에 같은 장비가 이어지지 않음';
+        row.appendChild(tag);
+      }
+    });
+    return row;
+  }
+
   function buildCycleCell(date, mobile, fi) {
     var m = cycle.model;
-    var info = m.dayInfo[date] || { date: date, type: '', day: null, holiday: false, special: false, specialTitle: '', specialOnly: false };
+    var info = m.dayInfo[date] || { date: date, type: '', day: null, holiday: false, special: false, specialTitle: '', specialOnly: false, equip: null, equipAlone: null };
     var isEmpty = !info.type || !info.day;
-    var active = !!(cycle.filterType || cycle.movement || fi.toks.length);
+    var eqMeta = [];
+    if (!isEmpty && info.equip) {
+      for (var ek = 0; ek < CYCLE_EQUIP_KINDS.length; ek++) if (info.equip[CYCLE_EQUIP_KINDS[ek].key]) eqMeta.push(CYCLE_EQUIP_KINDS[ek]);
+    }
+    var eqAlone = info.equipAlone || {};
+    var active = !!(cycle.filterType || cycle.movement || cycle.equipFilter || fi.toks.length);
     var match = active ? cycleDayMatch(info, fi) : true;
+    if (active && match && cycle.equipFilter) match = !!(info.equip && info.equip[cycle.equipFilter]);
     var p = dateParts(date);
     // 바깥은 div 껍데기 — 안에 클릭용 <button class="cy-main"> 과 (스페셜이 있는 날만) 별도 <button class="cy-spbadge"> 를 둔다 (button 중첩 없음)
     var cell = document.createElement('div');
@@ -3804,6 +4040,17 @@
     if (active && match) cls += ' is-match';
     if (active && !match) cls += ' is-dim';
     cell.className = cls;
+    if (eqMeta.length) {
+      cell.setAttribute('data-equip', eqMeta.map(function (k) { return k.key; }).join(' '));
+      var ribbon = pvEl('span', 'cy-eqribbon');
+      ribbon.setAttribute('aria-hidden', 'true');
+      if (eqMeta.length === 1) ribbon.style.background = 'var(--cy-eq-' + eqMeta[0].key + ')';
+      else ribbon.style.background = 'linear-gradient(180deg,' + eqMeta.map(function (k, i) {
+        var a = Math.round(i / eqMeta.length * 100), b = Math.round((i + 1) / eqMeta.length * 100);
+        return 'var(--cy-eq-' + k.key + ') ' + a + '% ' + b + '%';
+      }).join(',') + ')';
+      cell.appendChild(ribbon);
+    }
 
     var main = document.createElement('button');
     main.type = 'button';
@@ -3815,6 +4062,7 @@
       var aTitle = info.day && info.day.title ? String(info.day.title).replace(/\s+/g, ' ').trim() : '';
       if (aTitle) aLabel += ' · ' + aTitle;
       if (info.special && info.specialTitle) aLabel += ' · 스페셜: ' + info.specialTitle;
+      if (eqMeta.length) aLabel += ' · 장비: ' + eqMeta.map(function (k) { return k.label + (eqAlone[k.key] ? ' 단독' : ''); }).join(', ');
     }
     if (active) aLabel += match ? ' · 필터 일치' : ' · 필터 불일치';
     aLabel += ' · 편집 열기';
@@ -3834,6 +4082,7 @@
       if (mobile) head.appendChild(pvEl('span', 'cy-cdow', CYCLE_DOW[p.w]));
       head.appendChild(pvEl('span', 'cy-badge ' + cycleTypeClass(info.type), info.type));
       main.appendChild(head);
+      if (eqMeta.length) main.appendChild(buildCycleEquipRow(eqMeta, eqAlone));
       if (d.title) {
         var t = pvEl('span', 'cy-ctitle');
         if (active && match && fi.toks.length) appendCycleHighlighted(t, d.title, fi.toks, fi.toks.length === 1 ? fi.canon : '');
@@ -3927,6 +4176,7 @@
     el.cySummary.hidden = !ready;
     applyCycleSummaryUI();
     el.cyEmpty.hidden = !ready || cycle.model.withData > 0;
+    if (el.cyEquipLegend) el.cyEquipLegend.hidden = !ready;
     el.cyGridWrap.hidden = !ready;
     if (!ready) return;
     renderCycleSummary();
@@ -4980,6 +5230,10 @@
     state.norm.dismissed = '';
     state.num.applied = null;
     state.num.dismissed = '';
+    state.autoNote.skip = false;
+    if (el.autoNoteSkipInput) el.autoNoteSkipInput.checked = false;
+    if (el.autoNoteBanner) el.autoNoteBanner.hidden = true;
+    if (el.previewAutoNoteBadge) el.previewAutoNoteBadge.hidden = true;
     state.history.open = null;
     state.history.openDir = null;
     hideNormBanner();
@@ -4991,6 +5245,7 @@
     closeAutocomplete();
     updateNormalizeBanner();
     updateNumberBanner();
+    updateAutoNoteBanner();
     renderHistory();
   }
 
@@ -5049,6 +5304,7 @@
     scheduleHistory();
     updateNormalizeBanner();
     updateNumberBanner();
+    updateAutoNoteBanner();
     updateAutocomplete(); // 조합(IME) 중에도 목록만 갱신 — 키보드 가로채기는 아래 keydown 에서 막는다
   });
   el.bodyInput.addEventListener('compositionstart', function () { state.ac.composing = true; });
@@ -5057,6 +5313,7 @@
     updateAutocomplete();
     updateNormalizeBanner();
     updateNumberBanner();
+    updateAutoNoteBanner();
   });
   el.bodyInput.addEventListener('keydown', function (ev) {
     // 한글 IME 조합 중 Enter·방향키는 조합 확정/커서 이동을 방해하지 않는다
@@ -5157,6 +5414,10 @@
   el.numApplyBtn.addEventListener('click', applyNumbering);
   el.numUndoBtn.addEventListener('click', undoNumbering);
   el.numDismissBtn.addEventListener('click', dismissNumbering);
+  if (el.autoNoteSkipInput) el.autoNoteSkipInput.addEventListener('change', function () {
+    state.autoNote.skip = !!el.autoNoteSkipInput.checked;
+    updateAutoNoteBanner();
+  });
 
   el.typeChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.chip') : null;
