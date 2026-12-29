@@ -29,8 +29,8 @@
  *   GET  /api/care?view=today|week|followup
  *        (규칙은 care/index.html filterLocal 과 완전히 동일하다)
  *        미완료 = status !== '취소' && outcome !== '등록' (followupEligible)
- *        today    = 오늘·내일 방문(KST) OR 후속 연락일이 오늘인 미완료 건 (followUpAt === today)
- *        week     = 오늘 ~ +7일 방문(KST) OR 후속 연락일이 오늘~+7일인 미완료 건
+ *        today    = 오늘 방문(KST)만 (visitDate === today) — 내일·미래 건은 week 로
+ *        week     = 내일 ~ +7일 방문(KST) (visitDate in (today, today+7])
  *        followup = 최근 14일(오늘 포함) 방문의 미완료 건 OR 방문일과 무관하게 followUpAt <= 오늘인 미완료 건.
  *                   단 오늘 방문 '예정'이면서 followUpAt 이 도래 전이거나 없으면 제외 (M3).
  *        응답: { ok:true, view, today, count, counts:{today,week,followup}, rows:[…], index:[{id,name,phone,visitDate,visitTime}] }
@@ -524,22 +524,22 @@ function followUpInRange(r, from, to) {
 
 /**
  * 목록 필터 — care/index.html 의 filterLocal 과 규칙이 완전히 같아야 한다.
- *   today    = 오늘·내일 방문 OR 후속 연락일이 오늘인 미완료 건
- *   week     = 오늘 ~ +7일 방문 OR 후속 연락일이 오늘 ~ +7일인 미완료 건
+ *   today    = 오늘 방문만 (visitDate === today) — 3초 브리핑: 내일·미래 건은 week 로
+ *   week     = 내일 ~ +7일 방문 (visitDate in (today, today+7])
  *   followup = 최근 14일(오늘 포함) 방문의 미완료 건 OR 방문일과 무관하게 followUpAt <= 오늘인 미완료 건
  *              (단 오늘 방문 '예정'이면서 followUpAt 이 도래 전이거나 없으면 제외 — M3)
  */
 function filterCareRows(rows, view, today) {
   if (CARE_VIEWS.indexOf(view) < 0) return null;
   const active = rows.filter((r) => !r.deletedAt);
-  const tomorrow = addDays(today, 1);
+  const weekStart = addDays(today, 1);
   const weekEnd = addDays(today, 7);
   const start14 = addDays(today, -14);
   let list;
   if (view === 'today') {
-    list = active.filter((r) => r.visitDate === today || r.visitDate === tomorrow || followUpInRange(r, today, today));
+    list = active.filter((r) => r.visitDate === today);
   } else if (view === 'week') {
-    list = active.filter((r) => (r.visitDate >= today && r.visitDate <= weekEnd) || followUpInRange(r, today, weekEnd));
+    list = active.filter((r) => r.visitDate >= weekStart && r.visitDate <= weekEnd);
   } else {
     list = active.filter((r) => {
       if (!followupEligible(r)) return false;

@@ -281,11 +281,11 @@
     var rows = sampleRows();
     var today = '2026-12-29';
     var lon = I.filterCareRows(rows, 'today', today);
-    eq(lon.map(function (r) { return r.id; }), ['C20261229-AAAAAA', 'C20261230-BBBBBB'],
-      'filter today: today+tomorrow, excludes deleted and past/out-of-window');
+    eq(lon.map(function (r) { return r.id; }), ['C20261229-AAAAAA'],
+      'filter today: ONLY today (visitDate === today) — tomorrow/future excluded');
     var lwk = I.filterCareRows(rows, 'week', today);
-    eq(lwk.map(function (r) { return r.id; }), ['C20261229-AAAAAA', 'C20261230-BBBBBB', 'C20270105-IIIIII'],
-      'filter week: today..+7 inclusive, excludes +8');
+    eq(lwk.map(function (r) { return r.id; }), ['C20261230-BBBBBB', 'C20270105-IIIIII'],
+      'filter week: tomorrow..+7 inclusive, excludes today and +8');
     var lfu = I.filterCareRows(rows, 'followup', today);
     eq(lfu.map(function (r) { return r.id; }), ['C20261220-DDDDDD', 'C20261228-CCCCCC'],
       'filter followup: last 14 days (past+today) with 미정/보류/미등록 or 노쇼; excludes 등록·취소·older·tomorrow');
@@ -321,7 +321,13 @@
       // 19일 전 + followUpAt 없음 → 후속 추적 제외 (14일 밖)
       extra({ id: 'H2F-0009', visitDate: '2026-12-10', visitTime: '10:00', name: '오래미등록', phone: '010-0000-0109', status: '방문', outcome: '미등록', followUpAt: '' }),
       // 오늘 방문 + 노쇼 → 후속 추적 포함 (예정이 아님)
-      extra({ id: 'H2G-0010', visitDate: '2026-12-29', visitTime: '09:30', name: '오늘노쇼', phone: '010-0000-0110', status: '노쇼', outcome: '미정', followUpAt: '' })
+      extra({ id: 'H2G-0010', visitDate: '2026-12-29', visitTime: '09:30', name: '오늘노쇼', phone: '010-0000-0110', status: '노쇼', outcome: '미정', followUpAt: '' }),
+      // 내일 방문 → today 아님, 예정(week) 포함, 후속 추적 아님
+      extra({ id: 'F1-0011', visitDate: '2026-12-30', visitTime: '10:00', name: '내일예정', phone: '010-0000-0111', status: '예정', outcome: '미정', followUpAt: '' }),
+      // +7일(1/5) 방문 → 예정 경계 포함
+      extra({ id: 'F2-0012', visitDate: '2027-01-05', visitTime: '10:00', name: '칠일뒤', phone: '010-0000-0112', status: '예정', outcome: '미정', followUpAt: '' }),
+      // +8일(1/6) 방문 → 예정 제외
+      extra({ id: 'F3-0013', visitDate: '2027-01-06', visitTime: '10:00', name: '팔일뒤', phone: '010-0000-0113', status: '예정', outcome: '미정', followUpAt: '' })
     ];
     var fuIds = I.filterCareRows(fx, 'followup', today).map(function (r) { return r.id; });
     ok(fuIds.indexOf('H2A-0001') >= 0,
@@ -329,13 +335,13 @@
     eq(fuIds, ['H2D-0007', 'H2A-0001', 'M3B-0005', 'H2G-0010'],
       'H2/M3 followup: due followUpAt rows included regardless of visit age; 오늘 예정 without due followUpAt excluded; 취소/등록/14일밖/도래전 제외');
     eq(I.filterCareRows(fx, 'today', today).map(function (r) { return r.id; }),
-      ['H2A-0001', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
-      'H2 today: today/tomorrow visits + followUpAt == today (미완료); 미래 followUpAt·등록·취소 제외');
+      ['M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
+      'today: ONLY today visits (visitDate === today); followUpAt-only, tomorrow, future, 등록/취소 excluded');
     eq(I.filterCareRows(fx, 'week', today).map(function (r) { return r.id; }),
-      ['H2A-0001', 'H2B-0002', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
-      'H2 week: today..+7 visits + followUpAt in today..+7 (미완료)');
-    ok(I.filterCareRows(fx, 'today', today).every(function (r) { return r.id !== 'H2B-0002' && r.id !== 'H2D-0007'; }),
-      'H2 today: followUpAt 내일/과거 due rows are not pulled into today');
+      ['F1-0011', 'F2-0012'],
+      'week: tomorrow..+7 visits only (visitDate in (today, today+7]); today/+8/followUpAt-only excluded');
+    ok(I.filterCareRows(fx, 'today', today).every(function (r) { return r.id !== 'H2A-0001' && r.id !== 'H2B-0002' && r.id !== 'F1-0011' && r.id !== 'H2D-0007'; }),
+      'today: followUpAt-only rows (today/내일/과거) and tomorrow visit are NOT pulled into today');
 
     /* ── 11. 이력 배지·counts·index ── */
     var dec = I.decorateHistory(rows.filter(function (r) { return !r.deletedAt; }));
@@ -344,8 +350,8 @@
     var h2 = dec.filter(function (r) { return r.phone === '01000000002'; });
     ok(h2[0].historyCount === 1, 'decorateHistory: single row → historyCount 1');
     var payload = I.buildCarePayload(rows, 'today', today);
-    ok(payload.ok === true && payload.view === 'today' && payload.today === today && payload.count === 2 && payload.rows.length === 2, 'buildCarePayload: today payload', payload.count);
-    eq(payload.counts, { today: 2, week: 3, followup: 2 }, 'buildCarePayload: counts for all three views');
+    ok(payload.ok === true && payload.view === 'today' && payload.today === today && payload.count === 1 && payload.rows.length === 1, 'buildCarePayload: today payload (today only)', payload.count);
+    eq(payload.counts, { today: 1, week: 2, followup: 2 }, 'buildCarePayload: counts for all three views');
     ok(payload.index.length === 9 && payload.index.every(function (k) { return k.id && k.name && k.phone && k.visitDate && !('memo' in k); }),
       'buildCarePayload: index has minimal fields for all active rows (deleted excluded)');
 
@@ -496,12 +502,19 @@
     var upRows = rows.map(function (r) { var c = Object.assign({}, r); return c; });
     var calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', tab: '케어', exists: true, count: upRows.length, rows: upRows } }; });
     res = fakeRes();
-    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 }, url: '/api/care?view=today' }), res);
-    restoreFetch();
-    ok(res.statusCode === 200 && res.body.ok === true && res.body.view === 'today' && res.body.count === 2 && res.body.rows.length === 2,
-      'GET today: filters to today+tomorrow', [res.statusCode, res.body && res.body.count]);
-    ok(res.body.counts && res.body.counts.week === 3 && res.body.counts.followup === 2, 'GET: counts for all views (followup excludes today 예정 — M3)', res.body.counts);
-    ok(res.body.rows[0].historyCount === 2, 'GET: historyCount included for repeat phone badge');
+    // KST 날짜를 2026-12-29 로 고정해 날짜 독립적으로 기대값을 검증한다.
+    var realNow = Date.now;
+    Date.now = function () { return Date.UTC(2026, 11, 29, 3, 0, 0); };
+    try {
+      await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 }, url: '/api/care?view=today' }), res);
+    } finally {
+      Date.now = realNow;
+      restoreFetch();
+    }
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.view === 'today' && res.body.count === 1 && res.body.rows.length === 1,
+      'GET today: filters to today only', [res.statusCode, res.body && res.body.count]);
+    ok(res.body.counts && res.body.counts.week === 2 && res.body.counts.followup === 2, 'GET: counts for all views (today only · 예정 tomorrow..+7 · followup excludes today 예정 — M3)', JSON.stringify(res.body.counts || res.body));
+    ok(res.body.rows[0].id === 'C20261229-AAAAAA' && res.body.rows[0].historyCount === 2, 'GET: historyCount included for repeat phone badge', JSON.stringify(res.body.rows[0] || {}).slice(0, 200));
     ok(/dot_care_session=/.test(res.headers['set-cookie'] || '') && /Max-Age=34560000/.test(res.headers['set-cookie'] || ''), 'GET list renews cookie (Set-Cookie 400 days)');
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'GET response headers: X-Robots-Tag + Cache-Control no-store');
     ok(res.headers['access-control-allow-origin'] === undefined, 'GET response has no wildcard CORS header');
