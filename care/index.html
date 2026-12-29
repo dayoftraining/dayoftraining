@@ -331,6 +331,19 @@
     color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.45;
   }
 
+  /* 409 충돌 — 바텀시트 안에서 최신값 안내 + 새로고침 버튼 */
+  .conflict-box {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.45;
+  }
+  .conflict-box p { margin: 0; }
+  .conflict-box .hint { margin: 0; color: var(--text); font-weight: 600; }
+  .conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .conflict-actions .btn-secondary { flex: 1 1 auto; min-height: 44px; padding: 0 10px; font-size: 13.5px; }
+  .conflict-actions .chip-btn { min-height: 44px; }
+
   .sheet-actions { display: grid; grid-template-columns: 0.82fr 1.4fr; gap: 8px; }
   .confirm-row {
     display: flex; align-items: center; gap: 8px;
@@ -437,6 +450,25 @@
       <button type="button" id="copyPhoneBtn" class="chip-btn">번호 복사</button>
     </div>
 
+    <label class="field" for="editName">
+      <span>이름</span>
+      <input id="editName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
+    </label>
+    <div class="field-grid">
+      <label class="field" for="editPhoneInput">
+        <span>휴대폰 번호</span>
+        <input id="editPhoneInput" type="tel" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="010-0000-0000">
+      </label>
+      <label class="field" for="editVisitDate">
+        <span>방문 날짜</span>
+        <input id="editVisitDate" type="date">
+      </label>
+    </div>
+    <label class="field" for="editVisitTime">
+      <span>방문 시간</span>
+      <input id="editVisitTime" type="time" step="300">
+    </label>
+
     <label class="check-row" for="editCallDone">
       <input id="editCallDone" type="checkbox">
       <span>전화 확인함</span>
@@ -479,6 +511,15 @@
     <p class="hint">진단명 같은 건강 정보는 적지 마세요. 수업 진행에 필요한 코칭 메모만 남겨요.</p>
 
     <p id="editMsg" class="form-msg" role="alert" hidden></p>
+
+    <div id="editConflictBox" class="conflict-box" role="alert" hidden>
+      <p>다른 기기에서 먼저 수정됐어요.</p>
+      <p id="editConflictDetail" class="hint">최신 서버 값을 불러오는 중…</p>
+      <div class="conflict-actions">
+        <button type="button" id="editConflictReloadBtn" class="btn-secondary">새로고침해서 최신값 불러오기</button>
+        <button type="button" id="editDraftCopyBtn" class="chip-btn">메모 복사</button>
+      </div>
+    </div>
 
     <div id="editActions" class="sheet-actions">
       <button type="button" id="editDeleteBtn" class="btn-danger">삭제</button>
@@ -569,9 +610,9 @@
   var OUTCOMES = ['미정', '등록', '미등록', '보류'];
   var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   var HINTS = {
-    today: '오늘·내일 예정된 체험·드랍인·리드예요.',
-    week: '오늘부터 7일 뒤까지 보여줘요.',
-    followup: '최근 14일 중 미정·보류·미등록·노쇼예요.'
+    today: '오늘·내일 예정된 체험·드랍인·리드와 오늘 후속 연락할 기록이에요.',
+    week: '오늘부터 7일 뒤까지 예정된 기록과 이번 주 후속 연락할 기록이에요.',
+    followup: '최근 14일 중 미정·보류·미등록·노쇼와 후속 연락일이 지난 기록이에요.'
   };
   var EMPTY_TEXT = {
     today: '오늘·내일 예정된 기록이 없어요.',
@@ -580,6 +621,7 @@
   };
   var COUNT_KEYS = { today: 'countToday', week: 'countWeek', followup: 'countFollowup' };
 
+  var AUTO_REFRESH_MIN_MS = 30000;
   var state = {
     view: 'today',
     rows: [],
@@ -589,10 +631,16 @@
     loading: false,
     pending: false,
     loginPending: false,
+    logoutPending: false,
     editId: null,
     editOrig: null,
+    editConflictRow: null,
     lastFocus: null,
-    toastTimer: null
+    toastTimer: null,
+    authEpoch: 0,
+    ctrl: (typeof AbortController === 'function') ? new AbortController() : null,
+    lastAutoRefreshAt: 0,
+    addClientKey: ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -654,40 +702,74 @@
   }
 
   /* ── API ── */
-  function parseRes(res) {
+  function parseRes(res, epoch) {
     return res.json().catch(function () { return {}; }).then(function (body) {
-      return { status: res.status, ok: !!(res.ok && body && body.ok !== false), body: body || {} };
+      return { status: res.status, ok: !!(res.ok && body && body.ok !== false), body: body || {}, epoch: epoch };
     });
   }
   function apiGet(view) {
-    return fetch(API + '?view=' + encodeURIComponent(view), {
-      method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
-    }).then(parseRes).catch(function () { return { status: 0, ok: false, body: {} }; });
+    var epoch = state.authEpoch;
+    var opts = { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
+    if (state.ctrl) opts.signal = state.ctrl.signal;
+    return fetch(API + '?view=' + encodeURIComponent(view), opts)
+      .then(function (res) { return parseRes(res, epoch); })
+      .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
   }
   function apiPost(payload) {
-    return fetch(API, {
+    var epoch = state.authEpoch;
+    var opts = {
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload)
-    }).then(parseRes).catch(function () { return { status: 0, ok: false, body: {} }; });
+    };
+    if (state.ctrl) opts.signal = state.ctrl.signal;
+    return fetch(API, opts)
+      .then(function (res) { return parseRes(res, epoch); })
+      .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
+  }
+  /** 로그아웃 등으로 요청 세대(authEpoch)가 바뀐 뒤 늦게 도착한 응답은 무시한다 (M1). */
+  function isStale(res) { return !res || res.epoch !== state.authEpoch; }
+  /** 요청 세대를 올리고 진행 중인 모든 요청을 AbortController 로 취소한다 (M1). */
+  function newEpoch() {
+    state.authEpoch += 1;
+    try { if (state.ctrl && state.ctrl.abort) state.ctrl.abort(); } catch (e) {}
+    state.ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    return state.authEpoch;
   }
 
-  /* ── 목록 필터 (서버와 같은 규칙) ── */
+  /* ── 목록 필터 (api/care.js filterCareRows 와 완전히 같은 규칙) ── */
+  function followupEligible(r) {
+    if (r.status === '취소') return false;
+    if (r.outcome === '등록') return false;
+    return r.status === '노쇼' || r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
+  }
+  function followUpInRange(r, from, to) {
+    if (!followupEligible(r)) return false;
+    return !!r.followUpAt && r.followUpAt >= from && r.followUpAt <= to;
+  }
   function filterLocal(rows, view, today) {
     var active = rows.filter(function (r) { return !r.deletedAt; });
     var list;
     if (view === 'today') {
       var tm = addDays(today, 1);
-      list = active.filter(function (r) { return r.visitDate === today || r.visitDate === tm; });
+      list = active.filter(function (r) {
+        return r.visitDate === today || r.visitDate === tm || followUpInRange(r, today, today);
+      });
     } else if (view === 'week') {
       var we = addDays(today, 7);
-      list = active.filter(function (r) { return r.visitDate >= today && r.visitDate <= we; });
+      list = active.filter(function (r) {
+        return (r.visitDate >= today && r.visitDate <= we) || followUpInRange(r, today, we);
+      });
     } else {
       var s14 = addDays(today, -14);
       list = active.filter(function (r) {
-        if (r.visitDate < s14 || r.visitDate > today) return false;
-        if (r.status === '취소') return false;
-        return r.status === '노쇼' || r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
+        if (!followupEligible(r)) return false;
+        var byVisit = r.visitDate >= s14 && r.visitDate <= today;
+        var due = !!r.followUpAt && r.followUpAt <= today;
+        if (!byVisit && !due) return false;
+        // M3: 오늘 방문 '예정'이면서 후속 연락일이 도래 전/없음 이면 아직 후속 추적 대상이 아니다
+        if (r.visitDate === today && r.status === '예정' && !due) return false;
+        return true;
       });
     }
     return list.sort(function (a, b) {
@@ -695,6 +777,19 @@
       var kb = b.visitDate + ' ' + (b.visitTime || '99:99');
       if (ka !== kb) return ka < kb ? -1 : 1;
       return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
+  }
+  /** 이력 N 배지 재계산 — 활성 index 전체(다른 탭 포함) 기준으로 지금 화면 행의 historyCount 를 다시 센다 (Low). */
+  function recalcHistory() {
+    var counts = {};
+    (state.index || []).forEach(function (k) {
+      var p = digits(k && k.phone);
+      if (!p) return;
+      counts[p] = (counts[p] || 0) + 1;
+    });
+    state.rows.forEach(function (r) {
+      var p = digits(r.phone);
+      r.historyCount = p ? (counts[p] || 0) : 0;
     });
   }
 
@@ -763,6 +858,20 @@
   }
 
   /* ── 목록 불러오기 ── */
+  function applyListPayload(body) {
+    state.rows = body.rows;
+    state.index = Array.isArray(body.index) ? body.index : [];
+    if (body.counts && typeof body.counts === 'object') {
+      state.counts = {
+        today: Number(body.counts.today) || 0,
+        week: Number(body.counts.week) || 0,
+        followup: Number(body.counts.followup) || 0
+      };
+    }
+    state.today = body.today || kstToday();
+    recalcHistory();
+    renderList();
+  }
   function loadList(view) {
     state.view = view;
     updateTabs();
@@ -770,6 +879,7 @@
     $('emptyCard').hidden = true;
     $('listMsg').hidden = false;
     return apiGet(view).then(function (res) {
+      if (isStale(res)) return;
       $('listMsg').hidden = true;
       if (res.status === 401) { showLogin(); return; }
       if (!res.ok || !res.body || !Array.isArray(res.body.rows)) {
@@ -777,24 +887,16 @@
         $('cardList').textContent = '';
         return;
       }
-      state.rows = res.body.rows;
-      state.index = Array.isArray(res.body.index) ? res.body.index : [];
-      if (res.body.counts && typeof res.body.counts === 'object') {
-        state.counts = {
-          today: Number(res.body.counts.today) || 0,
-          week: Number(res.body.counts.week) || 0,
-          followup: Number(res.body.counts.followup) || 0
-        };
-      }
-      state.today = res.body.today || kstToday();
+      state.lastAutoRefreshAt = Date.now();
       $('conflictBanner').hidden = true;
-      renderList();
+      applyListPayload(res.body);
     });
   }
 
   function renderList() {
     var listEl = $('cardList');
     listEl.textContent = '';
+    recalcHistory();
     var rows = filterLocal(state.rows, state.view, state.today || kstToday());
     state.counts[state.view] = rows.length;
     updateCounts();
@@ -805,6 +907,22 @@
     }
     $('emptyCard').hidden = true;
     rows.forEach(function (r) { listEl.appendChild(buildCard(r)); });
+  }
+
+  /* ── 날짜 변경·복귀 시 자동 재조회 (M2) ── */
+  function sheetsOpen() { return !$('editSheet').hidden || !$('addSheet').hidden; }
+  function maybeAutoRefresh() {
+    if ($('boardScreen').hidden || !$('loginScreen').hidden) return false;
+    if (sheetsOpen()) return false; // 편집 중에는 방해하지 않고 보류한다
+    var now = Date.now();
+    var dateChanged = !!state.today && kstToday() !== state.today;
+    if (!dateChanged && now - state.lastAutoRefreshAt < AUTO_REFRESH_MIN_MS) return false;
+    state.lastAutoRefreshAt = now;
+    loadList(state.view);
+    return true;
+  }
+  function onVisibilityChange() {
+    if (document.visibilityState === 'visible') maybeAutoRefresh();
   }
 
   function buildCard(row) {
@@ -891,9 +1009,11 @@
     if (!row) return;
     var patch = quickPatch(row, value);
     if (!patch) return;
+    var prev = { status: row.status, outcome: row.outcome };
     state.pending = true;
     setCardBusy(id, true);
     apiPost(Object.assign({ action: 'save_care', id: row.id, version: row.version }, patch)).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
       state.pending = false;
       setCardBusy(id, false);
       if (res.status === 409) { showConflict(); return; }
@@ -902,9 +1022,31 @@
         showToast('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
         return;
       }
-      upsertRow(res.body.row, row);
+      var saved = upsertRow(res.body.row, row);
       renderList();
-      showToast('저장했어요');
+      // M7: 실수 탭 되돌리기 토스트(약 6초) — 이전 status/outcome 스냅샷으로 원클릭 원복
+      showToast('저장했어요', '되돌리기', function () { undoQuick(saved.id, prev); }, 6000);
+    });
+  }
+  function undoQuick(id, prev) {
+    if (state.pending) return;
+    var cur = findRow(id);
+    if (!cur) return;
+    state.pending = true;
+    setCardBusy(id, true);
+    apiPost({ action: 'save_care', id: cur.id, version: cur.version, status: prev.status, outcome: prev.outcome }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
+      setCardBusy(id, false);
+      if (res.status === 409) { showConflict(); return; }
+      if (res.status === 401) { showLogin(); return; }
+      if (!res.ok || !res.body || !res.body.row) {
+        showToast('되돌리지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      upsertRow(res.body.row, cur);
+      renderList();
+      showToast('되돌렸어요');
     });
   }
 
@@ -932,6 +1074,7 @@
     hideSheetsDom();
     state.editId = null;
     state.editOrig = null;
+    state.editConflictRow = null;
     if (!skipFocusRestore && state.lastFocus && typeof state.lastFocus.focus === 'function') {
       try { state.lastFocus.focus(); } catch (e) {}
     }
@@ -943,15 +1086,34 @@
     var p = $('editMsg');
     if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
   }
+  function editSubText(row) {
+    return [row.kind, row.source, fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')].filter(Boolean).join(' · ');
+  }
+  function syncEditPhoneDisplay() {
+    var d = digits($('editPhoneInput').value);
+    $('editPhone').textContent = fmtPhone(d);
+    $('copyPhoneBtn').setAttribute('data-copy', d);
+  }
+  function hideEditConflict() {
+    $('editConflictBox').hidden = true;
+    $('editConflictDetail').textContent = '';
+    $('editConflictReloadBtn').disabled = false;
+    state.editConflictRow = null;
+  }
   function openEdit(id) {
     var row = findRow(id);
     if (!row) return;
     state.editId = id;
     state.editOrig = Object.assign({}, row);
+    hideEditConflict();
     $('editSheetTitle').textContent = row.name;
-    $('editSheetSub').textContent = [row.kind, row.source, fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')].filter(Boolean).join(' · ');
+    $('editSheetSub').textContent = editSubText(row);
     $('editPhone').textContent = fmtPhone(row.phone);
     $('copyPhoneBtn').setAttribute('data-copy', digits(row.phone));
+    $('editName').value = row.name || '';
+    $('editPhoneInput').value = fmtPhone(row.phone);
+    $('editVisitDate').value = row.visitDate || '';
+    $('editVisitTime').value = row.visitTime || '';
     $('editCallDone').checked = !!row.callAt;
     $('editCallAtText').textContent = row.callAt ? ('확인 ' + fmtDateTime(row.callAt)) : '';
     $('editStatus').value = STATUSES.indexOf(row.status) >= 0 ? row.status : '예정';
@@ -973,26 +1135,40 @@
     if (state.pending || !state.editOrig) return;
     var orig = state.editOrig;
     var patch = {};
+    var name = $('editName').value.trim();
+    var phoneDigits = digits($('editPhoneInput').value);
+    var visitDate = $('editVisitDate').value.trim();
+    var nt = normTime($('editVisitTime').value);
     var status = $('editStatus').value;
     var outcome = $('editOutcome').value;
     var follow = $('editFollowUp').value.trim();
     var memo = $('editMemo').value.trim();
     var callChecked = $('editCallDone').checked;
+    if (!name) { editError('이름을 입력해 주세요.'); return; }
+    if (name.length > 30) { editError('이름은 30자 이하로 입력해 주세요.'); return; }
+    if (!/^01[0-9][0-9]{7,8}$/.test(phoneDigits)) { editError('휴대폰 번호를 확인해 주세요.'); return; }
+    if (!isValidDateStr(visitDate)) { editError('방문 날짜를 선택해 주세요.'); return; }
+    if (nt === null) { editError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
+    if (memo.length > 300) { editError('메모는 300자 이하로 입력해 주세요.'); return; }
+    if (follow && !isValidDateStr(follow)) { editError('후속 연락일이 올바르지 않습니다.'); return; }
+    if (name !== (orig.name || '')) patch.name = name;
+    if (phoneDigits !== digits(orig.phone)) patch.phone = phoneDigits;
+    if (visitDate !== (orig.visitDate || '')) patch.visitDate = visitDate;
+    if (nt !== (orig.visitTime || '')) patch.visitTime = nt;
     if (status !== orig.status) patch.status = status;
     if (outcome !== orig.outcome) patch.outcome = outcome;
     if (follow !== (orig.followUpAt || '')) patch.followUpAt = follow;
     if (memo !== (orig.memo || '')) patch.memo = memo;
     if (callChecked !== !!orig.callAt) patch.callAt = callChecked ? new Date().toISOString() : '';
     if (!Object.keys(patch).length) { closeSheets(); showToast('변경된 내용이 없어요'); return; }
-    if (memo.length > 300) { editError('메모는 300자 이하로 입력해 주세요.'); return; }
-    if (follow && !isValidDateStr(follow)) { editError('후속 연락일이 올바르지 않습니다.'); return; }
     state.pending = true;
     setEditSaving(true);
     editError('');
     apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch)).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
       state.pending = false;
       setEditSaving(false);
-      if (res.status === 409) { closeSheets(); showConflict(); return; }
+      if (res.status === 409) { showEditConflict(orig); return; }
       if (res.status === 401) { showLogin(); return; }
       if (res.status === 400) { editError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
       if (!res.ok || !res.body || !res.body.row) { editError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
@@ -1002,6 +1178,73 @@
       showToast('저장했어요');
     });
   }
+
+  /* ── 409 충돌: 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ── */
+  function describeServerRow(r) {
+    var bits = [];
+    bits.push('상태 ' + (r.status || '-'));
+    bits.push('결과 ' + (r.outcome || '-'));
+    if (r.followUpAt) bits.push('후속 ' + fmtDateShort(r.followUpAt));
+    bits.push(r.memo ? "메모 '" + r.memo + "'" : '메모 없음');
+    if (r.updatedAt) bits.push('수정 ' + fmtDateTime(r.updatedAt));
+    return bits.join(' · ');
+  }
+  function showEditConflict(orig) {
+    state.editConflictRow = null;
+    $('editConflictBox').hidden = false;
+    $('editConflictDetail').textContent = '최신 서버 값을 불러오는 중…';
+    $('editConflictReloadBtn').disabled = true;
+    editError('');
+    showConflict();
+    apiGet(state.view).then(function (res) {
+      if (isStale(res)) return;
+      if (!res.ok || !res.body || !Array.isArray(res.body.rows)) {
+        $('editConflictDetail').textContent = '최신값을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+        $('editConflictReloadBtn').disabled = false;
+        return;
+      }
+      applyListPayload(res.body);
+      var fresh = findRow(orig.id);
+      $('editConflictReloadBtn').disabled = false;
+      if (fresh) {
+        state.editConflictRow = fresh;
+        $('editConflictDetail').textContent = '최신 서버 값: ' + describeServerRow(fresh);
+      } else {
+        state.editConflictRow = null;
+        $('editConflictDetail').textContent = '이 기록은 다른 기기에서 삭제됐거나 이 목록에서 빠졌어요. 새로고침하면 목록을 다시 불러와요.';
+      }
+    });
+  }
+  function applyConflictReload() {
+    var fresh = state.editConflictRow;
+    if (!fresh) {
+      hideEditConflict();
+      closeSheets();
+      loadList(state.view);
+      showToast('목록을 새로고침했어요');
+      return;
+    }
+    var draftMemo = $('editMemo').value; // 작성 중 메모는 그대로 둔다
+    state.editOrig = Object.assign({}, fresh);
+    state.editId = fresh.id;
+    $('editSheetTitle').textContent = fresh.name;
+    $('editSheetSub').textContent = editSubText(fresh);
+    $('editPhone').textContent = fmtPhone(fresh.phone);
+    $('copyPhoneBtn').setAttribute('data-copy', digits(fresh.phone));
+    $('editName').value = fresh.name || '';
+    $('editPhoneInput').value = fmtPhone(fresh.phone);
+    $('editVisitDate').value = fresh.visitDate || '';
+    $('editVisitTime').value = fresh.visitTime || '';
+    $('editCallDone').checked = !!fresh.callAt;
+    $('editCallAtText').textContent = fresh.callAt ? ('확인 ' + fmtDateTime(fresh.callAt)) : '';
+    $('editStatus').value = STATUSES.indexOf(fresh.status) >= 0 ? fresh.status : '예정';
+    $('editOutcome').value = OUTCOMES.indexOf(fresh.outcome) >= 0 ? fresh.outcome : '미정';
+    $('editFollowUp').value = fresh.followUpAt || '';
+    $('editMemo').value = draftMemo;
+    hideEditConflict();
+    $('conflictBanner').hidden = true;
+    editError('최신값을 불러왔어요. 내가 쓴 메모는 그대로 두었어요 — 다시 저장을 눌러 주세요.');
+  }
   function confirmDelete() {
     if (state.pending || !state.editOrig) return;
     var orig = state.editOrig;
@@ -1009,10 +1252,11 @@
     $('editConfirmDelete').disabled = true;
     $('editConfirmDelete').textContent = '삭제 중…';
     apiPost({ action: 'delete_care', id: orig.id, version: orig.version }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
       state.pending = false;
       $('editConfirmDelete').disabled = false;
       $('editConfirmDelete').textContent = '삭제';
-      if (res.status === 409) { closeSheets(); showConflict(); return; }
+      if (res.status === 409) { $('editConfirm').hidden = true; $('editActions').hidden = false; showEditConflict(orig); return; }
       if (res.status === 401) { showLogin(); return; }
       if (!res.ok || !res.body || !res.body.row) {
         $('editConfirm').hidden = true;
@@ -1031,6 +1275,7 @@
     if (state.pending) return;
     state.pending = true;
     apiPost({ action: 'save_care', id: deletedRow.id, version: deletedRow.version, deletedAt: '' }).then(function (res) {
+      if (isStale(res)) { state.pending = false; return; }
       state.pending = false;
       if (res.status === 409) { showConflict(); return; }
       if (res.status === 401) { showLogin(); return; }
@@ -1074,6 +1319,12 @@
     }
     return dup;
   }
+  function newClientKey() {
+    var s = '';
+    try { if (window.crypto && typeof window.crypto.randomUUID === 'function') s = window.crypto.randomUUID(); } catch (e) {}
+    if (!s) s = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + Math.random().toString(36).slice(2, 10);
+    return 'care_' + s;
+  }
   function openAdd() {
     $('addName').value = '';
     $('addPhone').value = '';
@@ -1085,6 +1336,8 @@
     $('addDupWarn').hidden = true;
     $('addSaveBtn').textContent = '추가';
     $('addSaveBtn').disabled = false;
+    // M5: 수동 추가 1회용 멱등키 — 타임아웃 후 재시도해도 서버가 같은 키를 찾으면 중복 생성하지 않고 기존 행을 돌려준다
+    state.addClientKey = newClientKey();
     openSheet('addSheet', '#addName');
   }
   function submitAdd() {
@@ -1100,21 +1353,25 @@
     if (!isValidDateStr(date)) { addError('방문 날짜를 선택해 주세요.'); return; }
     if (nt === null) { addError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
     updateAddDup();
+    if (!state.addClientKey) state.addClientKey = newClientKey();
     state.pending = true;
     $('addSaveBtn').disabled = true;
     var label = $('addSaveBtn').textContent;
     $('addSaveBtn').textContent = '추가 중…';
     addError('');
-    apiPost({ action: 'save_care', name: name, phone: phone, visitDate: date, visitTime: nt, kind: kind, source: source }).then(function (res) {
-      state.pending = false;
+    apiPost({ action: 'save_care', clientKey: state.addClientKey, name: name, phone: phone, visitDate: date, visitTime: nt, kind: kind, source: source }).then(function (res) {
       $('addSaveBtn').disabled = false;
       $('addSaveBtn').textContent = label;
+      if (isStale(res)) { state.pending = false; return; }
+      state.pending = false;
       if (res.status === 409) { closeSheets(); showConflict(); return; }
       if (res.status === 401) { showLogin(); return; }
       if (res.status === 400) { addError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
       if (!res.ok || !res.body || !res.body.row) { addError('추가하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
+      var deduped = res.body.created === false || res.body.deduped === true;
+      state.addClientKey = '';
       closeSheets();
-      showToast('추가했어요');
+      showToast(deduped ? '이미 추가된 기록이에요' : '추가했어요');
       loadList(state.view);
     });
   }
@@ -1135,15 +1392,20 @@
       return !!ok;
     } catch (e) { return false; }
   }
+  function copyText(text, okMsg, failMsg) {
+    var t = String(text == null ? '' : text);
+    if (!t) return;
+    function done(ok) { showToast(ok ? okMsg : failMsg); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { done(true); }).catch(function () { done(fallbackCopy(t)); });
+    } else {
+      done(fallbackCopy(t));
+    }
+  }
   function copyPhone(num) {
     var d = digits(num);
     if (!d) return;
-    function done(ok) { showToast(ok ? '번호를 복사했어요' : '복사하지 못했어요. 길게 눌러 복사해 주세요.'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(d).then(function () { done(true); }).catch(function () { done(fallbackCopy(d)); });
-    } else {
-      done(fallbackCopy(d));
-    }
+    copyText(d, '번호를 복사했어요', '복사하지 못했어요. 길게 눌러 복사해 주세요.');
   }
 
   /* ── 토스트 ── */
@@ -1153,7 +1415,7 @@
     $('toastAction').hidden = true;
     $('toastAction').onclick = null;
   }
-  function showToast(text, actionLabel, actionFn) {
+  function showToast(text, actionLabel, actionFn, durationMs) {
     clearTimeout(state.toastTimer);
     $('toastText').textContent = text;
     var btn = $('toastAction');
@@ -1161,7 +1423,7 @@
       btn.hidden = false;
       btn.textContent = actionLabel;
       btn.onclick = function () { hideToast(); actionFn(); };
-      state.toastTimer = setTimeout(hideToast, 7000);
+      state.toastTimer = setTimeout(hideToast, durationMs || 7000);
     } else {
       btn.hidden = true;
       btn.onclick = null;
@@ -1191,6 +1453,7 @@
         state.loginPending = false;
         $('loginBtn').disabled = false;
         $('loginBtn').textContent = '잠금 해제';
+        if (isStale(res)) return;
         if (res.ok && res.body && res.body.ok && res.body.authenticated !== false) {
           $('pinInput').value = '';
           showBoard();
@@ -1206,12 +1469,24 @@
     });
 
     $('lockBtn').addEventListener('click', function () {
-      apiPost({ action: 'logout' }).then(function () {
-        state.rows = [];
-        state.index = [];
-        state.counts = { today: 0, week: 0, followup: 0 };
-        $('cardList').textContent = '';
-        showLogin();
+      if (state.logoutPending) return;
+      state.logoutPending = true;
+      // M1: 진행 중인 요청 취소 + 요청 세대 증가 — 뒤늦게 도착한 응답은 isStale 로 무시된다
+      newEpoch();
+      state.pending = false;
+      state.loginPending = false;
+      apiPost({ action: 'logout' }).then(function (res) {
+        state.logoutPending = false;
+        if (isStale(res)) return;
+        if (res.ok && res.body && res.body.ok) {
+          resetBoard();
+          showLogin();
+          return;
+        }
+        // 실패: 로그인 화면으로 넘기지 않고 오류를 보여 준 뒤 목록을 다시 맞춘다
+        $('listMsg').hidden = true;
+        showToast('잠그지 못했어요. 다시 시도해 주세요.');
+        loadList(state.view);
       });
     });
 
@@ -1256,6 +1531,13 @@
     $('copyPhoneBtn').addEventListener('click', function () {
       copyPhone(this.getAttribute('data-copy'));
     });
+    $('editPhoneInput').addEventListener('input', syncEditPhoneDisplay);
+    $('editConflictReloadBtn').addEventListener('click', applyConflictReload);
+    $('editDraftCopyBtn').addEventListener('click', function () {
+      var draft = $('editMemo').value;
+      if (!draft) { showToast('복사할 메모가 없어요'); return; }
+      copyText(draft, '메모를 복사했어요', '복사하지 못했어요. 길게 눌러 복사해 주세요.');
+    });
 
     $('editSaveBtn').addEventListener('click', saveEdit);
     $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; });
@@ -1275,12 +1557,39 @@
       $(id).addEventListener('input', updateAddDup);
       $(id).addEventListener('change', updateAddDup);
     });
+
+    // M2: 앱으로 돌아올 때(visibilitychange) / KST 날짜가 바뀔 때 자동 재조회 (편집 중이면 보류)
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      if (!state.today || kstToday() === state.today) return;
+      maybeAutoRefresh();
+    }, 60000);
+  }
+
+  /* 로그아웃 성공 시 보드 상태를 비운다 */
+  function resetBoard() {
+    state.rows = [];
+    state.index = [];
+    state.counts = { today: 0, week: 0, followup: 0 };
+    state.pending = false;
+    state.loginPending = false;
+    state.logoutPending = false;
+    state.lastAutoRefreshAt = 0;
+    $('cardList').textContent = '';
+    $('listMsg').hidden = true;
+    $('errorCard').hidden = true;
+    $('emptyCard').hidden = true;
+    $('conflictBanner').hidden = true;
+    updateCounts();
+    hideToast();
   }
 
   /* ── 시작 ── */
   function init() {
     bindEvents();
     apiPost({ action: 'session' }).then(function (res) {
+      if (isStale(res)) return;
       if (res.status === 503) { showLogin('지금은 사용할 수 없어요. 설정을 확인해 주세요.'); return; }
       if (res.ok && res.body && res.body.authenticated) {
         showBoard();
@@ -1300,8 +1609,19 @@
     fmtPhone: fmtPhone,
     normTime: normTime,
     filterLocal: filterLocal,
+    followupEligible: followupEligible,
     findDuplicate: findDuplicate,
-    quickPatch: quickPatch
+    quickPatch: quickPatch,
+    recalcHistory: recalcHistory,
+    autoRefresh: maybeAutoRefresh,
+    setLastRefreshAt: function (ms) { state.lastAutoRefreshAt = ms; },
+    snapshot: function () {
+      return {
+        view: state.view, today: state.today, epoch: state.authEpoch,
+        addClientKey: state.addClientKey, lastAutoRefreshAt: state.lastAutoRefreshAt,
+        editConflict: !$('editConflictBox').hidden
+      };
+    }
   };
 })();
 </script>

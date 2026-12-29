@@ -30,6 +30,7 @@
 
   var GOOD_ENV = {
     CARE_PIN: 'test-pin-1234',
+    SESSION_SECRET: 'test-session-secret-0123456789abcdef-fedcba9876543210',
     RECORDS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
     RECORDS_API_SECRET: 'test-secret-xyz'
   };
@@ -119,27 +120,70 @@
     ok(I.pinMatches('a', 'a-very-long-pin') === false, 'pinMatches: different length false without throwing');
     ok(I.pinMatches('anything', '') === false, 'pinMatches: empty expected always false');
 
-    /* ── 3. 세션 토큰 — 만료 400일 · PIN 교체 시 즉시 무효 ── */
+    /* ── 3. 세션 토큰 — 만료 400일 · B1 서명 키(SESSION_SECRET 파생) · PIN/SECRET 교체 시 즉시 무효 ── */
     var nowMs = Date.UTC(2026, 11, 29, 2, 0, 0);
+    var SECRET_A = GOOD_ENV.SESSION_SECRET;
+    var SECRET_B = 'another-session-secret-9876543210-0123456789abcdef';
     ok(I.SESSION_TTL_DAYS === 400 && I.SESSION_TTL_S === 34560000 && I.SESSION_TTL_MS === 400 * 86400 * 1000,
       'session TTL is 400 days / Max-Age 34560000 (대표 결정)', [I.SESSION_TTL_DAYS, I.SESSION_TTL_S]);
-    var s1 = I.createSessionToken('test-pin-1234', nowMs);
+    // B1: 서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-care-session-v1:' + CARE_PIN)
+    var shim = window.__DOT_CARE_SHIM;
+    ok(I.sessionKey('test-pin-1234', SECRET_A) === shim.hmacHex(SECRET_A, 'dot-care-session-v1:test-pin-1234'),
+      'B1: sessionKey = HMAC-SHA256(SESSION_SECRET, "dot-care-session-v1:" + CARE_PIN)', I.sessionKey('test-pin-1234', SECRET_A));
+    var s1 = I.createSessionToken('test-pin-1234', SECRET_A, nowMs);
     ok(s1.exp === nowMs + 400 * 86400 * 1000, 'createSessionToken: exp = now + 400 days', s1.exp - nowMs);
     ok(/^v1\.\d+\.[a-f0-9]{24}\.[a-f0-9]{64}$/.test(s1.token), 'token format v1.<exp>.<nonce>.<hmac hex>');
-    ok(I.verifySessionToken(s1.token, 'test-pin-1234', nowMs + 1000).ok === true, 'verifySessionToken: valid token accepted');
-    ok(I.verifySessionToken(s1.token, 'test-pin-1234', s1.exp - 1).ok === true, 'verifySessionToken: valid 1ms before expiry');
-    var expd = I.verifySessionToken(s1.token, 'test-pin-1234', s1.exp + 1);
+    ok(I.verifySessionToken(s1.token, 'test-pin-1234', SECRET_A, nowMs + 1000).ok === true, 'verifySessionToken: valid token accepted');
+    ok(I.verifySessionToken(s1.token, 'test-pin-1234', SECRET_A, s1.exp - 1).ok === true, 'verifySessionToken: valid 1ms before expiry');
+    var expd = I.verifySessionToken(s1.token, 'test-pin-1234', SECRET_A, s1.exp + 1);
     ok(expd.ok === false && expd.reason === 'expired', 'verifySessionToken: expired rejected', expd);
-    var wrongPin = I.verifySessionToken(s1.token, 'test-pin-9999', nowMs + 1000);
+    var wrongPin = I.verifySessionToken(s1.token, 'test-pin-9999', SECRET_A, nowMs + 1000);
     ok(wrongPin.ok === false && wrongPin.reason === 'bad_sig', 'CARE_PIN 교체 시 기존 쿠키 즉시 무효 (bad_sig)', wrongPin);
+    var rotatedSecret = I.verifySessionToken(s1.token, 'test-pin-1234', SECRET_B, nowMs + 1000);
+    ok(rotatedSecret.ok === false && rotatedSecret.reason === 'bad_sig', 'B1: SESSION_SECRET 교체 시 기존 쿠키 즉시 무효 (bad_sig)', rotatedSecret);
+    ok(I.verifySessionToken(s1.token, 'test-pin-1234', '', nowMs + 1000).ok === false, 'B1: empty SESSION_SECRET never verifies');
+
+    // B1 위조 시도 — 공개 문자열(컨텍스트) + PIN 만으로 서명한 쿠키는 절대 통과하지 않는다.
+    // 가짜 4자리 PIN('1234')을 true PIN 으로 두고 공개 정보만으로 서명해 본다.
+    function forgeToken(pin, keyFn, expMs) {
+      var payload = 'v1.' + expMs + '.' + 'abcdef0123456789abcdef01';
+      return payload + '.' + keyFn(pin, payload);
+    }
+    var fakeNow = nowMs;
+    var fakeExp = fakeNow + 400 * 86400 * 1000;
+    var oldPublicSchemeKey = function (pin, payload) { return shim.hmacHex('dot-care-session-v1|' + pin, payload); };
+    var rawConcatKey = function (pin, payload) { return shim.hmacHex('dot-care-session-v1:' + pin, payload); };
+    var pinAsKey = function (pin, payload) { return shim.hmacHex(pin, payload); };
+    var oldSchemeToken = forgeToken('1234', oldPublicSchemeKey, fakeExp);
+    ok(I.verifySessionToken(oldSchemeToken, '1234', SECRET_A, fakeNow + 1000).ok === false &&
+      I.verifySessionToken(oldSchemeToken, '1234', SECRET_A, fakeNow + 1000).reason === 'bad_sig',
+      'B1: forged cookie signed with old public string+PIN scheme (fake 4-digit PIN 1234) is rejected (bad_sig)',
+      I.verifySessionToken(oldSchemeToken, '1234', SECRET_A, fakeNow + 1000));
+    ok(I.verifySessionToken(forgeToken('1234', rawConcatKey, fakeExp), '1234', SECRET_A, fakeNow + 1000).ok === false,
+      'B1: forged cookie keyed with raw "context:pin" string is rejected');
+    ok(I.verifySessionToken(forgeToken('1234', pinAsKey, fakeExp), '1234', SECRET_A, fakeNow + 1000).ok === false,
+      'B1: forged cookie keyed with PIN itself is rejected');
+    ok(I.verifySessionToken(oldSchemeToken, '1234', '', fakeNow + 1000).ok === false,
+      'B1: forged cookie never passes even when SESSION_SECRET is missing');
+    // 정상 쿠키 1개만으로는 CARE_PIN 오프라인 계산 키를 만들 수 없다 — 토큰에 PIN·SECRET 문자열이 없고,
+    // 같은 PIN 으로 SECRET 없이(또는 다른 SECRET 으로) 서명 키를 재현할 수 없다.
+    ok(s1.token.indexOf('test-pin-1234') < 0 && s1.token.indexOf(SECRET_A) < 0,
+      'B1: valid session cookie contains neither CARE_PIN nor SESSION_SECRET');
+    var sigPart = s1.token.split('.')[3];
+    var payloadPart = s1.token.split('.').slice(0, 3).join('.');
+    ok(shim.hmacHex('dot-care-session-v1|test-pin-1234', payloadPart) !== sigPart &&
+      shim.hmacHex('dot-care-session-v1:test-pin-1234', payloadPart) !== sigPart &&
+      shim.hmacHex('test-pin-1234', payloadPart) !== sigPart,
+      'B1: a valid cookie cannot be reproduced from CARE_PIN + public context alone (offline PIN brute force blocked)');
+
     var tampered = s1.token.slice(0, -1) + (s1.token.slice(-1) === 'a' ? 'b' : 'a');
-    ok(I.verifySessionToken(tampered, 'test-pin-1234', nowMs + 1000).reason === 'bad_sig', 'tampered signature rejected');
+    ok(I.verifySessionToken(tampered, 'test-pin-1234', SECRET_A, nowMs + 1000).reason === 'bad_sig', 'tampered signature rejected');
     var parts = s1.token.split('.');
     parts[1] = String(s1.exp + 999999999);
-    ok(I.verifySessionToken(parts.join('.'), 'test-pin-1234', nowMs + 1000).ok === false, 'tampered exp rejected (signature covers exp)');
-    ok(I.verifySessionToken('', 'test-pin-1234', nowMs).ok === false, 'empty token rejected');
-    ok(I.verifySessionToken('v1.123.zz.00', 'test-pin-1234', nowMs).ok === false, 'malformed token rejected');
-    ok(I.verifySessionToken(s1.token, '', nowMs).ok === false, 'empty PIN never verifies');
+    ok(I.verifySessionToken(parts.join('.'), 'test-pin-1234', SECRET_A, nowMs + 1000).ok === false, 'tampered exp rejected (signature covers exp)');
+    ok(I.verifySessionToken('', 'test-pin-1234', SECRET_A, nowMs).ok === false, 'empty token rejected');
+    ok(I.verifySessionToken('v1.123.zz.00', 'test-pin-1234', SECRET_A, nowMs).ok === false, 'malformed token rejected');
+    ok(I.verifySessionToken(s1.token, '', SECRET_A, nowMs).ok === false, 'empty PIN never verifies');
 
     /* ── 4. 쿠키 속성 ── */
     var prodCookie = I.buildSessionCookie(s1.token, I.SESSION_TTL_S, true);
@@ -206,6 +250,26 @@
     ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, followUpAt: '2027-01-02' }).data.followUpAt === '2027-01-02', 'patch: followUpAt date accepted');
     ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, followUpAt: 'nope' }).field === 'followUpAt', 'patch: bad followUpAt rejected');
     ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, callAt: '2026-12-29T01:00:00.000Z' }).data.callAt === '2026-12-29T01:00:00.000Z', 'patch: callAt timestamp accepted');
+    // M4: 편집 시트의 이름·번호·날짜·시간 패치 검증
+    var pIdent = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, name: ' 김민수 ', phone: '010-0000-0011', visitDate: '2026-12-30', visitTime: '9:05' });
+    ok(pIdent.ok === true && pIdent.data.name === '김민수' && pIdent.data.phone === '01000000011' && pIdent.data.visitDate === '2026-12-30' && pIdent.data.visitTime === '09:05',
+      'M4 patch: name/phone/visitDate/visitTime accepted and normalized', pIdent);
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, name: '   ' }).field === 'name', 'M4 patch: empty name rejected');
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, name: new Array(32).join('가') }).field === 'name', 'M4 patch: name over 30 chars rejected');
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, phone: '123' }).field === 'phone', 'M4 patch: bad phone rejected');
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, visitDate: '' }).field === 'visitDate', 'M4 patch: empty visitDate rejected');
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, visitDate: '2026-02-30' }).field === 'visitDate', 'M4 patch: invalid visitDate rejected');
+    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, visitTime: '99:99' }).field === 'visitTime', 'M4 patch: invalid visitTime rejected');
+
+    /* ── 8-b. M5 멱등키 clientKey ── */
+    var ck = 'care_12345678-1234-4234-8234-123456789abc';
+    var ckSave = I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', clientKey: ck });
+    ok(ckSave.ok === true && ckSave.data.refId === ck, 'M5 create: clientKey stored into refId (21-column schema unchanged)', ckSave);
+    ok(I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', clientKey: 'req:abc' }).field === 'clientKey', 'M5 create: non care_ clientKey rejected');
+    ok(I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', clientKey: 'care_12345678' }).ok === true, 'M5 create: minimal care_ key (8 chars after prefix) accepted');
+    ok(I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', clientKey: 'care_12345678', refId: 'NAVER-999' }).data.refId === 'NAVER-999',
+      'M5 create: explicit refId takes precedence over clientKey');
+    ok(I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', clientKey: null }).ok === true, 'M5 create: null clientKey ignored');
 
     /* ── 9. delete_care 검증 ── */
     ok(I.validateCareDelete({ id: 'C20261229-AAAAAA', version: 1 }).ok === true, 'delete: valid input accepted');
@@ -223,11 +287,55 @@
     eq(lwk.map(function (r) { return r.id; }), ['C20261229-AAAAAA', 'C20261230-BBBBBB', 'C20270105-IIIIII'],
       'filter week: today..+7 inclusive, excludes +8');
     var lfu = I.filterCareRows(rows, 'followup', today);
-    eq(lfu.map(function (r) { return r.id; }).sort(), ['C20261220-DDDDDD', 'C20261228-CCCCCC', 'C20261229-AAAAAA'].sort(),
+    eq(lfu.map(function (r) { return r.id; }), ['C20261220-DDDDDD', 'C20261228-CCCCCC'],
       'filter followup: last 14 days (past+today) with 미정/보류/미등록 or 노쇼; excludes 등록·취소·older·tomorrow');
     ok(I.filterCareRows(rows, 'followup', today).every(function (r) { return r.id !== 'C20261228-GGGGGG' && r.id !== 'C20261227-FFFFFF'; }),
       'filter followup: 취소 and 등록 excluded');
+    ok(I.filterCareRows(rows, 'followup', today).every(function (r) { return r.id !== 'C20261229-AAAAAA'; }),
+      'M3: today 방문 + status 예정 + followUpAt 없음 is excluded from followup');
     ok(I.filterCareRows(rows, 'nope', today) === null, 'filter: unknown view returns null');
+
+    /* ── 10-b. H2 followUpAt · M3 오늘 예정 제외 재현 픽스처 ── */
+    function extra(p) {
+      var base = { visitTime: '10:00', kind: '체험', source: '네이버', status: '방문', outcome: '미정', followUpAt: '', deletedAt: '', version: 1 };
+      Object.keys(p).forEach(function (k) { base[k] = p[k]; });
+      return I.pickCareRow(base);
+    }
+    var fx = [
+      // H2 재현: 방문일 15일 전(12-14) + outcome 보류 + followUpAt 오늘(12-29)
+      extra({ id: 'H2A-0001', visitDate: '2026-12-14', visitTime: '10:00', name: '오래된보류', phone: '010-0000-0101', status: '방문', outcome: '보류', followUpAt: '2026-12-29' }),
+      // 후속 연락일이 내일(다가오는 +7일 안)
+      extra({ id: 'H2B-0002', visitDate: '2026-12-14', visitTime: '10:10', name: '보류내일', phone: '010-0000-0102', status: '방문', outcome: '보류', followUpAt: '2026-12-30' }),
+      // 등록 완료 + followUpAt 오늘 → 후속/오늘/이번주 어디에도 없음
+      extra({ id: 'H2C-0003', visitDate: '2026-12-14', visitTime: '10:00', name: '등록됨', phone: '010-0000-0103', status: '방문', outcome: '등록', followUpAt: '2026-12-29' }),
+      // M3: 오늘 방문 + 예정 + followUpAt 없음 → 후속 추적 제외
+      extra({ id: 'M3A-0004', visitDate: '2026-12-29', visitTime: '09:00', name: '오늘예정', phone: '010-0000-0104', status: '예정', outcome: '미정', followUpAt: '' }),
+      // M3: 오늘 방문 + 예정 + followUpAt 오늘(도래) → 후속 추적 포함
+      extra({ id: 'M3B-0005', visitDate: '2026-12-29', visitTime: '09:10', name: '예정후속오늘', phone: '010-0000-0105', status: '예정', outcome: '미정', followUpAt: '2026-12-29' }),
+      // M3: 오늘 방문 + 예정 + followUpAt 내일(도래 전) → 후속 추적 제외, 이번주 포함
+      extra({ id: 'M3C-0006', visitDate: '2026-12-29', visitTime: '09:20', name: '예정후속내일', phone: '010-0000-0106', status: '예정', outcome: '미정', followUpAt: '2026-12-30' }),
+      // 방문일 아주 오래전 + followUpAt 도래(과거) → 반드시 후속 추적 포함
+      extra({ id: 'H2D-0007', visitDate: '2026-11-20', visitTime: '10:00', name: '지난후속', phone: '010-0000-0107', status: '방문', outcome: '미등록', followUpAt: '2026-12-20' }),
+      // 취소 + followUpAt 오늘 → 제외
+      extra({ id: 'H2E-0008', visitDate: '2026-12-20', visitTime: '10:00', name: '취소됨', phone: '010-0000-0108', status: '취소', outcome: '미등록', followUpAt: '2026-12-29' }),
+      // 19일 전 + followUpAt 없음 → 후속 추적 제외 (14일 밖)
+      extra({ id: 'H2F-0009', visitDate: '2026-12-10', visitTime: '10:00', name: '오래미등록', phone: '010-0000-0109', status: '방문', outcome: '미등록', followUpAt: '' }),
+      // 오늘 방문 + 노쇼 → 후속 추적 포함 (예정이 아님)
+      extra({ id: 'H2G-0010', visitDate: '2026-12-29', visitTime: '09:30', name: '오늘노쇼', phone: '010-0000-0110', status: '노쇼', outcome: '미정', followUpAt: '' })
+    ];
+    var fuIds = I.filterCareRows(fx, 'followup', today).map(function (r) { return r.id; });
+    ok(fuIds.indexOf('H2A-0001') >= 0,
+      'H2: 15일 전 방문 + 보류 + followUpAt=오늘 → 후속 추적에 반드시 노출', fuIds);
+    eq(fuIds, ['H2D-0007', 'H2A-0001', 'M3B-0005', 'H2G-0010'],
+      'H2/M3 followup: due followUpAt rows included regardless of visit age; 오늘 예정 without due followUpAt excluded; 취소/등록/14일밖/도래전 제외');
+    eq(I.filterCareRows(fx, 'today', today).map(function (r) { return r.id; }),
+      ['H2A-0001', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
+      'H2 today: today/tomorrow visits + followUpAt == today (미완료); 미래 followUpAt·등록·취소 제외');
+    eq(I.filterCareRows(fx, 'week', today).map(function (r) { return r.id; }),
+      ['H2A-0001', 'H2B-0002', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
+      'H2 week: today..+7 visits + followUpAt in today..+7 (미완료)');
+    ok(I.filterCareRows(fx, 'today', today).every(function (r) { return r.id !== 'H2B-0002' && r.id !== 'H2D-0007'; }),
+      'H2 today: followUpAt 내일/과거 due rows are not pulled into today');
 
     /* ── 11. 이력 배지·counts·index ── */
     var dec = I.decorateHistory(rows.filter(function (r) { return !r.deletedAt; }));
@@ -237,7 +345,7 @@
     ok(h2[0].historyCount === 1, 'decorateHistory: single row → historyCount 1');
     var payload = I.buildCarePayload(rows, 'today', today);
     ok(payload.ok === true && payload.view === 'today' && payload.today === today && payload.count === 2 && payload.rows.length === 2, 'buildCarePayload: today payload', payload.count);
-    eq(payload.counts, { today: 2, week: 3, followup: 3 }, 'buildCarePayload: counts for all three views');
+    eq(payload.counts, { today: 2, week: 3, followup: 2 }, 'buildCarePayload: counts for all three views');
     ok(payload.index.length === 9 && payload.index.every(function (k) { return k.id && k.name && k.phone && k.visitDate && !('memo' in k); }),
       'buildCarePayload: index has minimal fields for all active rows (deleted excluded)');
 
@@ -250,16 +358,31 @@
 
     /* ── 13. handler — fail closed (환경변수 누락) ── */
     var res;
-    window.process.env = { CARE_PIN: '', RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    window.process.env = { CARE_PIN: '', SESSION_SECRET: GOOD_ENV.SESSION_SECRET, RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
     res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
     ok(res.statusCode === 503 && res.body.error === 'missing_env' && res.body.missing_env === 'CARE_PIN', 'handler: missing CARE_PIN → 503 fail closed', res.body);
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'handler: 503 still sends noindex + no-store headers');
 
-    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, RECORDS_SCRIPT_URL: '', RECORDS_API_SECRET: 's' };
+    /* B1: SESSION_SECRET 이 없거나 비면 /api/care 모든 동작이 503 fail closed */
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: '', RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    var noSecActions = ['session', 'login', 'logout', 'save_care', 'delete_care'];
+    for (var nsa = 0; nsa < noSecActions.length; nsa++) {
+      res = fakeRes();
+      await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: noSecActions[nsa], pin: GOOD_ENV.CARE_PIN, id: 'C20261229-AAAAAA', version: 1 }) }), res);
+      ok(res.statusCode === 503 && res.body.missing_env === 'SESSION_SECRET',
+        'B1: missing SESSION_SECRET → 503 for POST action=' + noSecActions[nsa], [res.statusCode, res.body]);
+    }
+    res = fakeRes(); await handler(fakeReq({ method: 'GET', url: '/api/care?view=today' }), res);
+    ok(res.statusCode === 503 && res.body.missing_env === 'SESSION_SECRET', 'B1: missing SESSION_SECRET → 503 for GET list', [res.statusCode, res.body]);
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: '   ', RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: 's' };
+    res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 503 && res.body.missing_env === 'SESSION_SECRET', 'B1: whitespace-only SESSION_SECRET → 503 fail closed', [res.statusCode, res.body]);
+
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: GOOD_ENV.SESSION_SECRET, RECORDS_SCRIPT_URL: '', RECORDS_API_SECRET: 's' };
     res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
     ok(res.statusCode === 503 && res.body.missing_env === 'RECORDS_SCRIPT_URL', 'handler: missing RECORDS_SCRIPT_URL → 503', res.body);
 
-    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: '' };
+    window.process.env = { CARE_PIN: GOOD_ENV.CARE_PIN, SESSION_SECRET: GOOD_ENV.SESSION_SECRET, RECORDS_SCRIPT_URL: GOOD_ENV.RECORDS_SCRIPT_URL, RECORDS_API_SECRET: '' };
     res = fakeRes(); await handler(fakeReq({ method: 'POST', body: JSON.stringify({ action: 'session' }) }), res);
     ok(res.statusCode === 503 && res.body.missing_env === 'RECORDS_API_SECRET', 'handler: missing RECORDS_API_SECRET → 503 fail closed', res.body);
 
@@ -298,8 +421,8 @@
     ok(res.statusCode === 200 && res.body.ok === true && res.body.authenticated === true, 'login correct PIN → 200', res.statusCode);
     ok(/Max-Age=34560000/.test(loginCookie) && /HttpOnly/.test(loginCookie) && /Secure/.test(loginCookie) && /SameSite=Strict/.test(loginCookie),
       'login Set-Cookie: Max-Age=34560000 + HttpOnly + Secure + SameSite=Strict', loginCookie.slice(-140));
-    ok(JSON.stringify(res.body).indexOf(loginToken) < 0 && JSON.stringify(res.body).indexOf(GOOD_ENV.CARE_PIN) < 0, 'login body never contains token or PIN');
-    ok(I.verifySessionToken(loginToken, GOOD_ENV.CARE_PIN, Date.now()).ok === true, 'login cookie token verifies with CARE_PIN');
+    ok(JSON.stringify(res.body).indexOf(loginToken) < 0 && JSON.stringify(res.body).indexOf(GOOD_ENV.CARE_PIN) < 0 && JSON.stringify(res.body).indexOf(GOOD_ENV.SESSION_SECRET) < 0, 'login body never contains token, PIN or SESSION_SECRET');
+    ok(I.verifySessionToken(loginToken, GOOD_ENV.CARE_PIN, GOOD_ENV.SESSION_SECRET, Date.now()).ok === true, 'login cookie token verifies with CARE_PIN + SESSION_SECRET');
 
     // localhost 개발 호스트만 Secure 생략
     res = fakeRes();
@@ -315,8 +438,8 @@
     ok(res.statusCode === 200 && res.body.authenticated === true, 'session with valid cookie → authenticated:true');
     ok(renewed1 && renewed1 !== oldToken, 'session check issues a renewed token (sliding renewal)', renewed1 ? 'same' : 'missing');
     ok(/Max-Age=34560000/.test(res.headers['set-cookie'] || ''), 'renewed Set-Cookie keeps Max-Age=34560000 (400 days)');
-    ok(I.verifySessionToken(renewed1, GOOD_ENV.CARE_PIN, Date.now()).ok === true, 'renewed token verifies');
-    ok(I.verifySessionToken(renewed1, GOOD_ENV.CARE_PIN, Date.now()).exp > I.verifySessionToken(oldToken, GOOD_ENV.CARE_PIN, Date.now()).exp,
+    ok(I.verifySessionToken(renewed1, GOOD_ENV.CARE_PIN, GOOD_ENV.SESSION_SECRET, Date.now()).ok === true, 'renewed token verifies');
+    ok(I.verifySessionToken(renewed1, GOOD_ENV.CARE_PIN, GOOD_ENV.SESSION_SECRET, Date.now()).exp > I.verifySessionToken(oldToken, GOOD_ENV.CARE_PIN, GOOD_ENV.SESSION_SECRET, Date.now()).exp,
       'renewed token exp is newer than the old token exp');
 
     // PIN 교체 후 기존 쿠키 무효
@@ -328,6 +451,10 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 }, url: '/api/care?view=today' }), res);
     ok(res.statusCode === 401, 'after CARE_PIN change: GET with old cookie → 401', res.statusCode);
+    window.process.env = Object.assign({}, GOOD_ENV, { SESSION_SECRET: 'rotated-session-secret-fedcba9876543210-0123456789abcdef' });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === false, 'B1: after SESSION_SECRET rotation the same PIN cookie is immediately invalidated', res.body);
     window.process.env = GOOD_ENV;
 
     // logout → Max-Age=0
@@ -348,7 +475,7 @@
     restoreFetch();
     ok(res.statusCode === 200 && res.body.ok === true && res.body.view === 'today' && res.body.count === 2 && res.body.rows.length === 2,
       'GET today: filters to today+tomorrow', [res.statusCode, res.body && res.body.count]);
-    ok(res.body.counts && res.body.counts.week === 3 && res.body.counts.followup === 3, 'GET: counts for all views', res.body.counts);
+    ok(res.body.counts && res.body.counts.week === 3 && res.body.counts.followup === 2, 'GET: counts for all views (followup excludes today 예정 — M3)', res.body.counts);
     ok(res.body.rows[0].historyCount === 2, 'GET: historyCount included for repeat phone badge');
     ok(/dot_care_session=/.test(res.headers['set-cookie'] || '') && /Max-Age=34560000/.test(res.headers['set-cookie'] || ''), 'GET list renews cookie (Set-Cookie 400 days)');
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'GET response headers: X-Robots-Tag + Cache-Control no-store');
@@ -376,6 +503,43 @@
     var sentBody = JSON.parse(calls[0].init.body);
     ok(sentBody.action === 'save_care' && sentBody.id === 'C20261229-AAAAAA' && sentBody.version === 1 && sentBody.outcome === '등록' && !('memo' in sentBody),
       'save_care forwards action + partial patch to Apps Script');
+
+    // M4: 편집 시트 이름·번호·날짜·시간 패치를 그대로 전달
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', created: false, row: { id: 'C20261229-AAAAAA', visitDate: '2026-12-30', visitTime: '11:15', name: '김민수2', phone: '01000000011', kind: '체험', source: '네이버', status: '예정', outcome: '미정', version: 2 } } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 },
+      body: JSON.stringify({ action: 'save_care', id: 'C20261229-AAAAAA', version: 1, name: '김민수2', phone: '010-0000-0011', visitDate: '2026-12-30', visitTime: '11:15' })
+    }), res);
+    restoreFetch();
+    var sentIdent = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && sentIdent.name === '김민수2' && sentIdent.phone === '01000000011' && sentIdent.visitDate === '2026-12-30' && sentIdent.visitTime === '11:15',
+      'M4: save_care patch forwards name/phone/visitDate/visitTime', [res.statusCode, sentIdent]);
+
+    // M5: 새 기록 save_care 에 clientKey → 업스트림 refId 로 전달, 중복(created:false, deduped:true) 응답 전달
+    var CK1 = 'care_12345678-1234-4234-8234-123456789abc';
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', created: false, deduped: true, row: { id: 'C20261229-AAAAAA', visitDate: '2026-12-29', visitTime: '10:00', name: '김민수', phone: '01000000001', kind: '체험', source: '기타', status: '예정', outcome: '미정', refId: CK1, version: 1 } } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 },
+      body: JSON.stringify({ action: 'save_care', clientKey: CK1, name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29' })
+    }), res);
+    restoreFetch();
+    var sentCreate = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && res.body.created === false && res.body.deduped === true && res.body.row.id === 'C20261229-AAAAAA',
+      'M5: save_care create with clientKey returns deduped existing row (created:false, deduped:true)', res.body);
+    ok(sentCreate.action === 'save_care' && sentCreate.refId === CK1 && !('clientKey' in sentCreate) && !('id' in sentCreate),
+      'M5: clientKey mapped to upstream refId on create (no extra field sent)', sentCreate);
+
+    // M5: 잘못된 clientKey 는 업스트림 호출 없이 400
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 },
+      body: JSON.stringify({ action: 'save_care', clientKey: 'bad key', name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29' })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 400 && res.body.field === 'clientKey' && calls.length === 0, 'M5: invalid clientKey → 400 without upstream call', [res.statusCode, res.body]);
 
     // 409 conflict mapping (save)
     calls = mockFetch(function () { return { ok: true, payload: { ok: false, error: 'conflict', message: '다른 기기에서 먼저 수정됐어요.' } }; });

@@ -8,33 +8,43 @@
  *   - 로그·에러에 이름·전화번호·PIN·시크릿을 남기지 않는다 (console 출력 금지).
  *   - CORS 헤더를 열지 않는다 (같은 출처의 /care 페이지만 쓴다).
  *   - 모든 응답에 Cache-Control: no-store · X-Robots-Tag: noindex, nofollow.
- *   - Vercel 환경변수 CARE_PIN · RECORDS_SCRIPT_URL · RECORDS_API_SECRET 중 하나라도 없으면 503 (fail closed).
+ *   - Vercel 환경변수 CARE_PIN · SESSION_SECRET · RECORDS_SCRIPT_URL · RECORDS_API_SECRET 중 하나라도 없으면
+ *     503 (fail closed) — 모든 동작(로그인·세션 확인·목록·저장·삭제)이 503.
  *
  * 인증 (별도 CARE_PIN, /edit 의 COACH_EDIT_PIN 과 분리)
  *   POST { action:'login', pin }      → 성공 시 만료 있는 HttpOnly; Secure; SameSite=Strict 세션 쿠키
  *   POST { action:'logout' }          → 쿠키 삭제
  *   POST { action:'session' }         → { ok:true, authenticated:true|false }
- *   세션 토큰 = v1.<exp ms>.<nonce hex>.<HMAC-SHA256 hex>  (키 = CARE_PIN, 만료 400일)
+ *   세션 토큰 = v1.<exp ms>.<nonce hex>.<HMAC-SHA256 hex>  (만료 400일)
+ *   서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-care-session-v1:' + CARE_PIN)  (B1)
+ *     → 공개 저장소 문자열·PIN 만으로는 오프라인 계산·위조가 불가능하다(SESSION_SECRET 없이 무차별 대입 불가).
+ *     → CARE_PIN 을 바꾸거나 SESSION_SECRET 을 바꾸면 기존 400일 쿠키는 즉시 무효(서명 불일치).
  *   만료 400일 = 대표 결정(2026-12-29) · 브라우저 최대치. 인증 통과한 요청마다 exp = now + 400일로
  *   다시 서명한 Set-Cookie 를 내려 sliding renewal(자동 연장)한다.
- *   서명 키가 CARE_PIN 이므로 PIN 을 바꾸면 기존 400일 쿠키는 즉시 무효(서명 불일치)가 된다.
  *   PIN 비교·서명 비교 모두 SHA-256 뒤 crypto.timingSafeEqual.
- *   PIN 은 localStorage 등에 저장하지 않는다.
+ *   PIN·SESSION_SECRET 은 localStorage 등에 저장하지 않고 응답·로그에 남기지 않는다.
  *
  * 목록 · 저장 (세션 쿠키 필요)
  *   GET  /api/care?view=today|week|followup
- *        today    = 오늘·내일 (KST)
- *        week     = 오늘 ~ +7일 (KST)
- *        followup = 최근 14일(오늘 포함) 중 미정/보류/미등록 또는 status 노쇼 (취소 제외)
+ *        (규칙은 care/index.html filterLocal 과 완전히 동일하다)
+ *        미완료 = status !== '취소' && outcome !== '등록' (followupEligible)
+ *        today    = 오늘·내일 방문(KST) OR 후속 연락일이 오늘인 미완료 건 (followUpAt === today)
+ *        week     = 오늘 ~ +7일 방문(KST) OR 후속 연락일이 오늘~+7일인 미완료 건
+ *        followup = 최근 14일(오늘 포함) 방문의 미완료 건 OR 방문일과 무관하게 followUpAt <= 오늘인 미완료 건.
+ *                   단 오늘 방문 '예정'이면서 followUpAt 이 도래 전이거나 없으면 제외 (M3).
  *        응답: { ok:true, view, today, count, counts:{today,week,followup}, rows:[…], index:[{id,name,phone,visitDate,visitTime}] }
  *        index 는 수동 추가의 phone+visitDate+visitTime 중복 경고·재방문 이력 배지용 최소 필드.
  *   POST { action:'save_care', id?, version?, ...필드 }   → 새 기록(id 없음) 또는 부분 필드 패치(id+version)
  *        version 이 시트의 현재 값과 다르면 409 conflict.
+ *        패치로 name · phone · visitDate · visitTime · kind · source · status · outcome · followUpAt · memo · callAt · deletedAt("") 수정 가능.
+ *        새 기록에는 1회용 멱등키 clientKey('care_<uuid>')를 함께 보낼 수 있다 → refId 컬럼에 저장되고,
+ *        같은 키가 이미 케어 탭에 있으면 중복 생성 없이 기존 행을 돌려준다 (created:false, deduped:true) (M5).
  *   POST { action:'delete_care', id, version }           → soft delete(deletedAt 세팅, version+1)
  *        되돌리기 = save_care { id, version(삭제 후 값), deletedAt:'' }
  *
  * 환경변수 (값은 코드·GitHub에 넣지 않는다)
- *   CARE_PIN             (필수) /care 전용 PIN — Vercel sensitive (vault CARE_PIN)
+ *   CARE_PIN             (필수) /care 전용 PIN — Vercel sensitive (vault CARE_PIN). 8자 이상 권장(코드에서 길이 차단 없음)
+ *   SESSION_SECRET       (필수) 쿠키 서명 키 파생용 별도 시크릿 — Vercel sensitive. 32자 이상 권장. 없거나 비면 503
  *   RECORDS_SCRIPT_URL   (필수) 통합 Apps Script 웹 앱 URL (…/exec)
  *   RECORDS_API_SECRET   (필수) Apps Script 스크립트 속성 API_SECRET 과 같은 값
  */
@@ -65,6 +75,7 @@ const REF_MAX = 120;
 const TS_MAX = 40;
 const UPDATED_BY_MAX = 20;
 const ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
+const CLIENT_KEY_RE = /^care_[A-Za-z0-9_-]{8,80}$/;
 const PHONE_RE = /^01[0-9][0-9]{7,8}$/;
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
@@ -226,22 +237,26 @@ function randHex(bytes) {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
-function sessionKey(pin) {
-  return SESSION_CONTEXT + '|' + String(pin || '');
+/**
+ * 서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-care-session-v1:' + CARE_PIN) (B1).
+ * SESSION_SECRET 없이는 PIN 을 알아도 키를 계산할 수 없으므로, 공개 문자열+PIN 만으로 쿠키 위조·오프라인 대입이 불가능하다.
+ */
+function sessionKey(pin, secret) {
+  return hmacHex(String(secret || ''), SESSION_CONTEXT + ':' + String(pin || ''));
 }
 
-function createSessionToken(pin, nowMs) {
+function createSessionToken(pin, secret, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
   const exp = now + SESSION_TTL_MS;
   const nonce = randHex(12);
   const payload = SESSION_VERSION + '.' + exp + '.' + nonce;
-  const sig = hmacHex(sessionKey(pin), payload);
+  const sig = hmacHex(sessionKey(pin, secret), payload);
   return { token: payload + '.' + sig, exp: exp };
 }
 
-function verifySessionToken(token, pin, nowMs) {
+function verifySessionToken(token, pin, secret, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  if (!pin || typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+  if (!pin || !secret || typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
   const parts = token.split('.');
   if (parts.length !== 4) return { ok: false, reason: 'malformed' };
   const [ver, expStr, nonce, sig] = parts;
@@ -249,7 +264,7 @@ function verifySessionToken(token, pin, nowMs) {
   if (!/^\d{10,16}$/.test(expStr)) return { ok: false, reason: 'malformed' };
   if (!/^[a-f0-9]{16,64}$/.test(nonce)) return { ok: false, reason: 'malformed' };
   if (!/^[a-f0-9]{64}$/.test(sig)) return { ok: false, reason: 'malformed' };
-  const expected = hmacHex(sessionKey(pin), ver + '.' + expStr + '.' + nonce);
+  const expected = hmacHex(sessionKey(pin, secret), ver + '.' + expStr + '.' + nonce);
   if (!safeEqualStr(sig, expected)) return { ok: false, reason: 'bad_sig' };
   const exp = Number(expStr);
   if (!isFinite(exp) || exp <= now) return { ok: false, reason: 'expired' };
@@ -479,7 +494,7 @@ function pickCareSaveResult(json) {
   const src = isPlainObject(json) ? json : {};
   const row = pickCareRow(src.row);
   if (!row) throw new ApiError(502, 'upstream_bad_response', '케어 저장소 응답 형식이 올바르지 않습니다.');
-  return { ok: true, created: src.created === true, row: row };
+  return { ok: true, created: src.created === true, deduped: src.deduped === true, row: row };
 }
 
 /** 살아 있는 행(soft delete 제외)에 같은 번호가 몇 번 나오는지 — 재방문/이력 배지용 */
@@ -492,12 +507,26 @@ function decorateHistory(rows) {
   return rows.map((r) => Object.assign({}, r, { historyCount: r.phone ? counts[r.phone] || 0 : 0 }));
 }
 
+/** 미완료 = 취소가 아니고 등록도 아닌 건 (H2: outcome 이 '등록'이 아니면 미완료) */
 function followupEligible(r) {
   if (r.status === '취소') return false;
-  if (r.status === '노쇼') return true;
-  return r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
+  if (r.outcome === '등록') return false;
+  return r.status === '노쇼' || r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
 }
 
+/** 후속 연락일(followUpAt)이 [from, to] 안에 있고 미완료인 건 — 오늘/이번주 후속 포함용 */
+function followUpInRange(r, from, to) {
+  if (!followupEligible(r)) return false;
+  return !!r.followUpAt && r.followUpAt >= from && r.followUpAt <= to;
+}
+
+/**
+ * 목록 필터 — care/index.html 의 filterLocal 과 규칙이 완전히 같아야 한다.
+ *   today    = 오늘·내일 방문 OR 후속 연락일이 오늘인 미완료 건
+ *   week     = 오늘 ~ +7일 방문 OR 후속 연락일이 오늘 ~ +7일인 미완료 건
+ *   followup = 최근 14일(오늘 포함) 방문의 미완료 건 OR 방문일과 무관하게 followUpAt <= 오늘인 미완료 건
+ *              (단 오늘 방문 '예정'이면서 followUpAt 이 도래 전이거나 없으면 제외 — M3)
+ */
 function filterCareRows(rows, view, today) {
   if (CARE_VIEWS.indexOf(view) < 0) return null;
   const active = rows.filter((r) => !r.deletedAt);
@@ -506,11 +535,18 @@ function filterCareRows(rows, view, today) {
   const start14 = addDays(today, -14);
   let list;
   if (view === 'today') {
-    list = active.filter((r) => r.visitDate === today || r.visitDate === tomorrow);
+    list = active.filter((r) => r.visitDate === today || r.visitDate === tomorrow || followUpInRange(r, today, today));
   } else if (view === 'week') {
-    list = active.filter((r) => r.visitDate >= today && r.visitDate <= weekEnd);
+    list = active.filter((r) => (r.visitDate >= today && r.visitDate <= weekEnd) || followUpInRange(r, today, weekEnd));
   } else {
-    list = active.filter((r) => r.visitDate >= start14 && r.visitDate <= today && followupEligible(r));
+    list = active.filter((r) => {
+      if (!followupEligible(r)) return false;
+      const byVisit = r.visitDate >= start14 && r.visitDate <= today;
+      const due = !!r.followUpAt && r.followUpAt <= today;
+      if (!byVisit && !due) return false;
+      if (r.visitDate === today && r.status === '예정' && !due) return false;
+      return true;
+    });
   }
   list.sort((a, b) => {
     const ka = a.visitDate + ' ' + (a.visitTime || '99:99');
@@ -737,6 +773,13 @@ function validateCareSave(input) {
     if (!r.ok) return r;
     data[field] = r.value;
   }
+  // M5: 1회용 멱등키 clientKey('care_<uuid>') — 21컬럼 스키마를 바꾸지 않고 비어 있는 refId 컬럼에 저장한다.
+  if (has('clientKey') && input.clientKey !== null && input.clientKey !== '') {
+    if (typeof input.clientKey !== 'string' || !CLIENT_KEY_RE.test(input.clientKey.trim())) {
+      return failField('clientKey', '요청 키 형식이 올바르지 않습니다.');
+    }
+    if (!data.refId) data.refId = input.clientKey.trim();
+  }
   for (const [field, label] of [
     ['sms1At', '문자1 시각'],
     ['callAt', '전화 확인 시각'],
@@ -842,22 +885,22 @@ function readBody(req) {
 
 /* ───────────────────────── 핸들러 ───────────────────────── */
 
-function sessionFromReq(req, pin) {
+function sessionFromReq(req, pin, secret) {
   const cookies = parseCookies(headerValue(req, 'cookie'));
   const token = cookies[SESSION_COOKIE] || '';
-  const v = verifySessionToken(token, pin);
+  const v = verifySessionToken(token, pin, secret);
   return { token: token, ok: !!v.ok, exp: v.exp || 0, reason: v.reason || '' };
 }
 
 /** 인증 통과한 요청마다 exp = now + 400일로 다시 서명한 세션 쿠키를 내려 자동 연장한다. */
-function renewalCookieHeader(pin, secure, nowMs) {
-  const s = createSessionToken(pin, typeof nowMs === 'number' ? nowMs : Date.now());
+function renewalCookieHeader(pin, secret, secure, nowMs) {
+  const s = createSessionToken(pin, secret, typeof nowMs === 'number' ? nowMs : Date.now());
   return { 'Set-Cookie': buildSessionCookie(s.token, SESSION_TTL_S, secure), exp: s.exp };
 }
 
 /** 인증된 요청의 응답에 자동 연장 Set-Cookie 를 미리 달아 둔다 (이후 send 는 다른 헤더만 추가). */
-function renewSession(res, pin, secure, nowMs) {
-  const r = renewalCookieHeader(pin, secure, nowMs);
+function renewSession(res, pin, secret, secure, nowMs) {
+  const r = renewalCookieHeader(pin, secret, secure, nowMs);
   res.setHeader('Set-Cookie', r['Set-Cookie']);
   return r;
 }
@@ -867,7 +910,7 @@ module.exports = async function handler(req, res) {
     const method = String((req && req.method) || 'GET').toUpperCase();
     const env = process.env || {};
 
-    // 1) 환경변수 — CARE_PIN 이 없거나 비면 503 (fail closed)
+    // 1) 환경변수 — CARE_PIN · SESSION_SECRET 이 없거나 비면 503 (fail closed · 모든 동작)
     const expectedPin = String(env.CARE_PIN || '');
     if (!expectedPin.trim()) {
       return send(res, 503, {
@@ -875,6 +918,15 @@ module.exports = async function handler(req, res) {
         error: 'missing_env',
         message: 'Vercel 환경변수 CARE_PIN 이 설정되지 않았습니다.',
         missing_env: 'CARE_PIN',
+      });
+    }
+    const sessionSecret = String(env.SESSION_SECRET || '');
+    if (!sessionSecret.trim()) {
+      return send(res, 503, {
+        ok: false,
+        error: 'missing_env',
+        message: 'Vercel 환경변수 SESSION_SECRET 이 설정되지 않았습니다.',
+        missing_env: 'SESSION_SECRET',
       });
     }
     ensureConfigured(env);
@@ -885,13 +937,13 @@ module.exports = async function handler(req, res) {
 
     /* ── GET: 목록 (세션 쿠키 필요) ── */
     if (method === 'GET') {
-      const sess = sessionFromReq(req, expectedPin);
+      const sess = sessionFromReq(req, expectedPin, sessionSecret);
       if (!sess.ok) {
         return send(res, 401, { ok: false, error: 'unauthorized', message: '다시 PIN 을 입력해 주세요.' });
       }
       const url = new URL(String((req && req.url) || '/api/care'), 'http://localhost');
       const view = String(url.searchParams.get('view') || 'today').trim().toLowerCase();
-      renewSession(res, expectedPin, !isLocalHost(req), Date.now());
+      renewSession(res, expectedPin, sessionSecret, !isLocalHost(req), Date.now());
       if (CARE_VIEWS.indexOf(view) < 0) {
         return send(res, 400, { ok: false, error: 'bad_request', field: 'view', message: 'view 는 today, week, followup 중 하나여야 합니다.' });
       }
@@ -918,12 +970,12 @@ module.exports = async function handler(req, res) {
 
     /* ── 세션 확인 ── */
     if (action === 'session') {
-      const sess = sessionFromReq(req, expectedPin);
+      const sess = sessionFromReq(req, expectedPin, sessionSecret);
       if (!sess.ok) {
         const extra = sess.token ? { 'Set-Cookie': buildClearCookie(secure) } : undefined;
         return send(res, 200, { ok: true, authenticated: false }, extra);
       }
-      renewSession(res, expectedPin, secure, Date.now());
+      renewSession(res, expectedPin, sessionSecret, secure, Date.now());
       return send(res, 200, { ok: true, authenticated: true, exp: sess.exp });
     }
 
@@ -950,7 +1002,7 @@ module.exports = async function handler(req, res) {
         return send(res, 401, { ok: false, error: 'unauthorized', message: 'PIN 이 올바르지 않습니다.' });
       }
       clearFails(ip);
-      const s = createSessionToken(expectedPin, Date.now());
+      const s = createSessionToken(expectedPin, sessionSecret, Date.now());
       return send(
         res,
         200,
@@ -960,12 +1012,12 @@ module.exports = async function handler(req, res) {
     }
 
     /* ── 이 아래는 모두 세션 필요 ── */
-    const sess = sessionFromReq(req, expectedPin);
+    const sess = sessionFromReq(req, expectedPin, sessionSecret);
     if (!sess.ok) {
       return send(res, 401, { ok: false, error: 'unauthorized', message: '다시 PIN 을 입력해 주세요.' });
     }
     // 인증 통과한 모든 요청(읽기·쓰기, 성공·실패 무관)에 400일 쿠키를 새로 발급해 자동 연장한다.
-    renewSession(res, expectedPin, secure, Date.now());
+    renewSession(res, expectedPin, sessionSecret, secure, Date.now());
 
     if (action === 'save_care' || action === 'save') {
       const v = validateCareSave(input);
@@ -1020,6 +1072,8 @@ module.exports._internals = {
   parseCookies,
   pinMatches,
   safeEqualStr,
+  hmacHex,
+  sessionKey,
   createSessionToken,
   verifySessionToken,
   buildSessionCookie,
@@ -1043,7 +1097,10 @@ module.exports._internals = {
   pickCareSaveResult,
   decorateHistory,
   followupEligible,
+  followUpInRange,
   filterCareRows,
+  SESSION_CONTEXT,
+  CLIENT_KEY_RE,
   buildCarePayload,
   buildCareIndex,
   cleanText,

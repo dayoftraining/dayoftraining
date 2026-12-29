@@ -55,6 +55,9 @@
  * 케어 보드(v1.7.0): '케어' 탭(A id … U version, 21열)을 mode=care 로 읽고 save_care · delete_care 로 쓴다.
  *   이름·전화번호·코칭 메모가 들어가는 탭이므로 이 세 액션은 API_SECRET 이 비면 거절(fail-closed),
  *   LockService.tryLock(8초) · 수식 인젝션 ' 이스케이프 · phone 텍스트 서식 · version 낙관적 동시 편집(충돌 시 conflict) · soft delete.
+ *   save_care 새 기록에 refId(= /api/care 의 1회용 clientKey 'care_<uuid>')가 이미 살아 있는 행에 있으면
+ *   새로 만들지 않고 그 행을 돌려준다 (created:false, deduped:true — M5 멱등키).
+ *   새 행 번호가 시트 maxRows 를 넘으면 insertRowsAfter 로 늘리고 phone 열 @ 서식을 다시 잡는다 (Low).
  * 표기 규칙 v1.6.1: LockService 대기 8초(API 타임아웃 12초보다 짧게) · ON/OFF 토글은 enabled 만 ·
  *   없는 custom id 는 오류(삭제된 규칙 부활 방지) · updatedAt 이 다르면 conflict · 같은 from(정규화)은 새 행 대신 갱신 ·
  *   내장 규칙 id 화이트리스트 · 500행 상한을 모든 새 행에 적용 · =, +, -, @ 시작 값 거부 + 쓰기 앞 ' 이스케이프.
@@ -1089,6 +1092,7 @@ function ensureCareSheet_() {
   var ss = activeSpreadsheetOrThrow_();
   var sh = ss.getSheetByName(CARE_TAB_NAME);
   var created = false;
+  /* 새 행 추가 시 maxRows 초과는 ensureCareCapacity_ 가 처리한다 */
   if (!sh) { sh = ss.insertSheet(CARE_TAB_NAME); created = true; }
   if (sh.getLastRow() < 1 || !str_(sh.getRange(1, 1).getValue())) {
     sh.getRange(1, 1, 1, CARE_HEADER.length).setValues([CARE_HEADER]);
@@ -1274,6 +1278,15 @@ function careCreate_(sh, rows, body) {
   var followUpAt = str_(body.followUpAt) ? validDateOrThrow_(body.followUpAt) : '';
   var updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
   if (rows.length >= CARE_MAX_ROWS) throw apiErr_('bad_request', '케어 기록이 너무 많습니다.');
+  // M5 멱등키 — refId 는 /api/care 가 보낸 1회용 clientKey('care_<uuid>') 이기도 하다.
+  // 같은 키의 살아 있는 행이 이미 있으면 새로 만들지 않고 그 행을 돌려준다 (타임아웃 후 재시도 대비).
+  if (refId) {
+    for (var ri = 0; ri < rows.length; ri++) {
+      if (!rows[ri].deletedAt && rows[ri].refId === refId) {
+        return { ok: true, mode: 'care', created: false, deduped: true, row: carePublicRow_(rows[ri]) };
+      }
+    }
+  }
   var now = new Date();
   var nowIso = now.toISOString();
   var rec = {
@@ -1285,11 +1298,25 @@ function careCreate_(sh, rows, body) {
     createdAt: nowIso, updatedAt: nowIso, updatedBy: updatedBy, deletedAt: '', version: 1
   };
   var rowNo = Math.max(sh.getLastRow(), 1) + 1;
+  ensureCareCapacity_(sh, rowNo);
   rec.rowNumber = rowNo;
   var range = sh.getRange(rowNo, 1, 1, CARE_HEADER.length);
   range.setNumberFormat('@');
   range.setValues([careCellsFromRow_(rec)]);
   return { ok: true, mode: 'care', created: true, row: carePublicRow_(rec) };
+}
+
+/**
+ * Low: 기본 1,000행을 다 써서 새 행 번호가 현재 maxRows 를 넘으면 행을 늘린다.
+ * 늘어난 행의 phone 열은 텍스트 서식(@)으로 맞춰 앞자리 0 이 보존되게 한다 (셀 단위 @ 서식은 쓰기 범위에도 따로 적용).
+ */
+function ensureCareCapacity_(sh, rowNo) {
+  var maxRows = sh.getMaxRows();
+  if (rowNo <= maxRows) return false;
+  var need = Math.max(rowNo - maxRows, 100);
+  sh.insertRowsAfter(maxRows, need);
+  try { sh.getRange(maxRows + 1, CARE_COL.phone, need, 1).setNumberFormat('@'); } catch (e) {}
+  return true;
 }
 
 function careUpdate_(sh, rows, id, body) {

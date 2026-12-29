@@ -67,6 +67,17 @@
     return last;
   };
   MakeSheet.prototype.getMaxRows = function () { return this.maxRows; };
+  MakeSheet.prototype.insertCalls = 0;
+  MakeSheet.prototype.insertRowsAfter = function (afterRow, howMany) {
+    this.insertCalls += 1;
+    var n = Math.max(0, Number(howMany) || 0);
+    this.maxRows += n;
+    var blanks = [];
+    for (var i = 0; i < n; i++) blanks.push([]);
+    var at = Math.min(Math.max(Number(afterRow) || 0, 0), this.cells.length);
+    this.cells.splice.apply(this.cells, [at, 0].concat(blanks));
+    return this;
+  };
   MakeSheet.prototype.getMaxColumns = function () { return this.maxCols; };
   MakeSheet.prototype.getSheetId = function () { return 1; };
   MakeSheet.prototype.getSheetName = function () { return this.name; };
@@ -78,6 +89,8 @@
       nr = nr || 1; nc = nc || 1;
     }
     nr = nr || 1; nc = nc || 1;
+    if (r > this.maxRows || r + nr - 1 > this.maxRows) throw new Error('row out of bounds: ' + r + '+' + nr + ' > ' + this.maxRows);
+    if (c > this.maxCols || c + nc - 1 > this.maxCols) throw new Error('column out of bounds');
     var sh = this;
     var range = {
       getValues: function () {
@@ -127,7 +140,15 @@
     getUrl: function () { return 'https://example.test/sheet'; }
   };
 
-  window.SpreadsheetApp = { getActiveSpreadsheet: function () { return ss; } };
+  window.__OPEN_BY_ID_CALLS = 0;
+  window.SpreadsheetApp = {
+    getActiveSpreadsheet: function () { return ss; },
+    openById: function (id) {
+      window.__OPEN_BY_ID_CALLS += 1;
+      if (!id || id === 'YOUR_SHEET_ID') throw new Error('placeholder sheet id (repo copy must not contain a real sheet ID)');
+      return ss;
+    }
+  };
   window.PropertiesService = {
     getScriptProperties: function () {
       return { getProperty: function (k) { return window.__GS_PROPS && window.__GS_PROPS[k] != null ? String(window.__GS_PROPS[k]) : ''; } };
@@ -288,11 +309,74 @@
     ok(leadDelete.ok === true && leadDelete.row.deletedAt !== '', 'lead.gs doPost routes delete_care → dotApiPost_ (whitelist)', leadDelete);
     var leadOther = JSON.parse(doPost({
       parameter: {},
-      postData: { contents: JSON.stringify({ action: 'save_care_typo', name: 'x', phone: '' }) }
+      postData: { contents: JSON.stringify({ action: 'save_care_typo', name: '김리드', phone: '010-0000-0001', agree: 'Y', src: 'naver' }) }
     }).content);
-    ok(leadOther.v === 2 && leadOther.error === 'invalid', 'lead.gs doPost leaves non-whitelisted action on the lead path (unchanged)', leadOther);
+    ok(leadOther.v === 2 && leadOther.ok === false && leadOther.error === 'unknown_action',
+      'H1: lead.gs doPost rejects non-whitelisted action with {ok:false, error:"unknown_action"}', leadOther);
+    ok(window.__OPEN_BY_ID_CALLS === 0, 'H1: unknown action never reaches the lead sheet / alert mail', window.__OPEN_BY_ID_CALLS);
+    // action 이 아예 없는 랜딩 리드 폼은 기존 리드 경로 그대로 (거절하지 않음)
+    window.__OPEN_BY_ID_CALLS = 0;
+    var leadNoAction = JSON.parse(doPost({
+      parameter: {},
+      postData: { contents: JSON.stringify({ name: '김리드', phone: '010-0000-0001', agree: 'Y', src: 'naver' }) }
+    }).content);
+    ok(window.__OPEN_BY_ID_CALLS > 0 && leadNoAction.error !== 'unknown_action',
+      'H1: action-less landing lead form still goes to the lead intake path', [window.__OPEN_BY_ID_CALLS, leadNoAction]);
+    ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'Low: repo lead.gs has no plaintext sheet ID (placeholder only)', CONFIG.SPREADSHEET_ID);
     var wrongSecretGet = JSON.parse(dotApiGet_({ parameter: { mode: 'care', secret: 'wrong' } }).content);
     ok(wrongSecretGet.ok === false && wrongSecretGet.error === 'unauthorized', 'GET mode=care with wrong secret → unauthorized', wrongSecretGet);
+
+    /* 9) M4: 편집 시트의 이름·번호·날짜·시간 패치 */
+    function findCareRowNo(targetId) {
+      var shx = ss.getSheetByName('케어');
+      for (var rr = 2; rr <= shx.getLastRow(); rr++) if (shx.getCell(rr, 1) === targetId) return rr;
+      return -1;
+    }
+    var m4c = saveCare_({ name: '박수정', phone: '010-0000-0021', visitDate: '2026-12-30', visitTime: '10:00' });
+    ok(m4c.ok === true && m4c.created === true, 'M4: fresh row created for edit-field patch test');
+    var m4 = saveCare_({ id: m4c.row.id, version: 1, name: '박수정2', phone: '010-0000-0022', visitDate: '2027-01-02', visitTime: '9:05' });
+    ok(m4.ok === true && m4.row.name === '박수정2' && m4.row.phone === '01000000022' && m4.row.visitDate === '2027-01-02' && m4.row.visitTime === '09:05' && m4.row.version === 2,
+      'M4: saveCare_ patch updates name/phone/visitDate/visitTime', m4.row);
+    var m4RowNo = findCareRowNo(m4c.row.id);
+    ok(m4RowNo > 1 && ss.getSheetByName('케어').getCell(m4RowNo, 5) === '01000000022' && ss.getSheetByName('케어').formats[m4RowNo + ',5'] === '@',
+      'M4: patched phone stored as text in @-formatted phone cell (leading 0 kept)', [m4RowNo, ss.getSheetByName('케어').getCell(m4RowNo, 5), ss.getSheetByName('케어').formats[m4RowNo + ',5']]);
+    ok(throwsCode(function () { saveCare_({ id: m4c.row.id, version: 2, name: '' }); }, 'bad_request'), 'M4: empty name patch → bad_request');
+    ok(throwsCode(function () { saveCare_({ id: m4c.row.id, version: 2, phone: '123' }); }, 'bad_request'), 'M4: bad phone patch → bad_request');
+    ok(throwsCode(function () { saveCare_({ id: m4c.row.id, version: 2, visitDate: '2026-02-30' }); }, 'bad_request'), 'M4: bad visitDate patch → bad_request');
+    ok(throwsCode(function () { saveCare_({ id: m4c.row.id, version: 2, visitTime: '99:99' }); }, 'bad_request'), 'M4: bad visitTime patch → bad_request');
+    ok(throwsCode(function () { saveCare_({ id: m4c.row.id, version: 1, name: 'stale' }); }, 'conflict'), 'M4: edit fields still protected by version conflict');
+
+    /* 10) M5: clientKey(=refId) 멱등키 — 같은 키로 다시 보내면 중복 생성 없이 기존 행 반환 */
+    var keyA = 'care_dupkey-12345678';
+    var krow = saveCare_({ name: '멱등', phone: '010-0000-0031', visitDate: '2026-12-30', visitTime: '11:00', refId: keyA });
+    ok(krow.ok === true && krow.created === true && krow.row.refId === keyA, 'M5: create stores clientKey in refId column', krow.row && krow.row.refId);
+    var countAfterFirst = careList_().count;
+    var rowsBeforeRetry = ss.getSheetByName('케어').getLastRow();
+    var krow2 = saveCare_({ name: '멱등', phone: '010-0000-0031', visitDate: '2026-12-30', visitTime: '11:00', refId: keyA });
+    ok(krow2.ok === true && krow2.created === false && krow2.deduped === true && krow2.row.id === krow.row.id,
+      'M5: retry with same key returns the existing row (created:false, deduped:true)', krow2);
+    ok(careList_().count === countAfterFirst && ss.getSheetByName('케어').getLastRow() === rowsBeforeRetry,
+      'M5: duplicate retry does not add a row', [careList_().count, countAfterFirst]);
+    // 삭제된 행의 키는 새 생성을 막지 않는다
+    deleteCare_({ id: krow.row.id, version: 1 });
+    var krow3 = saveCare_({ name: '멱등', phone: '010-0000-0031', visitDate: '2026-12-30', visitTime: '11:00', refId: keyA });
+    ok(krow3.ok === true && krow3.created === true && krow3.row.id !== krow.row.id, 'M5: soft-deleted row key does not block a new create', krow3.row && krow3.row.id);
+
+    /* 11) Low: maxRows 소진 대비 — insertRowsAfter + phone @ 서식 */
+    var capSh = ss.getSheetByName('케어');
+    var fullRows = capSh.getLastRow();
+    capSh.maxRows = fullRows; // 1,000행을 꽉 썼다고 가정
+    var capBefore = capSh.insertCalls;
+    var boundsThrew = false;
+    try { capSh.getRange(fullRows + 1, 1); } catch (eB) { boundsThrew = true; }
+    ok(boundsThrew, 'sanity: fake sheet throws when reading beyond maxRows');
+    var grew = saveCare_({ name: '용량', phone: '010-0000-0041', visitDate: '2026-12-30', visitTime: '12:00' });
+    ok(grew.ok === true && grew.created === true && grew.row.phone === '01000000041', 'Low: create still succeeds when sheet maxRows is full', grew.row);
+    ok(capSh.insertCalls === capBefore + 1 && capSh.getMaxRows() > fullRows,
+      'Low: insertRowsAfter called to grow past maxRows', [capSh.insertCalls - capBefore, capSh.getMaxRows(), fullRows]);
+    var grewRowNo = findCareRowNo(grew.row.id);
+    ok(grewRowNo === fullRows + 1 && capSh.getCell(grewRowNo, 5) === '01000000041' && capSh.formats[grewRowNo + ',5'] === '@' && capSh.formats[grewRowNo + ',1'] === '@',
+      'Low: new row after growth is phone/@ formatted and stored as text', [grewRowNo, capSh.getCell(grewRowNo, 5), capSh.formats[grewRowNo + ',5']]);
   } catch (e) {
     record('care-gs suite ran', false, (e && e.stack) || e);
   }

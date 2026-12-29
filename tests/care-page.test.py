@@ -4,11 +4,13 @@
     python3 tests/care-page.test.py [스크린샷_폴더]
 
   · 로그인(PIN) 화면 · 오늘/이번주/후속 추적 탭 · 카드(뱃지·빠른 결과 4버튼·전화/문자/복사)
-  · 편집 바텀시트(전화 확인·상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
-  · 409 충돌 배너 + 새로고침 · + 추가 중복 경고 · 빈/로딩/오류 상태 · 잠금
+  · 편집 바텀시트(이름·번호·방문 날짜·시간 + 전화 확인·상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
+  · 빠른 결과 되돌리기 토스트(M7) · 409 시트 유지·최신값 배너(M6) · 이력 배지 재계산(Low)
+  · H2/M3 필터(filterLocal 이 api/care.js 와 동일) · 자동 재조회(M2) · 잠금 실패/응답 경쟁(M1) · 멱등키 재시도(M5)
   · 390×844 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음
   · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_edit_sheet_mobile.png /
-              care_add_dup_warning_mobile.png (+ care_conflict_banner_mobile.png / care_undo_toast_mobile.png)
+              care_add_dup_warning_mobile.png / care_undo_toast_mobile.png /
+              care_quick_undo_toast_mobile.png / care_edit_conflict_mobile.png
 
   데이터는 전부 가짜다 (김민수 같은 더미 이름, 010-0000-000X 번호). 실제 회원 정보 없음.
 """
@@ -67,18 +69,42 @@ def add_days(iso, n):
     return dt.isoformat()
 
 
+def followup_eligible(r):
+    if r['status'] == '취소':
+        return False
+    if r['outcome'] == '등록':
+        return False
+    return r['status'] == '노쇼' or r['outcome'] in ('미정', '보류', '미등록')
+
+
+def follow_up_in(r, lo, hi):
+    return followup_eligible(r) and bool(r.get('followUpAt')) and lo <= r['followUpAt'] <= hi
+
+
 def filter_rows(rows, view, today):
+    """api/care.js filterCareRows · care/index.html filterLocal 과 완전히 같은 규칙 (H2 · M3)."""
     active = [r for r in rows if not r.get('deletedAt')]
     if view == 'today':
         tm = add_days(today, 1)
-        sel = [r for r in active if r['visitDate'] in (today, tm)]
+        sel = [r for r in active if r['visitDate'] in (today, tm) or follow_up_in(r, today, today)]
     elif view == 'week':
         we = add_days(today, 7)
-        sel = [r for r in active if today <= r['visitDate'] <= we]
+        sel = [r for r in active if today <= r['visitDate'] <= we or follow_up_in(r, today, we)]
     else:
         s14 = add_days(today, -14)
-        sel = [r for r in active if s14 <= r['visitDate'] <= today and r['status'] != '취소' and
-               (r['status'] == '노쇼' or r['outcome'] in ('미정', '보류', '미등록'))]
+
+        def fu(r):
+            if not followup_eligible(r):
+                return False
+            by_visit = s14 <= r['visitDate'] <= today
+            due = bool(r.get('followUpAt')) and r['followUpAt'] <= today
+            if not by_visit and not due:
+                return False
+            if r['visitDate'] == today and r['status'] == '예정' and not due:
+                return False
+            return True
+
+        sel = [r for r in active if fu(r)]
     sel.sort(key=lambda r: (r['visitDate'] + ' ' + (r['visitTime'] or '99:99'), r['name']))
     return sel
 
@@ -109,6 +135,9 @@ class MockBackend:
         self.calls = []
         self.conflict_next = False
         self.fail_next_get = False
+        self.logout_fail_next = False
+        self.lose_next_api_response = False
+        self.hold_next_get = False
         self.seq = 0
 
     def handle(self, method, url, body_text):
@@ -146,6 +175,9 @@ class MockBackend:
                 return 200, {'ok': True, 'authenticated': True, 'exp': 1798000000000}
             return 401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 올바르지 않습니다.'}
         if action == 'logout':
+            if self.logout_fail_next:
+                self.logout_fail_next = False
+                return 500, {'ok': False, 'error': 'internal_error', 'message': '처리하지 못했습니다.'}
             self.auth = False
             return 200, {'ok': True}
         if not self.auth:
@@ -170,11 +202,16 @@ class MockBackend:
                 hit['updatedAt'] = '2026-12-29T02:30:00.000Z'
                 hit['updatedBy'] = 'care'
                 return 200, {'ok': True, 'created': False, 'row': dict(hit)}
-            # create
+            # create — M5 멱등키(clientKey → refId): 같은 키가 이미 있으면 새로 만들지 않고 기존 행 반환
+            key = body.get('refId') or body.get('clientKey') or ''
+            if key:
+                hit = next((r for r in self.rows if not r.get('deletedAt') and r.get('refId') == key), None)
+                if hit:
+                    return 200, {'ok': True, 'created': False, 'deduped': True, 'row': dict(hit)}
             self.seq += 1
             new = row(id='C20261229-NEW%03d' % self.seq, visitDate=body.get('visitDate', TODAY), visitTime=body.get('visitTime', ''),
                       name=body.get('name', ''), phone=body.get('phone', ''), kind=body.get('kind', '체험'),
-                      source=body.get('source', '기타'), memo=body.get('memo', ''), status='예정', outcome='미정', version=1)
+                      source=body.get('source', '기타'), refId=key, memo=body.get('memo', ''), status='예정', outcome='미정', version=1)
             self.rows.append(new)
             return 200, {'ok': True, 'created': True, 'row': dict(new)}
 
@@ -234,10 +271,21 @@ def main():
         page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
         page.on('pageerror', lambda e: page_errors.append(str(e)))
 
+        held = {'route': None}
+
         def router(route):
             req = route.request
             url = req.url
             if url.startswith(ORIGIN + '/api/care'):
+                if backend.hold_next_get and req.method == 'GET':
+                    backend.hold_next_get = False
+                    held['route'] = route
+                    return
+                if backend.lose_next_api_response:
+                    backend.lose_next_api_response = False
+                    backend.handle(req.method, url, req.post_data)  # 서버에는 반영되지만 응답은 유실
+                    route.abort()
+                    return
                 status, data = backend.handle(req.method, url, req.post_data)
                 route.fulfill(status=status, content_type='application/json; charset=utf-8',
                               headers={'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow'},
@@ -317,6 +365,54 @@ def main():
         check(sizes['scrollW'] <= sizes['innerW'], 'no horizontal overflow at 390px', [sizes['scrollW'], sizes['innerW']])
         shot('care_today_mobile.png')
 
+        # ── 2-a. H2/M3 필터 규칙 — care/index.html filterLocal 이 api/care.js 와 같은 픽스처에서 같은 결과 ──
+        fx_rows = [
+            row(id='H2A-0001', visitDate='2026-12-14', visitTime='10:00', name='오래된보류', phone='01000000101', status='방문', outcome='보류', followUpAt='2026-12-29'),
+            row(id='H2B-0002', visitDate='2026-12-14', visitTime='10:10', name='보류내일', phone='01000000102', status='방문', outcome='보류', followUpAt='2026-12-30'),
+            row(id='H2C-0003', visitDate='2026-12-14', visitTime='10:00', name='등록됨', phone='01000000103', status='방문', outcome='등록', followUpAt='2026-12-29'),
+            row(id='M3A-0004', visitDate='2026-12-29', visitTime='09:00', name='오늘예정', phone='01000000104', status='예정', outcome='미정', followUpAt=''),
+            row(id='M3B-0005', visitDate='2026-12-29', visitTime='09:10', name='예정후속오늘', phone='01000000105', status='예정', outcome='미정', followUpAt='2026-12-29'),
+            row(id='M3C-0006', visitDate='2026-12-29', visitTime='09:20', name='예정후속내일', phone='01000000106', status='예정', outcome='미정', followUpAt='2026-12-30'),
+            row(id='H2D-0007', visitDate='2026-11-20', visitTime='10:00', name='지난후속', phone='01000000107', status='방문', outcome='미등록', followUpAt='2026-12-20'),
+            row(id='H2E-0008', visitDate='2026-12-20', visitTime='10:00', name='취소됨', phone='01000000108', status='취소', outcome='미등록', followUpAt='2026-12-29'),
+            row(id='H2F-0009', visitDate='2026-12-10', visitTime='10:00', name='오래미등록', phone='01000000109', status='방문', outcome='미등록', followUpAt=''),
+            row(id='H2G-0010', visitDate='2026-12-29', visitTime='09:30', name='오늘노쇼', phone='01000000110', status='노쇼', outcome='미정', followUpAt=''),
+        ]
+
+        def local_filter(view):
+            return page.evaluate("([rows, view, today]) => window.__DOT_CARE.filterLocal(rows, view, today).map(r => r.id)", [fx_rows, view, TODAY])
+
+        fu_ids = local_filter('followup')
+        check('H2A-0001' in fu_ids, 'H2 (care/index.html): 15일 전 방문 + 보류 + followUpAt=오늘 → 후속 추적에 노출', fu_ids)
+        check(fu_ids == ['H2D-0007', 'H2A-0001', 'M3B-0005', 'H2G-0010'],
+              'H2/M3 filterLocal followup matches api/care.js: due followUpAt included; 오늘 예정 without due followUpAt excluded; 취소/등록/14일밖/도래전 excluded', fu_ids)
+        check(local_filter('today') == ['H2A-0001', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
+              'H2 filterLocal today: today/tomorrow visits + followUpAt == today (미완료)', local_filter('today'))
+        check(local_filter('week') == ['H2A-0001', 'H2B-0002', 'M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
+              'H2 filterLocal week: today..+7 visits + followUpAt in today..+7 (미완료)', local_filter('week'))
+
+        # ── 2-b. M2 날짜 변경·복귀 시 자동 재조회 (30초 디바운스 · 편집 중 보류) ──
+        def get_count():
+            return sum(1 for c in backend.calls if c.get('action') == 'get')
+
+        page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now()); }")
+        before_ar = get_count()
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(180)
+        check(get_count() == before_ar, 'M2: visibilitychange within 30s debounce does not refetch', get_count() - before_ar)
+        page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now() - 31000); document.dispatchEvent(new Event('visibilitychange')); }")
+        page.wait_for_timeout(250)
+        check(get_count() == before_ar + 1, 'M2: visibilitychange after 30s debounce auto-refetches the current view', get_count() - before_ar)
+        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
+        page.locator('.care-card[data-id="C20261229-AAAAAA"] .card-open').click()
+        page.wait_for_selector('#editSheet:not([hidden])')
+        before_ar2 = get_count()
+        page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now() - 31000); document.dispatchEvent(new Event('visibilitychange')); }")
+        page.wait_for_timeout(220)
+        check(get_count() == before_ar2, 'M2: auto refresh is held while the edit sheet is open', get_count() - before_ar2)
+        page.click('#editCloseBtn')
+        page.wait_for_selector('#editSheet', state='hidden')
+
         # ── 3. 빠른 결과 버튼: 등록 ──
         before = len(backend.calls)
         page.locator('.care-card[data-id="C20261229-BBBBBB"] .quick[data-quick="등록"]').click()
@@ -328,6 +424,25 @@ def main():
         card_b = page.locator('.care-card[data-id="C20261229-BBBBBB"]')
         check(card_b.locator('.quick[data-quick="등록"]').get_attribute('aria-pressed') == 'true', '등록 button is pressed after save')
         check(card_b.locator('.meta-chip.st-방문').count() == 1, 'status chip updated to 방문')
+        # ── 3-b. M7 빠른 결과 되돌리기 토스트 ──
+        check(page.is_visible('#toastAction') and page.inner_text('#toastAction') == '되돌리기', 'M7: quick save toast offers 되돌리기', page.inner_text('#toastAction'))
+        page.wait_for_timeout(100)
+        shot('care_quick_undo_toast_mobile.png')
+        before = len(backend.calls)
+        page.click('#toastAction')
+        page.wait_for_function("() => document.querySelector('.care-card[data-id=\"C20261229-BBBBBB\"] .quick[data-quick=\"등록\"]').getAttribute('aria-pressed') === 'false'")
+        undos_q = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        check(len(undos_q) == 1 and undos_q[0]['body'].get('status') == '예정' and undos_q[0]['body'].get('outcome') == '미정'
+              and undos_q[0]['body'].get('version') == 2 and undos_q[0]['body'].get('id') == 'C20261229-BBBBBB',
+              'M7: undo sends save_care restoring previous status/outcome with the latest version', undos_q)
+        check('되돌렸어요' in page.inner_text('#toast'), 'M7: undo shows 되돌렸어요 toast')
+        card_b = page.locator('.care-card[data-id="C20261229-BBBBBB"]')
+        check(card_b.locator('.quick[data-quick="등록"]').get_attribute('aria-pressed') == 'false', 'M7: quick button restored after undo')
+        check(card_b.locator('.meta-chip.st-방문').count() == 0, 'M7: status chip back to 예정 after undo')
+        # 이후 단계 기준으로 다시 등록 상태로 되돌린다
+        page.locator('.care-card[data-id="C20261229-BBBBBB"] .quick[data-quick="등록"]').click()
+        page.wait_for_function("() => document.querySelector('.care-card[data-id=\"C20261229-BBBBBB\"] .quick[data-quick=\"등록\"]').getAttribute('aria-pressed') === 'true'")
+        check(page.locator('.care-card[data-id="C20261229-BBBBBB"] .meta-chip.st-방문').count() == 1, 'quick 등록 re-applied for following steps')
 
         # ── 4. 편집 바텀시트 ──
         page.locator('.care-card[data-id="C20261229-AAAAAA"] .card-open').click()
@@ -335,6 +450,10 @@ def main():
         check(page.inner_text('#editSheetTitle') == '김민수', 'edit sheet shows name title')
         check('체험 · 네이버 · 12/29 (화) 10:00' in page.inner_text('#editSheetSub'), 'edit sheet subtitle has kind/source/time', page.inner_text('#editSheetSub'))
         check(page.inner_text('#editPhone') == '010-0000-0001', 'edit sheet shows formatted phone')
+        check(page.input_value('#editName') == '김민수', 'M4: edit sheet name input prefilled')
+        check(page.input_value('#editPhoneInput') == '010-0000-0001', 'M4: edit sheet phone input prefilled formatted')
+        check(page.input_value('#editVisitDate') == '2026-12-29', 'M4: edit sheet visitDate input prefilled')
+        check(page.input_value('#editVisitTime') == '10:00', 'M4: edit sheet visitTime input prefilled')
         check(page.input_value('#editMemo') == '점프 주의 · 무릎 부담', 'edit sheet memo prefilled')
         check(page.get_attribute('#editMemo', 'placeholder') == '코칭 메모만 (예: 점프 주의, 어깨 부담)', 'memo placeholder has safe coaching hint')
         page.wait_for_timeout(120)
@@ -393,25 +512,47 @@ def main():
         check('되돌렸어요' in page.inner_text('#toast'), 'undo shows toast')
         check(page.locator('.care-card[data-id="C20261230-CCCCCC"]').count() == 1, 'restored card reappears')
 
-        # ── 6. 409 충돌 배너 ──
+        # ── 6. 409 충돌 — 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ──
         page.locator('.care-card[data-id="C20261229-AAAAAA"] .card-open').click()
         page.wait_for_selector('#editSheet:not([hidden])')
         page.fill('#editMemo', '충돌 유발 메모')
+        # 다른 기기가 먼저 수정한 상황 (서버 행 version 3 + 다른 메모)
+        other = next(r for r in backend.rows if r['id'] == 'C20261229-AAAAAA')
+        other['version'] = 3
+        other['memo'] = '다른 기기에서 쓴 메모'
+        other['updatedAt'] = '2026-12-29T02:45:00.000Z'
         backend.conflict_next = True
         page.click('#editSaveBtn')
-        page.wait_for_selector('#conflictBanner:not([hidden])')
-        banner_text = page.inner_text('#conflictBanner')
-        check('다른 기기에서 먼저 수정됐어요 — 새로고침' in banner_text, '409 shows inline conflict banner', banner_text)
-        check(page.is_visible('#conflictReloadBtn'), 'conflict banner has reload button')
-        page.wait_for_timeout(80)
-        shot('care_conflict_banner_mobile.png')
+        page.wait_for_selector('#editConflictBox:not([hidden])')
+        check(page.is_visible('#editSheet'), 'M6: 409 keeps the edit sheet open (does not close)')
+        check(page.input_value('#editMemo') == '충돌 유발 메모', 'M6: draft memo preserved after 409', page.input_value('#editMemo'))
+        check(page.is_visible('#conflictBanner') and '다른 기기에서 먼저 수정됐어요 — 새로고침' in page.inner_text('#conflictBanner'),
+              'M6/409: global conflict banner still shown', page.inner_text('#conflictBanner'))
+        page.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+        detail = page.inner_text('#editConflictDetail')
+        check('다른 기기에서 쓴 메모' in detail and '상태 방문' in detail and '결과 보류' in detail,
+              'M6: conflict box shows the latest server values', detail)
+        check(page.inner_text('#editConflictReloadBtn') == '새로고침해서 최신값 불러오기', 'M6: reload button label inside sheet', page.inner_text('#editConflictReloadBtn'))
+        check(page.is_visible('#editDraftCopyBtn'), 'M6: draft memo copy button present inside sheet')
+        page.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = s.scrollHeight; }")
+        page.wait_for_timeout(120)
+        shot('care_edit_conflict_mobile.png')
+        page.click('#editConflictReloadBtn')
+        page.wait_for_selector('#editConflictBox', state='hidden')
+        check(page.is_visible('#editSheet'), 'M6: sheet stays open after loading latest values')
+        check(page.input_value('#editMemo') == '충돌 유발 메모', 'M6: draft memo kept after applying latest server values')
+        check(page.input_value('#editStatus') == '방문' and page.input_value('#editOutcome') == '보류', 'M6: form fields refreshed from latest server row')
+        check('최신값을 불러왔어요' in page.inner_text('#editMsg'), 'M6: inline notice says latest values loaded', page.inner_text('#editMsg'))
         before = len(backend.calls)
-        page.click('#conflictReloadBtn')
-        page.wait_for_selector('#conflictBanner', state='hidden')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
-        reloads = [c for c in backend.calls[before:] if c['action'] == 'get']
-        check(len(reloads) == 1 and reloads[0].get('view') == 'today', 'conflict reload button reloads the current view')
-        check('점프 주의' in page.locator('.care-card[data-id="C20261229-AAAAAA"] .memo').inner_text(), 'conflict did not overwrite server row')
+        page.click('#editSaveBtn')
+        page.wait_for_selector('#editSheet', state='hidden')
+        resaves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        rsb = resaves[0]['body'] if resaves else {}
+        check(len(resaves) == 1 and rsb.get('version') == 3 and rsb.get('memo') == '충돌 유발 메모',
+              'M6: save after reload uses the latest version (3) and the draft memo', rsb)
+        check('충돌 유발 메모' in page.locator('.care-card[data-id="C20261229-AAAAAA"] .memo').inner_text(),
+              'M6: draft memo saved to the row after conflict resolution')
+        check(page.is_hidden('#conflictBanner'), 'M6: conflict banner cleared after resolving conflict')
 
         # ── 7. 탭: 이번주 · 후속 추적 ──
         before = len(backend.calls)
@@ -426,6 +567,26 @@ def main():
         check(page.locator('.care-card[data-id="C20261226-FFFFFF"]').count() == 1, 'followup tab includes 보류 row from last 14 days')
         check(page.locator('.care-card[data-id="C20261228-EEEEEE"]').locator('.meta-chip.st-노쇼').count() == 1, 'followup tab includes 노쇼 row')
         check(page.locator('.care-card[data-id="C20261229-BBBBBB"]').count() == 0, 'followup tab excludes 등록 outcome')
+        check(page.locator('.care-card[data-id="C20261229-AAAAAA"]').count() == 1, 'followup tab includes today 방문/보류 row')
+        check(page.locator('.care-card').count() == 3, 'followup tab shows 3 cards', page.locator('.care-card').count())
+        # ── 7-b. Low: 삭제·되돌리기 후 이력 N 배지 즉시 재계산 ──
+        check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .badge.repeat').count() == 1,
+              'Low: history badge shown for repeat phone before delete')
+        page.locator('.care-card[data-id="C20261228-EEEEEE"] .card-open').click()
+        page.wait_for_selector('#editSheet:not([hidden])')
+        page.click('#editDeleteBtn')
+        page.wait_for_selector('#editConfirm:not([hidden])')
+        page.click('#editConfirmDelete')
+        page.wait_for_selector('#editSheet', state='hidden')
+        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
+        check(page.locator('.care-card[data-id="C20261228-EEEEEE"]').count() == 0, 'Low: deleted row removed from followup list')
+        check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .badge.repeat').count() == 0,
+              'Low: history badge recalculated immediately after delete (이력 2 → gone)')
+        page.click('#toastAction')
+        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
+        check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .badge.repeat').count() == 1 and
+              '이력 2' in page.locator('.care-card[data-id="C20261229-AAAAAA"] .badge.repeat').inner_text(),
+              'Low: history badge recomputed after undo (이력 2 returns)')
         page.click('#tabToday')
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
 
@@ -460,8 +621,36 @@ def main():
         check(len(creates) == 1 and cb.get('name') == '홍길동' and cb.get('phone') == '01000000099' and cb.get('visitDate') == '2026-12-29'
               and cb.get('visitTime') == '14:00' and cb.get('kind') == '드랍인' and cb.get('source') == '당근' and 'id' not in cb,
               'add submits save_care create without id', cb)
+        check(str(cb.get('clientKey', '')).startswith('care_'), 'M5: add create sends a one-time care_ clientKey', cb.get('clientKey'))
         check(page.locator('.care-card .name', has_text='홍길동').count() == 1, 'new manual row appears in list')
         check('추가했어요' in page.inner_text('#toast'), 'add shows toast')
+
+        # ── 8-b. M5 멱등키: 응답 유실(타임아웃) 후 재시도해도 중복 생성 없음 ──
+        page.click('#addBtn')
+        page.wait_for_selector('#addSheet:not([hidden])')
+        page.fill('#addName', '박영희')
+        page.fill('#addPhone', '010-0000-0098')
+        page.fill('#addDate', '2027-01-06')
+        page.fill('#addTime', '15:00')
+        k1 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
+        check(k1.startswith('care_'), 'M5: add sheet generates a one-time care_ clientKey', k1)
+        before = len(backend.calls)
+        backend.lose_next_api_response = True
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addMsg:not([hidden])')
+        first_call = [c for c in backend.calls[before:] if c['action'] == 'save_care'][0]
+        check(first_call['body'].get('clientKey') == k1, 'M5: first create attempt sends the clientKey', first_call['body'].get('clientKey'))
+        check('추가하지 못했어요' in page.inner_text('#addMsg'), 'M5: lost response shows retryable error inside sheet', page.inner_text('#addMsg'))
+        check(page.is_visible('#addSheet'), 'M5: add sheet stays open after lost response')
+        before = len(backend.calls)
+        page.click('#addSaveBtn')
+        page.wait_for_selector('#addSheet', state='hidden')
+        page.wait_for_timeout(150)
+        retries = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        check(len(retries) == 1 and retries[0]['body'].get('clientKey') == k1, 'M5: retry reuses the same clientKey', retries)
+        check('이미 추가된 기록이에요' in page.inner_text('#toast'), 'M5: deduped retry tells the user the row already exists', page.inner_text('#toast'))
+        py_hits = [r for r in backend.rows if r['name'] == '박영희' and not r.get('deletedAt')]
+        check(len(py_hits) == 1 and py_hits[0].get('refId') == k1, 'M5: exactly one row exists after lost-response retry (idempotent)', [(r['id'], r.get('refId')) for r in py_hits])
 
         # ── 9. 오류 상태 + 다시 시도 ──
         backend.fail_next_get = True
@@ -473,11 +662,72 @@ def main():
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 5")
         check(page.is_hidden('#errorCard'), 'retry loads list after error')
 
-        # ── 10. 잠금(로그아웃) ──
+        # ── 10. M4 편집 시트 이름·번호·날짜·시간 수정 ──
+        hong = page.locator('.care-card', has_text='홍길동').first
+        hong.locator('.card-open').click()
+        page.wait_for_selector('#editSheet:not([hidden])')
+        check(page.input_value('#editName') == '홍길동' and page.input_value('#editPhoneInput') == '010-0000-0099'
+              and page.input_value('#editVisitDate') == '2026-12-29' and page.input_value('#editVisitTime') == '14:00',
+              'M4: edit sheet prefills name/phone/visitDate/visitTime', [page.input_value('#editName'), page.input_value('#editPhoneInput'), page.input_value('#editVisitDate'), page.input_value('#editVisitTime')])
+        page.fill('#editPhoneInput', '123')
+        page.click('#editSaveBtn')
+        page.wait_for_selector('#editMsg:not([hidden])')
+        check('휴대폰 번호를 확인해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses phone validation', page.inner_text('#editMsg'))
+        page.fill('#editPhoneInput', '010-0000-0097')
+        page.fill('#editName', '')
+        page.click('#editSaveBtn')
+        check('이름을 입력해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses name validation', page.inner_text('#editMsg'))
+        page.fill('#editName', '홍길순')
+        page.fill('#editVisitDate', '')
+        page.click('#editSaveBtn')
+        check('방문 날짜를 선택해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet requires visitDate', page.inner_text('#editMsg'))
+        page.fill('#editVisitDate', '2026-12-30')
+        page.fill('#editVisitTime', '15:30')
+        check(page.inner_text('#editPhone') == '010-0000-0097', 'M4: phone display/copy follows edited phone input', page.inner_text('#editPhone'))
+        before = len(backend.calls)
+        page.click('#editSaveBtn')
+        page.wait_for_selector('#editSheet', state='hidden')
+        ident_saves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
+        ib = ident_saves[0]['body'] if ident_saves else {}
+        check(len(ident_saves) == 1 and ib.get('name') == '홍길순' and ib.get('phone') == '01000000097'
+              and ib.get('visitDate') == '2026-12-30' and ib.get('visitTime') == '15:30' and ib.get('version') == 1,
+              'M4: save sends name/phone/visitDate/visitTime patch with version', ib)
+        hong2 = page.locator('.care-card', has_text='홍길순')
+        check(hong2.count() == 1 and '12/30 (수) 15:30' in hong2.first.inner_text(),
+              'M4: card shows updated name/date/time after identity edit', hong2.first.inner_text() if hong2.count() else '')
+        check(hong2.first.locator('a.act-call').get_attribute('href') == 'tel:01000000097', 'M4: call link uses updated phone')
+
+        # ── 11. M1 잠금(로그아웃) — 실패 표시 · 비행 중 요청 취소 · 뒤늦은 응답 무시 ──
+        backend.logout_fail_next = True
+        page.click('#lockBtn')
+        page.wait_for_function("() => !document.getElementById('toast').hidden && document.getElementById('toastText').textContent.indexOf('잠그지 못했어요') >= 0")
+        check('잠그지 못했어요' in page.inner_text('#toast'), 'M1: failed logout shows an error toast', page.inner_text('#toast'))
+        check(page.is_visible('#boardScreen') and page.is_hidden('#loginScreen'), 'M1: failed logout keeps the board (no login screen switch)')
+        page.wait_for_timeout(300)
+        check(any(c.get('action') == 'get' for c in backend.calls[-3:]), 'M1: failed logout resyncs the list')
+
+        epoch_before = page.evaluate("() => window.__DOT_CARE.snapshot().epoch")
+        backend.hold_next_get = True
+        page.click('#tabToday')  # 현재 week → today, GET 요청이 붙잡힌다
+        page.wait_for_timeout(200)
+        check(held['route'] is not None, 'M1 setup: GET held in flight while logging out')
         page.click('#lockBtn')
         page.wait_for_selector('#loginScreen:not([hidden])')
         check(backend.calls[-1]['action'] == 'logout', 'lock button calls logout')
         check(page.is_visible('#loginScreen') and page.is_hidden('#boardScreen'), 'logout returns to login screen')
+        epoch_after = page.evaluate("() => window.__DOT_CARE.snapshot().epoch")
+        check(epoch_after == epoch_before + 1, 'M1: logout increments authEpoch (stale responses ignored)', [epoch_before, epoch_after])
+        route = held['route']
+        held['route'] = None
+        stale_body = payload(backend.rows, 'today', TODAY)
+        try:
+            route.fulfill(status=200, content_type='application/json; charset=utf-8', body=json.dumps(stale_body, ensure_ascii=False))
+            fulfilled = True
+        except Exception:
+            fulfilled = False  # AbortController 가 이미 요청을 취소함
+        page.wait_for_timeout(280)
+        check(page.is_visible('#loginScreen') and page.is_hidden('#boardScreen') and page.locator('.care-card').count() == 0,
+              'M1: late response after logout is ignored (board stays empty on login screen)', [fulfilled, page.locator('.care-card').count()])
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         # 콘솔 오류: favicon/font 차단과 의도적으로 유발한 401/409/500 응답의 브라우저 리소스 로그는 제외하고
