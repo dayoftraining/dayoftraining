@@ -193,6 +193,31 @@
 
   /* 브리핑 카드 목록 */
   .card-list { display: flex; flex-direction: column; gap: 8px; }
+
+  /* 오늘 후속 안내 (Low 1) — 탭하면 후속 추적 탭으로 */
+  .follow-notice {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; min-height: 44px; margin: 0 0 8px; padding: 0 12px;
+    border-radius: 13px; border: 1px solid var(--hold-border);
+    background: var(--hold-bg); color: var(--hold-fg);
+    font-size: 13.5px; font-weight: 900; cursor: pointer; text-align: left;
+  }
+  .follow-notice::after { content: '›'; flex: 0 0 auto; font-size: 18px; line-height: 1; }
+  .follow-notice:active { transform: scale(0.99); }
+
+  /* 오늘 탭 취소·노쇼 접기 (Low 2) */
+  .closed-fold {
+    border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  }
+  .closed-fold > summary {
+    display: flex; align-items: center; gap: 6px;
+    min-height: 44px; padding: 0 12px; list-style: none; cursor: pointer;
+    font-size: 13px; font-weight: 800; color: var(--muted);
+  }
+  .closed-fold > summary::-webkit-details-marker { display: none; }
+  .closed-fold > summary::before { content: '▸'; font-size: 11px; }
+  .closed-fold[open] > summary::before { content: '▾'; }
+  .closed-fold > .card-list { padding: 0 8px 8px; }
   .care-card {
     display: flex; flex-direction: column; gap: 2px;
     padding: 10px 12px 8px;
@@ -322,18 +347,22 @@
   .check-row input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
   .check-time { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
 
-  .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
   .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .field input, .field select, .field textarea {
-    width: 100%; min-height: 46px; padding: 10px 12px;
+    display: block;
+    width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+    min-height: 46px; padding: 10px 12px;
     border-radius: 12px; border: 1px solid var(--border);
     background: var(--surface-2); color: var(--text);
     font-size: 16px; font-weight: 700;
   }
+  .field input[type="date"], .field input[type="time"] { min-width: 0; }
   .field textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
   .field select { appearance: none; -webkit-appearance: none; }
-  .date-clear { display: flex; gap: 6px; }
+  .date-clear { display: flex; gap: 6px; min-width: 0; }
   .date-clear input { flex: 1 1 auto; min-width: 0; }
+  .date-clear .chip-btn { flex: 0 0 auto; }
   .hint { margin: -4px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.5; }
 
   .dup-warn {
@@ -356,6 +385,16 @@
   .conflict-actions .chip-btn { min-height: 44px; }
 
   .sheet-actions { display: grid; grid-template-columns: 0.82fr 1.4fr; gap: 8px; }
+
+  /* 저장하지 않은 변경 확인 바 (M1) */
+  .discard-bar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--hold-border); background: var(--hold-bg);
+    color: var(--hold-fg); font-size: 13px; font-weight: 800; line-height: 1.4;
+  }
+  .discard-bar > span { flex: 1 1 100%; }
+  .discard-bar .btn-secondary, .discard-bar .btn-danger-solid { flex: 1 1 auto; min-height: 44px; padding: 0 10px; }
   .confirm-row {
     display: flex; align-items: center; gap: 8px;
     padding: 10px 12px; border-radius: 12px;
@@ -386,6 +425,11 @@
     .top-tag { display: none; }
     .lock-btn, .add-btn { padding: 0 10px; }
     .topbar { gap: 6px; }
+    /* Low 3: 320px 편집 시트에서 전화번호·날짜 칸이 잘리지 않게 여백·글자를 줄인다 */
+    .sheet { padding-left: 14px; padding-right: 14px; }
+    .field-grid { gap: 8px; }
+    .field input, .field select { padding: 10px 8px; font-size: 15px; }
+    .field input[type="date"], .field input[type="time"] { font-size: 14.5px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -436,6 +480,7 @@
       <button type="button" class="tab" id="tabFollowup" data-view="followup" role="tab" aria-selected="false">후속 추적<span class="tab-count" id="countFollowup"></span></button>
     </div>
     <p id="viewHint" class="view-hint"></p>
+    <button type="button" id="todayFollowNotice" class="follow-notice" hidden></button>
 
     <div id="listMsg" class="card loading-card" role="status" hidden>
       <span class="spinner" aria-hidden="true"></span><span>불러오는 중…</span>
@@ -463,6 +508,11 @@
     <button type="button" id="editCloseBtn" class="sheet-close" aria-label="닫기">✕</button>
   </div>
   <div class="sheet-body">
+    <div id="editDiscardBar" class="discard-bar" role="alertdialog" aria-labelledby="editDiscardText" hidden>
+      <span id="editDiscardText">저장하지 않은 변경이 있어요. 닫을까요?</span>
+      <button type="button" id="editDiscardKeep" class="btn-secondary">계속 편집</button>
+      <button type="button" id="editDiscardClose" class="btn-danger-solid">저장 안 하고 닫기</button>
+    </div>
     <div class="phone-row">
       <span id="editPhone" class="phone-text"></span>
       <button type="button" id="copyPhoneBtn" class="chip-btn">번호 복사</button>
@@ -656,7 +706,7 @@
     view: 'today',
     rows: [],
     index: [],
-    counts: { today: 0, week: 0, followup: 0 },
+    counts: { today: 0, week: 0, followup: 0, followupDueToday: 0 },
     today: '',
     loading: false,
     pending: false,
@@ -807,6 +857,16 @@
       return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
     });
   }
+  /** 오늘 탭 배지용 활성 건 — 당일 취소·노쇼를 뺀 예정·방문 건 (Low 2 · api/care.js isTodayActive 와 같은 규칙) */
+  function isTodayActive(r) {
+    return r.status !== '취소' && r.status !== '노쇼';
+  }
+  /** 오늘 연락해야 하는 후속 건 — 미완료 && followUpAt <= 오늘 (Low 1) */
+  function isDueFollowupRow(r) {
+    if (!r || r.deletedAt) return false;
+    var today = state.today || kstToday();
+    return followupEligible(r) && !!r.followUpAt && r.followUpAt <= today;
+  }
   /** 이력 N 배지 재계산 — 활성 index 전체(다른 탭 포함) 기준으로 지금 화면 행의 historyCount 를 다시 센다 (Low). */
   function recalcHistory() {
     var counts = {};
@@ -825,10 +885,12 @@
     for (var i = 0; i < state.rows.length; i++) if (state.rows[i].id === id) return state.rows[i];
     return null;
   }
-  /** 행 하나가 각 탭에 속하는지 — counts 를 즉시(배지 stale 없이) 맞추기 위함 */
+  /** 행 하나가 각 탭에 속하는지 — counts 를 즉시(배지 stale 없이) 맞추기 위함. 오늘 탭은 취소·노쇼 제외(활성 건수 기준 · Low 2). */
   function inView(row, view) {
     if (!row) return false;
-    return filterLocal([row], view, state.today || kstToday()).length > 0;
+    if (filterLocal([row], view, state.today || kstToday()).length === 0) return false;
+    if (view === 'today' && !isTodayActive(row)) return false;
+    return true;
   }
   function adjustCounts(prev, next) {
     ['today', 'week', 'followup'].forEach(function (v) {
@@ -837,6 +899,11 @@
       if (was === isNow) return;
       state.counts[v] = Math.max(0, (Number(state.counts[v]) || 0) + (isNow ? 1 : -1));
     });
+    var wasDue = isDueFollowupRow(prev);
+    var isDue = isDueFollowupRow(next);
+    if (wasDue !== isDue) {
+      state.counts.followupDueToday = Math.max(0, (Number(state.counts.followupDueToday) || 0) + (isDue ? 1 : -1));
+    }
   }
   function upsertRow(next, prev) {
     var merged = Object.assign({}, prev || {}, next);
@@ -893,12 +960,26 @@
       tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
     $('viewHint').textContent = HINTS[state.view] || '';
+    updateTodayFollowNotice();
   }
   function updateCounts() {
     Object.keys(COUNT_KEYS).forEach(function (k) {
       var n = state.counts[k] || 0;
       $(COUNT_KEYS[k]).textContent = n > 0 ? String(n) : '';
     });
+  }
+  /** Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내 — 0건이거나 오늘 탭이 아니면 숨긴다 */
+  function updateTodayFollowNotice() {
+    var box = $('todayFollowNotice');
+    if (!box) return;
+    var n = Number(state.counts.followupDueToday) || 0;
+    if (state.view !== 'today' || n <= 0) {
+      box.hidden = true;
+      box.textContent = '';
+      return;
+    }
+    box.hidden = false;
+    box.textContent = '오늘 후속 ' + n + '건 · 후속 추적에서 보기';
   }
 
   /* ── 목록 불러오기 ── */
@@ -909,7 +990,8 @@
       state.counts = {
         today: Number(body.counts.today) || 0,
         week: Number(body.counts.week) || 0,
-        followup: Number(body.counts.followup) || 0
+        followup: Number(body.counts.followup) || 0,
+        followupDueToday: Number(body.counts.followupDueToday) || 0
       };
     }
     state.today = body.today || kstToday();
@@ -943,13 +1025,41 @@
     });
   }
 
+  function buildClosedFold(closedRows) {
+    var det = el('details', 'closed-fold');
+    det.setAttribute('id', 'todayClosedFold');
+    var sum = el('summary', null, '취소·노쇼 ' + closedRows.length + '건');
+    det.appendChild(sum);
+    var inner = el('div', 'card-list');
+    closedRows.forEach(function (r) { inner.appendChild(buildCard(r)); });
+    det.appendChild(inner);
+    return det;
+  }
   function renderList() {
     var listEl = $('cardList');
     listEl.textContent = '';
     recalcHistory();
     var rows = filterLocal(state.rows, state.view, state.today || kstToday());
+    if (state.view === 'today') {
+      // Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 센다. 당일 취소·노쇼는 하단에 접어 둔다.
+      var activeRows = rows.filter(isTodayActive);
+      var closedRows = rows.filter(function (r) { return !isTodayActive(r); });
+      state.counts.today = activeRows.length;
+      updateCounts();
+      updateTodayFollowNotice();
+      if (!activeRows.length) {
+        $('emptyCard').hidden = false;
+        $('emptyText').textContent = EMPTY_TEXT.today || '표시할 기록이 없어요.';
+      } else {
+        $('emptyCard').hidden = true;
+        activeRows.forEach(function (r) { listEl.appendChild(buildCard(r)); });
+      }
+      if (closedRows.length) listEl.appendChild(buildClosedFold(closedRows));
+      return;
+    }
     state.counts[state.view] = rows.length;
     updateCounts();
+    updateTodayFollowNotice();
     if (!rows.length) {
       $('emptyCard').hidden = false;
       $('emptyText').textContent = EMPTY_TEXT[state.view] || '표시할 기록이 없어요.';
@@ -1058,10 +1168,32 @@
     state.editId = null;
     state.editOrig = null;
     state.editConflictRow = null;
+    $('editDiscardBar').hidden = true;
     if (!skipFocusRestore && state.lastFocus && typeof state.lastFocus.focus === 'function') {
       try { state.lastFocus.focus(); } catch (e) {}
     }
     state.lastFocus = null;
+  }
+
+  /* ── M1: 저장하지 않은 변경이 있으면 바깥/X/Esc 로 닫기 전에 한 번 확인한다 ── */
+  function isEditDirty() {
+    if (!state.editOrig) return false;
+    var cur = readEditForm();
+    var orig = editableFromRow(state.editOrig);
+    var keys = Object.keys(orig);
+    for (var i = 0; i < keys.length; i++) {
+      if (cur[keys[i]] !== orig[keys[i]]) return true;
+    }
+    return false;
+  }
+  function hideEditDiscard() {
+    $('editDiscardBar').hidden = true;
+  }
+  function askCloseEdit() {
+    if (!isEditDirty()) { closeSheets(); return; }
+    $('editDiscardBar').hidden = false;
+    try { $('editSheet').scrollTop = 0; } catch (e) {}
+    try { $('editDiscardKeep').focus(); } catch (e) {}
   }
 
   /* ── 편집 바텀시트 ── */
@@ -1189,6 +1321,7 @@
     state.editId = id;
     state.editOrig = Object.assign({}, row);
     hideEditConflict();
+    hideEditDiscard();
     fillEditForm(row);
     editError('');
     $('editActions').hidden = false;
@@ -1610,12 +1743,22 @@
       }
     });
 
-    $('sheetBackdrop').addEventListener('click', function () { closeSheets(); });
-    $('editCloseBtn').addEventListener('click', function () { closeSheets(); });
+    $('sheetBackdrop').addEventListener('click', function () {
+      if (!$('editSheet').hidden) askCloseEdit();
+      else closeSheets();
+    });
+    $('editCloseBtn').addEventListener('click', askCloseEdit);
     $('addCloseBtn').addEventListener('click', function () { closeSheets(); });
+    $('editDiscardKeep').addEventListener('click', function () {
+      hideEditDiscard();
+      try { $('editSaveBtn').focus(); } catch (e) {}
+    });
+    $('editDiscardClose').addEventListener('click', function () { closeSheets(); });
 
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && (!$('editSheet').hidden || !$('addSheet').hidden)) closeSheets();
+      if (ev.key !== 'Escape') return;
+      if (!$('editSheet').hidden) askCloseEdit();
+      else if (!$('addSheet').hidden) closeSheets();
     });
 
     $('copyPhoneBtn').addEventListener('click', function () {
@@ -1625,7 +1768,15 @@
     $('editQuick').addEventListener('click', function (ev) {
       var t = ev.target;
       var btn = t && t.closest ? t.closest('.sq') : null;
-      if (btn) applyEditQuick(btn.getAttribute('data-sq'));
+      if (btn) { applyEditQuick(btn.getAttribute('data-sq')); hideEditDiscard(); }
+    });
+    // 입력을 다시 시작하면 확인 바를 닫는다 — 텍스트 칸의 change 는 blur 때도 오므로 input 만 듣는다
+    ['editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo'].forEach(function (id) {
+      $(id).addEventListener('input', hideEditDiscard);
+    });
+    ['editCallDone', 'editStatus', 'editOutcome'].forEach(function (id) {
+      $(id).addEventListener('input', hideEditDiscard);
+      $(id).addEventListener('change', hideEditDiscard);
     });
     $('editStatus').addEventListener('change', syncEditQuick);
     $('editOutcome').addEventListener('change', syncEditQuick);
@@ -1637,7 +1788,7 @@
     });
 
     $('editSaveBtn').addEventListener('click', saveEdit);
-    $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; });
+    $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; hideEditDiscard(); });
     $('editDeleteBtn').addEventListener('click', function () {
       $('editActions').hidden = true;
       $('editConfirm').hidden = false;
@@ -1648,6 +1799,11 @@
       $('editActions').hidden = false;
     });
     $('editConfirmDelete').addEventListener('click', confirmDelete);
+
+    // Low 1: '오늘 후속 n건' 안내를 누르면 후속 추적 탭으로
+    $('todayFollowNotice').addEventListener('click', function () {
+      if (state.view !== 'followup') loadList('followup');
+    });
 
     $('addSaveBtn').addEventListener('click', submitAdd);
     ['addName', 'addPhone', 'addDate', 'addTime', 'addKind', 'addSource'].forEach(function (id) {
@@ -1670,7 +1826,7 @@
   function resetBoard() {
     state.rows = [];
     state.index = [];
-    state.counts = { today: 0, week: 0, followup: 0 };
+    state.counts = { today: 0, week: 0, followup: 0, followupDueToday: 0 };
     state.pending = false;
     state.loginPending = false;
     state.logoutPending = false;

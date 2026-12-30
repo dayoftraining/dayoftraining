@@ -30,10 +30,13 @@
  *        (규칙은 care/index.html filterLocal 과 완전히 동일하다)
  *        미완료 = status !== '취소' && outcome !== '등록' (followupEligible)
  *        today    = 오늘 방문(KST)만 (visitDate === today) — 내일·미래 건은 week 로
+ *                   (rows 에는 당일 취소·노쇼도 포함 — 오늘 탭 하단 '취소·노쇼' 접기 섹션 표시용 · Low 2)
  *        week     = 내일 ~ +7일 방문(KST) (visitDate in (today, today+7])
  *        followup = 최근 14일(오늘 포함) 방문의 미완료 건 OR 방문일과 무관하게 followUpAt <= 오늘인 미완료 건.
  *                   단 오늘 방문 '예정'이면서 followUpAt 이 도래 전이거나 없으면 제외 (M3).
- *        응답: { ok:true, view, today, count, counts:{today,week,followup}, rows:[…], index:[{id,name,phone,visitDate,visitTime}] }
+ *        counts.today = 오늘 탭 배지 숫자 — 오늘 방문 중 취소·노쇼를 뺀 활성(예정·방문) 건수 (Low 2)
+ *        counts.followupDueToday = 오늘 연락해야 하는 후속 건수(미완료 && followUpAt <= 오늘) — 오늘 탭 상단 '오늘 후속 n건' 안내 (Low 1)
+ *        응답: { ok:true, view, today, count, counts:{today,week,followup,followupDueToday}, rows:[…], index:[{id,name,phone,visitDate,visitTime}] }
  *        index 는 수동 추가의 phone+visitDate+visitTime 중복 경고·재방문 이력 배지용 최소 필드.
  *   POST { action:'save_care', id?, version?, ...필드 }   → 새 기록(id 없음) 또는 부분 필드 패치(id+version)
  *        version 이 시트의 현재 값과 다르면 409 conflict.
@@ -565,12 +568,25 @@ function buildCareIndex(rows) {
     .map((r) => ({ id: r.id, name: r.name, phone: r.phone, visitDate: r.visitDate, visitTime: r.visitTime }));
 }
 
+/** 오늘 탭 배지용 활성 건 — 당일 취소·노쇼를 뺀 예정·방문 건 (Low 2) */
+function isTodayActive(r) {
+  return r.status !== '취소' && r.status !== '노쇼';
+}
+
+/** 오늘 연락해야 하는 후속 건수 — 후속 추적 대상 중 followUpAt 이 오늘 이하로 도래한 미완료 건 (Low 1) */
+function followUpDueToday(rows, today) {
+  const list = filterCareRows(rows, 'followup', today) || [];
+  return list.filter((r) => !!r.followUpAt && r.followUpAt <= today).length;
+}
+
 function buildCarePayload(allRows, view, today) {
   const decorated = decorateHistory(allRows);
+  const todayRows = filterCareRows(decorated, 'today', today);
   const counts = {
-    today: filterCareRows(decorated, 'today', today).length,
+    today: todayRows.filter(isTodayActive).length,
     week: filterCareRows(decorated, 'week', today).length,
     followup: filterCareRows(decorated, 'followup', today).length,
+    followupDueToday: followUpDueToday(decorated, today),
   };
   const rows = filterCareRows(decorated, view, today);
   return {
@@ -1110,6 +1126,8 @@ module.exports._internals = {
   followupEligible,
   followUpInRange,
   filterCareRows,
+  isTodayActive,
+  followUpDueToday,
   SESSION_CONTEXT,
   CLIENT_KEY_RE,
   buildCarePayload,

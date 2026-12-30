@@ -343,6 +343,22 @@
     ok(I.filterCareRows(fx, 'today', today).every(function (r) { return r.id !== 'H2A-0001' && r.id !== 'H2B-0002' && r.id !== 'F1-0011' && r.id !== 'H2D-0007'; }),
       'today: followUpAt-only rows (today/내일/과거) and tomorrow visit are NOT pulled into today');
 
+    /* ── 10-c. Low 1·Low 2: 오늘 후속 도래 건수 · 오늘 탭 활성 건수 ── */
+    eq(I.followUpDueToday(fx, today), 3,
+      'Low 1: followUpDueToday = due unfinished follow-ups (H2D overdue + H2A today + M3B today; 취소 H2E and no-followUpAt H2G excluded)');
+    eq(I.filterCareRows(fx, 'today', today).filter(I.isTodayActive).length, 3,
+      'Low 2: today active count excludes 노쇼 (M3A·M3B·M3C 예정 = 3, H2G 노쇼 excluded)');
+    var fxToday = fx.concat([
+      extra({ id: 'L2C-0014', visitDate: '2026-12-29', visitTime: '09:40', name: '오늘취소', phone: '010-0000-0114', status: '취소', outcome: '미정', followUpAt: '', version: 1 })
+    ]);
+    var pFx = I.buildCarePayload(fxToday, 'today', today);
+    ok(pFx.count === 5 && pFx.rows.length === 5,
+      'Low 2: today rows still include 당일 취소·노쇼 (rendered in a folded section)', [pFx.count, pFx.rows.length]);
+    eq(pFx.counts, { today: 3, week: 2, followup: 4, followupDueToday: 3 },
+      'Low 2/Low 1: counts.today = active today only (3, 취소·노쇼 제외) · followup counts include today 노쇼 (4) · followupDueToday = 3');
+    ok(pFx.counts.today === I.filterCareRows(fxToday, 'today', today).filter(I.isTodayActive).length,
+      'Low 2: counts.today matches isTodayActive filter (badge = 예정·방문 only)');
+
     /* ── 11. 이력 배지·counts·index ── */
     var dec = I.decorateHistory(rows.filter(function (r) { return !r.deletedAt; }));
     var h1 = dec.filter(function (r) { return r.phone === '01000000001'; });
@@ -351,7 +367,7 @@
     ok(h2[0].historyCount === 1, 'decorateHistory: single row → historyCount 1');
     var payload = I.buildCarePayload(rows, 'today', today);
     ok(payload.ok === true && payload.view === 'today' && payload.today === today && payload.count === 1 && payload.rows.length === 1, 'buildCarePayload: today payload (today only)', payload.count);
-    eq(payload.counts, { today: 1, week: 2, followup: 2 }, 'buildCarePayload: counts for all three views');
+    eq(payload.counts, { today: 1, week: 2, followup: 2, followupDueToday: 0 }, 'buildCarePayload: counts for all three views + followupDueToday (Low 1/Low 2)');
     ok(payload.index.length === 9 && payload.index.every(function (k) { return k.id && k.name && k.phone && k.visitDate && !('memo' in k); }),
       'buildCarePayload: index has minimal fields for all active rows (deleted excluded)');
 
@@ -513,7 +529,7 @@
     }
     ok(res.statusCode === 200 && res.body.ok === true && res.body.view === 'today' && res.body.count === 1 && res.body.rows.length === 1,
       'GET today: filters to today only', [res.statusCode, res.body && res.body.count]);
-    ok(res.body.counts && res.body.counts.week === 2 && res.body.counts.followup === 2, 'GET: counts for all views (today only · 예정 tomorrow..+7 · followup excludes today 예정 — M3)', JSON.stringify(res.body.counts || res.body));
+    ok(res.body.counts && res.body.counts.week === 2 && res.body.counts.followup === 2 && res.body.counts.today === 1 && res.body.counts.followupDueToday === 0, 'GET: counts for all views (today active only · 예정 tomorrow..+7 · followup excludes today 예정 — M3 · followupDueToday Low 1)', JSON.stringify(res.body.counts || res.body));
     ok(res.body.rows[0].id === 'C20261229-AAAAAA' && res.body.rows[0].historyCount === 2, 'GET: historyCount included for repeat phone badge', JSON.stringify(res.body.rows[0] || {}).slice(0, 200));
     ok(/dot_care_session=/.test(res.headers['set-cookie'] || '') && /Max-Age=34560000/.test(res.headers['set-cookie'] || ''), 'GET list renews cookie (Set-Cookie 400 days)');
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'GET response headers: X-Robots-Tag + Cache-Control no-store');

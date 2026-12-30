@@ -8,6 +8,10 @@
   · 편집 시트(이름·번호·방문 날짜·시간 + 전화 확인·상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
   · 409 시트 유지·최신값 배너(M6) · 이력 배지 재계산(Low) · 삭제 직후 탭 배지 카운트 즉시 갱신
   · 오늘 탭은 오직 오늘(visitDate === today)만 · 예정 탭은 내일~+7일 · 후속 추적은 미완료 14일/도래 후속
+  · M1: 저장하지 않은 변경(빠른 선택 칩·체크·입력·메모)이 있으면 바깥/X/Esc 닫기를 한 번 확인(계속 편집 · 저장 안 하고 닫기)
+  · Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내(탭하면 후속 추적 탭 · 0건이면 숨김)
+  · Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 · 당일 취소·노쇼는 하단 접기 섹션으로 구분
+  · Low 3: 320px 편집 시트 전화번호·날짜 입력칸 잘림·가로 넘칩 없음
   · 자동 재조회(M2) · 잠금 실패/응답 경쟁(M1) · 멱등키 재시도(M5)
   · 390×844 · 320×568 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음 · 전문용어 없음
   · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_week_mobile.png /
@@ -120,6 +124,11 @@ def filter_rows(rows, view, today):
     return sel
 
 
+def is_today_active(r):
+    """오늘 탭 배지는 활성(예정·방문) 건수만 — 당일 취소·노쇼 제외 (Low 2 · api/care.js isTodayActive)."""
+    return r['status'] not in ('취소', '노쇼')
+
+
 def payload(rows, view, today):
     active = [r for r in rows if not r.get('deletedAt')]
     counts_phone = {}
@@ -128,12 +137,19 @@ def payload(rows, view, today):
             counts_phone[r['phone']] = counts_phone.get(r['phone'], 0) + 1
     decorated = [dict(r, historyCount=counts_phone.get(r.get('phone'), 0)) for r in active]
     views = ['today', 'week', 'followup']
+    today_rows = filter_rows(decorated, 'today', today)
+    fu_rows = filter_rows(decorated, 'followup', today)
     return {
         'ok': True,
         'view': view,
         'today': today,
         'count': len(filter_rows(decorated, view, today)),
-        'counts': {v: len(filter_rows(decorated, v, today)) for v in views},
+        'counts': {
+            'today': len([r for r in today_rows if is_today_active(r)]),
+            'week': len(filter_rows(decorated, 'week', today)),
+            'followup': len(fu_rows),
+            'followupDueToday': len([r for r in fu_rows if r.get('followUpAt') and r['followUpAt'] <= today]),
+        },
         'rows': filter_rows(decorated, view, today),
         'index': [{'id': r['id'], 'name': r['name'], 'phone': r['phone'], 'visitDate': r['visitDate'], 'visitTime': r['visitTime']} for r in active],
     }
@@ -356,6 +372,8 @@ def main():
         check(page.locator('.care-card[data-id="C20261230-CCCCCC"]').count() == 0, 'today tab excludes tomorrow row (12/30)')
         check(page.get_attribute('#tabToday', 'aria-selected') == 'true', '오늘 tab is default selected')
         check('오늘 수업만' in page.inner_text('#viewHint'), 'today tab hint is briefing-style', page.inner_text('#viewHint'))
+        check(page.is_hidden('#todayFollowNotice'), 'Low 1: 오늘 후속 안내 hidden when 0 due follow-ups')
+        check(page.locator('#todayClosedFold').count() == 0, 'Low 2: no 취소·노쇼 fold when there are no canceled/no-show rows today')
         first = page.locator('.care-card[data-id="C20261229-AAAAAA"]')
         check('김민수' in first.inner_text(), 'card shows member name')
         check(first.locator('.card-clock').inner_text() == '10:00', 'card shows class time prominently', first.locator('.card-clock').inner_text())
@@ -1061,11 +1079,219 @@ def main():
                 p2.screenshot(path=os.path.join(SHOT_DIR, 'care_edit_320.png'))
                 print('       saved ' + os.path.join(SHOT_DIR, 'care_edit_320.png'))
                 check(p2.is_visible('#editQuick .sq[data-sq="등록"]'), '320px: sheet quick chips visible')
+                fit = p2.evaluate("""() => {
+                  const sheet = document.getElementById('editSheet');
+                  const sr = sheet.getBoundingClientRect();
+                  const cs = getComputedStyle(sheet);
+                  const contentLeft = sr.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+                  const contentRight = sr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+                  const ids = ['editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo', 'editStatus', 'editOutcome'];
+                  const items = ids.map(id => {
+                    const el = document.getElementById(id);
+                    const r = el.getBoundingClientRect();
+                    return { id, left: r.left, right: r.right, width: r.width, scrollW: el.scrollWidth, clientW: el.clientWidth };
+                  });
+                  return { contentLeft, contentRight, sheetScrollW: sheet.scrollWidth, sheetClientW: sheet.clientWidth,
+                           items, docW: document.documentElement.scrollWidth, innerW: window.innerWidth };
+                }""")
+                check(fit['sheetScrollW'] <= fit['sheetClientW'] and fit['docW'] <= fit['innerW'],
+                      'Low 3 [320px]: edit sheet has no horizontal overflow', fit)
+                clipped = [i for i in fit['items']
+                           if i['left'] < fit['contentLeft'] - 0.5 or i['right'] > fit['contentRight'] + 0.5
+                           or i['scrollW'] > i['clientW'] + 1]
+                check(not clipped, 'Low 3 [320px]: every edit field fits inside the sheet content box (no clipped phone/date inputs)', clipped)
+                p2.fill('#editVisitDate', '2027-12-31')
+                p2.wait_for_timeout(80)
+                datefit = p2.evaluate("""() => {
+                  const el = document.getElementById('editVisitDate');
+                  const r = el.getBoundingClientRect();
+                  const sheet = document.getElementById('editSheet');
+                  const sr = sheet.getBoundingClientRect();
+                  const cs = getComputedStyle(sheet);
+                  return { right: r.right, contentRight: sr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight),
+                           scrollW: el.scrollWidth, clientW: el.clientWidth };
+                }""")
+                check(datefit['right'] <= datefit['contentRight'] + 0.5 and datefit['scrollW'] <= datefit['clientW'] + 1,
+                      'Low 3 [320px]: a long date value still fits without clipping', datefit)
                 check(not errs, '320px: no uncaught page errors', errs)
             finally:
                 c2.close()
 
         narrow_scenario()
+
+        # ── 12-e. Low 1 · Low 2: 오늘 후속 안내 · 오늘 탭 활성 건수/취소·노쇼 접기 ──
+        def today_fold_notice_scenario():
+            fixture = [
+                row(id='C20261229-T10001', visitDate=TODAY, visitTime='09:00', name='오늘예정', phone='01000000041',
+                    kind='체험', source='네이버', status='예정', outcome='미정', followUpAt=TODAY, memo='오늘 연락'),
+                row(id='C20261229-T20002', visitDate=TODAY, visitTime='10:00', name='오늘취소', phone='01000000042',
+                    kind='체험', source='랜딩', status='취소', outcome='미정', memo=''),
+                row(id='C20261229-T30003', visitDate=TODAY, visitTime='11:00', name='오늘노쇼', phone='01000000043',
+                    kind='체험', source='인스타', status='노쇼', outcome='미정', memo=''),
+                row(id='C20261229-T40004', visitDate=TODAY, visitTime='12:00', name='오늘방문', phone='01000000044',
+                    kind='체험', source='당근', status='방문', outcome='미정', followUpAt=add_days(TODAY, 2), memo=''),
+            ]
+            c2, p2, be, errs = new_care_page(390, 844, fixture)
+            try:
+                # Low 2: 배지 = 활성(예정·방문) 2건, 취소·노쇼 제외
+                check(p2.inner_text('#countToday') == '2',
+                      'Low 2: 오늘 배지 counts only active (예정·방문) today rows = 2, excluding 취소·노쇼', p2.inner_text('#countToday'))
+                active_cards = p2.locator('#cardList > .care-card')
+                check(active_cards.count() == 2, 'Low 2: today main list shows only active cards (2)', active_cards.count())
+                check(p2.locator('#cardList > .care-card[data-id="C20261229-T20002"]').count() == 0 and
+                      p2.locator('#cardList > .care-card[data-id="C20261229-T30003"]').count() == 0,
+                      'Low 2: 당일 취소·노쇼 cards are not in the main today list')
+                fold = p2.locator('details#todayClosedFold')
+                check(fold.count() == 1 and '취소·노쇼 2건' in fold.locator('summary').inner_text(),
+                      'Low 2: 당일 취소·노쇼 folded into a bottom 취소·노쇼 section (2건)',
+                      fold.locator('summary').inner_text() if fold.count() else '')
+                check(fold.evaluate('el => el.open') is False, 'Low 2: 취소·노쇼 section is collapsed by default')
+                check(fold.locator('.care-card').count() == 2, 'Low 2: folded section holds the 2 canceled/no-show cards', fold.locator('.care-card').count())
+                fold.locator('summary').click()
+                check(fold.evaluate('el => el.open') is True, 'Low 2: tapping the summary opens the 취소·노쇼 section')
+
+                # Low 1: 오늘 후속 1건 안내 (T10001 만 도래 · T20002 취소 제외 · T40004 는 도래 전)
+                notice = p2.locator('#todayFollowNotice')
+                check(notice.is_visible() and '오늘 후속 1건' in notice.inner_text(),
+                      'Low 1: today tab top shows "오늘 후속 1건" notice for due follow-ups',
+                      notice.inner_text() if notice.is_visible() else '')
+
+                # 편집 시트에서 후속 연락일을 오늘로 저장 → 도래 건수 즉시 2건
+                p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.fill('#editFollowUp', TODAY)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => document.getElementById('todayFollowNotice').textContent.indexOf('오늘 후속 2건') >= 0")
+                check('오늘 후속 2건' in p2.inner_text('#todayFollowNotice'),
+                      'Low 1: due count updates immediately after saving followUpAt=today', p2.inner_text('#todayFollowNotice'))
+
+                # 안내 탭 → 후속 추적 탭으로 이동
+                before = len(be.calls)
+                p2.click('#todayFollowNotice')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().view === 'followup'")
+                p2.wait_for_function("() => document.querySelectorAll('.care-card').length >= 1")
+                check(any(c.get('action') == 'get' and c.get('view') == 'followup' for c in be.calls[before:]),
+                      'Low 1: tapping the notice loads the followup tab (view=followup)')
+                check(p2.get_attribute('#tabFollowup', 'aria-selected') == 'true',
+                      'Low 1: 후속 추적 tab becomes selected after tapping the notice')
+                check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice is hidden outside the today tab')
+
+                # 오늘 탭 복귀 → 안내 유지
+                p2.click('#tabToday')
+                p2.wait_for_function("() => document.querySelectorAll('#cardList > .care-card').length === 2")
+                check(p2.is_visible('#todayFollowNotice') and '오늘 후속 2건' in p2.inner_text('#todayFollowNotice'),
+                      'Low 1: notice returns on the today tab')
+
+                # 도래 후속을 등록 완료로 저장 → 즉시 1건
+                p2.locator('.care-card[data-id="C20261229-T10001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.click('#editQuick .sq[data-sq="등록"]')
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => document.getElementById('todayFollowNotice').textContent.indexOf('오늘 후속 1건') >= 0")
+                check('오늘 후속 1건' in p2.inner_text('#todayFollowNotice'),
+                      'Low 1: due count drops immediately when a due follow-up is marked 등록', p2.inner_text('#todayFollowNotice'))
+
+                # 오늘 방문을 취소로 저장 → 배지 2→1, 취소·노쇼 접기 3건으로 늘고, 도래 후속 0건 → 안내 숨김
+                p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.click('#editQuick .sq[data-sq="취소"]')
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => document.getElementById('countToday').textContent === '1'")
+                check(p2.inner_text('#countToday') == '1',
+                      'Low 2: badge drops immediately when a today row becomes 취소 (2 → 1)', p2.inner_text('#countToday'))
+                check('취소·노쇼 3건' in p2.locator('#todayClosedFold summary').inner_text(),
+                      'Low 2: canceled row moves into the folded 취소·노쇼 section (3건)',
+                      p2.locator('#todayClosedFold summary').inner_text())
+                check(p2.locator('#cardList > .care-card[data-id="C20261229-T40004"]').count() == 0,
+                      'Low 2: newly canceled row leaves the main today list')
+                p2.wait_for_selector('#todayFollowNotice', state='hidden')
+                check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice hides when due follow-ups reach 0')
+                check(not errs, 'Low 1/Low 2: no uncaught page errors', errs)
+            finally:
+                c2.close()
+
+        today_fold_notice_scenario()
+
+        # ── 12-f. M1: 저장하지 않은 변경이 있으면 닫기 전에 확인 (390px · 320px) ──
+        def discard_guard_scenario(width, height, tag):
+            fixture = [row(id='C20261229-DG0001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
+                           kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: discard bar hidden while editing' % tag)
+                p2.click('#editQuick .sq[data-sq="등록"]')
+                p2.click('#editCloseBtn')
+                p2.wait_for_selector('#editDiscardBar:not([hidden])')
+                check(p2.is_visible('#editSheet'), 'M1 [%s]: X on a dirty sheet does not close — asks first' % tag)
+                check('저장하지 않은 변경이 있어요. 닫을까요?' in p2.inner_text('#editDiscardBar'),
+                      'M1 [%s]: discard bar asks 저장하지 않은 변경이 있어요. 닫을까요?' % tag, p2.inner_text('#editDiscardBar'))
+                # 바깥(배경) 클릭 차단
+                p2.mouse.click(5, 5)
+                p2.wait_for_timeout(120)
+                check(p2.is_visible('#editSheet') and p2.is_visible('#editDiscardBar'),
+                      'M1 [%s]: backdrop tap on a dirty sheet is blocked by the confirm bar' % tag)
+                # Esc 차단
+                p2.keyboard.press('Escape')
+                p2.wait_for_timeout(120)
+                check(p2.is_visible('#editSheet'), 'M1 [%s]: Esc on a dirty sheet is blocked by the confirm bar' % tag)
+                if width <= 320:
+                    ov = p2.evaluate("""() => {
+                      const s = document.getElementById('editSheet');
+                      const b = document.getElementById('editDiscardBar');
+                      const sr = s.getBoundingClientRect();
+                      const br = b.getBoundingClientRect();
+                      const btns = Array.from(b.querySelectorAll('button')).map(x => { const r = x.getBoundingClientRect(); return { t: x.textContent, w: r.width, h: r.height, right: r.right }; });
+                      return { scrollW: s.scrollWidth, clientW: s.clientWidth, barRight: br.right, sheetRight: sr.right,
+                               docW: document.documentElement.scrollWidth, innerW: window.innerWidth, btns };
+                    }""")
+                    check(ov['scrollW'] <= ov['clientW'] and ov['docW'] <= ov['innerW'],
+                          'M1 [320px]: discard bar causes no horizontal overflow', ov)
+                    check(ov['barRight'] <= ov['sheetRight'] + 0.5, 'M1 [320px]: discard bar stays inside the sheet', ov)
+                    check(all(b['h'] >= 40 and b['right'] <= ov['sheetRight'] + 0.5 for b in ov['btns']),
+                          'M1 [320px]: discard bar buttons fit inside the sheet and are 40px+ tall', ov['btns'])
+                # 계속 편집 → 바 닫히고 값 유지
+                p2.click('#editDiscardKeep')
+                p2.wait_for_selector('#editDiscardBar', state='hidden')
+                check(p2.is_visible('#editSheet') and p2.input_value('#editOutcome') == '등록',
+                      'M1 [%s]: 계속 편집 closes the bar and keeps the unsaved value' % tag)
+                # X → 저장 안 하고 닫기 → 저장 없이 닫힘
+                before = len(be.calls)
+                p2.click('#editCloseBtn')
+                p2.wait_for_selector('#editDiscardBar:not([hidden])')
+                p2.click('#editDiscardClose')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
+                      'M1 [%s]: 저장 안 하고 닫기 closes without calling save_care' % tag)
+                check(p2.locator('.care-card[data-id="C20261229-DG0001"] .badge.oc-등록').count() == 0,
+                      'M1 [%s]: discarded quick-chip change is not saved on the card' % tag)
+                # 다시 열어 메모 입력 → Esc 확인 → 저장 성공 시 닫힘
+                p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.fill('#editMemo', '어깨 조심')
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editDiscardBar:not([hidden])')
+                check(p2.is_visible('#editSheet'), 'M1 [%s]: Esc after editing memo asks before closing' % tag)
+                p2.click('#editQuick .sq[data-sq="보류"]')
+                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: resuming an edit hides the confirm bar' % tag)
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                sb = saves[0]['body'] if saves else {}
+                check(len(saves) == 1 and sb.get('outcome') == '보류' and sb.get('status') == '방문' and sb.get('memo') == '어깨 조심',
+                      'M1 [%s]: save from a dirty sheet succeeds and closes the sheet' % tag, sb)
+                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: discard bar cleared after save' % tag)
+                check(not errs, 'M1 [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        discard_guard_scenario(390, 844, '390px')
+        discard_guard_scenario(320, 568, '320px')
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         js_console = [e for e in console_errors
