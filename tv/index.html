@@ -3438,8 +3438,9 @@
   var KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   var TEAM_FETCH_TIMEOUT_MS = 12000;
   var teamPollId = null;
-  var teamData = null;          // { team:{...}|null, expired:boolean, expiresAt:string|null }
+  var teamData = null;          // { team:{...}|null, expired:boolean, expiresAt:string|null, nextSlot:{...}|null }
   var teamFetchBusy = false;
+  var teamTransitionTimer = null; // 다음 경계(현재 팀 만료 · 다음 슬롯 열림)에 맞춰 바로 다시 불러오는 타이머
   var teamLastOkAt = 0;         // 마지막으로 팀을 정상 수신한 시각 (ms)
   var teamStale = false;        // 직전 자동 확인이 실패해 화면이 오래되었을 수 있음
 
@@ -3512,6 +3513,46 @@
 
   function stopTeamPolling() {
     if (teamPollId !== null) { clearInterval(teamPollId); teamPollId = null; }
+    if (teamTransitionTimer !== null) { clearTimeout(teamTransitionTimer); teamTransitionTimer = null; }
+  }
+  function hhmmKstIso(iso) {
+    var t = Date.parse(iso || '');
+    if (!isFinite(t)) return '';
+    var k = new Date(t + KST_OFFSET_MS);
+    return (k.getUTCHours() < 10 ? '0' : '') + k.getUTCHours() + ':' + (k.getUTCMinutes() < 10 ? '0' : '') + k.getUTCMinutes();
+  }
+  /** 다음 수업 자동 오픈 안내 — 이름·명단 없이 시간만: "다음 팀 편성: 18:30 수업 · 18:20에 자동으로 열려요" */
+  function nextSlotGuide(tv) {
+    var ns = tv && tv.nextSlot;
+    if (!ns || typeof ns !== 'object') return '';
+    var ct = typeof ns.classTime === 'string' ? ns.classTime : '';
+    var hm = hhmmKstIso(ns.showFrom);
+    if (!ct || !hm) return '';
+    return '다음 팀 편성: ' + ct + ' 수업 · ' + hm + '에 자동으로 열려요';
+  }
+  /** 다음 경계(현재 팀 만료 시각 · 다음 슬롯이 열리는 showFrom)에 딱 맞춰 다시 불러온다 (30초 폴링은 보조). */
+  function scheduleTeamTransition() {
+    if (teamTransitionTimer !== null) { clearTimeout(teamTransitionTimer); teamTransitionTimer = null; }
+    if (!teamOpen || !teamData) return;
+    var now = Date.now();
+    var boundary = Infinity;
+    if (teamData.team && !teamRecordExpired(teamData, now)) {
+      var exp = teamRecordExpiryMs(teamData);
+      if (isFinite(exp) && exp > now) boundary = Math.min(boundary, exp);
+    }
+    var ns = teamData.nextSlot;
+    if (ns && typeof ns.showFrom === 'string') {
+      var show = Date.parse(ns.showFrom);
+      if (isFinite(show) && show > now) boundary = Math.min(boundary, show);
+    }
+    if (!isFinite(boundary)) return;
+    var delay = Math.max(0, boundary - now) + 400;
+    if (delay > 2140000000) return;
+    teamTransitionTimer = setTimeout(function () {
+      teamTransitionTimer = null;
+      if (!teamOpen || document.visibilityState === 'hidden') return;
+      fetchTeam();
+    }, delay);
   }
   function startTeamPolling() {
     stopTeamPolling();
@@ -3784,7 +3825,8 @@
       var endedSub = tv && tv.team
         ? '수업 시작 50분이 지나 팀 편성이 내려갔어요. 코치가 /team 에서 다시 띄우면 여기에 보여요.'
         : '코치가 /team 에서 팀을 짜고 TV에 띄우면 여기에 보여요.';
-      showTeamEmpty('아직 팀이 없어요', staleSub || endedSub);
+      var guideSub = nextSlotGuide(tv);
+      showTeamEmpty('아직 팀이 없어요', staleSub || guideSub || endedSub);
       updateLandDate();
       return;
     }
@@ -3886,9 +3928,11 @@
         teamData = {
           team: out.body.team || null,
           expired: out.body.expired !== false,
-          expiresAt: (typeof out.body.expiresAt === 'string' && out.body.expiresAt) ? out.body.expiresAt : null
+          expiresAt: (typeof out.body.expiresAt === 'string' && out.body.expiresAt) ? out.body.expiresAt : null,
+          nextSlot: (out.body.nextSlot && typeof out.body.nextSlot === 'object') ? out.body.nextSlot : null
         };
         renderTeam();
+        scheduleTeamTransition();
         return;
       }
       if (out.status === 503) {

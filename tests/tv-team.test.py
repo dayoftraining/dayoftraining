@@ -104,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'TV 읽기 코드를 입력해 주세요.'})
             if self.server.fail_team:
                 return self._json(500, {'ok': False, 'error': 'upstream_error', 'message': '팀 저장소 오류'})
-            return self._json(200, {'ok': True, 'expired': bool(self.server.expired), 'expiresAt': self.server.expires_at, 'team': self.server.team})
+            return self._json(200, {'ok': True, 'expired': bool(self.server.expired), 'expiresAt': self.server.expires_at, 'team': self.server.team, 'nextSlot': getattr(self.server, 'next_slot', None)})
         if u.path == '/api/wod':
             d = (q.get('date') or [TODAY])[0]
             self.server.wod_dates.append(d)
@@ -188,6 +188,27 @@ INTERVAL_INIT = """
       if (e.active && e.ms === ms) { try { e.fn(); } catch (err) {} }
     });
   };
+  window.__timeouts = {};
+  var st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+  window.setTimeout = function (fn, ms) {
+    var id = st(function () {
+      if (window.__timeouts[id]) window.__timeouts[id].active = false;
+      try { fn(); } catch (err) {}
+    }, ms);
+    window.__timeouts[id] = { ms: ms, fn: fn, active: true };
+    return id;
+  };
+  window.clearTimeout = function (id) { if (window.__timeouts[id]) window.__timeouts[id].active = false; return ct(id); };
+  window.__pendingTimeouts = function (lo, hi) {
+    return Object.keys(window.__timeouts).filter(function (id) {
+      var e = window.__timeouts[id];
+      return e.active && e.ms >= lo && e.ms <= hi;
+    }).map(function (id) { return { id: id, ms: window.__timeouts[id].ms }; });
+  };
+  window.__runTimeout = function (id) {
+    var e = window.__timeouts[id];
+    if (e && e.active) { e.active = false; try { e.fn(); } catch (err) {} }
+  };
 })();
 """
 
@@ -209,6 +230,7 @@ def main():
     srv.team = team_payload()
     srv.expired = False
     srv.expires_at = iso_utc(time.time() + 60 * 60)  # 지금부터 1시간 뒤 만료(테스트용) — 테스트를 돌리는 시각과 무관하게 살아 있음
+    srv.next_slot = None
     srv.fail_team = False
     srv.expire_cookie = False
     srv.fail_session = False
@@ -850,6 +872,103 @@ def main():
         check('after connection recovers, retry (empty 확인) → session OK, WOD opens without entering a code',
               rc['gateHidden'] and rc['lock'] == '0' and rc['state'] == 'wod' and 'Thruster' in rc['content'], rc)
         ctxn.close()
+
+        # ── 18) 시간대별 슬롯: nextSlot 안내 문구 · 18:20 자동 열림 · 19:20 자동 교체(18:30→19:30) · /tv 에 초기화 없음 ──
+        import datetime as _dt
+        def kst_hhmm_from_iso(iso):
+            t = _dt.datetime.strptime(iso[:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=_dt.timezone.utc)
+            k = t + _dt.timedelta(hours=9)
+            return k.strftime('%H:%M')
+
+        ctxZ = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxZ.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        ctxZ.add_init_script(INTERVAL_INIT)
+        pz = ctxZ.new_page()
+        pz.on('pageerror', lambda e: errors.append('slots: ' + str(e)))
+        pz.route('**/*', route)
+        now_s = int(time.time())
+        show_1830 = iso_utc(now_s + 6)
+        srv.expired = True
+        srv.team = None
+        srv.expires_at = None
+        srv.next_slot = {'classDate': TODAY, 'classTime': '18:30', 'showFrom': show_1830, 'expiresAt': iso_utc(now_s + 3600), 'teamCount': 2, 'memberCount': 6}
+        pz.goto(base + '/tv?date=%s&theme=dark&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pz.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pz.wait_for_timeout(400)
+        pz.click('#teamBtn')
+        pz.wait_for_selector('#teamPanel:not([hidden])', timeout=5000)
+        pz.wait_for_timeout(700)
+        g = pz.evaluate("""() => ({
+            emptyVisible: !document.getElementById('teamEmpty').hidden,
+            text: document.getElementById('teamEmpty').innerText,
+            gridHidden: document.getElementById('teamGrid').hidden,
+            cards: document.querySelectorAll('.team-card').length,
+            resetBtns: document.querySelectorAll('#resetBtn, .reset-btn, #resetConfirm').length,
+            hasInitWord: document.getElementById('teamPanel').innerText.indexOf('초기화') >= 0,
+            timers: window.__pendingTimeouts(4500, 9000)
+        })""")
+        guide = '다음 팀 편성: 18:30 수업 · %s에 자동으로 열려요' % kst_hhmm_from_iso(show_1830)
+        check('nextSlot only (no active team) → "다음 팀 편성: 18:30 수업 · 18:20에 자동으로 열려요" with no names, grid hidden',
+              g['emptyVisible'] and guide in g['text'] and g['gridHidden'] and g['cards'] == 0
+              and '민수' not in g['text'] and '지연' not in g['text'], (g['text'], guide))
+        check('TV has NO 초기화 / reset button (coach /team only)', g['resetBtns'] == 0 and not g['hasInitWord'], g)
+        check('TV schedules an automatic fetch at nextSlot.showFrom (timeout delay ≈ boundary-now+400ms)', len(g['timers']) == 1, g['timers'])
+
+        # 18:20 — 다음 슬롯이 열리는 경계: 예약된 타이머가 30초 폴링 전에 바로 불러와 18:30 팀을 띄운다
+        srv.expired = False
+        srv.team = team_payload()
+        srv.expires_at = iso_utc(int(time.time()) + 420)
+        srv.next_slot = {'classDate': TODAY, 'classTime': '19:30', 'showFrom': iso_utc(int(time.time()) + 420), 'expiresAt': iso_utc(int(time.time()) + 30 * 60), 'teamCount': 2, 'memberCount': 5}
+        gets_before = srv.team_gets
+        t_id = g['timers'][0]['id']
+        pz.evaluate("(id) => window.__runTimeout(id)", t_id)
+        pz.wait_for_timeout(800)
+        e1 = pz.evaluate("""() => ({ grid: !document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length,
+            names: [...document.querySelectorAll('.tc-member')].map(e => e.textContent), meta: document.getElementById('teamMeta').textContent,
+            emptyHidden: document.getElementById('teamEmpty').hidden })""")
+        check('18:20 boundary timer fires fetch → 18:30 team appears immediately (6 cards · 민수 · 3인조 16명 6팀) without waiting for the 30s poll',
+              srv.team_gets == gets_before + 1 and e1['grid'] and e1['cards'] == 6 and '민수' in e1['names'] and e1['meta'] == '3인조 · 16명 · 6팀' and e1['emptyHidden'], e1)
+
+        # 19:20 — 현재 팀 만료 경계: 예약 타이머가 19:20 정각에 불러와 다음 슬롯(19:30)으로 자동 교체
+        srv.expires_at = iso_utc(int(time.time()) + 5)
+        srv.next_slot = {'classDate': TODAY, 'classTime': '19:30', 'showFrom': iso_utc(int(time.time()) + 5), 'expiresAt': iso_utc(int(time.time()) + 60 * 60), 'teamCount': 2, 'memberCount': 5}
+        pz.evaluate("() => window.__triggerInterval(30000)")
+        pz.wait_for_timeout(700)
+        timers2 = pz.evaluate("() => window.__pendingTimeouts(4000, 8000)")
+        check('active 18:30 team ending soon → transition timer scheduled at its expiresAt (and nextSlot.showFrom)', len(timers2) >= 1, timers2)
+        team_1930 = team_payload()
+        team_1930['classTime'] = '19:30'
+        team_1930['teams'] = [['지민', '수연', '태호'], ['민수', '현우']]
+        srv.team = team_1930
+        srv.expires_at = iso_utc(int(time.time()) + 3000)
+        srv.next_slot = {'classDate': TODAY, 'classTime': '20:30', 'showFrom': iso_utc(int(time.time()) + 3000), 'expiresAt': iso_utc(int(time.time()) + 5000), 'teamCount': 1, 'memberCount': 3}
+        pz.evaluate("(id) => window.__runTimeout(id)", timers2[0]['id'])
+        pz.wait_for_timeout(800)
+        e2 = pz.evaluate("""() => ({ grid: !document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length,
+            names: [...document.querySelectorAll('.tc-member')].map(e => e.textContent), meta: document.getElementById('teamMeta').textContent,
+            emptyHidden: document.getElementById('teamEmpty').hidden })""")
+        check('19:20 boundary timer → TV auto-switches 18:30 → 19:30 team (2 cards · 지민·수연·태호·민수·현우 · old 도윤 gone · 3인조 5명 2팀)',
+              e2['grid'] and e2['cards'] == 2 and e2['names'] == ['지민', '수연', '태호', '민수', '현우']
+              and '도윤' not in e2['names'] and e2['meta'] == '3인조 · 5명 · 2팀' and e2['emptyHidden'], e2)
+        # 스크린샷 tv_next_slot_1280.png — 18:15 KST · 다음 슬롯 18:30(18:20 열림) 안내가 보이는 1280×720 /tv 화면
+        srv.team = None
+        srv.expired = True
+        srv.expires_at = None
+        srv.next_slot = {'classDate': TODAY, 'classTime': '18:30', 'showFrom': '2026-12-29T09:20:00.000Z', 'expiresAt': '2026-12-29T10:20:00.000Z', 'teamCount': 2, 'memberCount': 6}
+        fake_1815 = int(_dt.datetime(2026, 12, 29, 18, 15, tzinfo=_dt.timezone(_dt.timedelta(hours=9))).timestamp() * 1000)
+        pz.evaluate("(ms) => { window.__realNow = window.__realNow || Date.now; Date.now = () => ms; window.__triggerInterval(30000); }", fake_1815)
+        pz.wait_for_timeout(800)
+        shot = pz.evaluate("""() => ({ text: document.getElementById('teamEmpty').innerText,
+            empty: !document.getElementById('teamEmpty').hidden, grid: document.getElementById('teamGrid').hidden })""")
+        pz.screenshot(path=os.path.join(SHOT_DIR, 'tv_next_slot_1280.png'))
+        check('screenshot tv_next_slot_1280.png: 18:15 /tv shows "다음 팀 편성: 18:30 수업 · 18:20에 자동으로 열려요" (no names)',
+              shot['empty'] and shot['grid'] and '다음 팀 편성: 18:30 수업 · 18:20에 자동으로 열려요' in shot['text']
+              and os.path.isfile(os.path.join(SHOT_DIR, 'tv_next_slot_1280.png')), shot)
+        ctxZ.close()
+        srv.next_slot = None
+        srv.team = team_payload()
+        srv.expired = False
+        srv.expires_at = iso_utc(time.time() + 60 * 60)
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
