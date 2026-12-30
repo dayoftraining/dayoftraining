@@ -513,6 +513,48 @@ def main():
         page.wait_for_timeout(400)
         check('g toggles team view closed', page.evaluate("() => document.getElementById('teamPanel').hidden && window.__activeIntervals(30000) === 0"))
 
+        # ── 4b) 팀 화면 아무 곳 클릭 → 원래 WOD 복귀 (제외: 버튼·푸터·텍스트 선택) ──
+        page.keyboard.press('ArrowDown')
+        page.wait_for_timeout(600)
+        check('4b setup: team view reopened for click-to-close',
+              page.is_visible('#teamPanel') and page.evaluate("() => document.getElementById('screen').classList.contains('is-team')"))
+        # 제외 ①: 푸터(#brandFooter)·버튼 클릭은 닫지 않는다
+        page.evaluate("() => { document.getElementById('brandFooter').dispatchEvent(new MouseEvent('click', { bubbles: true })); document.getElementById('navPrev').click(); }")
+        page.wait_for_timeout(300)
+        check('click on #brandFooter / button does NOT close team view',
+              page.is_visible('#teamPanel') and page.evaluate("() => document.getElementById('screen').classList.contains('is-team')"))
+        # 제외 ②: 텍스트를 드래그 선택한 상태의 클릭은 닫지 않는다
+        page.evaluate("""() => {
+            const r = document.createRange(); r.selectNodeContents(document.querySelector('.tc-member'));
+            const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+            document.getElementById('content').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        }""")
+        page.wait_for_timeout(300)
+        check('click while text is selected does NOT close team view',
+              page.is_visible('#teamPanel') and page.evaluate("() => document.getElementById('screen').classList.contains('is-team')"))
+        page.evaluate("() => window.getSelection().removeAllRanges()")
+        # 클릭 ①: #teamPanel 클릭 → 닫히고 WOD 복귀
+        page.click('#teamPanel')
+        page.wait_for_timeout(500)
+        cl1 = page.evaluate("""() => ({
+            panelHidden: document.getElementById('teamPanel').hidden,
+            isTeam: document.getElementById('screen').classList.contains('is-team'),
+            isLand: document.getElementById('screen').classList.contains('is-landscape'),
+            polling: window.__activeIntervals(30000),
+            search: location.search,
+            content: document.getElementById('content').innerText
+        })""")
+        check('click on #teamPanel closes team view → WOD back, is-team removed, polling stopped, ?team=1 gone',
+              cl1['panelHidden'] and not cl1['isTeam'] and not cl1['isLand'] and cl1['polling'] == 0
+              and 'team=1' not in cl1['search'] and 'Thruster' in cl1['content'], cl1)
+        # 클릭 ②: #content(WOD 영역) 클릭도 닫는다
+        page.keyboard.press('ArrowDown')
+        page.wait_for_timeout(600)
+        page.click('#content')
+        page.wait_for_timeout(500)
+        check('click on #content (WOD area) also closes team view',
+              page.evaluate("() => document.getElementById('teamPanel').hidden && !document.getElementById('screen').classList.contains('is-team') && window.__activeIntervals(30000) === 0"))
+
         # ── 5) 30초 자동 확인 — 팀 화면일 때만 ──
         page.keyboard.press('ArrowDown')
         page.wait_for_timeout(600)
