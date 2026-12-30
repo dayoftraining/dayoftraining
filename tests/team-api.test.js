@@ -56,7 +56,8 @@
     TEAM_READ_CODE: 'AB12CD34',
     SESSION_SECRET: 'test-session-secret-0123456789abcdef-fedcba9876543210',
     RECORDS_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
-    RECORDS_API_SECRET: 'test-secret-xyz'
+    RECORDS_API_SECRET: 'test-secret-xyz',
+    GEMINI_API_KEY: 'test-gemini-key-xyz-123'
   };
   var sleeps = [];
   I.setSleep(function (ms) { sleeps.push(ms); return Promise.resolve(); });
@@ -653,6 +654,178 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'nope' }) }), res);
     ok(res.statusCode === 400 && res.body.field === 'action', 'unknown action → 400');
+
+    /* ── 11. 📷 캡처로 이름 채우기 (extract_names → Gemini 비전 · 이미지 저장 없음) ── */
+    function geminiOk(names) {
+      return { status: 200, payload: { candidates: [{ content: { parts: [{ text: JSON.stringify({ names: names }) }] } }] } };
+    }
+    var TINY_B64 = 'AAAA'; // 3 bytes decoded (valid base64)
+    function ocrReq(extra) {
+      return fakeReq(Object.assign({
+        method: 'POST',
+        headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+        body: JSON.stringify({ action: 'extract_names', imageBase64: TINY_B64, mimeType: 'image/jpeg' })
+      }, extra || {}));
+    }
+    ok(I.GEMINI_MODEL_PRIMARY === 'gemini-3.5-flash-lite' && I.GEMINI_MODEL_FALLBACK === 'gemini-3.1-flash-lite' &&
+      I.GEMINI_TIMEOUT_MS === 20000 && I.OCR_MAX_IMAGE_BYTES === 4 * 1024 * 1024 &&
+      JSON.stringify(I.OCR_MIME_TYPES) === JSON.stringify(['image/jpeg', 'image/png', 'image/webp']),
+      'OCR constants: models 3.5-flash-lite → 3.1-flash-lite · 20s timeout · 4MB · jpeg/png/webp');
+
+    // 미인증 401 · TV 읽기 전용 쿠키 403
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'extract_names', imageBase64: TINY_B64, mimeType: 'image/jpeg' }) }), res);
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized', 'extract_names without cookie → 401', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'extract_names', imageBase64: TINY_B64, mimeType: 'image/jpeg' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'forbidden', 'extract_names with TV read-only cookie → 403 forbidden', [res.statusCode, res.body]);
+
+    // 잘못된 Origin → 403 bad_origin, Gemini 호출 없음
+    calls = mockFetch(function () { return geminiOk(['민수']); });
+    res = fakeRes();
+    await handler(ocrReq({ headers: { host: 'dayoftraining.vercel.app', origin: 'https://evil.example', cookie: 'dot_coach_session=' + renewedCoach.value } }), res);
+    restoreFetch();
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin' && calls.length === 0, 'extract_names cross-origin → 403 bad_origin without Gemini call', [res.statusCode, res.body]);
+
+    // 허용 외 mimeType 400 · 빈/잘못된 base64 400 (Gemini 호출 없음)
+    calls = mockFetch(function () { return geminiOk(['민수']); });
+    res = fakeRes();
+    await handler(ocrReq({ body: JSON.stringify({ action: 'extract_names', imageBase64: TINY_B64, mimeType: 'image/gif' }) }), res);
+    ok(res.statusCode === 400 && res.body.field === 'mimeType' && calls.length === 0, 'extract_names unsupported mimeType image/gif → 400 without Gemini call', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(ocrReq({ body: JSON.stringify({ action: 'extract_names', imageBase64: '', mimeType: 'image/png' }) }), res);
+    ok(res.statusCode === 400 && res.body.field === 'imageBase64', 'extract_names empty imageBase64 → 400');
+    res = fakeRes();
+    await handler(ocrReq({ body: JSON.stringify({ action: 'extract_names', imageBase64: '!!!!notbase64', mimeType: 'image/jpeg' }) }), res);
+    ok(res.statusCode === 400 && res.body.field === 'imageBase64' && calls.length === 0, 'extract_names malformed base64 → 400 without Gemini call');
+    restoreFetch();
+
+    // 과대 payload: 디코딩 4MB 초과 → 413 (Gemini 호출 없음)
+    var bigB64 = 'A'.repeat(Math.ceil((I.OCR_MAX_IMAGE_BYTES + 1) / 3) * 4);
+    calls = mockFetch(function () { return geminiOk(['민수']); });
+    res = fakeRes();
+    await handler(ocrReq({ body: JSON.stringify({ action: 'extract_names', imageBase64: bigB64, mimeType: 'image/jpeg' }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 413 && (res.body.error === 'payload_too_large' || res.body.error === 'too_large') && calls.length === 0,
+      'extract_names decoded image over 4MB → 413 payload_too_large without Gemini call', [res.statusCode, res.body]);
+    ok(I.validateExtractNamesInput({ mimeType: 'image/webp', imageBase64: TINY_B64 }).ok === true &&
+      I.validateExtractNamesInput({ mimeType: 'IMAGE/PNG', imageBase64: 'data:image/png;base64,' + TINY_B64 }).mimeType === 'image/png',
+      'validateExtractNamesInput accepts webp + uppercase mime + data: URL prefix');
+
+    // GEMINI_API_KEY 미설정 → 503 not_configured
+    window.process.env = Object.assign({}, GOOD_ENV, { GEMINI_API_KEY: '' });
+    calls = mockFetch(function () { return geminiOk(['민수']); });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 503 && res.body.error === 'not_configured' && /캡처 인식 설정이 아직 안 돼 있어요/.test(res.body.message) && calls.length === 0,
+      'extract_names without GEMINI_API_KEY → 503 not_configured (캡처 인식 설정이 아직 안 돼 있어요)', [res.statusCode, res.body]);
+    window.process.env = GOOD_ENV;
+
+    // 정상 응답 (mock Gemini): 헤더 x-goog-api-key · URL 쿼리에 키 없음 · JSON 응답 형식
+    calls = mockFetch(function () { return geminiOk(['김민수', '이지연', '박태호']); });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && JSON.stringify(res.body.names) === JSON.stringify(['김민수', '이지연', '박태호']),
+      'extract_names normal → 200 { ok:true, names:[김민수,이지연,박태호] }', [res.statusCode, res.body]);
+    ok(calls.length === 1 && calls[0].url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+      'primary call = gemini-3.5-flash-lite generateContent endpoint', calls[0] && calls[0].url);
+    ok(calls[0].url.indexOf('key=') < 0 && calls[0].url.indexOf(GOOD_ENV.GEMINI_API_KEY) < 0, 'API key is NOT in the URL (no ?key=)');
+    ok(calls[0].init.headers['x-goog-api-key'] === GOOD_ENV.GEMINI_API_KEY, 'API key sent in x-goog-api-key header');
+    ok(!!calls[0].init.signal, 'Gemini fetch carries an AbortController signal (20s timeout)');
+    var gBody = JSON.parse(calls[0].init.body);
+    var gParts = gBody.contents[0].parts;
+    ok(gBody.generationConfig && gBody.generationConfig.responseMimeType === 'application/json' &&
+      gParts[1].inlineData && gParts[1].inlineData.mimeType === 'image/jpeg' && gParts[1].inlineData.data === TINY_B64,
+      'Gemini request: generationConfig.responseMimeType=application/json + inlineData{mimeType,data}', gBody.generationConfig);
+    ok(/수강 회원의 이름만/.test(gParts[0].text) && /전화번호/.test(gParts[0].text) && /출석/.test(gParts[0].text) &&
+      /배지/.test(gParts[0].text) && /무제한/.test(gParts[0].text) && /"names"/.test(gParts[0].text),
+      'prompt: member names only · ignore phone/badges/UI labels · respond as {"names":[…]}');
+    ok(JSON.stringify(res.body).indexOf(GOOD_ENV.GEMINI_API_KEY) < 0 && res.headers['x-robots-tag'] === 'noindex, nofollow' &&
+      /no-store/.test(res.headers['cache-control'] || ''), 'extract_names response has no API key + no-store/noindex headers');
+    ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'extract_names renews 400-day coach cookie');
+
+    // 서버 후처리: 전화번호·숫자·시각·배지·UI 금지어 제거 + 중복 제거 + 최대 30명
+    var dirtyResp = [' 김민수 ', '010-1234-5678', '출석', '결석', '예약', '취소', '18:30', '2026-12-30', '무제한', '드랍인',
+      '김민수', '', '   ', '12345', '코치', '박태호', '01012345678', '남', '여', '대표', '월요일', '체험', '3,000원'];
+    calls = mockFetch(function () { return geminiOk(dirtyResp); });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && JSON.stringify(res.body.names) === JSON.stringify(['김민수', '박태호']),
+      'server post-filter: drops phones/digits/times/dates/badges/UI words, trims, dedupes → [김민수,박태호]', res.body);
+    ok(JSON.stringify(I.sanitizeExtractedNames({ names: ['민수', '지연'] })) === JSON.stringify(['민수', '지연']) &&
+      JSON.stringify(I.sanitizeExtractedNames(['1. 서연', '• 현우'])) === JSON.stringify(['서연', '현우']) &&
+      I.sanitizeExtractedNames(null).length === 0 && I.sanitizeExtractedNames({ nope: 1 }).length === 0,
+      'sanitizeExtractedNames: strips list bullets/numbers, accepts {names}, rejects non-lists');
+    var manyNames = [];
+    for (var mn = 0; mn < 40; mn++) manyNames.push('이름' + String.fromCharCode(0xAC00 + mn));
+    ok(I.sanitizeExtractedNames(manyNames).length === 30 && I.OCR_MAX_NAMES === 30, 'sanitizeExtractedNames caps at 30 names');
+
+    // 1순위 429 → 3.1-flash-lite 1회 폴백
+    calls = mockFetch(function (u, init, idx) {
+      if (idx === 1) return { status: 429, payload: { error: { message: 'quota exceeded key=' + GOOD_ENV.GEMINI_API_KEY } } };
+      return geminiOk(['지연']);
+    });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && JSON.stringify(res.body.names) === JSON.stringify(['지연']) && calls.length === 2,
+      'primary 429 → single fallback call returns names', [res.statusCode, res.body, calls.length]);
+    ok(calls.length === 2 && calls[1].url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent' &&
+      calls[1].init.headers['x-goog-api-key'] === GOOD_ENV.GEMINI_API_KEY,
+      'fallback call targets gemini-3.1-flash-lite with x-goog-api-key header');
+
+    // 503 · 404 도 폴백
+    calls = mockFetch(function (u, init, idx) {
+      if (idx === 1) return { status: 503, payload: { error: { message: 'overloaded' } } };
+      return geminiOk(['태호']);
+    });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && JSON.stringify(res.body.names) === JSON.stringify(['태호']) && calls.length === 2, 'primary 503 → fallback works');
+    calls = mockFetch(function (u, init, idx) {
+      if (idx === 1) return { status: 404, payload: { error: { message: 'model not found' } } };
+      return geminiOk(['서연']);
+    });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && JSON.stringify(res.body.names) === JSON.stringify(['서연']) && calls.length === 2, 'primary 404 → fallback works');
+
+    // 둘 다 실패 → 502, 원문 바디·키 노출 없음
+    calls = mockFetch(function () { return { status: 503, payload: { error: { message: 'down secret=' + GOOD_ENV.GEMINI_API_KEY } } }; });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 502 && res.body.error === 'gemini_error' && calls.length === 2 &&
+      JSON.stringify(res.body).indexOf(GOOD_ENV.GEMINI_API_KEY) < 0 && JSON.stringify(res.body).indexOf('down secret') < 0,
+      'both models unavailable → 502 gemini_error (2 calls) without leaking upstream body/key', [res.statusCode, res.body]);
+
+    // 재시도 대상 아닌 상태(400)는 폴백 없이 1회만 호출 후 502
+    calls = mockFetch(function () { return { status: 400, payload: { error: { message: 'bad request ' + GOOD_ENV.GEMINI_API_KEY } } }; });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 502 && res.body.error === 'gemini_error' && calls.length === 1 &&
+      JSON.stringify(res.body).indexOf(GOOD_ENV.GEMINI_API_KEY) < 0,
+      'primary 400 (not retriable) → single call + 502 without key leak', [res.statusCode, calls.length, res.body]);
+
+    // 200 이지만 JSON 이 아닌 응답 → names:[] (오류 아님 · UI 는 "이름을 못 찾았어요")
+    calls = mockFetch(function () { return { status: 200, payload: { candidates: [{ content: { parts: [{ text: '이름: 김민수' }] } }] } }; });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && JSON.stringify(res.body.names) === JSON.stringify([]), '200 with non-JSON model text → 200 names:[]', [res.statusCode, res.body]);
+
+    // 업스트림 오류(abort) → 504/502 안전 메시지
+    calls = mockFetch(function () { var e = new Error('aborted'); e.name = 'AbortError'; throw e; });
+    res = fakeRes();
+    await handler(ocrReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 504 && res.body.error === 'gemini_timeout', 'aborted Gemini fetch → 504 gemini_timeout (20s timeout)', [res.statusCode, res.body]);
   }
 
   function finish() {
