@@ -1453,6 +1453,97 @@ def main():
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
         check('PR61 date popup: backdrop tap closes popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
+
+        # ── 15-d2) v1.8.3 스와이프 다운 닫기 — 손잡이 표시 · 30px 원복 · 70px+ 닫힘 · 스크롤 가드 ──
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
+        page.wait_for_timeout(150)
+        hd = page.evaluate("""() => {
+            const h = document.getElementById('cyPopupHandle');
+            const bar = h ? h.querySelector('.popup-handle-bar') : null;
+            const sh = document.getElementById('cyPopupSheet');
+            const hb = h ? h.getBoundingClientRect() : null;
+            const bb = bar ? bar.getBoundingClientRect() : null;
+            const sb = sh ? sh.getBoundingClientRect() : null;
+            const hcs = h ? getComputedStyle(h) : null;
+            const bcs = bar ? getComputedStyle(bar) : null;
+            return {
+                exists: !!h, first: sh ? sh.firstElementChild === h : false,
+                h: hb ? Math.round(hb.height) : 0, w: bb ? Math.round(bb.width) : 0, barH: bb ? bb.height : 0,
+                barTop: (bb && sb) ? Math.round(bb.top - sb.top) : null,
+                centered: (hb && bb) ? Math.abs((bb.left + bb.right) / 2 - (hb.left + hb.right) / 2) <= 1 : false,
+                radius: bcs ? bcs.borderTopLeftRadius : '', bg: bcs ? bcs.backgroundColor : '',
+                touchH: hcs ? hcs.touchAction : '', touchS: sh ? getComputedStyle(sh).touchAction : ''
+            };
+        }""")
+        check('v1.8.3 swipe: thin pill drag handle sits at the top of #cyPopupSheet (24px area, centered, rounded, touch-action none / sheet pan-y)',
+              hd['exists'] and hd['first'] and hd['h'] == 24 and 30 <= hd['w'] <= 44 and 3 <= hd['barH'] <= 5
+              and hd['centered'] and hd['barTop'] is not None and hd['barTop'] >= 0 and hd['barTop'] + hd['barH'] <= 24
+              and hd['radius'] == '999px' and hd['touchH'] == 'none' and hd['touchS'] == 'pan-y', hd)
+        hbox = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
+        # 30px 아래로 끌면 손가락을 따라 움직였다가, 놓으면 0px 로 원위치하고 팝업은 열린 채 남는다
+        page.mouse.move(hbox['x'], hbox['y'])
+        page.mouse.down()
+        page.mouse.move(hbox['x'], hbox['y'] + 30, steps=5)
+        mid30 = page.evaluate("() => ({tr: document.getElementById('cyPopupSheet').style.transform, cls: document.getElementById('cyPopupSheet').className})")
+        page.mouse.up()
+        page.wait_for_timeout(360)
+        after30 = page.evaluate("() => { const s = document.getElementById('cyPopupSheet'); return {hidden: document.getElementById('cyPopup').hidden, tr: s.style.transform, tf: getComputedStyle(s).transform, cls: s.className}; }")
+        mid30_dy = None
+        if mid30['tr'].startswith('translateY(') and mid30['tr'].endswith('px)'):
+            try:
+                mid30_dy = float(mid30['tr'][11:-3])
+            except ValueError:
+                mid30_dy = None
+        check('v1.8.3 swipe: dragging the handle 30px moves the sheet with the finger and, on release, springs back to 0px keeping the popup open',
+              mid30_dy is not None and 28 <= mid30_dy <= 32 and 'is-dragging' in mid30['cls'].split()
+              and (not after30['hidden']) and after30['tr'] == '' and after30['tf'] == 'none'
+              and 'is-dragging' not in after30['cls'].split() and 'is-settling' not in after30['cls'].split(), (mid30, after30))
+        # 90px (>= 70px) 아래로 끌면 아래로 빠지며 닫히고 월간 보기로 남는다
+        page.mouse.move(hbox['x'], hbox['y'])
+        page.mouse.down()
+        page.mouse.move(hbox['x'], hbox['y'] + 90, steps=6)
+        page.mouse.up()
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        close90 = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), tr: document.getElementById('cyPopupSheet').style.transform, cls: document.getElementById('cyPopupSheet').className})")
+        check('v1.8.3 swipe: dragging the handle down 90px (>= 70px) closes the popup, stays on 월간 보기 and resets the sheet',
+              close90['hidden'] and close90['cyc'] and close90['tr'] == ''
+              and 'is-dragging' not in close90['cls'].split() and 'is-settling' not in close90['cls'].split() and 'is-closing' not in close90['cls'].split(), close90)
+        # 스크롤 가드 — 본문이 스크롤된 상태(scrollTop > 0)에서는 본문 스와이프로 닫히지 않고, 손잡이에서 시작하면 닫힌다
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        scrolled = page.evaluate("""() => {
+            const b = document.getElementById('cyPopupBody');
+            const sp = document.createElement('div');
+            sp.id = 'swipeTestSpacer'; sp.style.flex = '0 0 600px';
+            b.appendChild(sp);
+            b.scrollTop = 120;
+            const br = b.getBoundingClientRect();
+            const x = (br.left + br.right) / 2;
+            let y = br.top + 28;
+            let at = document.elementFromPoint(x, y);
+            if (at && at.closest('button, a, input, select, textarea, label')) { y = br.top + 96; at = document.elementFromPoint(x, y); }
+            return {st: b.scrollTop, x: x, y: y, tag: at ? String(at.className || at.tagName) : '', inside: !!(at && b.contains(at)), interactive: !!(at && at.closest('button, a, input, select, textarea, label'))};
+        }""")
+        page.mouse.move(scrolled['x'], scrolled['y'])
+        page.mouse.down()
+        page.mouse.move(scrolled['x'], scrolled['y'] + 90, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(420)
+        guarded = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
+        check('v1.8.3 swipe: when the popup body is scrolled (scrollTop > 0), a downward drag in the body neither drags nor closes the popup',
+              scrolled['st'] > 0 and scrolled['inside'] and (not scrolled['interactive']) and (not guarded['hidden']) and guarded['tr'] == '', (scrolled, guarded))
+        hbox2 = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
+        page.mouse.move(hbox2['x'], hbox2['y'])
+        page.mouse.down()
+        page.mouse.move(hbox2['x'], hbox2['y'] + 90, steps=6)
+        page.mouse.up()
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        check('v1.8.3 swipe: dragging from the handle still closes the popup while the body is scrolled',
+              page.evaluate("() => document.getElementById('cyPopup').hidden"))
         # 스페셜이 있는 날 — 팝업에 스페셜 + 스페셜 편집 버튼
         page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
@@ -1894,9 +1985,9 @@ def main():
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
         check('v1.8.2: movements.js VERSION is 1.8.2 and script tag is ?v=1.8.2',
               mv_ver == '1.8.2' and '<script src="/edit/movements.js?v=1.8.2"></script>' in html, mv_ver)
-        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust',
-              bool(mv_ver) and ('<link rel="stylesheet" href="/edit/styles.css?v=' + mv_ver + '">') in html
-              and ('<script src="/edit/app.js?v=' + mv_ver + '"></script>') in html
+        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.8.3 bundle)',
+              '<link rel="stylesheet" href="/edit/styles.css?v=1.8.3">' in html
+              and '<script src="/edit/app.js?v=1.8.3"></script>' in html
               and html.count('<style') == 0 and '</style>' not in html,
               (mv_ver, re.findall(r'(?:href|src)="/edit/(?:styles\.css|app\.js)[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
@@ -2140,6 +2231,38 @@ def main():
         check('PR61 mobile date popup: bottom sheet pinned to the bottom, full width, rounded top corners, not a new window',
               msheet['width'] == 390 and msheet['bottomGap'] <= 1 and msheet['isBottomSheet']
               and msheet['bottomRadius'] == '0px' and msheet['popupOpenClass'], msheet)
+        # ── v1.8.3 모바일 390px — 손잡이 표시 · 30px 원복 · 90px 닫힘 · 가로 넘침 0 ──
+        mhd = pm.evaluate("""() => {
+            const h = document.getElementById('cyPopupHandle');
+            const bar = h ? h.querySelector('.popup-handle-bar') : null;
+            const sh = document.getElementById('cyPopupSheet').getBoundingClientRect();
+            const hb = h ? h.getBoundingClientRect() : null;
+            const bb = bar ? bar.getBoundingClientRect() : null;
+            return {
+                h: hb ? Math.round(hb.height) : 0, barW: bb ? Math.round(bb.width) : 0,
+                visible: !!(hb && hb.top >= 0 && hb.bottom <= window.innerHeight + 0.5 && hb.width > 0),
+                barInside: !!(bb && bb.left >= 0 && bb.right <= window.innerWidth + 0.5),
+                sheetW: Math.round(sh.width), overflow: document.documentElement.scrollWidth - window.innerWidth
+            };
+        }""")
+        check('v1.8.3 mobile 390px: swipe handle is visible at the top of the bottom sheet with no horizontal overflow',
+              mhd['h'] == 24 and 30 <= mhd['barW'] <= 44 and mhd['visible'] and mhd['barInside'] and mhd['sheetW'] == 390 and mhd['overflow'] <= 1, mhd)
+        mhbox = pm.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
+        pm.mouse.move(mhbox['x'], mhbox['y']); pm.mouse.down(); pm.mouse.move(mhbox['x'], mhbox['y'] + 30, steps=5); pm.mouse.up()
+        pm.wait_for_timeout(360)
+        m30 = pm.evaluate("() => { const s = document.getElementById('cyPopupSheet'); return {hidden: document.getElementById('cyPopup').hidden, tr: s.style.transform, tf: getComputedStyle(s).transform, cls: s.className}; }")
+        check('v1.8.3 mobile 390px: 30px handle drag springs back and keeps the bottom sheet open',
+              (not m30['hidden']) and m30['tr'] == '' and m30['tf'] == 'none' and 'is-settling' not in m30['cls'].split(), m30)
+        pm.mouse.move(mhbox['x'], mhbox['y']); pm.mouse.down(); pm.mouse.move(mhbox['x'], mhbox['y'] + 90, steps=6); pm.mouse.up()
+        pm.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        pm.wait_for_timeout(150)
+        m90 = pm.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), overflow: document.documentElement.scrollWidth - window.innerWidth})")
+        check('v1.8.3 mobile 390px: 90px handle drag closes the bottom sheet and stays on 월간 보기 with no overflow',
+              m90['hidden'] and m90['cyc'] and m90['overflow'] <= 1, m90)
+        # 다음 흐름(전체 편집 열기)을 위해 같은 카드로 팝업을 다시 연다
+        pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick)
+        pm.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        pm.wait_for_timeout(120)
         pm.click('#popOpenEdit')
         pm.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden", timeout=6000)
         mv = pm.evaluate("() => ({dateVal: document.getElementById('dateInput').value, tabOn: document.getElementById('tabWodBtn').classList.contains('is-on')})")
@@ -2216,6 +2339,57 @@ def main():
               and tb360['tbOverflow'] <= 0 and tb360['pageOverflow'] <= 1, tb360)
         check('360px context: no page errors', len(err360) == 0, err360[:3])
         ctx360.close()
+
+        # ── 19-c) v1.8.3 320px 폭: 팝업 손잡이 표시 · 스와이프 닫기 · 가로 넘침 0 ──
+        ctx320 = browser.new_context(viewport={'width': 320, 'height': 700})
+        ctx320.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctx320.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        p320 = ctx320.new_page()
+        err320 = []
+        p320.on('pageerror', lambda e: err320.append(str(e)))
+        p320.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        p320.goto(base + '/edit?date=' + f4, wait_until='domcontentloaded')
+        p320.wait_for_timeout(800)
+        p320.click('#tabCycleBtn')
+        p320.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=8000)
+        p320.wait_for_timeout(150)
+        pick320 = None
+        for ds in range_dates(f4, t4):
+            if DAYS.get(ds):
+                pick320 = ds
+                break
+        p320.click('#cyList .cy-card[data-date="%s"]' % pick320)
+        p320.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
+        p320.wait_for_timeout(120)
+        hd320 = p320.evaluate("""() => {
+            const h = document.getElementById('cyPopupHandle');
+            const bar = h ? h.querySelector('.popup-handle-bar') : null;
+            const sh = document.getElementById('cyPopupSheet').getBoundingClientRect();
+            const hb = h ? h.getBoundingClientRect() : null;
+            const bb = bar ? bar.getBoundingClientRect() : null;
+            return {
+                h: hb ? Math.round(hb.height) : 0, barW: bb ? Math.round(bb.width) : 0,
+                barInside: !!(bb && bb.left >= 0 && bb.right <= window.innerWidth + 0.5),
+                sheetW: Math.round(sh.width), sheetLeft: Math.round(sh.left),
+                overflow: document.documentElement.scrollWidth - window.innerWidth
+            };
+        }""")
+        check('v1.8.3 320px: popup handle is shown, sheet fits 320px with no horizontal overflow',
+              hd320['h'] == 24 and 30 <= hd320['barW'] <= 44 and hd320['barInside']
+              and hd320['sheetW'] == 320 and hd320['sheetLeft'] == 0 and hd320['overflow'] <= 1, hd320)
+        h320 = p320.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
+        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down(); p320.mouse.move(h320['x'], h320['y'] + 35, steps=5); p320.mouse.up()
+        p320.wait_for_timeout(360)
+        w320_35 = p320.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
+        check('v1.8.3 320px: a 35px drag below the threshold leaves the popup open and resets the sheet',
+              (not w320_35['hidden']) and w320_35['tr'] == '', w320_35)
+        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down(); p320.mouse.move(h320['x'], h320['y'] + 80, steps=6); p320.mouse.up()
+        p320.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        p320.wait_for_timeout(150)
+        w320_80 = p320.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, overflow: document.documentElement.scrollWidth - window.innerWidth})")
+        check('v1.8.3 320px: an 80px drag closes the popup with no horizontal overflow', w320_80['hidden'] and w320_80['overflow'] <= 1, w320_80)
+        check('320px context: no page errors', len(err320) == 0, err320[:3])
+        ctx320.close()
 
         # ── 20) B1 회귀: 늦게 도착한 응답이 다른 날짜·탭을 덮지 않는다 ──
         dA_b1 = iso(a0 + timedelta(days=7))   # 주2 월요일 (기본 4주 안 · 앞선 테스트에서 손대지 않은 날)
