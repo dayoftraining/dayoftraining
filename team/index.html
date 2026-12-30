@@ -313,8 +313,8 @@
   .saved-chip:active { transform: scale(0.97); }
   .saved-dot { opacity: 0.7; }
 
-  .action-row { display: grid; grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); gap: 8px; }
-  .action-row .btn-primary, .action-row .btn-secondary { min-height: 52px; }
+  .action-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.08fr); gap: 6px; }
+  .action-row .btn-primary, .action-row .btn-secondary { min-height: 52px; padding: 0 8px; font-size: 13.5px; }
   .share-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 
   /* 팀 카드 */
@@ -498,6 +498,7 @@
       </div>
       <div class="action-row">
         <button type="button" id="shuffleBtn" class="btn-secondary">랜덤 섞기</button>
+        <button type="button" id="priorityBtn" class="btn-secondary">단짝 우선</button>
         <button type="button" id="saveBtn" class="btn-primary share-btn" disabled>팀 저장</button>
       </div>
       <p id="saveHint" class="slot-note save-hint"></p>
@@ -571,7 +572,7 @@
     ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
     ttDay: $('ttDay'), slotChips: $('slotChips'), slotClosed: $('slotClosed'), slotNote: $('slotNote'), slotWarn: $('slotWarn'),
-    shuffleBtn: $('shuffleBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
+    shuffleBtn: $('shuffleBtn'), priorityBtn: $('priorityBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
     dirtyNote: $('dirtyNote'),
     conflictBox: $('conflictBox'), conflictReloadBtn: $('conflictReloadBtn'),
     teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'), addTeamBtn: $('addTeamBtn'),
@@ -596,6 +597,7 @@
     classTimeRestored: false,
     classDate: '',
     slots: {},
+    pairs: [],
     pendingSlot: null,
     legacyBanner: '',
     deleting: false,
@@ -796,11 +798,10 @@
     total = ((total % 1440) + 1440) % 1440;
     return pad2(Math.floor(total / 60)) + ':' + pad2(total % 60);
   }
-  /** '18:30' → '18:20~19:20' (수업 시작 -10분 ~ +50분 TV 표시 구간) */
+  /** '18:30' → '~19:20' (시작 + 50분 만료 시각) — v1.11.0: 10분 전 열림 제한 없이 바로 표시 */
   function slotWindowLabel(slot) {
-    var m = hmToMin(slot);
-    if (!isFinite(m)) return '';
-    return minToHm(m - SLOT_SHOW_BEFORE_MIN) + '~' + minToHm(m + SLOT_DURATION_MIN);
+    if (!isFinite(hmToMin(slot))) return '';
+    return '~' + slotEndLabel(slot);
   }
   function slotKeyFor(dateStr, slot) {
     return String(dateStr || '') + ' ' + String(slot || '');
@@ -922,7 +923,7 @@
       btn.className = 'slot-chip';
       btn.setAttribute('data-slot', slot);
       btn.setAttribute('aria-pressed', 'false');
-      btn.setAttribute('aria-label', slot + ' 수업 · ' + slotWindowLabel(slot) + ' TV 표시');
+      btn.setAttribute('aria-label', slot + ' 수업 · ' + slotEndLabel(slot) + '까지 TV 표시');
       var time = document.createElement('span');
       time.className = 'slot-time';
       time.textContent = slot;
@@ -1133,6 +1134,7 @@
     }
     el.saveBtn.disabled = state.saving || n === 0 || !state.classTime;
     el.shuffleBtn.disabled = state.saving;
+    if (el.priorityBtn) el.priorityBtn.disabled = state.saving;
   }
   function renderTeams() {
     el.teamCards.textContent = '';
@@ -1250,14 +1252,19 @@
       el.saveHint.textContent = '오늘은 정규 수업이 없어 저장할 수 없어요.';
       return;
     }
-    var start = slotStartAt(state.classDate, state.classTime);
-    var showMs = start - SLOT_SHOW_BEFORE_MIN * 60000;
-    var expMs = start + SLOT_DURATION_MIN * 60000;
-    if (isFinite(start) && showMs <= now && now < expMs) {
-      el.saveHint.textContent = '지금 TV에 바로 떠요 · ' + fmtHmKst(expMs) + ' 종료';
-    } else {
-      el.saveHint.textContent = slotWindowLabel(state.classTime) + ' 동안 TV에 자동으로 떠요';
-    }
+    el.saveHint.textContent = slotEndLabel(state.classTime) + '까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)';
+  }
+
+  /** 지금 TV에 표시되는 슬롯인가 — 만료 전(expiresAt > now) 슬롯 중 가장 이른 것 (v1.11.0) */
+  function isDisplayedSlot(key, nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var bestKey = '', bestExp = Infinity;
+    Object.keys(state.slots || {}).forEach(function (k) {
+      var e = Date.parse(state.slots[k].expiresAt);
+      if (!isFinite(e) || !(e > now)) return;
+      if (e < bestExp || (e === bestExp && (bestKey === '' || k < bestKey))) { bestExp = e; bestKey = k; }
+    });
+    return !!key && key === bestKey;
   }
 
   /** savedBox — 현재 시간대 상태 한 줄 + 저장돼 있는 오늘 슬롯 칩(탭하면 그 시간으로 전환). */
@@ -1272,11 +1279,11 @@
       var expMs = Date.parse(cur.expiresAt);
       if (isFinite(expMs) && now >= expMs) {
         statusText = savedBanner(cur, true, '', cur.expiresAt);
-      } else if (isFinite(showMs) && now < showMs) {
-        statusText = cur.classTime + ' 저장됨 · ' + slotWindowLabel(cur.classTime) + ' 동안 TV에 자동으로 떠요';
-      } else {
+      } else if (isDisplayedSlot(curKey, now)) {
         var hm = fmtHmKst(cur.updatedAt);
         statusText = '지금 TV에 표시 중 · ' + cur.classTime + ' 수업 · ' + (hm ? hm + ' 업데이트 · ' : '') + fmtHmKst(cur.expiresAt) + ' 자동 종료';
+      } else {
+        statusText = cur.classTime + ' 저장됨 · ' + slotEndLabel(cur.classTime) + '까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)';
       }
     } else if (state.legacyBanner) {
       statusText = state.legacyBanner;
@@ -1686,6 +1693,119 @@
     rebuildTeams();
     if (state.members.length) showToast('랜덤으로 섞었어요');
   }
+
+  /* ───── 단짝 우선 (최근 56일 같은 팀 동반 횟수 pairs 로 묶어 배치 · v1.11.0) ───── */
+  function normalizePairsClient(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [];
+    raw.forEach(function (p) {
+      if (!p || typeof p !== 'object') return;
+      var a = String(p.a == null ? '' : p.a).trim();
+      var b = String(p.b == null ? '' : p.b).trim();
+      var c = Number(p.count);
+      if (!a || !b || a === b || !isFinite(c) || c < 2) return;
+      if (/\s+[A-Z]$/.test(a) || /\s+[A-Z]$/.test(b)) return;
+      out.push({ a: a, b: b, count: c });
+    });
+    out.sort(function (x, y) { return y.count - x.count; });
+    return out.slice(0, 100);
+  }
+  /**
+   * 동명이인(이름 2번 이상 · A/B 접미사)은 제외하고, pairs 점수 높은 순으로 같은 팀에 묶는다.
+   * 반환: { teams, members, satisfied } — satisfied 0이면 호출쪽에서 일반 랜덤으로 대체.
+   */
+  function arrangeWithPairs(members, size, pairs) {
+    var n = (members || []).length;
+    if (!n) return { teams: [], members: [], satisfied: 0 };
+    var nameCount = {};
+    members.forEach(function (raw) { var s = String(raw == null ? '' : raw).trim(); if (s) nameCount[s] = (nameCount[s] || 0) + 1; });
+    var eligible = {};
+    Object.keys(nameCount).forEach(function (s) {
+      if (nameCount[s] === 1 && !/\s+[A-Z]$/.test(s)) eligible[s] = true;
+    });
+    var list = (pairs || []).filter(function (p) {
+      return p && p.count >= 2 && p.a !== p.b && eligible[p.a] && eligible[p.b];
+    }).slice().sort(function (x, y) {
+      if (y.count !== x.count) return y.count - x.count;
+      return x.a < y.a ? -1 : (x.a > y.a ? 1 : 0);
+    });
+    var cnt = teamCountFor(n, size);
+    var base = Math.floor(n / cnt), rem = n % cnt;
+    var caps = [];
+    var i;
+    for (i = 0; i < cnt; i++) caps.push(base + (i < rem ? 1 : 0));
+    var teams = [];
+    for (i = 0; i < cnt; i++) teams.push([]);
+    var placed = {};
+    function teamWithRoom(minRoom) {
+      for (var t = 0; t < cnt; t++) { if (caps[t] - teams[t].length >= minRoom) return t; }
+      return -1;
+    }
+    list.forEach(function (p) {
+      var a = p.a, b = p.b;
+      var ta = Object.prototype.hasOwnProperty.call(placed, a) ? placed[a] : -1;
+      var tb = Object.prototype.hasOwnProperty.call(placed, b) ? placed[b] : -1;
+      if (ta < 0 && tb < 0) {
+        var t = teamWithRoom(2);
+        if (t < 0) return;
+        teams[t].push(a, b); placed[a] = t; placed[b] = t;
+      } else if (ta >= 0 && tb < 0) {
+        if (teams[ta].length < caps[ta]) { teams[ta].push(b); placed[b] = ta; }
+      } else if (tb >= 0 && ta < 0) {
+        if (teams[tb].length < caps[tb]) { teams[tb].push(a); placed[a] = tb; }
+      }
+    });
+    var satisfied = 0;
+    list.forEach(function (p) {
+      if (Object.prototype.hasOwnProperty.call(placed, p.a) && placed[p.a] === placed[p.b]) satisfied++;
+    });
+    if (!satisfied) return { teams: [], members: [], satisfied: 0 };
+    var rest = [];
+    members.forEach(function (raw) {
+      var s = String(raw == null ? '' : raw).trim();
+      if (eligible[s] && Object.prototype.hasOwnProperty.call(placed, s)) return;
+      rest.push(raw);
+    });
+    for (i = rest.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
+    }
+    var ri = 0;
+    for (var t2 = 0; t2 < cnt; t2++) {
+      while (teams[t2].length < caps[t2] && ri < rest.length) teams[t2].push(rest[ri++]);
+    }
+    return { teams: teams, members: flatten(teams), satisfied: satisfied };
+  }
+  function priorityShuffle() {
+    if (!state.members.length) return;
+    var res = arrangeWithPairs(state.members, state.size, state.pairs || []);
+    if (res.satisfied > 0) {
+      state.teams = res.teams;
+      state.members = res.members;
+      state.swap = null;
+      renderAll();
+      markDirty();
+      showToast('최근 기록으로 ' + res.satisfied + '쌍을 같이 묶었어요');
+      return;
+    }
+    shuffle();
+    showToast('아직 기록이 적어 일반 랜덤으로 섞었어요 (쌓일수록 반영돼요)');
+  }
+  /** 이름 탭(선택됨) → 다른 팀 카드 헤더·빈 팀·빈 공간 탭 = 그 팀으로 바로 이동 (#37494). */
+  function tapTeamForSwap(ti) {
+    if (!state.swap) return;
+    var fromT = state.swap.t, fromM = state.swap.m;
+    if (!state.teams[fromT] || state.teams[fromT][fromM] == null) { state.swap = null; renderTeams(); return; }
+    if (!state.teams[ti]) return;
+    if (ti === fromT) { state.swap = null; renderTeams(); return; }
+    if (state.teams[ti].length >= MAX_TEAM_MEMBERS) {
+      showToast('한 팀 최대 ' + MAX_TEAM_MEMBERS + '명까지예요');
+      return;
+    }
+    var moved = state.teams[fromT].splice(fromM, 1)[0];
+    state.teams[ti].push(moved);
+    finishTeamsChange(teamLabel(ti) + '로 옮겼어요');
+  }
   function tapMember(ti, mi) {
     if (!state.teams[ti] || state.teams[ti][mi] == null) return;
     if (!state.swap) {
@@ -1891,6 +2011,7 @@
         var team = body.team || null;
         var expired = body.expired !== false;
         state.slots = normalizeClientSlots(body.slots);
+        state.pairs = normalizePairsClient(body.pairs);
         state.loadedCurrent = true;
         state.legacyBanner = (expired && team && !Object.keys(state.slots).length) ? savedBanner(team, true, '', body.expiresAt) : '';
         if (force) {
@@ -1974,6 +2095,7 @@
         if (res.body.slots && typeof res.body.slots === 'object') {
           state.slots = normalizeClientSlots(res.body.slots);
         }
+        if (Array.isArray(res.body.pairs)) state.pairs = normalizePairsClient(res.body.pairs);
         if (!state.slots[key] && Array.isArray(team.teams) && !savedExpired) {
           var added = slotFromLegacyTeam(team);
           if (added && added.classTime) state.slots[slotKeyFor(added.classDate || state.classDate, added.classTime)] = added;
@@ -2103,6 +2225,7 @@
   }
 
   el.shuffleBtn.addEventListener('click', shuffle);
+  if (el.priorityBtn) el.priorityBtn.addEventListener('click', priorityShuffle);
   el.saveBtn.addEventListener('click', saveToTv);
 
   el.teamCards.addEventListener('click', function (ev) {
@@ -2126,8 +2249,15 @@
     // 방금 드래그가 끝났다면 그 뒤에 따라오는 click 은 무시 (탭-맞바꾸기로 오인하지 않도록)
     if (Date.now() - state.dragJustEndedAt < CLICK_SUPPRESS_MS) { ev.preventDefault(); return; }
     var btn = target && target.closest ? target.closest('.member') : null;
-    if (!btn) return;
-    tapMember(Number(btn.getAttribute('data-team')), Number(btn.getAttribute('data-member')));
+    if (btn) {
+      tapMember(Number(btn.getAttribute('data-team')), Number(btn.getAttribute('data-member')));
+      return;
+    }
+    // 이름이 선택된 상태에서 팀 카드(헤더·빈 팀·빈 공간)를 누르면 그 팀으로 바로 이동
+    if (state.swap) {
+      var card = target && target.closest ? target.closest('.team-card') : null;
+      if (card && el.teamCards.contains(card)) tapTeamForSwap(Number(card.getAttribute('data-team-index')));
+    }
   });
   if (el.addTeamBtn) el.addTeamBtn.addEventListener('click', addEmptyTeam);
 
@@ -2257,6 +2387,8 @@
     OCR_JPEG_QUALITY: OCR_JPEG_QUALITY,
     restoreBaseNames: restoreBaseNames,
     slotWindowLabel: slotWindowLabel,
+    normalizePairsClient: normalizePairsClient,
+    arrangeWithPairs: arrangeWithPairs,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
@@ -2265,6 +2397,7 @@
         duplicates: currentDuplicates(), classTime: state.classTime, classTimeTouched: state.classTimeTouched,
         classDate: state.classDate, slots: Object.keys(state.slots || {}).sort(),
         savedStatus: el.savedStatus ? el.savedStatus.textContent : '',
+        pairs: (state.pairs || []).map(function (p) { return { a: p.a, b: p.b, count: p.count }; }),
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
         ocrPending: state.ocrPending, ocrStatus: el.ocrStatus ? el.ocrStatus.textContent : '',
         savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden

@@ -143,17 +143,15 @@ def slot_live(slots, now_ms):
 
 
 def slot_active_next(slots, now_ms):
-    active, active_show = None, None
-    nxt, nxt_show = None, None
+    """v1.11.0: expiresAt > now 인 저장 슬롯 중 가장 빠른 것 = 활성(즉시 표시) · 그 다음 = nextSlot."""
+    live = []
     for sl in (slots or {}).values():
-        show = iso_ms(sl.get('showFrom'))
         exp = iso_ms(sl.get('expiresAt'))
-        if show is None or exp is None:
-            continue
-        if show <= now_ms < exp and (active is None or show > active_show):
-            active, active_show = sl, show
-        if show > now_ms and (nxt is None or show < nxt_show):
-            nxt, nxt_show = sl, show
+        if exp is not None and exp > now_ms:
+            live.append((exp, iso_ms(sl.get('showFrom')) or 0, sl))
+    live.sort(key=lambda x: (x[0], x[1]))
+    active = live[0][2] if live else None
+    nxt = live[1][2] if len(live) > 1 else None
     return active, nxt
 
 
@@ -213,6 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                 'ok': True, 'expired': active is None,
                 'expiresAt': active.get('expiresAt') if active else None,
                 'team': active, 'nextSlot': next_summary, 'slots': live,
+                'pairs': list(getattr(self.server, 'pairs', []) or []),
             })
         return self.static(u.path)
 
@@ -363,6 +362,7 @@ def main():
     srv = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     srv.log = []
     srv.slots = {}
+    srv.pairs = []
     srv.saves = []
     srv.reject_next_conflict = False
     srv.force_expired = False
@@ -791,9 +791,9 @@ def main():
         set_now(kst_epoch_ms(2026, 12, 28, 17, 0))
         m = tt_state()
         check('Mon 17:00: chips = 18:30/19:30/20:30 (no 10:00) + day label 월요일', m['chips'] == ['18:30', '19:30', '20:30'] and m['day'] == '월요일' and not m['closed'], m)
-        check('Mon 17:00: default = 18:30 + note "18:30 수업 · 19:20 자동 종료" + chip sub-label "19:20 종료"',
+        check('Mon 17:00: default = 18:30 + note "18:30 수업 · 19:20 자동 종료" + chip sub-label "~19:20"',
               m['pressed'] == ['18:30'] and m['classTime'] == '18:30' and m['note'] == '18:30 수업 · 19:20 자동 종료'
-              and m['labels'][0] == '18:30 18:20~19:20' and not m['warn'], m)
+              and m['labels'][0] == '18:30 ~19:20' and not m['warn'], m)
 
         # 월 19:25 — 18:30 은 19:20 에 끝났으니 다음 슬롯 19:30
         set_now(kst_epoch_ms(2026, 12, 28, 19, 25))
@@ -863,12 +863,12 @@ def main():
         page.wait_for_timeout(200)
         save_ui = page.evaluate("""() => ({ btn: document.getElementById('saveBtn').textContent, hint: document.getElementById('saveHint').textContent,
             slot11: document.querySelectorAll('#slotChips .slot-chip .slot-saved:not([hidden])').length }) """)
-        check('save button text "18:30 저장" + guide "18:20~19:20 동안 TV에 자동으로 떠요" (+ no saved mark before saving)',
-              save_ui['btn'] == '18:30 저장' and save_ui['hint'] == '18:20~19:20 동안 TV에 자동으로 떠요' and save_ui['slot11'] == 0, save_ui)
+        check('save button text "18:30 저장" + guide "19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)" (+ no saved mark before saving)',
+              save_ui['btn'] == '18:30 저장' and save_ui['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)' and save_ui['slot11'] == 0, save_ui)
         page.click('#saveBtn')
         page.wait_for_timeout(500)
-        check('save → savedBox shows "18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요" + chip "18:30 (6팀)" (no 90분)',
-              page.is_visible('#savedBox') and '18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요' in page.inner_text('#savedStatus')
+        check('save → savedBox shows "지금 TV에 표시 중 · 18:30 수업 · 17:00 업데이트 · 19:20 자동 종료" + chip "18:30 (6팀)" (no 90분)',
+              page.is_visible('#savedBox') and '지금 TV에 표시 중 · 18:30 수업 · 17:00 업데이트 · 19:20 자동 종료' in page.inner_text('#savedStatus')
               and '18:30 (6팀)' in page.inner_text('#savedChips') and '90분' not in page.inner_text('#savedBox'),
               page.inner_text('#savedBox'))
         saved_marks = page.evaluate("""() => ({ marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')),
@@ -1290,7 +1290,7 @@ def main():
         sent_e = srv.saves[-1] if srv.saves else {}
         check('save sends display labels (민수 A / 민수 B) to TV so duplicates are distinguishable on the TV',
               sent_e.get('teams') == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
-              and de['savedVisible'] and '18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요' in de['savedText'] and '18:30 (2팀)' in de['savedText'] and not de['snap']['dirty'], (sent_e.get('teams'), de['savedText']))
+              and de['savedVisible'] and '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료' in de['savedText'] and '18:30 (2팀)' in de['savedText'] and not de['snap']['dirty'], (sent_e.get('teams'), de['savedText']))
 
         # F) 저장 직후(clean)에서 팀 카드 멤버 × → 명단과 팀에서 즉시 삭제 + dirty
         pd.locator('.team-card').nth(0).locator('.member-x').nth(2).click()
@@ -1366,7 +1366,7 @@ def main():
         sent_l = srv.saves[-1] if srv.saves else {}
         check('save to TV excludes empty teams: payload has only the non-empty team (1 team · 5 names), savedBox chip 18:30 (1팀)',
               sent_l.get('teams') == [['민수', '지연', '서연', '현우', '태호']] and len(srv.saves[-1].get('teams')) == 1
-              and dl['savedVisible'] and '18:30 저장됨' in dl['savedText'] and '18:30 (1팀)' in dl['savedText'] and not dl['sweep'], (sent_l.get('teams'), dl['savedText']))
+              and dl['savedVisible'] and '지금 TV에 표시 중 · 18:30 수업' in dl['savedText'] and '18:30 (1팀)' in dl['savedText'] and not dl['sweep'], (sent_l.get('teams'), dl['savedText']))
 
         # M) 스크린샷용 상태: 동명이인 2명 + 빈 팀 카드 + + 팀 추가 + 멤버 × / 팀 ×
         srv.slots = {}  # 저장된 슬롯이 있으면 새로고침 때 자동 복원되므로 깨끗한 서버 상태에서 시작
@@ -1429,8 +1429,8 @@ def main():
         check('S0: fresh /team at 13:00 Wed → empty editor · default 18:30 · no saved slots · savedBox hidden',
               s0['members'] == [] and s0['classTime'] == '18:30' and s0['slots'] == [] and s0['savedBoxHidden'] is True, s0)
         chip_ranges = pageS.evaluate("""() => [...document.querySelectorAll('#slotChips .slot-chip')].map(b => b.getAttribute('data-slot') + ' ' + b.querySelector('.slot-range').textContent)""")
-        check('S0: slot chip sub-labels show TV windows (10:00 09:50~10:50 · 18:30 18:20~19:20 · 19:30 19:20~20:20 · 20:30 20:20~21:20)',
-              chip_ranges == ['10:00 09:50~10:50', '18:30 18:20~19:20', '19:30 19:20~20:20', '20:30 20:20~21:20'], chip_ranges)
+        check('S0: slot chip sub-labels show end times (10:00 ~10:50 · 18:30 ~19:20 · 19:30 ~20:20 · 20:30 ~21:20)',
+              chip_ranges == ['10:00 ~10:50', '18:30 ~19:20', '19:30 ~20:20', '20:30 ~21:20'], chip_ranges)
 
         # S1) 18:30 저장 — 동명이인 2명(민수) 포함 6명
         pageS.fill('#namesInput', '민수, 지연, 민수, 태호, 서연, 현우')
@@ -1447,8 +1447,8 @@ def main():
               slot1830.get('version') == 1 and slot1830.get('teamSize') == 3
               and slot1830.get('teams') == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
               and slot1830.get('showFrom') == '2026-12-30T09:20:00.000Z' and slot1830.get('expiresAt') == '2026-12-30T10:20:00.000Z', slot1830)
-        check('S1: savedBox → "18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요" + chip "18:30 (2팀)" · 18:30 chip gets 저장됨 badge · toast TV에 띄웠어요',
-              s1['status'] == '18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요' and '저장됨:' in s1['chips'] and '18:30 (2팀)' in s1['chips']
+        check('S1: savedBox → "지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료" (v1.11.0 즉시 표시) + chip "18:30 (2팀)" · 18:30 chip gets 저장됨 badge · toast TV에 띄웠어요',
+              s1['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료' and '저장됨:' in s1['chips'] and '18:30 (2팀)' in s1['chips']
               and s1['marked'] == ['18:30'] and s1['badgeHidden'] is False and s1['toast'] == 'TV에 띄웠어요', s1)
         check('S1: after save dirty false · dirtyNote hidden', s1['snap']['dirty'] is False and s1['snap']['dirtyHidden'] is True, s1['snap'])
 
@@ -1471,7 +1471,7 @@ def main():
               sorted(srv.slots.keys()) == ['2026-12-30 18:30', '2026-12-30 19:30'] and (srv.slots.get('2026-12-30 18:30') or {}).get('version') == 1
               and slot1930.get('version') == 1 and slot1930.get('teams') == [['민수 A', '민수 B', '태호'], ['서연', '현우', '유진']]
               and '18:30 (2팀)' in s2['chips'] and '19:30 (2팀)' in s2['chips'] and s2['marked'] == ['18:30', '19:30']
-              and s2['status'] == '19:30 저장됨 · 19:20~20:20 동안 TV에 자동으로 떠요', (s2, sorted(srv.slots.keys())))
+              and s2['status'] == '19:30 저장됨 · 20:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)', (s2, sorted(srv.slots.keys())))
 
         # S3) 저장됨 칩 18:30 탭 → 그 시간 슬롯 바로 복원 (동명이인 역정규화)
         pageS.click('#savedChips .saved-chip[data-slot="18:30"]')
@@ -1484,7 +1484,7 @@ def main():
               and s3['snap']['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']] and s3['snap']['labels'] == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
               and s3['snap']['classTime'] == '18:30' and s3['snap']['size'] == 3 and s3['sizeOn'] == ['3']
               and s3['snap']['dirty'] is False and s3['snap']['dirtyHidden'] is True
-              and s3['status'] == '18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요'
+              and s3['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료'
               and s3['toast'] == '18:30 수업 · 저장된 팀을 불러왔어요', s3)
 
         # S4) 복원된 팀에 '민수' 한 명 더 추가 → 민수 C (절대 민수 A A 아님) · 쌍 없는 단일 '현 A' 는 그대로
@@ -1599,8 +1599,8 @@ def main():
         check('S9: reload at 13:00 → upcoming 18:30 slot auto-restored (6명 · 민수 A/B · 2팀 · 3인조) · classTime 18:30 · dirty false (only classTime kept)',
               s9['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'] and s9['snap']['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']]
               and s9['snap']['classTime'] == '18:30' and s9['snap']['dirty'] is False and s9['dirtyHidden'] is True
-              and s9['status'] == '18:30 저장됨 · 18:20~19:20 동안 TV에 자동으로 떠요'
-              and s9['saveBtn'] == '18:30 저장' and s9['hint'] == '18:20~19:20 동안 TV에 자동으로 떠요', s9)
+              and s9['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료'
+              and s9['saveBtn'] == '18:30 저장' and s9['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)', s9)
 
         # S10) 18:30 정각(활성 구간) 새로고침 → 활성 슬롯 자동 복원 + '지금 TV에 표시 중' + 스크린샷 team_slots_390.png
         setS(kst_epoch_ms(2026, 12, 30, 18, 30))
@@ -1617,7 +1617,7 @@ def main():
               s10['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'] and s10['snap']['classTime'] == '18:30'
               and s10['snap']['dirty'] is False and s10['dirtyHidden'] is True
               and s10['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료'
-              and s10['saveBtn'] == '18:30 저장' and s10['hint'] == '지금 TV에 바로 떠요 · 19:20 종료'
+              and s10['saveBtn'] == '18:30 저장' and s10['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)'
               and s10['marked'] == ['18:30', '19:30'] and '18:30 (2팀)' in s10['chipsText'] and '19:30 (2팀)' in s10['chipsText']
               and s10['activeChip'] == ['18:30'], s10)
         check('S10: 초기화 button visible in 1. 명단 header (text 초기화, confirm hidden) · 390px no overflow · no window.confirm used',
@@ -1625,7 +1625,7 @@ def main():
               and pageS.evaluate("() => window.__confirmCalled") == 0, s10)
         pageS.wait_for_timeout(600)
         pageS.screenshot(path=os.path.join(SHOT_DIR, 'team_slots_390.png'), full_page=True)
-        check('screenshot team_slots_390.png saved (390px: 18:30·19:30 저장됨 표시 · 복원된 팀 · 초기화 버튼 · 18:20~19:20 안내)',
+        check('screenshot team_slots_390.png saved (390px: 18:30·19:30 저장됨 표시 · 복원된 팀 · 초기화 버튼 · ~19:20 안내)',
               os.path.isfile(os.path.join(SHOT_DIR, 'team_slots_390.png')))
 
         # S11) 320px — 저장 칩 · 초기화 인라인 확인 바 무넘침
@@ -1675,8 +1675,98 @@ def main():
               and s13['chips'] == ['현 A', '민수 A', '민수 B', '수연', '지민', '태호']
               and s13['memberTexts'] == ['현 A', '민수 A', '민수 B', '수연', '지민', '태호']
               and s13['snap']['version'] == 3, s13)
+
+        # ── 18) 단짝 우선 버튼(v1.11.0): pairs 로 묶기 · 부족 시 일반 랜덤 폴백 · 320/390 무넘침 ──
+        setS(kst_epoch_ms(2026, 12, 30, 13, 0))
+        srv.slots = {}
+        srv.pairs = [
+            {'a': '가온', 'b': '나래', 'count': 5},
+            {'a': '가온', 'b': '다온', 'count': 3},
+            {'a': '라온', 'b': '마루', 'count': 2},
+            {'a': '민수 A', 'b': '지연', 'count': 9},
+        ]
+        reloadS()
+        pr0 = pageS.evaluate("""() => ({ btn: document.getElementById('priorityBtn').textContent, hidden: document.getElementById('priorityBtn').hidden,
+            row: [...document.querySelectorAll('.action-row button')].map(b => b.textContent),
+            snap: window.__DOT_TEAM.snapshot() })""")
+        check('T0: 단짝 우선 button beside 랜덤 섞기 in 2. 팀 크기 action row · pairs loaded (dupe suffix dropped → 3)',
+              pr0['btn'] == '단짝 우선' and pr0['hidden'] is False and pr0['row'] == ['랜덤 섞기', '단짝 우선', '18:30 저장']
+              and len(pr0['snap']['pairs']) == 3, pr0)
+        pageS.fill('#namesInput', '가온, 나래, 다온, 라온, 마루, 서연, 현우, 지민, 수빈')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        pageS.click('#priorityBtn')
+        pageS.wait_for_timeout(200)
+        t1 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent })""")
+        teams1 = t1['snap']['teams']
+        def same_team(a, b):
+            return any(a in tm and b in tm for tm in teams1)
+        flat1 = [n for tm in teams1 for n in tm]
+        check('T1: 단짝 우선 → 가온·나래·다온 clustered (chained pairs) · 라온·마루 together · all 9 kept · teams ≤ 3 · toast 3쌍 · dirty',
+              same_team('가온', '나래') and same_team('가온', '다온') and same_team('라온', '마루')
+              and sorted(flat1) == sorted(['가온', '나래', '다온', '라온', '마루', '서연', '현우', '지민', '수빈'])
+              and all(len(tm) <= 3 for tm in teams1) and len(teams1) == 3
+              and t1['toast'] == '최근 기록으로 3쌍을 같이 묶었어요' and t1['snap']['dirty'] is True and t1['snap']['dirtyHidden'] is False, t1)
+        # 320px — 3버튼 한 줄 무넘침 · 글자 잘림 없음
+        pageS.set_viewport_size({'width': 320, 'height': 568})
+        pageS.wait_for_timeout(150)
+        o320 = pageS.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+            btns: [...document.querySelectorAll('.action-row button')].map(b => ({ t: b.textContent, r: b.getBoundingClientRect().right, h: b.getBoundingClientRect().height, clip: b.scrollWidth > b.clientWidth + 1 })) })""")
+        check('T2: 320px — 랜덤 섞기·단짝 우선·저장 3버튼 한 줄 안에 들어옮 (no overflow · no clip · ≥ 40px)',
+              o320['sw'] <= 320 and o320['iw'] == 320 and len(o320['btns']) == 3
+              and all(b['r'] <= 320 and b['h'] >= 40 and not b['clip'] for b in o320['btns']), o320)
+        pageS.set_viewport_size({'width': 390, 'height': 844})
+        pageS.wait_for_timeout(120)
+
+        # T3) pairs 0/매칭 0 → 일반 랜덤 폴백 토스트
+        srv.pairs = []
+        srv.slots = {}
+        reloadS()
+        pageS.fill('#namesInput', '가온, 나래, 다온, 라온, 마루, 서연')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        pageS.click('#priorityBtn')
+        pageS.wait_for_timeout(200)
+        t3 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent })""")
+        check('T3: no pairs → fallback random shuffle + exact toast "아직 기록이 적어 일반 랜덤으로 섞었어요 (쌓일수록 반영돼요)" + dirty',
+              t3['toast'] == '아직 기록이 적어 일반 랜덤으로 섞었어요 (쌓일수록 반영돼요)'
+              and sorted(t3['snap']['members']) == sorted(['가온', '나래', '다온', '라온', '마루', '서연'])
+              and [len(tm) for tm in t3['snap']['teams']] == [3, 3] and t3['snap']['dirty'] is True, t3)
+        # T4) 동명이인은 pairs 대상에서 제외 (arrangeWithPairs 단위)
+        dup = pageS.evaluate("""() => window.__DOT_TEAM.arrangeWithPairs(['민수', '지연', '민수', '태호', '서연', '현우'], 3, [{ a: '민수', b: '지연', count: 5 }])""")
+        check('T4: duplicate name (민수 ×2) is excluded from pair matching → satisfied 0 (falls back to random)', dup['satisfied'] == 0, dup)
+
+        # ── 19) 이름 탭(선택) → 팀 카드 헤더/빈 팀 탭 = 그 팀으로 바로 이동 (#37494) ──
+        srv.pairs = []
+        srv.slots = {}
+        reloadS()
+        pageS.fill('#namesInput', '가, 나, 다, 라, 마, 바')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        pageS.click('.team-card[data-team-index="0"] .member[data-member="0"]')
+        pageS.wait_for_timeout(120)
+        sel1 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()['swap']")
+        pageS.click('.team-card[data-team-index="1"] .tc-head .tc-name')
+        pageS.wait_for_timeout(150)
+        mv1 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent,
+            empty: document.querySelectorAll('.team-card').length })""")
+        check('M1: 이름 탭(가) → 다른 팀 카드 헤더 탭 → 가 moves to TEAM B · selection cleared · dirty · sizes [2,4]',
+              sel1 == {'t': 0, 'm': 0} and mv1['snap']['swap'] is None and mv1['snap']['dirty'] is True
+              and mv1['snap']['teams'] == [['나', '다'], ['라', '마', '바', '가']] and mv1['toast'] == 'TEAM B로 옮겼어요', mv1)
+        pageS.click('#addTeamBtn')
+        pageS.wait_for_timeout(120)
+        pageS.click('.team-card[data-team-index="0"] .member[data-member="0"]')
+        pageS.wait_for_timeout(120)
+        pageS.click('.team-card[data-team-index="2"] .tc-empty')
+        pageS.wait_for_timeout(150)
+        mv2 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent,
+            cards: document.querySelectorAll('.team-card').length })""")
+        check('M2: 이름 탭(나) → 빈 팀 "비어 있음" 영역 탭 → 나 moves into empty TEAM C card (card kept · no dupes lost)',
+              mv2['snap']['teams'] == [['다'], ['라', '마', '바', '가'], ['나']] and mv2['cards'] == 3
+              and mv2['toast'] == 'TEAM C로 옮겼어요' and mv2['snap']['swap'] is None, mv2)
         ctxS.close()
         srv.now_ms = None
+        srv.pairs = []
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
