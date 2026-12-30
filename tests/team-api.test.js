@@ -609,6 +609,20 @@
     ok(sentBody.action === 'save_team' && sentBody.teamSize === 3 && sentBody.classTime === '18:30' && sentBody.version === 1 &&
       sentBody.teams.length === 2 && sentBody.updatedBy === 'coach', 'save forwards action=save_team + validated fields', sentBody);
     ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save renews coach session cookie (sliding renewal)');
+    ok(Array.isArray(res.body.warnings) && res.body.warnings.length === 0, 'save response always includes warnings[] (empty when upstream has none)', res.body.warnings);
+
+    // M4: 업스트림 save_team 의 warnings(팀기록 시트 저장 실패 등)를 코치 화면까지 그대로 전달한다
+    calls = mockFetch(function () {
+      return { ok: true, payload: { ok: true, mode: 'team', created: false, team: teamRecord({ version: 2, updatedAt: new Date().toISOString() }), duplicates: [], warnings: ['팀기록 저장 실패: sheet busy'] } };
+    });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수', '지연']], classTime: '18:30', version: 1 })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && Array.isArray(res.body.warnings) && res.body.warnings.length === 1 && res.body.warnings[0].indexOf('팀기록 저장 실패') >= 0,
+      'M4: upstream save_team warnings are forwarded through /api/team to the coach UI', res.body.warnings);
 
     // 이미 끝난 슬롯을 저장하면 save 응답도 expired:true + expiresAt(과거)
     calls = mockFetch(function () {
@@ -716,6 +730,8 @@
       'TV read cookie: no slots map · no pairs · other time-slot names (비밀명단/지난명단) never returned');
     ok(res.body.nextSlot && res.body.nextSlot.classTime === '19:30' && res.body.nextSlot.teamCount === 2 && res.body.nextSlot.memberCount === 3 &&
       tvBody.indexOf('둘째') < 0 && tvBody.indexOf('셋째') < 0, 'TV read cookie: nextSlot summary 19:30 (2팀·3명) with no names', res.body.nextSlot);
+    ok(calls.length === 1 && /[?&]forTv=1(&|$)/.test(calls[0].url),
+      'L1: TV read-cookie GET forwards forTv=1 to Apps Script so it skips the 팀기록 read', calls[0] && calls[0].url);
 
     // 코치 쿠키 GET — slots 전체(만료 슬롯 제외) + 활성 + nextSlot + pairs(코치 전용 · 정리됨)
     var rawPairs = [
@@ -731,6 +747,8 @@
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
     restoreFetch();
     var coachKeys = Object.keys(res.body.slots || {});
+    ok(calls.length === 1 && !/[?&]forTv=/.test(calls[0].url),
+      'L1: coach GET does not send forTv (upstream still returns pairs for /team)', calls[0] && calls[0].url);
     ok(res.statusCode === 200 && coachKeys.length === 2 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')] && res.body.slots[I.slotKeyOf(slot1930.classDate, '19:30')] &&
       !res.body.slots[I.slotKeyOf(slotPast.classDate, '10:00')], 'GET slots (coach cookie): slots has live 18:30 + 19:30, expired 10:00 filtered out', coachKeys);
     ok(res.body.team && res.body.team.classTime === '18:30' && res.body.nextSlot && res.body.nextSlot.classTime === '19:30' && res.body.expired === false,

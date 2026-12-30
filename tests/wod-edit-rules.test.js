@@ -146,7 +146,9 @@
         });
       };
       var res = { statusCode: 0, headers: {}, body: '', setHeader: function () {}, end: function (b) { this.body = String(b || ''); } };
-      var req = { method: method, url: url, headers: { 'x-coach-pin': '1234', 'x-forwarded-for': '10.0.0.9' }, socket: {} };
+      // v1.8.4: 인증은 서명된 dot_coach_session 쿠키만 허용 (x-coach-pin 헤더 경로 제거)
+      var sessTok = I.createSessionToken(env.COACH_EDIT_PIN, env.SESSION_SECRET, Date.now()).token;
+      var req = { method: method, url: url, headers: { cookie: I.SESSION_COOKIE + '=' + sessTok, 'x-forwarded-for': '10.0.0.9' }, socket: {} };
       if (bodyObj !== undefined) req.body = JSON.stringify(bodyObj);
       return Promise.resolve(handler(req, res)).then(function () {
         var json = null; try { json = JSON.parse(res.body); } catch (e) {}

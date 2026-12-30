@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/edit/styles.css?v=1.8.3">
+<link rel="stylesheet" href="/edit/styles.css?v=1.8.4">
 </head>
 <body>
 <div class="shell">
@@ -129,9 +129,8 @@
               <div class="cy-label" id="cyMovesLabel">주요 동작 등장 (TOP 12 · 일수 기준)</div>
               <div class="cy-blocktools">
                 <button type="button" id="cyAllMovesBtn" class="cy-toolbtn cy-toolbtn-sm" title="전체 동작을 검색하고 달력에서 강조">전체 동작 보기</button>
-                <div class="cy-ergage" role="group" aria-label="에르그 동작 표시">
-                  <button type="button" id="cyErgShow" class="cy-ergbtn" aria-pressed="false" data-erg="0">에르그 포함</button>
-                  <button type="button" id="cyErgHide" class="cy-ergbtn" aria-pressed="true" data-erg="1">에르그 제외</button>
+                <div class="cy-ergage" role="group" aria-label="에르그·버피 동작 표시">
+                  <button type="button" id="cyExcludeToggle" class="cy-ergbtn" aria-pressed="true" data-exclude="1" title="에르그와 버피 계열을 기본으로 뺏어 보기 (누르면 포함)">에르그·버피 제외</button>
                 </div>
               </div>
             </div>
@@ -266,7 +265,7 @@
 </div>
 <div id="cyPopup" class="popup-backdrop" hidden>
   <div id="cyPopupSheet" class="popup-sheet" role="dialog" aria-modal="true" aria-labelledby="cyPopupTitle" tabindex="-1">
-    <!-- 스와이프 다운 닫기 손잡이 — 이 막대(또는 헤더)를 아래로 70px 넘게 끌면 팝업이 닫힌다 -->
+    <!-- 스와이프 다운 닫기 손잡이 — 이 막대(또는 헤더)를 아래로 100px 넘게(또는 빠르게 30px+) 끌면 팝업이 닫힌다. 본문 끌기는 받지 않는다 -->
     <div id="cyPopupHandle" class="popup-handle" aria-hidden="true"><span class="popup-handle-bar"></span></div>
     <div class="popup-head">
       <h2 id="cyPopupTitle" class="popup-title"></h2>
@@ -277,7 +276,7 @@
 </div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.8.2"></script>
-<script src="/edit/app.js?v=1.8.3"></script>
+<script src="/edit/movements.js?v=1.8.4"></script>
+<script src="/edit/app.js?v=1.8.4"></script>
 </body>
 </html>

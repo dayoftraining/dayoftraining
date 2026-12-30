@@ -638,15 +638,17 @@ def main():
                     idxDays[d] = {date: d, classType: v.classType, title: v.title, body: v.body, holiday: false};
                 }
                 const idx = window.DOT_MOVEMENTS.buildOccurrenceIndex(idxDays);
-                const names = Object.keys(idx.byMovement).filter(n => !args.noErg || !erg[n]);
+                // v1.8.4 기본 제외 = 에르그 + 버피 계열 (movements.js isBurpeeFamilyName)
+                const excluded = (n) => !!erg[n] || n === 'Burpee' || !!(window.DOT_MOVEMENTS.isBurpeeFamilyName && window.DOT_MOVEMENTS.isBurpeeFamilyName(n));
+                const names = Object.keys(idx.byMovement).filter(n => !args.noErg || !excluded(n));
                 const sorted = names.map(n => ({name: n, count: idx.byMovement[n].length}))
                     .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
                 const top = args.limit > 0 ? sorted.slice(0, args.limit) : sorted;
                 return {top: top, all: Object.keys(idx.byMovement).length, dayCount: idx.dayCount};
             }""", {'days': sub, 'from': frm, 'to': to, 'noErg': no_erg, 'limit': limit})
 
-        et_all = expected_top(f8, t8)           # 에르그 포함 TOP 12
-        et = expected_top(f8, t8, no_erg=True)  # 기본값(에르그 제외) TOP 12
+        et_all = expected_top(f8, t8)           # 에르그·버피 포함 TOP 12
+        et = expected_top(f8, t8, no_erg=True)  # 기본값(에르그·버피 제외) TOP 12
         sub8 = {d: v for d, v in DAYS.items() if f8 <= d <= t8}
         dom_top = page.evaluate("""() => [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => ({
             name: b.getAttribute('data-movement'),
@@ -668,44 +670,44 @@ def main():
         }""")
         check('H1: old partial-special notice removed and 스페셜 chip counts every special day (3)',
               (not spec_note['exists']) and spec_note['chipText'] == '스페셜 3' and '일부만' not in spec_note['chipTitle'], spec_note)
-        # Low — 주요 동작 에르그 제외 기본값 | 에르그 포함 토글 (2026-12-27 대표: 기본값 에르그 제외)
-        exp_no_erg = et['top']                    # 에르그 제외 TOP 12 (기본값)
-        exp_with_erg = et_all['top']              # 에르그 포함 TOP 12
+        # v1.8.4 — 주요 동작 기본 제외 = 에르그 + 버피 한 토글 ('에르그·버피 제외' / 누르면 포함)
+        exp_no_erg = et['top']                    # 에르그·버피 제외 TOP 12 (기본값)
+        exp_with_erg = et_all['top']              # 에르그·버피 포함 TOP 12
         erg_default = page.evaluate("""() => ({
             names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
             counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
             labels: [...document.querySelectorAll('#cyTopMoves .cy-move .cy-move-count')].map(c => c.textContent.trim()),
-            showP: document.getElementById('cyErgShow').getAttribute('aria-pressed'),
-            hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed'),
+            toggleP: document.getElementById('cyExcludeToggle') ? document.getElementById('cyExcludeToggle').getAttribute('aria-pressed') : null,
+            toggleText: document.getElementById('cyExcludeToggle') ? document.getElementById('cyExcludeToggle').textContent.trim() : '',
+            oldButtons: document.querySelectorAll('#cyErgShow, #cyErgHide').length,
             firstBar: document.querySelector('#cyTopMoves .cy-move-bar').style.width
         })""")
-        check('TOP header has 에르그 포함 | 에르그 제외 toggle with 에르그 제외 pressed by default',
-              erg_default['showP'] == 'false' and erg_default['hideP'] == 'true' and
-              page.evaluate("() => document.getElementById('cyErgShow').textContent.trim() + '|' + document.getElementById('cyErgHide').textContent.trim()") == '에르그 포함|에르그 제외',
-              (erg_default['showP'], erg_default['hideP']))
-        check('에르그 제외 default: TOP list drops Row/Ski/Run/Bike/Erg and matches movements.js top 12 (no erg)',
-              erg_default['names'] == [x['name'] for x in exp_no_erg] and erg_default['counts'] == [x['count'] for x in exp_no_erg] and not any(n in ('Row', 'Ski', 'Run', 'Bike', 'Erg') for n in erg_default['names']) and len(erg_default['names']) == 12,
+        check('v1.8.4 TOP header has ONE combined toggle 에르그·버피 제외 (pressed by default) — old 에르그 포함/제외 pair removed',
+              erg_default['toggleP'] == 'true' and erg_default['toggleText'] == '에르그·버피 제외' and erg_default['oldButtons'] == 0,
+              (erg_default['toggleP'], erg_default['toggleText'], erg_default['oldButtons']))
+        check('에르그·버피 제외 default: TOP list drops Row/Ski/Run/Bike/Erg AND Burpee and matches movements.js top 12',
+              erg_default['names'] == [x['name'] for x in exp_no_erg] and erg_default['counts'] == [x['count'] for x in exp_no_erg]
+              and not any(n in ('Row', 'Ski', 'Run', 'Bike', 'Erg', 'Burpee', 'Half Burpee') for n in erg_default['names']) and len(erg_default['names']) == 12,
               (erg_default['names'][:5], [x['name'] for x in exp_no_erg][:5]))
-        check('에르그 제외 default: counts labelled 일, first bar 100%',
+        check('에르그·버피 제외 default: counts labelled 일, first bar 100%',
               all(l == '%d일' % c for l, c in zip(erg_default['labels'], erg_default['counts'])) and erg_default['firstBar'] == '100%',
               (erg_default['labels'][:3], erg_default['firstBar']))
-        page.click('#cyErgShow')
+        page.click('#cyExcludeToggle')
         page.wait_for_timeout(180)
         with_erg = page.evaluate("""() => ({
             names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')),
             counts: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => parseInt(b.querySelector('.cy-move-count').textContent, 10)),
-            showP: document.getElementById('cyErgShow').getAttribute('aria-pressed'),
-            hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')
+            toggleP: document.getElementById('cyExcludeToggle').getAttribute('aria-pressed')
         })""")
-        check('에르그 포함 button re-enables full TOP 12 (erg back in list)',
+        check('tapping the toggle re-enables the full TOP 12 (erg + Burpee back in list) and unpressed',
               with_erg['names'] == [x['name'] for x in exp_with_erg] and with_erg['counts'] == [x['count'] for x in exp_with_erg]
-              and with_erg['showP'] == 'true' and with_erg['hideP'] == 'false'
-              and any(n in ('Row', 'Ski', 'Run', 'Bike') for n in with_erg['names']),
+              and with_erg['toggleP'] == 'false'
+              and any(n in ('Row', 'Ski', 'Run', 'Bike') for n in with_erg['names']) and 'Burpee' in with_erg['names'],
               (with_erg['names'][:5], [x['name'] for x in exp_with_erg][:5]))
-        page.click('#cyErgHide')
+        page.click('#cyExcludeToggle')
         page.wait_for_timeout(180)
-        back_erg = page.evaluate("() => ({names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')), hideP: document.getElementById('cyErgHide').getAttribute('aria-pressed')})")
-        check('에르그 제외로 되돌리면 에르그 제외 TOP 12 복원', back_erg['names'] == [x['name'] for x in exp_no_erg] and back_erg['hideP'] == 'true', (back_erg['names'][:4], [x['name'] for x in exp_no_erg][:4]))
+        back_erg = page.evaluate("() => ({names: [...document.querySelectorAll('#cyTopMoves .cy-move')].map(b => b.getAttribute('data-movement')), toggleP: document.getElementById('cyExcludeToggle').getAttribute('aria-pressed')})")
+        check('tapping again restores the 에르그·버피 제외 TOP 12 (toggle pressed)', back_erg['names'] == [x['name'] for x in exp_no_erg] and back_erg['toggleP'] == 'true', (back_erg['names'][:4], [x['name'] for x in exp_no_erg][:4]))
 
         # ── 2-b) v1.7.0: 인라인 '나머지 N개 더 보기' 제거 — TOP 12 + 전체 동작 보기 팝업만 ──
         full_nerg = expected_top(f8, t8, no_erg=True, limit=0)['top']
@@ -757,13 +759,13 @@ def main():
               (low_name, low_click['q'], low_click['on'], len(low_click['match']), len(low_dates)))
         page.click('#cySearchClear')
         page.wait_for_timeout(150)
-        # 에르그 포함으로 바꾸면 전체 동작 보기 팝업 개수도 그 필터 기준으로 바뀐다
-        page.click('#cyErgShow')
+        # 에르그·버피 포함으로 바꾸면 전체 동작 보기 팝업 개수도 그 필터 기준으로 바뀐다
+        page.click('#cyExcludeToggle')
         page.wait_for_timeout(180)
         top_erg = page.evaluate("""() => ({bars: document.querySelectorAll('#cyTopMoves .cy-move').length, label: document.getElementById('cyMovesLabel').textContent.trim(), hasMore: !!document.getElementById('cyMovesMore')})""")
-        check('v1.7: 에르그 포함 top list still 12 bars with no inline more button',
+        check('v1.7: 에르그·버피 포함 top list still 12 bars with no inline more button',
               M_erg_total > M_total and top_erg['bars'] == 12 and top_erg['label'] == '주요 동작 등장 (TOP 12 · 일수 기준)' and (not top_erg['hasMore']), (top_erg, M_erg_total, M_total))
-        page.click('#cyErgHide')
+        page.click('#cyExcludeToggle')
         page.wait_for_timeout(180)
         # 접근성 — 날짜 셀 aria-label 에 날짜·수업 종류·제목·필터 일치 여부 포함
         aria_idle = page.evaluate("""(d) => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"] .cy-main'); return c ? c.getAttribute('aria-label') : ''; }""", f8)
@@ -1290,13 +1292,13 @@ def main():
             match: [...document.querySelectorAll('#cyGrid .cy-cell.is-match')].map(c => c.getAttribute('data-date')),
             rows: document.querySelectorAll('#cyGrid .cy-row').length,
             s8: document.getElementById('cySpan8').getAttribute('aria-pressed'),
-            ergHide: document.getElementById('cyErgHide').getAttribute('aria-pressed'),
+            ergHide: document.getElementById('cyExcludeToggle').getAttribute('aria-pressed'),
             scroll: Math.round(window.scrollY),
             state: history.state,
             hash: location.hash,
             backHidden: document.getElementById('backToCycleBtn').hidden
         })""")
-        check('history: go_back from date edit returns to 월간 보기 with search · 8주 · 에르그 제외 · scroll kept',
+        check('history: go_back from date edit returns to 월간 보기 with search · 8주 · 에르그·버피 제외 · scroll kept',
               h_back['tabCycleOn'] and h_back['cycleShown'] and h_back['search'] == 'squat'
               and len(h_back['match']) > 0 and h_back['rows'] == h_rows and h_back['s8'] == 'true' and h_back['ergHide'] == 'true'
               and h_scroll > 0 and abs(h_back['scroll'] - h_scroll) <= 2 and h_back['backHidden'] is True
@@ -1454,7 +1456,15 @@ def main():
         page.wait_for_timeout(120)
         check('PR61 date popup: backdrop tap closes popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
 
-        # ── 15-d2) v1.8.3 스와이프 다운 닫기 — 손잡이 표시 · 30px 원복 · 70px+ 닫힘 · 스크롤 가드 ──
+        # ── 15-d2) v1.8.4 스와이프 다운 닫기 — 손잡이·헤더에서만 끌기 · 100px 이상 또는 빠른 플릭(30px+·0.5px/ms+) · 본문 끌기 무시 ──
+        def timed_drag(pg, x0, y0, dist, steps=8, step_ms=40):
+            pg.mouse.move(x0, y0)
+            pg.mouse.down()
+            for i in range(1, steps + 1):
+                pg.mouse.move(x0, y0 + dist * i / float(steps))
+                pg.wait_for_timeout(step_ms)
+            pg.mouse.up()
+
         page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
         page.wait_for_timeout(150)
@@ -1473,19 +1483,25 @@ def main():
                 barTop: (bb && sb) ? Math.round(bb.top - sb.top) : null,
                 centered: (hb && bb) ? Math.abs((bb.left + bb.right) / 2 - (hb.left + hb.right) / 2) <= 1 : false,
                 radius: bcs ? bcs.borderTopLeftRadius : '', bg: bcs ? bcs.backgroundColor : '',
-                touchH: hcs ? hcs.touchAction : '', touchS: sh ? getComputedStyle(sh).touchAction : ''
+                touchH: hcs ? hcs.touchAction : '', touchS: sh ? getComputedStyle(sh).touchAction : '',
+                headTouch: getComputedStyle(document.querySelector('#cyPopupSheet .popup-head')).touchAction,
+                bodyTouch: getComputedStyle(document.getElementById('cyPopupBody')).touchAction
             };
         }""")
-        check('v1.8.3 swipe: thin pill drag handle sits at the top of #cyPopupSheet (24px area, centered, rounded, touch-action none / sheet pan-y)',
+        check('v1.8.4 swipe: thin pill drag handle sits at the top of #cyPopupSheet (24px area, centered, rounded, touch-action none on handle+header / sheet pan-y / body free)',
               hd['exists'] and hd['first'] and hd['h'] == 24 and 30 <= hd['w'] <= 44 and 3 <= hd['barH'] <= 5
               and hd['centered'] and hd['barTop'] is not None and hd['barTop'] >= 0 and hd['barTop'] + hd['barH'] <= 24
-              and hd['radius'] == '999px' and hd['touchH'] == 'none' and hd['touchS'] == 'pan-y', hd)
+              and hd['radius'] == '999px' and hd['touchH'] == 'none' and hd['touchS'] == 'pan-y'
+              and hd['headTouch'] == 'none' and hd['bodyTouch'] != 'none', hd)
         hbox = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
-        # 30px 아래로 끌면 손가락을 따라 움직였다가, 놓으면 0px 로 원위치하고 팝업은 열린 채 남는다
+        # 느린 30px 드래그 — 팝을 따라 움직였다가, 놓으면 0px 로 원위치하고 팝업은 열린 채 남는다
         page.mouse.move(hbox['x'], hbox['y'])
         page.mouse.down()
-        page.mouse.move(hbox['x'], hbox['y'] + 30, steps=5)
+        page.mouse.move(hbox['x'], hbox['y'] + 30)
+        page.wait_for_timeout(40)
+        page.mouse.move(hbox['x'], hbox['y'] + 30)
         mid30 = page.evaluate("() => ({tr: document.getElementById('cyPopupSheet').style.transform, cls: document.getElementById('cyPopupSheet').className})")
+        page.wait_for_timeout(160)
         page.mouse.up()
         page.wait_for_timeout(360)
         after30 = page.evaluate("() => { const s = document.getElementById('cyPopupSheet'); return {hidden: document.getElementById('cyPopup').hidden, tr: s.style.transform, tf: getComputedStyle(s).transform, cls: s.className}; }")
@@ -1495,25 +1511,62 @@ def main():
                 mid30_dy = float(mid30['tr'][11:-3])
             except ValueError:
                 mid30_dy = None
-        check('v1.8.3 swipe: dragging the handle 30px moves the sheet with the finger and, on release, springs back to 0px keeping the popup open',
+        check('v1.8.4 swipe: slow 30px handle drag moves the sheet with the finger and springs back to 0px keeping the popup open',
               mid30_dy is not None and 28 <= mid30_dy <= 32 and 'is-dragging' in mid30['cls'].split()
               and (not after30['hidden']) and after30['tr'] == '' and after30['tf'] == 'none'
               and 'is-dragging' not in after30['cls'].split() and 'is-settling' not in after30['cls'].split(), (mid30, after30))
-        # 90px (>= 70px) 아래로 끌면 아래로 빠지며 닫히고 월간 보기로 남는다
+        # 느린 90px (100px 미만·느림 → 플릭도 아님) → 닫히지 않는다
+        timed_drag(page, hbox['x'], hbox['y'], 90, steps=8, step_ms=40)
+        page.wait_for_timeout(360)
+        stay90 = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
+        check('v1.8.4 swipe: slow 90px drag (< 100px, not a flick) springs back and keeps the popup open',
+              (not stay90['hidden']) and stay90['tr'] == '', stay90)
+        # 빠른 플릭 44px (>= 30px · >= 0.5px/ms) → 닫힘
         page.mouse.move(hbox['x'], hbox['y'])
         page.mouse.down()
-        page.mouse.move(hbox['x'], hbox['y'] + 90, steps=6)
+        page.mouse.move(hbox['x'], hbox['y'] + 44, steps=2)
         page.mouse.up()
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
-        close90 = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), tr: document.getElementById('cyPopupSheet').style.transform, cls: document.getElementById('cyPopupSheet').className})")
-        check('v1.8.3 swipe: dragging the handle down 90px (>= 70px) closes the popup, stays on 월간 보기 and resets the sheet',
-              close90['hidden'] and close90['cyc'] and close90['tr'] == ''
-              and 'is-dragging' not in close90['cls'].split() and 'is-settling' not in close90['cls'].split() and 'is-closing' not in close90['cls'].split(), close90)
-        # 스크롤 가드 — 본문이 스크롤된 상태(scrollTop > 0)에서는 본문 스와이프로 닫히지 않고, 손잡이에서 시작하면 닫힌다
+        close44 = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), tr: document.getElementById('cyPopupSheet').style.transform, cls: document.getElementById('cyPopupSheet').className})")
+        check('v1.8.4 swipe: fast downward flick (~44px, velocity >= 0.5px/ms) closes the popup, stays on 월간 보기 and resets the sheet',
+              close44['hidden'] and close44['cyc'] and close44['tr'] == ''
+              and 'is-dragging' not in close44['cls'].split() and 'is-settling' not in close44['cls'].split() and 'is-closing' not in close44['cls'].split(), close44)
+        # 110px 느린 드래그(>= 100px) → 느려도 닫힘
         page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
+        hbox110 = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
+        timed_drag(page, hbox110['x'], hbox110['y'], 110, steps=10, step_ms=40)
+        page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        check('v1.8.4 swipe: slow 110px handle drag (>= 100px) closes the popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
+        # 본문 끌기는 스와이프로 치지 않는다 (스크롤된 상태든 맨 위든) — 손잡이에서만 닫힌다
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
+        page.wait_for_timeout(120)
+        body_top = page.evaluate("""() => {
+            const b = document.getElementById('cyPopupBody');
+            b.scrollTop = 0;
+            const br = b.getBoundingClientRect();
+            const x = (br.left + br.right) / 2;
+            let y = br.top + 28;
+            let at = document.elementFromPoint(x, y);
+            if (at && at.closest('button, a, input, select, textarea, label')) { y = br.top + 96; at = document.elementFromPoint(x, y); }
+            return {st: b.scrollTop, x: x, y: y, inside: !!(at && b.contains(at)), interactive: !!(at && at.closest('button, a, input, select, textarea, label'))};
+        }""")
+        page.mouse.move(body_top['x'], body_top['y'])
+        page.mouse.down()
+        for i in range(1, 7):
+            page.mouse.move(body_top['x'], body_top['y'] + 130 * i / 6.0)
+            page.wait_for_timeout(8)
+        page.mouse.up()
+        page.wait_for_timeout(420)
+        body_drag = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
+        check('v1.8.4 swipe: a downward drag starting inside the popup body (scrollTop 0) never drags or closes the popup',
+              body_top['st'] == 0 and body_top['inside'] and (not body_top['interactive']) and (not body_drag['hidden']) and body_drag['tr'] == '',
+              (body_top, body_drag))
+        # 스크롤된 본문에서도 당연히 닫히지 않고, 손잡이에서 시작하면 닫힌다
         scrolled = page.evaluate("""() => {
             const b = document.getElementById('cyPopupBody');
             const sp = document.createElement('div');
@@ -1529,20 +1582,22 @@ def main():
         }""")
         page.mouse.move(scrolled['x'], scrolled['y'])
         page.mouse.down()
-        page.mouse.move(scrolled['x'], scrolled['y'] + 90, steps=6)
+        for i in range(1, 7):
+            page.mouse.move(scrolled['x'], scrolled['y'] + 130 * i / 6.0)
+            page.wait_for_timeout(8)
         page.mouse.up()
         page.wait_for_timeout(420)
         guarded = page.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
-        check('v1.8.3 swipe: when the popup body is scrolled (scrollTop > 0), a downward drag in the body neither drags nor closes the popup',
+        check('v1.8.4 swipe: when the popup body is scrolled (scrollTop > 0), a downward body drag neither drags nor closes the popup',
               scrolled['st'] > 0 and scrolled['inside'] and (not scrolled['interactive']) and (not guarded['hidden']) and guarded['tr'] == '', (scrolled, guarded))
         hbox2 = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
         page.mouse.move(hbox2['x'], hbox2['y'])
         page.mouse.down()
-        page.mouse.move(hbox2['x'], hbox2['y'] + 90, steps=6)
+        page.mouse.move(hbox2['x'], hbox2['y'] + 44, steps=2)
         page.mouse.up()
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
-        check('v1.8.3 swipe: dragging from the handle still closes the popup while the body is scrolled',
+        check('v1.8.4 swipe: dragging/flicking from the handle still closes the popup while the body is scrolled',
               page.evaluate("() => document.getElementById('cyPopup').hidden"))
         # 스페셜이 있는 날 — 팝업에 스페셜 + 스페셜 편집 버튼
         page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
@@ -1586,14 +1641,16 @@ def main():
             title: document.getElementById('cyPopupTitle').textContent,
             hasSearch: !!document.getElementById('popMovesSearch'),
             bars: document.querySelectorAll('#popMovesList .cy-move').length,
-            ergHide: document.getElementById('popErgHide').getAttribute('aria-pressed'),
-            ergShow: document.getElementById('popErgShow').getAttribute('aria-pressed'),
+            toggleP: document.getElementById('popExcludeToggle') ? document.getElementById('popExcludeToggle').getAttribute('aria-pressed') : null,
+            toggleText: document.getElementById('popExcludeToggle') ? document.getElementById('popExcludeToggle').textContent.trim() : '',
+            oldButtons: document.querySelectorAll('#popErgShow, #popErgHide').length,
             count: document.getElementById('popMovesCount').textContent
         })""")
         exp_all_noerg = expected_top(f8, t8, no_erg=True, limit=0)['top']
-        check('PR61 전체 동작 보기 popup: opens with search, 에르그 제외 default and ALL non-erg bars (not just top 12)',
+        check('PR61 전체 동작 보기 popup: opens with search, ONE 에르그·버피 제외 toggle pressed by default and ALL non-erg/burpee bars (not just top 12)',
               mp0['title'] == '전체 동작 보기' and mp0['hasSearch'] and mp0['bars'] == len(exp_all_noerg)
-              and mp0['ergHide'] == 'true' and mp0['ergShow'] == 'false' and len(exp_all_noerg) > 12, (mp0['bars'], len(exp_all_noerg), mp0['count']))
+              and mp0['toggleP'] == 'true' and mp0['toggleText'] == '에르그·버피 제외' and mp0['oldButtons'] == 0
+              and '에르그·버피 제외' in mp0['count'] and len(exp_all_noerg) > 12, (mp0['bars'], len(exp_all_noerg), mp0['count']))
         # 검색 필터
         page.fill('#popMovesSearch', 'squat')
         page.wait_for_timeout(150)
@@ -1602,21 +1659,22 @@ def main():
               len(mp_q['names']) > 0 and all('squat' in n.lower() for n in mp_q['names']) and '검색' in mp_q['count'], mp_q)
         page.fill('#popMovesSearch', '')
         page.wait_for_timeout(120)
-        # 에르그 포함/제외 — 요약 토글과 상태 공유
-        page.click('#popErgShow')
+        # 에르그·버피 포함/제외 — 요약 토글과 상태 공유
+        page.click('#popExcludeToggle')
         page.wait_for_timeout(200)
         mp_erg = page.evaluate("""() => ({
-            ergShow: document.getElementById('popErgShow').getAttribute('aria-pressed'),
-            ergHide: document.getElementById('popErgHide').getAttribute('aria-pressed'),
-            sumErgShow: document.getElementById('cyErgShow').getAttribute('aria-pressed'),
+            popP: document.getElementById('popExcludeToggle') ? document.getElementById('popExcludeToggle').getAttribute('aria-pressed') : null,
+            sumP: document.getElementById('cyExcludeToggle').getAttribute('aria-pressed'),
             bars: document.querySelectorAll('#popMovesList .cy-move').length,
-            names: [...document.querySelectorAll('#popMovesList .cy-move-name')].map(n => n.textContent)
+            names: [...document.querySelectorAll('#popMovesList .cy-move-name')].map(n => n.textContent),
+            count: document.getElementById('popMovesCount').textContent
         })""")
         exp_all_erg = expected_top(f8, t8, no_erg=False, limit=0)['top']
-        check('PR61 전체 동작 보기 popup: 에르그 포함 shares state with summary toggle and shows all movements including erg',
-              mp_erg['ergShow'] == 'true' and mp_erg['ergHide'] == 'false' and mp_erg['sumErgShow'] == 'true'
-              and mp_erg['bars'] == len(exp_all_erg) and any(n in ('Row', 'Run', 'Ski', 'Bike', 'Erg') for n in mp_erg['names']), (mp_erg['bars'], len(exp_all_erg)))
-        page.click('#popErgHide')
+        check('PR61 전체 동작 보기 popup: tapping the toggle shows all movements including erg + Burpee and shares state with the summary toggle',
+              mp_erg['popP'] == 'false' and mp_erg['sumP'] == 'false'
+              and mp_erg['bars'] == len(exp_all_erg) and any(n in ('Row', 'Run', 'Ski', 'Bike', 'Erg') for n in mp_erg['names']) and 'Burpee' in mp_erg['names'],
+              (mp_erg['bars'], len(exp_all_erg), mp_erg['count']))
+        page.click('#popExcludeToggle')
         page.wait_for_timeout(200)
         # 막대 클릭 → 팝업 닫히며 달력 강조
         click_target = page.evaluate("() => { const b = document.querySelector('#popMovesList .cy-move'); return b ? b.getAttribute('data-movement') : ''; }")
@@ -1983,11 +2041,11 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
-        check('v1.8.2: movements.js VERSION is 1.8.2 and script tag is ?v=1.8.2',
-              mv_ver == '1.8.2' and '<script src="/edit/movements.js?v=1.8.2"></script>' in html, mv_ver)
-        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.8.3 bundle)',
-              '<link rel="stylesheet" href="/edit/styles.css?v=1.8.3">' in html
-              and '<script src="/edit/app.js?v=1.8.3"></script>' in html
+        check('v1.8.4: movements.js VERSION is 1.8.4 and script tag is ?v=1.8.4',
+              mv_ver == '1.8.4' and '<script src="/edit/movements.js?v=1.8.4"></script>' in html, mv_ver)
+        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.8.4 bundle)',
+              '<link rel="stylesheet" href="/edit/styles.css?v=1.8.4">' in html
+              and '<script src="/edit/app.js?v=1.8.4"></script>' in html
               and html.count('<style') == 0 and '</style>' not in html,
               (mv_ver, re.findall(r'(?:href|src)="/edit/(?:styles\.css|app\.js)[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
@@ -2245,19 +2303,19 @@ def main():
                 sheetW: Math.round(sh.width), overflow: document.documentElement.scrollWidth - window.innerWidth
             };
         }""")
-        check('v1.8.3 mobile 390px: swipe handle is visible at the top of the bottom sheet with no horizontal overflow',
+        check('v1.8.4 mobile 390px: swipe handle is visible at the top of the bottom sheet with no horizontal overflow',
               mhd['h'] == 24 and 30 <= mhd['barW'] <= 44 and mhd['visible'] and mhd['barInside'] and mhd['sheetW'] == 390 and mhd['overflow'] <= 1, mhd)
         mhbox = pm.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
-        pm.mouse.move(mhbox['x'], mhbox['y']); pm.mouse.down(); pm.mouse.move(mhbox['x'], mhbox['y'] + 30, steps=5); pm.mouse.up()
+        pm.mouse.move(mhbox['x'], mhbox['y']); pm.mouse.down(); pm.mouse.move(mhbox['x'], mhbox['y'] + 30); pm.wait_for_timeout(220); pm.mouse.up()
         pm.wait_for_timeout(360)
         m30 = pm.evaluate("() => { const s = document.getElementById('cyPopupSheet'); return {hidden: document.getElementById('cyPopup').hidden, tr: s.style.transform, tf: getComputedStyle(s).transform, cls: s.className}; }")
-        check('v1.8.3 mobile 390px: 30px handle drag springs back and keeps the bottom sheet open',
+        check('v1.8.4 mobile 390px: slow 30px handle drag springs back and keeps the bottom sheet open',
               (not m30['hidden']) and m30['tr'] == '' and m30['tf'] == 'none' and 'is-settling' not in m30['cls'].split(), m30)
-        pm.mouse.move(mhbox['x'], mhbox['y']); pm.mouse.down(); pm.mouse.move(mhbox['x'], mhbox['y'] + 90, steps=6); pm.mouse.up()
+        timed_drag(pm, mhbox['x'], mhbox['y'], 110, steps=10, step_ms=40)
         pm.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         pm.wait_for_timeout(150)
         m90 = pm.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), overflow: document.documentElement.scrollWidth - window.innerWidth})")
-        check('v1.8.3 mobile 390px: 90px handle drag closes the bottom sheet and stays on 월간 보기 with no overflow',
+        check('v1.8.4 mobile 390px: 110px handle drag (>= 100px) closes the bottom sheet and stays on 월간 보기 with no overflow',
               m90['hidden'] and m90['cyc'] and m90['overflow'] <= 1, m90)
         # 다음 흐름(전체 편집 열기)을 위해 같은 카드로 팝업을 다시 연다
         pm.click('#cyList .cy-card[data-date="%s"]' % mobile_pick)
@@ -2374,20 +2432,24 @@ def main():
                 overflow: document.documentElement.scrollWidth - window.innerWidth
             };
         }""")
-        check('v1.8.3 320px: popup handle is shown, sheet fits 320px with no horizontal overflow',
+        check('v1.8.4 320px: popup handle is shown, sheet fits 320px with no horizontal overflow',
               hd320['h'] == 24 and 30 <= hd320['barW'] <= 44 and hd320['barInside']
               and hd320['sheetW'] == 320 and hd320['sheetLeft'] == 0 and hd320['overflow'] <= 1, hd320)
         h320 = p320.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
-        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down(); p320.mouse.move(h320['x'], h320['y'] + 35, steps=5); p320.mouse.up()
+        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down(); p320.mouse.move(h320['x'], h320['y'] + 35); p320.wait_for_timeout(220); p320.mouse.up()
         p320.wait_for_timeout(360)
         w320_35 = p320.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, tr: document.getElementById('cyPopupSheet').style.transform})")
-        check('v1.8.3 320px: a 35px drag below the threshold leaves the popup open and resets the sheet',
+        check('v1.8.4 320px: a slow 35px drag below the threshold leaves the popup open and resets the sheet',
               (not w320_35['hidden']) and w320_35['tr'] == '', w320_35)
-        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down(); p320.mouse.move(h320['x'], h320['y'] + 80, steps=6); p320.mouse.up()
+        p320.mouse.move(h320['x'], h320['y']); p320.mouse.down()
+        for i in range(1, 11):
+            p320.mouse.move(h320['x'], h320['y'] + 110 * i / 10.0)
+            p320.wait_for_timeout(40)
+        p320.mouse.up()
         p320.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         p320.wait_for_timeout(150)
         w320_80 = p320.evaluate("() => ({hidden: document.getElementById('cyPopup').hidden, overflow: document.documentElement.scrollWidth - window.innerWidth})")
-        check('v1.8.3 320px: an 80px drag closes the popup with no horizontal overflow', w320_80['hidden'] and w320_80['overflow'] <= 1, w320_80)
+        check('v1.8.4 320px: a 110px drag (>= 100px) closes the popup with no horizontal overflow', w320_80['hidden'] and w320_80['overflow'] <= 1, w320_80)
         check('320px context: no page errors', len(err320) == 0, err320[:3])
         ctx320.close()
 

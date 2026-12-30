@@ -876,7 +876,7 @@
   html[data-theme="white"] .popup-backdrop { background: rgba(17, 17, 17, 0.38); }
   .popup-sheet { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(86vh, 860px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); overflow: hidden; overscroll-behavior: contain; touch-action: pan-y; }
   .popup-sheet:focus { outline: none; }
-  /* 스와이프 다운 닫기 — 시트 맨 위 24px 손잡이 영역(얇은 pill 막대). 손잡이·헤더를 아래로 70px 넘게 끌면 닫힌다. */
+  /* 스와이프 다운 닫기 — 고정 손잡이·헤더에서만 끈다. 100px 이상 내리거나 빠르게 30px 이상(0.5px/ms)이면 닫히고, 본문 끌기는 받지 않는다(v1.8.4). */
   .popup-handle { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 24px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
   .popup-handle-bar { display: block; width: 36px; height: 4px; border-radius: 999px; background: var(--muted); opacity: 0.55; }
   .popup-sheet.is-dragging { transition: none; user-select: none; -webkit-user-select: none; cursor: grabbing; }

@@ -269,3 +269,9 @@ JSON은 다음 모양을 모두 받습니다.
 - `api/wod.js` — Vercel 서버리스 함수 (구글 시트 전용 — 통합 Apps Script 스케줄 우선, 공개 CSV/JSON 하위 호환, 외부 패키지 없음)
 - `wod/apps-script/Code.gs` — 운영 시트 바인딩용 통합 Apps Script (`mode=wod`·`wod_all`·`wod_raw`·`special_raw`·`update_wod`·`update_special` + 회원기록) — [`wod/README.md`](../wod/README.md)
 - `api/wod-edit.js` · `edit/index.html` — 코치 전용 와드 편집(`/edit`, PIN 보호) — [`wod/README.md`](../wod/README.md)
+
+## TV 전체 게이트와 `/api/wod` 공개 범위 (v1.12.1)
+
+- `/tv` 화면 전체는 TV 전용 읽기 코드(8자리 · 400일 HttpOnly 쿠키 `dot_team_read`) 게이트 뒤에 있다.
+- 이 게이트는 **화면(UI) 잠금**이다. `/api/wod`(와드 본문)는 원래부터 인증 없는 공개 API 로 설계되어 있고(랜딩의 `/wod` 회원 기록 페이지·TV 가 같은 공개 데이터를 읽는다), 게이트는 팀 명단이 담긴 `/api/team` 응답만 막는다 (`dot_team_read` 또는 코치 쿠키가 없으면 401, TV 읽기 쿠키에는 활성 슬롯 1개만 · `slots`/`pairs` 미포함 · 쓰기 403).
+- **장애 대비 (M7)**: 세션 확인(`POST /api/team {action:'session'}`)이나 팀 조회(`GET /api/team`)가 5xx·네트워크 오류로 실패해도 WOD 는 그대로 표시된다. 게이트는 팀 화면만 잠근 채 백그라운드에서 8초마다 세션을 다시 확인하고, 연결이 회복되면 팀 화면이 자동으로 열린다. 팀 화면을 처음 열 때 팀 API 가 실패하면(보여 줄 팀이 없으면) WOD 화면으로 돌아간다.

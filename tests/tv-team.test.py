@@ -886,34 +886,68 @@ def main():
         pg.screenshot(path=os.path.join(SHOT_DIR, 'tv_full_gate_white_1280.png'))
         ctxg.close()
 
-        # 세션 확인 5xx → 401(미인증)과 구분해 재시도 안내, 화면은 계속 숨김 · 회복 뒤 빈 확인으로 재시도 → 통과
+        # ── 10c) M7: 장애 시 WOD 우선 — 세션 확인(/api/team) 5xx 여도 WOD 는 그대로 뜨고, 팀만 잠긴다. 회복되면 자동으로 팀이 열린다
         ctxn = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxn.add_init_script(INTERVAL_INIT)
         ctxn.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
         srv.fail_session = True
         pn = ctxn.new_page()
         pn.on('pageerror', lambda e: errors.append('net: ' + str(e)))
         pn.route('**/*', route)
         pn.goto(base + '/tv?date=%s&theme=dark&xmas=0' % TODAY, wait_until='domcontentloaded')
-        pn.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
+        pn.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         pn.wait_for_timeout(400)
         ne = pn.evaluate("""() => ({
             gate: !document.getElementById('tvGate').hidden,
-            msg: document.getElementById('tvGateMsg').textContent,
-            msgHidden: document.getElementById('tvGateMsg').hidden,
             lock: document.documentElement.getAttribute('data-tv-lock'),
-            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none'
+            screenDisplay: getComputedStyle(document.getElementById('screen')).display,
+            content: document.getElementById('content').innerText,
+            retry: window.__pendingTimeouts(7500, 8500).length
         })""")
-        check('session check 5xx → gate shows connection retry message (not wrong-code error), screen stays hidden',
-              ne['gate'] and not ne['msgHidden'] and '연결하지 못했어요' in ne['msg'] and '올바르지 않' not in ne['msg']
-              and ne['lock'] == '1' and ne['screenHidden'], ne)
+        check('M7: session check 5xx → WOD still renders (screen visible, gate hidden, Thruster shown) and a retry is scheduled',
+              ne['gate'] is False and ne['lock'] == '0' and ne['screenDisplay'] != 'none'
+              and 'Thruster' in ne['content'] and ne['retry'] >= 1, ne)
+        pn.click('#teamBtn')
+        pn.wait_for_timeout(300)
+        team_locked = pn.evaluate("""() => ({ panel: !document.getElementById('teamPanel').hidden, grid: !document.getElementById('teamGrid').hidden,
+            cards: document.querySelectorAll('.team-card').length, gets: 0 }) """)
+        check('M7: during the outage the team view stays locked (team button cannot open it — no names shown)',
+              team_locked['panel'] is False and team_locked['cards'] == 0, team_locked)
         srv.fail_session = False
-        pn.click('#tvGateBtn')  # 빈 입력에서 확인 = 연결 오류 중 다시 확인
+        # 8초 재시도 타이머를 즉시 실행 — 회복되면 게이트 없이 자동으로 풀리고 팀 화면이 열린다
+        retry_ids = pn.evaluate("() => window.__pendingTimeouts(7500, 8500).map(t => t.id)")
+        pn.evaluate("(id) => window.__runTimeout(id)", retry_ids[0])
         pn.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
-        pn.wait_for_timeout(400)
-        rc = pn.evaluate("""() => ({ gateHidden: document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'), state: document.getElementById('screen').dataset.state, content: document.getElementById('content').innerText })""")
-        check('after connection recovers, retry (empty 확인) → session OK, WOD opens without entering a code',
+        pn.wait_for_timeout(500)
+        rc = pn.evaluate("""() => ({ gateHidden: document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'), state: document.getElementById('screen').dataset.state, content: document.getElementById('content').innerText, teamPanel: !document.getElementById('teamPanel').hidden }) """)
+        check('M7: when /api/team recovers the retry unlocks the full TV (gate closed, WOD shown, team button works again)',
               rc['gateHidden'] and rc['lock'] == '0' and rc['state'] == 'wod' and 'Thruster' in rc['content'], rc)
+        pn.click('#teamBtn')
+        pn.wait_for_timeout(600)
+        rc2 = pn.evaluate("""() => ({ panel: !document.getElementById('teamPanel').hidden, cards: document.querySelectorAll('.team-card').length }) """)
+        check('M7: after recovery the team view opens normally (6 cards)', rc2['panel'] and rc2['cards'] == 6, rc2)
         ctxn.close()
+
+        # ── 10d) M7: 세션은 통과했는데 팀 조회(GET /api/team)가 실패해도 WOD 는 보인다(?team=1 새로고침 포함) ──
+        ctxf = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxf.add_init_script(INTERVAL_INIT)
+        ctxf.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        srv.fail_team = True
+        pf = ctxf.new_page()
+        pf.on('pageerror', lambda e: errors.append('teamfail: ' + str(e)))
+        pf.route('**/*', route)
+        pf.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pf.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pf.wait_for_timeout(700)
+        tf = pf.evaluate("""() => ({ gate: !document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'),
+            state: document.getElementById('screen').dataset.state, content: document.getElementById('content').innerText,
+            teamPanel: !document.getElementById('teamPanel').hidden, teamVisible: getComputedStyle(document.getElementById('teamPanel')).display !== 'none',
+            url: location.search }) """)
+        check('M7: GET /api/team failing on load (even with ?team=1) falls back to the WOD — no empty team panel covering it',
+              tf['gate'] is False and tf['lock'] == '0' and tf['state'] == 'wod' and 'Thruster' in tf['content']
+              and tf['teamPanel'] is False and tf['teamVisible'] is False and 'team=1' not in tf['url'], tf)
+        srv.fail_team = False
+        ctxf.close()
 
         # ── 18) v1.11.0: 만료 전 가장 이른 수업 즉시 표시 · 19:20 자동 교체(18:30→19:30) · /tv 에 초기화 없음 ──
         import datetime as _dt

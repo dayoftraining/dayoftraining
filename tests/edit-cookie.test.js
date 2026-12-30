@@ -118,12 +118,19 @@
     ok(/Max-Age=34560000/.test(setCookieStr(res)), 'cookie-authed GET renews the cookie (sliding renewal)');
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'response has X-Robots-Tag noindex + Cache-Control no-store');
 
-    // 예전 x-coach-pin 헤더 호환 유지
-    calls = mockFetch({ ok: true, date: '2027-01-06', tab: '12월 임시 스케줄', row: 9, col: 3, type: '컨디셔닝', title: 'T', body: 'B', updatedAt: null, special: null });
+    // v1.8.4: 예전 x-coach-pin 헤더 인증 경로 제거 — 쿠키 없이 헤더만 보내면 401 (업스트림 호출 없음)
+    calls = mockFetch({ ok: true });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', url: '/api/wod-edit?date=2027-01-06', headers: { host: 'dayoftraining.vercel.app', 'x-coach-pin': PIN } }), res);
     restoreFetch();
-    ok(res.statusCode === 200 && res.body.ok === true, 'legacy x-coach-pin header still works (backward compatible)');
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized' && calls.length === 0 && res.body.message === 'PIN 로그인이 필요합니다.',
+      'legacy x-coach-pin header no longer authenticates (signed session cookie only)', [res.statusCode, res.body, calls.length]);
+    calls = mockFetch({ ok: true });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', url: '/api/wod-edit', headers: { host: 'dayoftraining.vercel.app', 'x-coach-pin': PIN }, body: JSON.stringify({ date: '2027-01-06', type: '컨디셔닝', title: 'T', body: 'B' }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized' && calls.length === 0,
+      'legacy x-coach-pin header cannot write either (POST without cookie → 401)', [res.statusCode, res.body]);
 
     // PIN 교체·SECRET 교체 → 기존 쿠키 즉시 무효
     window.process.env = Object.assign({}, GOOD_ENV, { COACH_EDIT_PIN: 'changed-pin-9999' });
@@ -166,6 +173,33 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'login', pin: '' }) }), res);
     ok(res.statusCode === 400 && res.body.field === 'pin', 'login with empty pin → 400 field=pin');
+
+    /* 4) v1.8.4 PIN 속도 제한 강화 — IP당 10분에 8회 실패 → 429 · 실패마다 지연 증가 (0.35s → 최대 1.2s) · 성공 시 초기화 */
+    I.resetFailures();
+    var slept = [];
+    I.setSleepFn(function (ms) { slept.push(ms); return Promise.resolve(); });
+    ok(I.FAIL_LIMIT_MAX === 8, 'PIN fail limit is 8 per 10 minutes (strengthened from 20)', I.FAIL_LIMIT_MAX);
+    for (var fi = 0; fi < I.FAIL_LIMIT_MAX; fi++) {
+      res = fakeRes();
+      await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'login', pin: 'wrong-pin-' + fi }) }), res);
+      if (res.statusCode !== 401) { ok(false, 'wrong PIN #' + (fi + 1) + ' → 401', res.statusCode); break; }
+    }
+    ok(slept.length === 8 && slept[0] === 350 && slept[1] === 700 && slept[7] === 1200,
+      'failed PIN attempts slow down exponentially 350·700·…·1200ms (capped)', slept);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'login', pin: PIN }) }), res);
+    ok(res.statusCode === 429 && res.body.error === 'rate_limited', 'after 8 failed attempts → 429 rate_limited even with the correct PIN', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '10.9.9.9' }, body: JSON.stringify({ action: 'login', pin: PIN }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === true, 'PIN lockout is per IP (another IP can still log in)', res.statusCode);
+    I.resetFailures();
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'login', pin: 'wrong-once' }) }), res);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'login', pin: PIN }) }), res);
+    ok(res.statusCode === 200 && res.body.authenticated === true, 'a correct PIN after failures still logs in and clears the failure counter', res.statusCode);
+    I.setSleepFn(null);
+    I.resetFailures();
   }
 
   function finish() {

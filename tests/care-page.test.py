@@ -550,9 +550,11 @@ def main():
         check(kind_opts == [['체험', '체험'], ['드랍인', '드랍인'], ['리드', '잠재고객']],
               'edit sheet kind select: 체험 / 드랍인 / 잠재고객(value=리드)', kind_opts)
         check(page.input_value('#editKind') == '체험', 'editKind prefilled from row.kind (체험)', page.input_value('#editKind'))
-        check(page.locator('#editSheet .sheet-close').count() == 0 and page.locator('#editSheet .sheet-head button').count() == 1
-              and page.locator('#editAutoStatus').count() == 1,
-              'top-right × close button removed; title row has only the tiny auto-save status badge')
+        check(page.locator('#editSheet .sheet-head .sheet-close').count() == 1 and page.locator('#editCloseX').count() == 1
+              and page.locator('#editAutoStatus').count() == 1 and page.locator('#editSheet .sheet-head button').count() == 2,
+              'H1: small × close button (editCloseX) restored beside the tiny auto-save status badge in the fixed header')
+        check(page.get_attribute('#editCloseX', 'aria-label') == '닫기' and page.inner_text('#editCloseX').strip() == '×',
+              'H1: × button is labelled 닫기 and shows × glyph', [page.get_attribute('#editCloseX', 'aria-label'), page.inner_text('#editCloseX')])
         check(page.locator('#editDeleteBtn').count() == 0 and page.locator('#editConfirm').count() == 0
               and page.locator('#editConfirmDelete').count() == 0 and '삭제' not in page.inner_text('#editSheet'),
               'edit sheet has no 삭제 button / delete confirm')
@@ -562,20 +564,25 @@ def main():
               'edit sheet text has no 저장/닫기 button labels')
         grip = page.evaluate("""() => {
           const sheet = document.getElementById('editSheet');
+          const chrome = sheet.querySelector('.sheet-chrome');
           const g = sheet.querySelector('.sheet-grip');
           const gr = g.getBoundingClientRect();
           const first = sheet.firstElementChild;
           const bar = getComputedStyle(g, '::before');
           return { first: first.className, gripH: gr.height, barH: parseFloat(bar.height), barW: parseFloat(bar.width),
+                   chromeTouch: getComputedStyle(chrome).touchAction,
+                   bodyTouch: getComputedStyle(sheet.querySelector('.sheet-body')).touchAction,
                    bodyOverflow: getComputedStyle(sheet.querySelector('.sheet-body')).overflowY,
                    sheetOverflow: getComputedStyle(sheet).overflowY };
         }""")
-        check(grip['first'] == 'sheet-grip' and 16 <= grip['gripH'] <= 32 and grip['barH'] <= 6 and grip['barW'] >= 30,
-              'fixed top area is only the thin drag grip (~24px tall, slim bar)', grip)
+        check(grip['first'] == 'sheet-chrome' and 16 <= grip['gripH'] <= 32 and grip['barH'] <= 6 and grip['barW'] >= 30,
+              'fixed top chrome holds the thin drag grip (~24px tall, slim bar) above the header', grip)
+        check(grip['chromeTouch'] == 'none' and grip['bodyTouch'] == 'auto',
+              'M3: touch-action none only on the fixed chrome (grip+header); scrollable body keeps normal touch scrolling', grip)
         check(grip['bodyOverflow'] == 'auto' and grip['sheetOverflow'] == 'hidden',
-              'sheet body scrolls inside while the sheet frame clips (grip stays fixed)', grip)
-        check(page.evaluate("() => { const h = document.querySelector('.sheet-head'); return !!h && document.querySelector('.sheet-body').contains(h); }") is True,
-              'sheet title lives inside the scrollable sheet body')
+              'sheet body scrolls inside while the sheet frame clips (chrome stays fixed)', grip)
+        check(page.evaluate("() => { const h = document.querySelector('.sheet-head'); const b = document.querySelector('.sheet-body'); const c = document.querySelector('#editSheet .sheet-chrome'); return !!h && !b.contains(h) && c.contains(h) && c.contains(document.getElementById('editSheetTitle')); }") is True,
+              'M3: title lives in the fixed top header (sheet-chrome), not inside the scrollable body')
         check('미등록' not in page.inner_text('body'), 'v18: visible page text contains no 미등록 (등록 거절로 통일)')
         check(page.locator('#editAutoStatus').is_hidden(), 'auto-save status badge hidden until something changes')
 
@@ -1443,78 +1450,233 @@ def main():
         autosave_edit_scenario(390, 844, '390px')
         autosave_edit_scenario(320, 568, '320px')
 
-        # ── 12-f2. 스와이프 다운 닫기 (손잡이·제목 위쪽 70px+) — 대기분 flush 저장 · 실패 시 유지 ──
+        # ── 12-f2. 스와이프 다운 닫기 (고정 머리 손잡이·제목에서만) — 100px 이상 또는 빠른 플릭(30px+·0.5px/ms+) ──
         def swipe_close_scenario(width, height, tag):
             fixture = [row(id='C20261229-SW0001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
                            kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
             c2, p2, be, errs = new_care_page(width, height, fixture)
             try:
-                def swipe_down(sel, dist):
+                def swipe_down(sel, dist, steps=6, step_ms=12):
                     box = p2.locator(sel).bounding_box()
                     x = box['x'] + box['width'] / 2
                     y = box['y'] + box['height'] / 2
                     p2.mouse.move(x, y)
                     p2.mouse.down()
-                    for i in range(1, 7):
-                        p2.mouse.move(x, y + dist * i / 6.0)
-                        p2.wait_for_timeout(12)
+                    for i in range(1, steps + 1):
+                        p2.mouse.move(x, y + dist * i / float(steps))
+                        if step_ms:
+                            p2.wait_for_timeout(step_ms)
                     p2.mouse.up()
 
                 p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
-                # 30px 는 닫힘 임계(70px) 미만 → 시트 유지
-                swipe_down('.sheet-grip', 30)
+                # 30px 느린 드래그 — 거리(100px)·속도(0.5px/ms) 모두 미만 → 시트 유지
+                swipe_down('.sheet-grip', 30, steps=6, step_ms=25)
                 p2.wait_for_timeout(220)
-                check(p2.is_visible('#editSheet'), 'swipe [%s]: small drag (30px) does not close the sheet' % tag)
-                # 90px 아래로 → 닫힘 (변경 없음 → 저장 요청 없음)
+                check(p2.is_visible('#editSheet'), 'swipe [%s]: small slow drag (30px) does not close the sheet' % tag)
+                # 60px 느린 드래그 — 100px 미만이고 느려서(플릭 아님) → 유지
+                swipe_down('.sheet-grip', 60, steps=10, step_ms=35)
+                p2.wait_for_timeout(240)
+                check(p2.is_visible('#editSheet'), 'swipe [%s]: slow 60px drag stays open (needs 100px or a fast flick)' % tag)
+                # 고정된 제목 머리(.sheet-head)에서 빠른 플릭 — 40px 이상·0.5px/ms 이상 → 닫힘
                 before = len(be.calls)
-                swipe_down('.sheet-grip', 90)
+                swipe_down('.sheet-head', 44, steps=2, step_ms=0)
                 p2.wait_for_selector('#editSheet', state='hidden')
-                check(not p2.is_visible('#editSheet'), 'swipe [%s]: dragging the grip down 90px closes the sheet' % tag)
+                check(not p2.is_visible('#editSheet'), 'swipe [%s]: fast downward flick (~44px) on the fixed title header closes the sheet (velocity >= 0.5px/ms)' % tag)
                 check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
                       'swipe [%s]: clean sheet closes by swipe with no save request' % tag)
 
-                # 메모 입력 직후(디바운스 대기 중) 제목 위쪽에서 스와이프 다운 → 즉시 flush 저장 후 닫힘
+                # 본문(.sheet-body) 안쪽 드래그는 닫힘을 타지 않는다 — 스크롤과 충돌하지 않게
+                p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.evaluate("() => { document.querySelector('.sheet-body').scrollTop = 0; }")
+                bbox = p2.locator('.sheet-body').bounding_box()
+                bx = bbox['x'] + bbox['width'] / 2
+                by = bbox['y'] + min(140, bbox['height'] / 2)
+                p2.mouse.move(bx, by)
+                p2.mouse.down()
+                for i in range(1, 7):
+                    p2.mouse.move(bx, by + 130 * i / 6.0)
+                    p2.wait_for_timeout(8)
+                p2.mouse.up()
+                p2.wait_for_timeout(260)
+                body_drag = p2.evaluate("() => ({ vis: !document.getElementById('editSheet').hidden, tf: document.getElementById('editSheet').style.transform || '' })")
+                check(body_drag['vis'] and body_drag['tf'] in ('', 'translate(-50%, 0px)', 'translate(-50%, 0)'),
+                      'swipe [%s]: dragging inside the scrollable sheet body never drags or closes the sheet (M3)' % tag, body_drag)
+
+                # 110px 느린 드래그(손잡이) — 100px 이상이면 느려도 닫힘
+                swipe_down('.sheet-grip', 110, steps=10, step_ms=35)
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet'), 'swipe [%s]: slow drag of 110px (>= 100px) closes the sheet' % tag)
+
+                # 메모 입력 직후(디바운스 대기 중) 고정 머리에서 스와이프 다운 → 즉시 flush 저장 후 닫힘
                 p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.fill('#editMemo', '스와이프 저장')
                 p2.wait_for_timeout(80)
-                # 제목 줄은 스크롤 본문 안에 있다 — 맨 위로 올린 뒤 제목 위쪽에서 스와이프 다운
-                p2.evaluate("() => { document.querySelector('.sheet-body').scrollTop = 0; }")
                 before = len(be.calls)
-                swipe_down('.sheet-head', 90)
+                swipe_down('.sheet-head', 44, steps=2, step_ms=0)
                 p2.wait_for_selector('#editSheet', state='hidden')
                 sw_saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
                 swb = sw_saves[0]['body'] if sw_saves else {}
                 check(len(sw_saves) == 1 and swb.get('memo') == '스와이프 저장' and swb.get('version') == 1,
-                      'swipe [%s]: swiping down from the title flushes the pending memo save before closing' % tag, swb)
+                      'swipe [%s]: swiping down from the fixed title header flushes the pending memo save before closing' % tag, swb)
                 check(next(r for r in be.rows if r['id'] == 'C20261229-SW0001')['memo'] == '스와이프 저장',
                       'swipe [%s]: flushed memo is stored on the row' % tag)
 
-                # flush 저장이 실패하면 시트를 닫지 않고 재시도 안내
+                # flush 저장이 실패하면 시트를 닫지 않고 재시도·저장 안 하고 닫기 출구를 보여 준다
                 p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 be.fail_next_save = True
                 p2.select_option('#editStatus', '방문')  # 즉시 자동 저장 → 500
                 p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장 실패 · 다시 시도'")
                 be.fail_next_save = True
-                swipe_down('.sheet-grip', 90)  # 닫기 flush 재시도도 실패
+                swipe_down('.sheet-grip', 110, steps=10, step_ms=35)  # 닫기 flush 재시도도 실패
                 p2.wait_for_timeout(250)
                 check(p2.is_visible('#editSheet'), 'swipe [%s]: sheet stays open when the swipe flush save fails' % tag)
                 check(p2.inner_text('#editAutoStatus') == '저장 실패 · 다시 시도',
                       'swipe [%s]: retryable badge stays visible after a failed swipe flush' % tag, p2.inner_text('#editAutoStatus'))
-                p2.click('#editAutoStatus')
+                check(p2.is_visible('#editCloseBar') and '저장 안 하고 닫기' in p2.inner_text('#editCloseBar'),
+                      'H1 [%s]: after a failed swipe-flush close the exit bar shows 저장 안 하고 닫기' % tag, p2.inner_text('#editCloseBar'))
+                p2.click('#editCloseRetryBtn')
                 p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                check(p2.is_hidden('#editCloseBar'), 'H1 [%s]: a successful retry hides the exit bar again' % tag)
                 p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 check(next(r for r in be.rows if r['id'] == 'C20261229-SW0001')['status'] == '방문',
-                      'swipe [%s]: retry badge saves the pending status change' % tag)
+                      'swipe [%s]: retry saves the pending status change' % tag)
                 check(not errs, 'swipe [%s]: no uncaught page errors' % tag, errs)
             finally:
                 c2.close()
 
         swipe_close_scenario(390, 844, '390px')
         swipe_close_scenario(320, 568, '320px')
+
+        # ── 12-f3. H1(작은 × · 저장 안 하고 닫기 출구) · M2(포커스 트랩/복원) · M1(pagehide·hidden keepalive flush) ──
+        def close_exit_scenario(width, height, tag):
+            fixture = [row(id='C20261229-EX0001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
+                           kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                card_open = p2.locator('.care-card[data-id="C20261229-EX0001"] .card-open')
+                # × 버튼: 변경 없으면 바로 닫힘 + 포커스 복귀 (M2)
+                card_open.click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.evaluate("() => document.getElementById('editSheet').contains(document.activeElement)") is True,
+                      'M2 [%s]: opening the edit sheet moves focus into the dialog' % tag)
+                check(p2.is_hidden('#editCloseBar'), 'H1 [%s]: exit bar hidden while nothing is blocked' % tag)
+                p2.click('#editCloseX')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(p2.evaluate("() => !!(document.activeElement && document.activeElement.classList.contains('card-open'))"),
+                      'M2 [%s]: closing the sheet restores focus to the card button that opened it' % tag)
+                # Tab / Shift+Tab 포커스 트랩 (M2)
+                card_open.click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.evaluate("() => document.getElementById('editCloseX').focus()")
+                seq_forward = []
+                for _ in range(3):
+                    p2.keyboard.press('Tab')
+                    seq_forward.append(p2.evaluate("() => ({ inSheet: document.getElementById('editSheet').contains(document.activeElement), id: document.activeElement.id })"))
+                p2.evaluate("() => document.getElementById('editCloseX').focus()")
+                p2.keyboard.press('Shift+Tab')
+                back = p2.evaluate("() => ({ inSheet: document.getElementById('editSheet').contains(document.activeElement), id: document.activeElement.id })")
+                check(all(x['inSheet'] for x in seq_forward) and back['inSheet'],
+                      'M2 [%s]: Tab / Shift+Tab focus stays trapped inside the aria-modal edit sheet' % tag, [seq_forward, back])
+                first_last = p2.evaluate("""() => { const sheet = document.getElementById('editSheet');
+                    const nodes = [...sheet.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(n => !n.disabled && !n.hidden && n.getClientRects().length);
+                    return { first: nodes[0].id, last: nodes[nodes.length - 1].id }; }""")
+                p2.evaluate("(id) => document.getElementById(id).focus()", first_last['first'])
+                p2.keyboard.press('Shift+Tab')
+                wrapped = p2.evaluate("() => document.activeElement.id")
+                check(wrapped == first_last['last'], 'M2 [%s]: Shift+Tab on the first control wraps to the last control inside the sheet' % tag, [wrapped, first_last])
+                p2.evaluate("(id) => document.getElementById(id).focus()", first_last['last'])
+                p2.keyboard.press('Tab')
+                wrapped2 = p2.evaluate("() => document.activeElement.id")
+                check(wrapped2 == first_last['first'], 'M2 [%s]: Tab on the last control wraps back to the first control' % tag, [wrapped2, first_last])
+
+                # H1: 이름을 비워 두고 닫기 시도(×) → 시트가 갇히지 않고 '저장 안 하고 닫기' 출구를 보여 준다
+                p2.fill('#editName', '')
+                p2.locator('#editName').blur()
+                p2.wait_for_selector('#editMsg:not([hidden])')
+                p2.click('#editCloseX')
+                p2.wait_for_selector('#editCloseBar:not([hidden])')
+                bar = p2.evaluate("""() => ({ text: document.getElementById('editCloseBar').innerText, retryHidden: document.getElementById('editCloseRetryBtn').hidden,
+                    anyway: document.getElementById('editCloseAnywayBtn').textContent.trim(), keep: document.getElementById('editCloseKeepBtn').textContent.trim() })""")
+                check('저장 안 하고 닫기' in bar['text'] and bar['anyway'] == '저장 안 하고 닫기' and bar['keep'] == '계속 편집' and bar['retryHidden'] is True,
+                      'H1 [%s]: invalid-sheet close attempt is not a trap — inline bar offers 저장 안 하고 닫기 + 계속 편집 (no retry)' % tag, bar)
+                check(p2.is_visible('#editSheet'), 'H1 [%s]: sheet stays open (with exit) when name is empty' % tag)
+                p2.click('#editCloseKeepBtn')
+                check(p2.is_hidden('#editCloseBar') and p2.is_visible('#editSheet'), 'H1 [%s]: 계속 편집 dismisses the exit bar and keeps editing' % tag)
+                before = len(be.calls)
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editCloseBar:not([hidden])')
+                p2.click('#editCloseAnywayBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet'), 'H1 [%s]: 저장 안 하고 닫기 always exits the sheet' % tag)
+                check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
+                      'H1 [%s]: 저장 안 하고 닫기 discards the invalid edit with no save request' % tag, be.calls[before:])
+                check(next(r for r in be.rows if r['id'] == 'C20261229-EX0001')['name'] == '윤도현',
+                      'H1 [%s]: server row is unchanged after discarding' % tag)
+
+                # H1: 저장 실패(500)로 닫힘이 막혔을 때도 출구 — 바깥(백드롭) 탭 → bar → 저장 안 하고 닫기로 탈출
+                card_open.click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.fill('#editMemo', '닫힘 막힘 테스트')
+                be.fail_next_save = True
+                p2.mouse.click(5, 5)
+                p2.wait_for_selector('#editCloseBar:not([hidden])')
+                sbar = p2.evaluate("() => ({ text: document.getElementById('editCloseBar').innerText, retryHidden: document.getElementById('editCloseRetryBtn').hidden })")
+                check('저장 안 하고 닫기' in sbar['text'] and sbar['retryHidden'] is False and '다시 시도' in sbar['text'],
+                      'H1 [%s]: failed save on close shows 저장 안 하고 닫기 + 다시 시도 (not trapped)' % tag, sbar)
+                p2.click('#editCloseAnywayBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet') and next(r for r in be.rows if r['id'] == 'C20261229-EX0001')['memo'] == '첫 방문',
+                      'H1 [%s]: 저장 안 하고 닫기 after a failed save closes without changing the server row' % tag)
+
+                # M1: 페이지 숨김(hidden) 순간 대기 중 메모를 keepalive 로 즉시 전송
+                card_open.click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.wait_for_timeout(60)
+                p2.evaluate("""() => { window.__origFetch = window.fetch; window.__ka = [];
+                    window.fetch = function (u, opts) { if (String(u).indexOf('/api/care') >= 0 && opts && opts.method === 'POST') { try { window.__ka.push({ keepalive: opts.keepalive === true, body: opts.body }); } catch (e) {} } return window.__origFetch.apply(this, arguments); }; }""")
+                p2.fill('#editMemo', '숨김 순간 저장')
+                p2.wait_for_timeout(80)
+                before = len(be.calls)
+                p2.evaluate("""() => { try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); } catch (e) {}
+                    document.dispatchEvent(new Event('visibilitychange')); }""")
+                p2.wait_for_timeout(250)
+                vis_saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                ka = p2.evaluate("() => window.__ka || []")
+                check(len(vis_saves) == 1 and vis_saves[0]['body'].get('memo') == '숨김 순간 저장',
+                      'M1 [%s]: visibilitychange → hidden flushes the pending debounce immediately' % tag, vis_saves)
+                check(any(k['keepalive'] for k in ka), 'M1 [%s]: the hidden flush is sent with fetch keepalive:true' % tag, ka)
+                p2.evaluate("() => { try { delete document.visibilityState; } catch (e) {} document.dispatchEvent(new Event('visibilitychange')); }")
+                p2.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer; }")
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(next(r for r in be.rows if r['id'] == 'C20261229-EX0001')['memo'] == '숨김 순간 저장',
+                      'M1 [%s]: the hidden flush actually saves the memo on the server row' % tag)
+
+                # M1: pagehide 도 같은 flush (대기 중 메모)
+                card_open.click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.wait_for_timeout(60)
+                p2.evaluate("() => { window.__ka = []; }")
+                p2.fill('#editMemo', '페이지 숨김 저장')
+                p2.wait_for_timeout(80)
+                before = len(be.calls)
+                p2.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+                p2.wait_for_timeout(250)
+                ph_saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                ka2 = p2.evaluate("() => window.__ka || []")
+                check(len(ph_saves) == 1 and ph_saves[0]['body'].get('memo') == '페이지 숨김 저장' and any(k['keepalive'] for k in ka2),
+                      'M1 [%s]: pagehide flushes the pending memo with fetch keepalive:true' % tag, [ph_saves, ka2])
+                check(not errs, 'H1/M1/M2 [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        close_exit_scenario(390, 844, '390px')
+        close_exit_scenario(1280, 800, '1280px PC')
 
         # ── 12-g. 긴 메모 잘림 없음 · 컴팩트 줄나눔(짧은 메모 1줄 유지 · 긴 메모만 ' · ' 분리 · '\n' 존중) · 편집 시트 원문 유지 ──
         SHORT_MEMO = '전현태 지인 · 3.9만 결제'

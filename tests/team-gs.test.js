@@ -130,6 +130,10 @@
       },
       getValue: function () { return sh.getCell(r, c); },
       setValues: function (vals) {
+        if (window.__GS_FAIL_SETVALUES_AFTER != null) {
+          if (window.__GS_FAIL_SETVALUES_AFTER <= 0) throw new Error('sheet write failed (test)');
+          window.__GS_FAIL_SETVALUES_AFTER -= 1;
+        }
         for (var i = 0; i < nr; i++) {
           for (var j = 0; j < nc; j++) {
             var v = vals[i] && vals[i][j] !== undefined ? vals[i][j] : '';
@@ -194,7 +198,7 @@
       'Code.gs defines team functions (saveTeam_/teamGet_/deleteTeamSlot_/requireTeamSecret_)');
     ok(typeof doPost === 'function' && typeof doGet === 'function' && typeof VERSION !== 'undefined',
       'lead.gs loaded alongside Code.gs (doPost/doGet/VERSION present)');
-    eq(DOT_API_VERSION, '1.11.0', 'DOT_API_VERSION is 1.11.0');
+    eq(DOT_API_VERSION, '1.12.0', 'DOT_API_VERSION is 1.12.0');
     eq(TEAM_HISTORY_TAB_NAME, '팀기록', 'TEAM_HISTORY_TAB_NAME is 팀기록');
     eq(TEAM_PROP_KEY, 'today_team', 'TEAM_PROP_KEY is today_team');
     ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'lead.gs keeps YOUR_SHEET_ID placeholder');
@@ -230,11 +234,14 @@
       [DAY, '09:05', 3, '윤찬호', 1, '2026-12-29T23:55:00.000Z', '2026-12-30T00:55:00.000Z'],
       'saveTeam_ normalizes classTime + showFrom = start-10m (08:55 KST) + expiresAt = start+50m (09:55 KST)');
     eq(saved.team.teams, [['민수', '지연', '태호'], ['서연', '현우', '유진']], 'saveTeam_ keeps names exactly as entered (no surname stripping)');
-    eq(saved.team.roster, ['민수', '지연', '태호', '서연', '현우', '유진'], 'saveTeam_ stores flattened roster');
+    eq(saved.team.roster, ['민수', '지연', '태호', '서연', '현우', '유진'], 'saveTeam_ response derives flattened roster from teams (not stored)');
     ok(propWrites.length === 1 && propWrites[0] === 'today_team', 'only script property today_team is written', propWrites);
     var storedObj = stored();
     ok(storedObj && storedObj.slots && typeof storedObj.slots[DAY + ' 09:05'] === 'object' && storedObj.slots[DAY + ' 09:05'].version === 1,
-      'today_team JSON has slots["YYYY-MM-DD HH:mm"] = { classDate, classTime, teamSize, teams, roster, updatedAt, updatedBy, showFrom, expiresAt, version }', Object.keys(storedObj));
+      'today_team JSON has slots["YYYY-MM-DD HH:mm"] = { classDate, classTime, teamSize, teams, updatedAt, updatedBy, showFrom, expiresAt, version }', Object.keys(storedObj));
+    ok(!('roster' in storedObj.slots[DAY + ' 09:05']),
+      'M5: stored slot no longer duplicates roster (teams only; roster is derived in responses)', Object.keys(storedObj.slots[DAY + ' 09:05']));
+    ok(JSON.stringify(storedObj).indexOf('"roster"') < 0, 'M5: today_team JSON contains no roster key at all');
     eq(Object.keys(window.__GS_PROPS).sort(), ['API_SECRET', 'today_team'], 'no other script property is created (still 1 record, no history)');
 
     /* 4) 다중 슬롯 — 18:30 저장 후 19:30 저장 → 둘 다 유지 · 같은 시간대만 version 증가 */
@@ -433,10 +440,16 @@
     withNow('2026-12-28T04:10:00.000Z', function () {
       return saveTeam_(saveBody({ date: A, classTime: '18:30', version: 1, teams: [['가온', '나래', '다온']] }));
     });
-    eq(hSh.getLastRow(), 3, 're-saving the same (date,time) replaces its old rows (no duplicate history)');
-    var aRows = hSh.getRange(2, 1, hSh.getLastRow() - 1, 9).getValues().filter(function (row) { return row[0] === A && row[1] === '18:30'; });
+    // M6: 시트 전체를 지우지 않고 해당 (date,time) 행만 교체 — 남은 매칭 행은 비고, 다른 날짜(B) 행은 그 자리 그대로
+    var allRowsAfterResave = hSh.getRange(2, 1, hSh.getLastRow() - 1, 9).getValues();
+    var aRows = allRowsAfterResave.filter(function (row) { return row[0] === A && row[1] === '18:30'; });
+    var bRowsAfterResave = allRowsAfterResave.filter(function (row) { return row[0] === B && row[1] === '18:30'; });
     ok(aRows.length === 1 && aRows[0][4] === '가온, 나래, 다온' && aRows[0][8] === 2,
-      'replaced row: only one A row remains with its latest members (version 2)', aRows);
+      'M6: re-saving the same (date,time) leaves only one A row with its latest members (version 2)', aRows);
+    ok(bRowsAfterResave.length === 1 && bRowsAfterResave[0][4] === '가온, 나래, 마루',
+      'M6: unrelated date B row is preserved untouched (still 1 row at its original position)', bRowsAfterResave);
+    ok(allRowsAfterResave[2] && allRowsAfterResave[2][0] === B,
+      'M6: date B row stays in row 4 (only the leftover A match row is cleared, no full-sheet rewrite)', allRowsAfterResave[2]);
 
     var gPairs = withNow('2026-12-28T04:30:00.000Z', function () { return teamGet_(); });
     eq(gPairs.pairs, [{ a: '가온', b: '나래', count: 2 }],
@@ -468,11 +481,15 @@
     ok(!gWin.pairs.some(function (p) { return p.a === '옛가온' || p.b === '옛가온'; }),
       'teamPairs_ ignores rows older than 56 days (2026-10-01/02 excluded)', gWin.pairs);
 
-    /* deleteSlot:true → 그 (date,time) 팀기록 행도 삭제 · pairs 에서도 빠진다 */
-    var beforeDelRows = hSh.getLastRow();
+    /* deleteSlot:true → 그 (date,time) 팀기록 행만 비운다 · 다른 날짜 행은 그대로 · pairs 에서도 빠진다 */
+    var rowsBeforeDel = hSh.getRange(2, 1, hSh.getLastRow() - 1, 9).getValues().filter(function (row) { return row[0] || row[4]; });
+    var othersBeforeDel = JSON.stringify(rowsBeforeDel.filter(function (row) { return !(row[0] === A && row[1] === '18:30'); }));
     var delHist = withNow('2026-12-28T04:40:00.000Z', function () { return saveTeam_(saveBody({ deleteSlot: true, date: A, classTime: '18:30' })); });
     ok(delHist.ok === true && delHist.deleted === true, 'save_team{deleteSlot:true} deletes the slot', delHist);
-    ok(hSh.getLastRow() === beforeDelRows - 1, 'deleteSlot:true removes that slot\'s 팀기록 rows too (only the A row)', [beforeDelRows, hSh.getLastRow()]);
+    var rowsAfterDel = hSh.getRange(2, 1, hSh.getLastRow() - 1, 9).getValues().filter(function (row) { return row[0] || row[4]; });
+    var othersAfterDel = JSON.stringify(rowsAfterDel.filter(function (row) { return !(row[0] === A && row[1] === '18:30'); }));
+    ok(othersAfterDel === othersBeforeDel && rowsAfterDel.length === rowsBeforeDel.length - 1,
+      'M6: deleteSlot clears only that slot\'s 팀기록 rows — every other date/time row is untouched', [rowsBeforeDel.length, rowsAfterDel.length]);
     var gAfterDel = withNow('2026-12-28T04:40:00.000Z', function () { return teamGet_(); });
     ok(!gAfterDel.pairs.some(function (p) { return p.a === '가온' && p.b === '나래'; }) &&
       gAfterDel.pairs.some(function (p) { return p.a === '지연' && p.b === '태호' && p.count === 2; }),
@@ -497,6 +514,105 @@
     ok(delGuard.ok === true && delGuard.deleted === true && Array.isArray(delGuard.warnings) && delGuard.warnings.length === 1,
       'deleteSlot history failure is also guarded (slot delete still ok + warnings)', delGuard.warnings);
     ok(Array.isArray(guarded.pairs) && Array.isArray(delGuard.pairs), 'save_team / deleteSlot responses include pairs[] for the coach UI');
+
+    /* 14) L1 (v1.12.0): TV 읽기 요청(forTv=1) 은 팀기록 조회(teamPairs_)를 건너뛴다 · 코치 응답은 pairs 그대로 */
+    var origTeamPairs = teamPairs_;
+    teamPairs_ = function () { throw new Error('teamPairs_ must not run for TV polling'); };
+    var tvGetResp = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret', forTv: '1' } }).content);
+    var tvSkippedOk = tvGetResp.ok === true && Array.isArray(tvGetResp.pairs) && tvGetResp.pairs.length === 0;
+    teamPairs_ = origTeamPairs;
+    ok(tvSkippedOk, 'L1: GET mode=team&forTv=1 skips the 팀기록 read (teamPairs_ never called · pairs [])', tvGetResp);
+    ok(tvGetResp.team && Array.isArray(tvGetResp.team.roster) && tvGetResp.team.roster.length > 0,
+      'L1: TV response still carries the active team with roster derived from teams', tvGetResp.team && tvGetResp.team.roster);
+    var coachGetResp = withNow('2026-12-28T04:30:00.000Z', function () { return teamGet_(); });
+    ok(Array.isArray(coachGetResp.pairs) && coachGetResp.pairs.some(function (p) { return p.a === '지연' && p.b === '태호' && p.count === 2; }),
+      'L1: coach GET (no forTv) still receives pairs[]', coachGetResp.pairs);
+    var coachViaHandler = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
+    ok(coachViaHandler.ok === true && Array.isArray(coachViaHandler.pairs) && coachViaHandler.pairs.length > 0,
+      'L1: handler without forTv returns pairs for the coach UI', coachViaHandler.pairs.length);
+
+    /* 15) M6 (v1.12.0): 팀기록 교체가 중간에 실패해도 다른 날짜·시간대 행은 남는다 (전체 삭제 후 재쓰기 아님) */
+    ss.sheets = [];
+    window.__GS_PROPS.today_team = undefined;
+    withNow('2026-12-28T05:00:00.000Z', function () {
+      saveTeam_(saveBody({ date: '2027-02-01', classTime: '18:30', version: 0, teams: [['첫째날', '둘']] }));
+    });
+    withNow('2026-12-28T05:01:00.000Z', function () {
+      saveTeam_(saveBody({ date: '2027-02-02', classTime: '19:30', version: 0, teams: [['둘째날', '둘']] }));
+    });
+    var hSh2 = ss.getSheetByName('팀기록');
+    window.__GS_FAIL_SETVALUES_AFTER = 1; // 첫 행 쓰기 성공 뒤 두 번째 행 쓰기에서 실패
+    var midFail = false;
+    try {
+      withNow('2026-12-28T05:02:00.000Z', function () {
+        teamHistoryReplace_('2027-02-01', '18:30', [['A1', 'A2'], ['B1', 'B2'], ['C1', 'C2']], 3, '2026-12-28T05:02:00.000Z', 'tester', 2);
+      });
+    } catch (e) { midFail = true; }
+    window.__GS_FAIL_SETVALUES_AFTER = null;
+    var midRows = hSh2.getRange(2, 1, hSh2.getLastRow() - 1, 9).getValues();
+    ok(midFail === true, 'M6: simulated mid-way write failure did throw');
+    ok(midRows.some(function (r) { return r[0] === '2027-02-02' && r[4] === '둘째날, 둘'; }),
+      'M6: unrelated date row (2027-02-02 19:30) survives a mid-way failure untouched', midRows);
+    ok(midRows.some(function (r) { return r[0] === '2027-02-01' && r[4] === 'A1, A2'; }),
+      'M6: the first matched row was written in place before the failure (partial replace only, never a full wipe)', midRows);
+    // 실패 뒤 다시 성공하면 남는 행이 시트 끝에 덧붙고, 그 사이 빈 행은 다음 저장에 재사용된다
+    withNow('2026-12-28T05:03:00.000Z', function () {
+      teamHistoryReplace_('2027-02-01', '18:30', [['A1', 'A2'], ['B1', 'B2'], ['C1', 'C2']], 3, '2026-12-28T05:03:00.000Z', 'tester', 2);
+    });
+    var okRows = hSh2.getRange(2, 1, hSh2.getLastRow() - 1, 9).getValues().filter(function (r) { return r[0] === '2027-02-01' && r[1] === '18:30'; });
+    ok(okRows.length === 3 && okRows.map(function (r) { return r[4]; }).join('|') === 'A1, A2|B1, B2|C1, C2',
+      'M6: retrying the replace writes all 3 team rows (1 in place + 2 appended) without touching other dates', okRows.map(function (r) { return r[4]; }));
+    ok(hSh2.getRange(2, 1, hSh2.getLastRow() - 1, 9).getValues().some(function (r) { return r[0] === '2027-02-02' && r[4] === '둘째날, 둘'; }),
+      'M6: 2027-02-02 row still intact after the successful retry');
+
+    /* 16) M5 (v1.12.0): roster 가 들어 있던 옛 슬롯도 그대로 읽고, 다시 저장하면 roster 를 저장본에서 뺀다 */
+    window.__GS_PROPS.today_team = JSON.stringify({ slots: { '2027-01-04 18:30': {
+      classDate: '2027-01-04', classTime: '18:30', teamSize: 3, teams: [['옛가', '옛나']], roster: ['옛가', '옛나'],
+      updatedAt: '2026-12-28T05:00:00.000Z', updatedBy: 'old', showFrom: '2027-01-04T09:20:00.000Z', expiresAt: '2027-01-04T10:20:00.000Z', version: 1
+    } } });
+    var oldRead = withNow('2026-12-28T05:00:00.000Z', function () { return teamGet_(); });
+    ok(oldRead.ok === true && oldRead.team && oldRead.team.teams[0].join(',') === '옛가,옛나' && JSON.stringify(oldRead.team.roster) === JSON.stringify(['옛가', '옛나']),
+      'M5: older slot that still has roster reads fine (response roster derived from teams)', oldRead.team);
+    var oldSave = withNow('2026-12-28T05:01:00.000Z', function () {
+      return saveTeam_(saveBody({ date: '2027-01-04', classTime: '18:30', version: 1, teams: [['새가', '새나']] }));
+    });
+    ok(oldSave.ok === true && JSON.stringify(stored()).indexOf('"roster"') < 0,
+      'M5: saving again drops the legacy roster from Properties (stored JSON has no roster)', Object.keys(stored().slots['2027-01-04 18:30']));
+    ok(JSON.stringify(oldSave.team.roster) === JSON.stringify(['새가', '새나']), 'M5: save response still includes derived roster');
+
+    /* 17) M5 (v1.12.0): 9KB 상한 전 UTF-8 바이트 검사 — 8,500 초과면 raw quota 오류 대신 too_large 로 거절하고 저장본은 그대로 */
+    function bigSlotJson() {
+      var big = { slots: {} };
+      for (var bi = 0; bi < 6; bi++) {
+        var dd = '2027-03-0' + (bi + 1);
+        var tms = [];
+        for (var t = 0; t < 10; t++) {
+          var ns = [];
+          for (var m = 0; m < 8; m++) ns.push('긴이름테스트' + bi + t + m + '가나다라마바사');
+          tms.push(ns);
+        }
+        big.slots[dd + ' 18:30'] = { classDate: dd, classTime: '18:30', teamSize: 4, teams: tms, updatedAt: '2026-12-28T05:00:00.000Z', updatedBy: 'big', showFrom: dd + 'T09:20:00.000Z', expiresAt: dd + 'T10:20:00.000Z', version: 1 };
+      }
+      return JSON.stringify(big);
+    }
+    var bigStr = bigSlotJson();
+    ok(TEAM_PROP_MAX_BYTES === 8500 && teamUtf8Bytes_(bigStr) > 8500 && teamUtf8Bytes_('가') === 3 && teamUtf8Bytes_('ab') === 2 && teamUtf8Bytes_('😀') === 4,
+      'M5: UTF-8 byte counter works (한글 3 · ascii 1 · emoji 4) and threshold is 8,500 bytes', [TEAM_PROP_MAX_BYTES, teamUtf8Bytes_(bigStr)]);
+    window.__GS_PROPS.today_team = bigStr;
+    var sizeErr = null;
+    try {
+      withNow('2026-12-28T05:00:00.000Z', function () {
+        saveTeam_(saveBody({ date: '2027-03-20', classTime: '18:30', version: 0, teams: [['새팀', '둘']] }));
+      });
+    } catch (e) { sizeErr = e; }
+    ok(!!sizeErr && sizeErr.__api === true && sizeErr.code === 'too_large' && /9KB/.test(String(sizeErr.message)) === true,
+      'M5: saving past 8,500 bytes is refused gracefully (too_large · clear Korean message)', sizeErr && [sizeErr.code, sizeErr.message]);
+    ok(window.__GS_PROPS.today_team === bigStr, 'M5: refused save leaves the Properties value untouched (no data loss)');
+    var roomy = withNow('2026-12-28T05:00:00.000Z', function () {
+      window.__GS_PROPS.today_team = undefined;
+      return saveTeam_(saveBody({ date: '2027-03-20', classTime: '18:30', version: 0, teams: [['새팀', '둘']] }));
+    });
+    ok(roomy.ok === true && teamUtf8Bytes_(window.__GS_PROPS.today_team) < 8500, 'M5: normal saves stay far below the threshold', teamUtf8Bytes_(window.__GS_PROPS.today_team));
   } catch (e) {
     record('team-gs suite ran', false, (e && e.stack) || e);
   }

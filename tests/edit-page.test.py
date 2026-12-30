@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -115,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
         # login / session / logout 은 본문의 action 으로 처리한다 — 처리했으면 응답을 돌려준다
         action = str((p or {}).get('action') or '').strip().lower()
         if action == 'login':
+            _ld = getattr(self.server, 'login_delay', 0)
+            if _ld:
+                time.sleep(_ld)
             if (p or {}).get('pin') == PIN:
                 return self._json(200, {'ok': True, 'authenticated': True}, {'Set-Cookie': 'dot_coach_session=mock-session; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000'})
             return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 올바르지 않습니다.'})
@@ -224,6 +228,7 @@ def main():
     srv.log = []
     srv.saved = []
     srv.fail_wod = False
+    srv.login_delay = 0
     srv.stale_ranges = False
     srv.stale_ignore_fresh = False
     srv.snapshot = None
@@ -934,6 +939,34 @@ def main():
         check('cookie auth: after login + reload editor opens from cookie session (no PIN needed)',
               p8.evaluate("() => document.getElementById('lockScreen').hidden && !document.getElementById('editorScreen').hidden && document.getElementById('bodyInput').value.trim().length > 0"))
         ctx8.close()
+
+        # ── 12) PR#67 M2: 잠금 뒤 늦게 도착한 로그인 응답은 인증 상태·쿠키를 되살리지 못한다 ──
+        ctx9 = browser.new_context(viewport={'width': 390, 'height': 844})
+        p9 = ctx9.new_page()
+        errs9 = []
+        p9.on('pageerror', lambda e: errs9.append(str(e)))
+        req9 = []
+        p9.on('request', lambda rq: req9.append({'url': rq.url, 'post': rq.post_data or ''}) if ('/api/wod-edit' in rq.url and rq.method == 'POST') else None)
+        p9.route('**/*', lambda r: (r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_()))
+        p9.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
+        p9.wait_for_timeout(600)
+        check('late login: starts on lock screen with no cookie', p9.evaluate("() => !document.getElementById('lockScreen').hidden && document.getElementById('editorScreen').hidden"))
+        srv.login_delay = 1.2
+        p9.fill('#pinInput', PIN)
+        p9.click('#lockBtn')
+        p9.wait_for_timeout(250)
+        p9.evaluate("() => document.getElementById('lockNowBtn').click()")  # 응답 오기 전에 잠금 (authGen 증가)
+        p9.wait_for_timeout(1500)  # 늦게 도착한 로그인 응답 + 정리 logout 처리 시간
+        srv.login_delay = 0
+        late = p9.evaluate("() => ({ lock: !document.getElementById('lockScreen').hidden, editor: !document.getElementById('editorScreen').hidden, lockBtnHidden: document.getElementById('lockNowBtn').hidden })")
+        check('PR67 M2: late login response after lock does NOT revive the editor', late['lock'] and not late['editor'], late)
+        logouts = [r for r in req9 if 'logout' in r['post']]
+        check('PR67 M2: late login success triggers a cleanup logout POST (cookie cleared)', len(logouts) >= 2, [r['post'][:40] for r in req9])
+        p9.reload(wait_until='domcontentloaded')
+        p9.wait_for_timeout(700)
+        check('PR67 M2: after reload the page stays locked (cookie not revived)', p9.evaluate("() => !document.getElementById('lockScreen').hidden && document.getElementById('editorScreen').hidden"))
+        check('PR67 M2: no page errors', len(errs9) == 0, errs9[:3])
+        ctx9.close()
 
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()

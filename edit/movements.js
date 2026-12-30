@@ -25,7 +25,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.8.2';
+  var VERSION = '1.8.4';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -1248,6 +1248,19 @@
 
   function isErgName(name) { return ERG_NAMES.indexOf(name) >= 0; }
 
+  /** 버피 계열 이름인가 — 집계·검색 그룹이 오직 'Burpee' 하나로만 묶이는 동작.
+   *  Burpee · Half Burpee · Burpee Broad Jump · Burpee Bar Touch · Burpee Over DB · Burpee Over the KB ·
+   *  Burpee to Plate · Synchro Burpee → true.
+   *  복합 동작(Burpee Box Jump → Burpee + Box Jump, Burpee Bench Hop → Burpee + Bench Hop,
+   *  MB Over Shoulder & Half Burpee → MB Over Shoulder + Burpee)과 다른 동작(Box Jump · Bench Hop · MB Over Shoulder)은
+   *  false — 진짜 버피 계열만 골라낸다. */
+  function isBurpeeFamilyName(name) {
+    var s = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!s) return false;
+    var names = groupMovementNames(s);
+    return names.length === 1 && names[0] === 'Burpee';
+  }
+
   /**
    * 날짜 기준 가장 가까운 이전/다음 등장.
    * 현재 날짜(dateStr)는 이전/다음에서 제외한다.
@@ -1573,6 +1586,8 @@
     detectMovements: detectMovements,
     hasMovement: hasMovement,
     isErgName: isErgName,
+    isBurpeeFamilyName: isBurpeeFamilyName,
+    BURPEE_FAMILY: BURPEE_FAMILY,
     isErgRowContext: isErgRowContext,
     numberLists: numberLists,
     compact: compact,

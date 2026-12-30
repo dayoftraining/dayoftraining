@@ -2792,7 +2792,7 @@
   }
 
   function load() {
-    if (!tvUnlocked) return; // TV 전체 게이트 중에는 WOD 를 불러오지 않는다
+    if (!tvCanShowWod()) return; // TV 전체 게이트 중에는 WOD 를 불러오지 않는다
     if (busy) { pendingReload = true; return; }
     busy = true;
     syncXmasGate(); // 자정이 지나 크리스마스 기간이 끝나면 새로고침 없이 저절로 끈다
@@ -2815,7 +2815,7 @@
       })
       .then(function (out) {
         busy = false;
-        if (!tvUnlocked) { pendingReload = false; return; } // 그 사이 게이트로 돌아갔으면 버린다
+        if (!tvCanShowWod()) { pendingReload = false; return; } // 그 사이 게이트로 돌아갔으면 버린다
         if (pendingReload) { pendingReload = false; schedule(0); return; }
         if (reqDate !== viewDate) { schedule(0); return; } // 그 사이 다른 날로 넘겼으면 이 응답은 버린다
         var res = out.res;
@@ -2848,7 +2848,7 @@
       })
       .catch(function (err) {
         busy = false;
-        if (!tvUnlocked) { pendingReload = false; return; }
+        if (!tvCanShowWod()) { pendingReload = false; return; }
         if (pendingReload) { pendingReload = false; schedule(0); return; }
         state.fetchedAt = 0;
         if (infoMode) {
@@ -3621,7 +3621,11 @@
    *  · 세션 만료(팀 조회 중 401)면 다시 이 게이트로 돌아오고 팀 이름·WOD 를 모두 숨긴다 (M1).
    * 코드 원문은 localStorage 등에 저장하지 않는다. */
   var tvUnlocked = false;
+  var tvWodOnly = false; // M7: /api/team 장애 시 WOD 만 먼저 보여 주는 모드 (팀 화면·쿠키는 잠김)
   var tvAppStarted = false;
+  /** WOD 를 그릴 수 있는가 — 정상 통과(tvUnlocked) 또는 팀 API 장애 중 WOD 우선 모드(tvWodOnly).
+   *  /api/wod 는 원래 공개(인증 없음)라서, 게이트는 팀 화면만 잠그고 WOD 는 막지 않는다. */
+  function tvCanShowWod() { return tvUnlocked || tvWodOnly; }
   var tvGateBusy = false;
   var tvGateConnError = false;
   var tvGateRetryId = null;
@@ -3660,6 +3664,7 @@
   function unlockTv() {
     var wasLocked = !tvUnlocked;
     tvUnlocked = true;
+    tvWodOnly = false;
     tvGateBusy = false;
     tvGateConnError = false;
     stopTvGateRetry();
@@ -3671,6 +3676,33 @@
     document.documentElement.setAttribute('data-tv-lock', '0');
     if (!tvAppStarted) { initTvApp(); return; }
     if (wasLocked) resumeTvApp();
+    // 장애 중 WOD 우선 모드로 ?team=1 로 들어왔다면, 연결이 회복된 지금 팀 화면을 연다
+    if (teamParam && !teamOpen) setTeamOpen(true);
+  }
+
+  /** M7: 팀 API(/api/team) 장애 시 WOD 먼저 보여 주기 — 게이트는 숨기고 팀은 잠근 채 WOD 를 시작한다. */
+  function startWodDuringOutage() {
+    if (tvUnlocked || tvWodOnly) return;
+    tvWodOnly = true;
+    setTvGateVisible(false);
+    document.documentElement.setAttribute('data-tv-lock', '0');
+    if (!tvAppStarted) { initTvApp(); return; }
+    load();
+  }
+
+  /** 장애 모드에서 빠져나간다 — 세션이 "미인증"으로 확인되면 화면을 비우고 게이트를 다시 덮는다. */
+  function exitWodOutage() {
+    if (!tvWodOnly) return;
+    tvWodOnly = false;
+    stopTeamPolling();
+    state.data = null;
+    state.fetchedAt = 0;
+    state.mode = 'loading';
+    clearContent();
+    clearTimeout(timer);
+    timer = null;
+    document.documentElement.setAttribute('data-tv-lock', '1');
+    showTvGate();
   }
 
   /** 세션 만료·401 — 화면과 데이터를 모두 숨기고 전체 게이트로 되돌린다. */
@@ -3722,6 +3754,7 @@
         // 미인증 — 코드 입력을 받는다 (연결 오류 안내는 지운다)
         tvGateConnError = false;
         stopTvGateRetry();
+        if (tvWodOnly) exitWodOutage();
         showTvGate();
         setTvGateMsg('');
         return;
@@ -3734,16 +3767,17 @@
         return;
       }
       // 5xx·기타 오류 — 401(미인증)과 구분해 재시도 안내를 띄우고 잠시 뒤 다시 확인한다
+      // M7: 팀 API 장애라도 WOD 는 공개 데이터라 먼저 보여 준다 (게이트는 팀이 열릴 때까지 잠김)
       tvGateConnError = true;
-      showTvGate();
-      setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      if (!tvWodOnly) { showTvGate(); setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.'); }
+      startWodDuringOutage();
       scheduleTvGateRetry();
     }).catch(function () {
       tvGateBusy = false;
       if (tvUnlocked) return;
       tvGateConnError = true;
-      showTvGate();
-      setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      if (!tvWodOnly) { showTvGate(); setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.'); }
+      startWodDuringOutage();
       scheduleTvGateRetry();
     });
   }
@@ -3938,6 +3972,7 @@
       }
       if (out.status === 503) {
         teamStale = false;
+        if (!teamData) { closeTeamView(); return; } // M7: 보여 줄 팀이 없으면 WOD 를 가리지 않는다
         teamGridEl.hidden = true;
         teamMetaEl.hidden = true;
         teamUpdatedEl.textContent = '';
@@ -3945,12 +3980,16 @@
         updateLandDate();
         return;
       }
+      // M7: 처음 여는 팀 화면인데 팀 API 가 실패 — 보여 줄 팀이 없으면 WOD 를 가리지 않게 팀 화면을 닫는다
+      if (!teamData) { closeTeamView(); return; }
       // 일시적 오류: 직전 팀 화면은 그대로 두되 만료·연결 지연 안내를 다시 계산한다
       markTeamStale();
     }).catch(function () {
       teamFetchBusy = false;
       if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
       if (!teamOpen) return;
+      // M7: 팀을 한 번도 못 받아 본 상태에서 네트워크 오류 — WOD 가 계속 보이게 팀 화면을 닫는다
+      if (!teamData) { closeTeamView(); return; }
       markTeamStale();
     });
   }
@@ -3997,7 +4036,7 @@
   // 첫 사용자 동작(클릭·터치·키·TV 리모컨)마다 오디오를 확실히 깨워 둔다 — 시작 버튼·방식 전환 모두 포함
   // (게이트 중에는 오디오를 만들지 않는다)
   ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
-    document.addEventListener(ev, function () { if (tvUnlocked) ensureAudio(); }, true);
+    document.addEventListener(ev, function () { if (tvCanShowWod()) ensureAudio(); }, true);
   });
 
   // 키보드·TV 리모컨
@@ -4018,7 +4057,7 @@
     var key = ev.key;
     // TV 전체 게이트 중에는 어떤 단축키도 동작하지 않는다.
     // 입력칸(코드 입력)에서는 글자만 그대로 들어가고 Enter 는 입력칸 자체 리스너가 확인으로 처리한다.
-    if (!tvUnlocked) {
+    if (!tvCanShowWod()) {
       if (isEditableTarget(ev.target)) return;
       if (key === 'Escape' || key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown' ||
           key === 'Home' || key === ' ' || key === 'Spacebar' ||
@@ -4135,7 +4174,7 @@
     }
     // 웨이트·유니코드 서브셋이 나중에 도착해 줄바꿈이 바뀔 때마다 다시 맞춘다
     if (document.fonts && document.fonts.addEventListener) {
-      document.fonts.addEventListener('loadingdone', function () { if (tvUnlocked) { if (infoMode) fitInfo(); else fitText(); } });
+      document.fonts.addEventListener('loadingdone', function () { if (tvCanShowWod()) { if (infoMode) fitInfo(); else fitText(); } });
     }
     updateDateBadge();
     updateSpecialToggle();
