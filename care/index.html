@@ -260,10 +260,15 @@
   .badge.oc-미등록 { background: rgba(168, 163, 153, 0.16); border-color: rgba(168, 163, 153, 0.50); color: var(--neutral-fg); }
 
   .memo {
-    margin: 0; font-size: 13.5px; font-weight: 700; line-height: 1.4;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block; margin: 0; min-width: 0;
+    font-size: 13.5px; font-weight: 700; line-height: 1.4;
+    white-space: pre-wrap; overflow: visible; text-overflow: unset; -webkit-line-clamp: unset;
+    overflow-wrap: anywhere; word-break: keep-all; text-wrap: pretty;
   }
   .memo.is-empty { color: var(--muted); font-weight: 600; }
+  .card-memo-line { display: block; min-width: 0; }
+  /* 항목이 2줄 이상일 때만 줄 사이를 살짝 띄운다 — 불릿·추가 여백 없이 최소 높이만 */
+  .memo.is-multi { display: flex; flex-direction: column; gap: 2px; }
 
   .card-foot {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -1091,6 +1096,35 @@
   function outcomeLabel(o) {
     return OUTCOME_LABELS[o] || o || '';
   }
+  /* 메모는 저장된 원문을 바꾸지 않고 그릴 때만 줄을 나눈다.
+     · 짧은 메모(28자 이하)는 ' · '가 있어도 쪼개지 않고 한 줄 그대로 (줄바꿈은 그대로 존중).
+     · 긴 메모만 줄바꿈 기준으로 나눈 뒤, 각 줄을 ' · '(공백+가운뎃점+공백) 기준으로 나눈다.
+       '웨이트·수영'·'취소·노쇼'처럼 공백 없는 '·'는 쪼개지 않는다. 빈 항목은 버린다. */
+  var MEMO_SHORT_MAX = 28;
+  function memoLines(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return [];
+    var rows = raw.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (s) { return !!s; });
+    if (!rows.length) return [];
+    if (raw.length <= MEMO_SHORT_MAX) return rows;
+    var out = [];
+    rows.forEach(function (line) {
+      line.split(/\s+·\s+/).forEach(function (part) {
+        var s = part.trim();
+        if (s) out.push(s);
+      });
+    });
+    return out;
+  }
+  function buildMemo(row) {
+    var text = row.memo || '';
+    var lines = memoLines(text);
+    var box = el('span', 'memo' + (lines.length ? '' : ' is-empty'));
+    if (!lines.length) { box.textContent = '메모 없음'; return box; }
+    if (lines.length > 1) box.classList.add('is-multi');
+    lines.forEach(function (line) { box.appendChild(el('span', 'card-memo-line', line)); });
+    return box;
+  }
   function buildCard(row) {
     var art = el('article', 'care-card');
     art.setAttribute('data-id', row.id);
@@ -1112,7 +1146,7 @@
     }
     open.appendChild(timeCol);
 
-    // 오른쪽: 이름 · 배지 · 한 줄 메모
+    // 오른쪽: 이름 · 배지 · 메모(긴 메모도 줄바꿈해서 끝까지 보임)
     var main = el('span', 'card-main');
     var nameRow = el('span', 'name-row');
     nameRow.appendChild(el('strong', 'name', row.name));
@@ -1120,7 +1154,7 @@
     if (row.status && row.status !== '예정') nameRow.appendChild(el('span', 'badge st-' + row.status, row.status));
     if (row.outcome && row.outcome !== '미정') nameRow.appendChild(el('span', 'badge oc-' + row.outcome, outcomeLabel(row.outcome)));
     main.appendChild(nameRow);
-    main.appendChild(el('span', 'memo' + (row.memo ? '' : ' is-empty'), row.memo || '메모 없음'));
+    main.appendChild(buildMemo(row));
     open.appendChild(main);
     art.appendChild(open);
 
