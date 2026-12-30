@@ -268,6 +268,17 @@
     ok(outCreateLegacy.ok === true && outCreateLegacy.data.outcome === '등록 거절', 'v18: legacy outcome 미등록 normalized to 등록 거절 on create', outCreateLegacy);
     ok(I.pickCareRow({ id: 'X1-0001', outcome: '미등록' }).outcome === '등록 거절', 'v18: pickCareRow normalizes legacy sheet value 미등록 → 등록 거절');
     ok(!('callAt' in I.pickCareRow({ id: 'X1-0001', outcome: '미정', callAt: '2026-12-29T01:00:00.000Z' })), 'v18: pickCareRow drops callAt field');
+    // UI 표기 통일 — 화면은 '잠재고객'으로 보여 주고, 클라이언트가 '잠재고객'을 보내도 저장값 '리드'로 정규화
+    ok(I.CARE_KINDS.indexOf('리드') >= 0 && I.CARE_KINDS.indexOf('잠재고객') < 0, 'CARE_KINDS keeps stored value 리드 (not 잠재고객)', I.CARE_KINDS);
+    ok(I.normalizeKind('잠재고객') === '리드' && I.normalizeKind(' 리드 ') === ' 리드 ' && I.normalizeKind('체험') === '체험', 'normalizeKind: 잠재고객 → 리드', [I.normalizeKind('잠재고객'), I.normalizeKind('리드')]);
+    var kindPatch = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, kind: '잠재고객' });
+    ok(kindPatch.ok === true && kindPatch.data.kind === '리드', 'kind patch: 잠재고객 normalized to 리드', kindPatch);
+    var kindCreate = I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', kind: '잠재고객' });
+    ok(kindCreate.ok === true && kindCreate.data.kind === '리드', 'kind create: 잠재고객 normalized to 리드', kindCreate);
+    var kindPatchLead = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, kind: '리드' });
+    ok(kindPatchLead.ok === true && kindPatchLead.data.kind === '리드', 'kind patch: stored value 리드 still accepted', kindPatchLead);
+    var kindPatchDrop = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, kind: '드랍인' });
+    ok(kindPatchDrop.ok === true && kindPatchDrop.data.kind === '드랍인', 'kind patch: 드랍인 accepted', kindPatchDrop);
     // M4: 편집 시트의 이름·번호·날짜·시간 패치 검증
     var pIdent = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, name: ' 김민수 ', phone: '010-0000-0011', visitDate: '2026-12-30', visitTime: '9:05' });
     ok(pIdent.ok === true && pIdent.data.name === '김민수' && pIdent.data.phone === '01000000011' && pIdent.data.visitDate === '2026-12-30' && pIdent.data.visitTime === '09:05',

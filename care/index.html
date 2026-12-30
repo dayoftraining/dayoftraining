@@ -96,12 +96,7 @@
     color: var(--muted); font-size: 13px; font-weight: 800; cursor: pointer;
     white-space: nowrap; flex: 0 0 auto;
   }
-  .add-btn {
-    min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0;
-    background: var(--accent); color: var(--accent-ink);
-    font-size: 14px; font-weight: 900; cursor: pointer; white-space: nowrap;
-  }
-  .add-btn:active, .lock-btn:active { transform: scale(0.97); }
+  .lock-btn:active { transform: scale(0.97); }
 
   .card {
     background: var(--surface);
@@ -140,15 +135,6 @@
     min-height: 46px; padding: 0 14px; border-radius: 13px;
     border: 1px solid var(--border-strong); background: var(--surface-2);
     color: var(--text); font-size: 14px; font-weight: 800; cursor: pointer;
-  }
-  .btn-danger {
-    min-height: 50px; border-radius: 14px;
-    border: 1px solid var(--danger-border); background: var(--danger-bg);
-    color: var(--danger-fg); font-size: 15px; font-weight: 900; cursor: pointer;
-  }
-  .btn-danger-solid {
-    min-height: 46px; padding: 0 14px; border-radius: 12px; border: 0;
-    background: var(--danger); color: #141311; font-size: 14px; font-weight: 900; cursor: pointer;
   }
 
   /* 배너 */
@@ -310,8 +296,9 @@
   .sheet {
     position: fixed; left: 50%; bottom: 0; z-index: 50;
     transform: translateX(-50%);
-    width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto;
-    padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column;
+    width: 100%; max-width: 480px; max-height: 90dvh; overflow: hidden;
+    padding: 4px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--surface); color: var(--text);
     border: 1px solid var(--border); border-bottom: 0;
     border-radius: 22px 22px 0 0;
@@ -320,16 +307,34 @@
     overscroll-behavior: contain;
   }
   @keyframes sheetUp { from { transform: translate(-50%, 22px); opacity: 0.4; } to { transform: translate(-50%, 0); opacity: 1; } }
-  .sheet-grip { width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); margin: 2px auto 10px; }
-  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .sheet-grip {
+    flex: 0 0 auto; height: 24px; display: flex; align-items: center; justify-content: center;
+    touch-action: none; cursor: grab;
+  }
+  .sheet-grip::before { content: ''; width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; touch-action: none; }
   .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.01em; }
   .sheet-sub { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-  .sheet-close {
-    flex: 0 0 auto; min-width: 44px; min-height: 44px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
-    font-size: 16px; font-weight: 800; cursor: pointer;
+  /* 자동 저장 상태 배지 — 제목 줄 오른쪽 작은 인라인 표시 */
+  .auto-status {
+    flex: 0 0 auto; align-self: flex-start; margin-top: 4px;
+    min-height: 28px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    font-size: 11.5px; font-weight: 800; white-space: nowrap; cursor: default;
+    display: inline-flex; align-items: center;
   }
-  .sheet-body { display: flex; flex-direction: column; gap: 12px; }
+  .auto-status[hidden] { display: none; }
+  .auto-status:disabled { opacity: 1; cursor: default; }
+  .auto-status.is-saved { color: var(--ok-fg); border-color: var(--ok-border); background: var(--ok-bg); }
+  .auto-status.is-faded, .auto-status.is-faded:disabled { opacity: 0.45; }
+  .auto-status.is-error { color: var(--danger-fg); border-color: var(--danger-border); background: var(--danger-bg); cursor: pointer; }
+  .auto-status.is-warn { color: var(--hold-fg); border-color: var(--hold-border); background: var(--hold-bg); }
+  /* 손잡이·하단 버튼은 고정, 제목과 본문만 가운데 스크롤된다 */
+  .sheet-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
 
   .phone-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -361,12 +366,6 @@
   .date-clear .chip-btn { flex: 0 0 auto; }
   .hint { margin: -4px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.5; }
 
-  .dup-warn {
-    margin: 0; padding: 10px 12px; border-radius: 12px;
-    border: 1px solid var(--danger-border); background: var(--danger-bg);
-    color: var(--danger-fg); font-size: 13px; font-weight: 800; line-height: 1.45;
-  }
-
   /* 409 충돌 — 바텀시트 안에서 최신값 안내 + 새로고침 버튼 */
   .conflict-box {
     display: flex; flex-direction: column; gap: 8px;
@@ -380,25 +379,6 @@
   .conflict-actions .btn-secondary { flex: 1 1 auto; min-height: 44px; padding: 0 10px; font-size: 13.5px; }
   .conflict-actions .chip-btn { min-height: 44px; }
 
-  .sheet-actions { display: grid; grid-template-columns: 0.82fr 1.4fr; gap: 8px; }
-
-  /* 저장하지 않은 변경 확인 바 (M1) */
-  .discard-bar {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-    padding: 10px 12px; border-radius: 12px;
-    border: 1px solid var(--hold-border); background: var(--hold-bg);
-    color: var(--hold-fg); font-size: 13px; font-weight: 800; line-height: 1.4;
-  }
-  .discard-bar > span { flex: 1 1 100%; }
-  .discard-bar .btn-secondary, .discard-bar .btn-danger-solid { flex: 1 1 auto; min-height: 44px; padding: 0 10px; }
-  .confirm-row {
-    display: flex; align-items: center; gap: 8px;
-    padding: 10px 12px; border-radius: 12px;
-    border: 1px solid var(--danger-border); background: var(--danger-bg);
-    font-size: 13px; font-weight: 800;
-  }
-  .confirm-row span { flex: 1 1 auto; }
-
   /* 토스트 */
   .toast {
     position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 80;
@@ -409,17 +389,13 @@
     font-size: 13.5px; font-weight: 800;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   }
-  .toast button {
-    flex: 0 0 auto; min-height: 40px; padding: 0 12px; border-radius: 10px; border: 0;
-    background: var(--toast-fg); color: var(--toast-bg); font-size: 13px; font-weight: 900; cursor: pointer;
-  }
   /* 바텀시트가 열려 있을 때는 토스트를 화면 위쪽에 띄워 시트 버튼을 가리지 않게 한다 */
   body.sheet-open .toast { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
 
   @media (max-width: 350px) {
     .brand img { height: 16px; }
     .top-tag { display: none; }
-    .lock-btn, .add-btn { padding: 0 10px; }
+    .lock-btn { padding: 0 10px; }
     .topbar { gap: 6px; }
     /* Low 3: 320px 편집 시트에서 전화번호·날짜 칸이 잘리지 않게 여백·글자를 줄인다 */
     .sheet { padding-left: 14px; padding-right: 14px; }
@@ -444,7 +420,6 @@
     <div class="top-right">
       <span class="top-tag">CARE</span>
       <button type="button" id="lockBtn" class="lock-btn" hidden>잠금</button>
-      <button type="button" id="addBtn" class="add-btn" hidden>+ 추가</button>
     </div>
   </header>
 
@@ -456,7 +431,7 @@
   <section id="loginScreen" class="card login-card" aria-labelledby="loginTitle" hidden>
     <div class="lock-icon" aria-hidden="true">🔒</div>
     <h1 id="loginTitle">체험 관리</h1>
-    <p class="sub">체험·드랍인·리드 현황을 한눈에 보는 관리 보드예요.<br>PIN을 입력하면 열려요.</p>
+    <p class="sub">체험·드랍인·잠재고객 현황을 한눈에 보는 관리 보드예요.<br>PIN을 입력하면 열려요.</p>
     <form id="loginForm" class="login-form" autocomplete="off" novalidate>
       <label for="pinInput">PIN</label>
       <input id="pinInput" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="PIN 입력" aria-describedby="loginError">
@@ -498,18 +473,13 @@
 <!-- 편집 바텀시트 -->
 <section id="editSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle" hidden>
   <div class="sheet-grip" aria-hidden="true"></div>
-  <div class="sheet-head">
-    <div>
-      <h2 id="editSheetTitle">기록</h2>
-      <div id="editSheetSub" class="sheet-sub"></div>
-    </div>
-    <button type="button" id="editCloseBtn" class="sheet-close" aria-label="닫기">✕</button>
-  </div>
   <div class="sheet-body">
-    <div id="editDiscardBar" class="discard-bar" role="alertdialog" aria-labelledby="editDiscardText" hidden>
-      <span id="editDiscardText">저장하지 않은 변경이 있어요. 닫을까요?</span>
-      <button type="button" id="editDiscardKeep" class="btn-secondary">계속 편집</button>
-      <button type="button" id="editDiscardClose" class="btn-danger-solid">저장 안 하고 닫기</button>
+    <div class="sheet-head">
+      <div>
+        <h2 id="editSheetTitle">기록</h2>
+        <div id="editSheetSub" class="sheet-sub"></div>
+      </div>
+      <button type="button" id="editAutoStatus" class="auto-status" aria-live="polite" hidden></button>
     </div>
     <div class="phone-row">
       <span id="editPhone" class="phone-text"></span>
@@ -543,6 +513,15 @@
     <label class="field" for="editVisitTime">
       <span>방문 시간</span>
       <input id="editVisitTime" type="time" step="300">
+    </label>
+
+    <label class="field" for="editKind">
+      <span>구분</span>
+      <select id="editKind">
+        <option value="체험">체험</option>
+        <option value="드랍인">드랍인</option>
+        <option value="리드">잠재고객</option>
+      </select>
     </label>
 
     <div class="field-grid">
@@ -590,83 +569,12 @@
         <button type="button" id="editDraftCopyBtn" class="chip-btn">메모 복사</button>
       </div>
     </div>
-
-    <div id="editActions" class="sheet-actions">
-      <button type="button" id="editDeleteBtn" class="btn-danger">삭제</button>
-      <button type="button" id="editSaveBtn" class="btn-primary">저장</button>
-    </div>
-    <div id="editConfirm" class="confirm-row" role="alertdialog" aria-label="삭제 확인" hidden>
-      <span>이 기록을 삭제할까요?</span>
-      <button type="button" id="editCancelDelete" class="btn-secondary">취소</button>
-      <button type="button" id="editConfirmDelete" class="btn-danger-solid">삭제</button>
-    </div>
-  </div>
-</section>
-
-<!-- 수동 추가 바텀시트 -->
-<section id="addSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle" hidden>
-  <div class="sheet-grip" aria-hidden="true"></div>
-  <div class="sheet-head">
-    <div>
-      <h2 id="addSheetTitle">수동 추가</h2>
-      <div class="sheet-sub">인스타·당근·지인 예약을 직접 적어요.</div>
-    </div>
-    <button type="button" id="addCloseBtn" class="sheet-close" aria-label="닫기">✕</button>
-  </div>
-  <div class="sheet-body">
-    <label class="field">
-      <span>이름</span>
-      <input id="addName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
-    </label>
-    <label class="field">
-      <span>휴대폰 번호</span>
-      <input id="addPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="010-0000-0000">
-    </label>
-    <div class="field-grid">
-      <label class="field">
-        <span>방문 날짜</span>
-        <input id="addDate" type="date">
-      </label>
-      <label class="field">
-        <span>방문 시간</span>
-        <input id="addTime" type="time" step="300">
-      </label>
-    </div>
-    <div class="field-grid">
-      <label class="field">
-        <span>구분</span>
-        <select id="addKind">
-          <option value="체험">체험</option>
-          <option value="드랍인">드랍인</option>
-          <option value="리드">리드</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>유입</span>
-        <select id="addSource">
-          <option value="네이버">네이버</option>
-          <option value="랜딩">랜딩</option>
-          <option value="인스타">인스타</option>
-          <option value="당근">당근</option>
-          <option value="지인">지인</option>
-          <option value="기타" selected>기타</option>
-        </select>
-      </label>
-    </div>
-
-    <p id="addDupWarn" class="dup-warn" role="alert" hidden></p>
-    <p id="addMsg" class="form-msg" role="alert" hidden></p>
-
-    <div class="sheet-actions" style="grid-template-columns:1fr">
-      <button type="button" id="addSaveBtn" class="btn-primary">추가</button>
-    </div>
   </div>
 </section>
 
 <!-- 토스트 -->
 <div id="toast" class="toast" role="status" aria-live="polite" hidden>
   <span id="toastText"></span>
-  <button type="button" id="toastAction" hidden></button>
 </div>
 
 <script>
@@ -675,6 +583,10 @@
 
   var API = '/api/care';
   var KST_OFFSET = 9 * 3600 * 1000;
+  var KINDS = ['체험', '드랍인', '리드'];
+  /** 화면 표기 — 저장값 '리드'는 화면에서 '잠재고객'으로 보여 준다 (저장·API 값은 '리드' 그대로). */
+  var KIND_LABELS = { '리드': '잠재고객' };
+  function kindLabel(k) { return KIND_LABELS[k] || k || ''; }
   var STATUSES = ['예정', '방문', '노쇼', '취소'];
   var OUTCOMES = ['미정', '등록', '등록 거절', '보류'];
   var OUTCOME_LABELS = { '미정': '아직 미정', '등록': '등록 완료', '보류': '고민 중', '등록 거절': '등록 거절' };
@@ -705,14 +617,16 @@
     editId: null,
     editOrig: null,
     editConflictRow: null,
+    editTimer: null,
+    editStatusTimer: null,
+    editSaving: false,
+    editQueued: false,
+    editClosePending: false,
     lastFocus: null,
     toastTimer: null,
     authEpoch: 0,
     ctrl: (typeof AbortController === 'function') ? new AbortController() : null,
-    lastAutoRefreshAt: 0,
-    addClientKey: '',
-    addKeySig: '',
-    addKeyByPayload: {}
+    lastAutoRefreshAt: 0
   };
 
   function $(id) { return document.getElementById(id); }
@@ -920,12 +834,6 @@
     }
     return merged;
   }
-  function dropRow(id) {
-    var prev = findRow(id);
-    if (prev) adjustCounts(prev, null);
-    state.rows = state.rows.filter(function (r) { return r.id !== id; });
-    state.index = state.index.filter(function (k) { return k.id !== id; });
-  }
 
   /* ── 화면 전환 ── */
   function loginError(msg) {
@@ -937,7 +845,6 @@
     $('boot').hidden = true;
     $('loginScreen').hidden = false;
     $('boardScreen').hidden = true;
-    $('addBtn').hidden = true;
     $('lockBtn').hidden = true;
     $('pinInput').value = '';
     loginError(msg || '');
@@ -947,7 +854,6 @@
     $('boot').hidden = true;
     $('loginScreen').hidden = true;
     $('boardScreen').hidden = false;
-    $('addBtn').hidden = false;
     $('lockBtn').hidden = false;
   }
 
@@ -1103,7 +1009,7 @@
   }
 
   /* ── 날짜 변경·복귀 시 자동 재조회 (M2) ── */
-  function sheetsOpen() { return !$('editSheet').hidden || !$('addSheet').hidden; }
+  function sheetsOpen() { return !$('editSheet').hidden; }
   function maybeAutoRefresh() {
     if ($('boardScreen').hidden || !$('loginScreen').hidden) return false;
     if (sheetsOpen()) return false; // 편집 중에는 방해하지 않고 보류한다
@@ -1179,7 +1085,7 @@
     var main = el('span', 'card-main');
     var nameRow = el('span', 'name-row');
     nameRow.appendChild(el('strong', 'name', row.name));
-    if (row.kind) nameRow.appendChild(el('span', 'badge kind-' + row.kind, row.kind));
+    if (row.kind) nameRow.appendChild(el('span', 'badge kind-' + row.kind, kindLabel(row.kind)));
     if (row.status && row.status !== '예정') nameRow.appendChild(el('span', 'badge st-' + row.status, row.status));
     if (row.outcome && row.outcome !== '미정') nameRow.appendChild(el('span', 'badge ' + outcomeClass(row.outcome), outcomeLabel(row.outcome)));
     main.appendChild(nameRow);
@@ -1211,7 +1117,6 @@
   /* ── 바텀시트 열기/닫기 ── */
   function hideSheetsDom() {
     $('editSheet').hidden = true;
-    $('addSheet').hidden = true;
     $('sheetBackdrop').hidden = true;
     document.body.classList.remove('sheet-open');
   }
@@ -1230,35 +1135,262 @@
   }
   function closeSheets(skipFocusRestore) {
     hideSheetsDom();
+    clearEditAuto();
     state.editId = null;
     state.editOrig = null;
     state.editConflictRow = null;
-    $('editDiscardBar').hidden = true;
     if (!skipFocusRestore && state.lastFocus && typeof state.lastFocus.focus === 'function') {
       try { state.lastFocus.focus(); } catch (e) {}
     }
     state.lastFocus = null;
   }
 
-  /* ── M1: 저장하지 않은 변경이 있으면 바깥/X/Esc 로 닫기 전에 한 번 확인한다 ── */
-  function isEditDirty() {
-    if (!state.editOrig) return false;
-    var cur = readEditForm();
-    var orig = editableFromRow(state.editOrig);
-    var keys = Object.keys(orig);
-    for (var i = 0; i < keys.length; i++) {
-      if (cur[keys[i]] !== orig[keys[i]]) return true;
+  /* ── 자동 저장 — 바꾸면 바로(텍스트 입력은 600ms 디바운스) 직렬 저장하고, 닫을 때 대기분을 flush 한다 ── */
+  var AUTO_SAVE_DEBOUNCE_MS = 600;
+  var SWIPE_CLOSE_PX = 70;
+
+  /** 제목 줄 오른쪽 작은 상태 배지: 저장 중… / 저장됨 ✓ / 저장 실패 · 다시 시도(클릭 재시도) / 입력 확인 */
+  function setAutoStatus(kind, msg) {
+    var b = $('editAutoStatus');
+    clearTimeout(state.editStatusTimer);
+    state.editStatusTimer = null;
+    b.className = 'auto-status';
+    if (!kind || !msg) { b.hidden = true; b.textContent = ''; b.disabled = true; return; }
+    b.hidden = false;
+    b.textContent = msg;
+    b.classList.add('is-' + kind);
+    b.disabled = (kind !== 'error');
+  }
+  function clearEditAuto() {
+    clearTimeout(state.editTimer); state.editTimer = null;
+    clearTimeout(state.editStatusTimer); state.editStatusTimer = null;
+    state.editSaving = false;
+    state.editQueued = false;
+    state.editClosePending = false;
+    setAutoStatus('', '');
+  }
+  function markEditSaved() {
+    setAutoStatus('saved', '저장됨 ✓');
+    state.editStatusTimer = setTimeout(function () {
+      var b = $('editAutoStatus');
+      if (b && b.classList.contains('is-saved')) b.classList.add('is-faded');
+    }, 2000);
+  }
+  function editValidationError() {
+    var name = $('editName').value.trim();
+    var phone = digits($('editPhoneInput').value);
+    var visitDate = $('editVisitDate').value.trim();
+    var nt = normTime($('editVisitTime').value);
+    var follow = $('editFollowUp').value.trim();
+    var memo = $('editMemo').value.trim();
+    if (!name) return '이름을 입력해 주세요.';
+    if (name.length > 30) return '이름은 30자 이하로 입력해 주세요.';
+    if (!/^01[0-9][0-9]{7,8}$/.test(phone)) return '휴대폰 번호를 확인해 주세요.';
+    if (!isValidDateStr(visitDate)) return '방문 날짜를 선택해 주세요.';
+    if (nt === null) return '시간은 HH:MM 형식으로 입력해 주세요.';
+    if (memo.length > 300) return '메모는 300자 이하로 입력해 주세요.';
+    if (follow && !isValidDateStr(follow)) return '후속 연락일이 올바르지 않습니다.';
+    return '';
+  }
+  /** 폼과 마지막 서버값(state.editOrig)의 차이만 부분 패치로 만든다 */
+  function buildEditPatch() {
+    var orig = state.editOrig;
+    var err = editValidationError();
+    if (err) return { error: err, patch: {} };
+    var patch = {};
+    var name = $('editName').value.trim();
+    var phone = digits($('editPhoneInput').value);
+    var visitDate = $('editVisitDate').value.trim();
+    var nt = normTime($('editVisitTime').value);
+    var kind = $('editKind').value;
+    var status = $('editStatus').value;
+    var outcome = $('editOutcome').value;
+    var follow = $('editFollowUp').value.trim();
+    var memo = $('editMemo').value.trim();
+    if (name !== (orig.name || '')) patch.name = name;
+    if (phone !== digits(orig.phone)) patch.phone = phone;
+    if (visitDate !== (orig.visitDate || '')) patch.visitDate = visitDate;
+    if (nt !== (orig.visitTime || '')) patch.visitTime = nt;
+    if (kind !== (KINDS.indexOf(orig.kind) >= 0 ? orig.kind : '체험')) patch.kind = kind;
+    if (status !== orig.status) patch.status = status;
+    if (outcome !== orig.outcome) patch.outcome = outcome;
+    if (follow !== (orig.followUpAt || '')) patch.followUpAt = follow;
+    if (memo !== (orig.memo || '')) patch.memo = memo;
+    return { error: '', patch: patch };
+  }
+  /** 600ms 디바운스 — 이름·번호·메모 입력용 */
+  function scheduleAutoSave() {
+    if (!state.editOrig) return;
+    clearTimeout(state.editTimer);
+    state.editTimer = setTimeout(function () {
+      state.editTimer = null;
+      autoSaveNow();
+    }, AUTO_SAVE_DEBOUNCE_MS);
+  }
+  function flushScheduledSave() {
+    if (state.editTimer) {
+      clearTimeout(state.editTimer);
+      state.editTimer = null;
+      autoSaveNow();
     }
-    return false;
   }
-  function hideEditDiscard() {
-    $('editDiscardBar').hidden = true;
+  function autoSaveNow() {
+    clearTimeout(state.editTimer); state.editTimer = null;
+    if (!state.editOrig) return;
+    var r = buildEditPatch();
+    if (r.error) {
+      editError(r.error);
+      setAutoStatus('warn', r.error);
+      return;
+    }
+    editError('');
+    if (!Object.keys(r.patch).length) {
+      if (!state.editSaving) setAutoStatus('', '');
+      return;
+    }
+    if (state.editSaving) { state.editQueued = true; return; }
+    sendEditPatch(r.patch);
   }
-  function askCloseEdit() {
-    if (!isEditDirty()) { closeSheets(); return; }
-    $('editDiscardBar').hidden = false;
-    try { $('editSheet').scrollTop = 0; } catch (e) {}
-    try { $('editDiscardKeep').focus(); } catch (e) {}
+  /** 한 번에 하나씩 직렬 전송 — 응답으로 받은 새 version 을 state.editOrig 에 즉시 반영해 연속 수정도 409 없이 이어진다 */
+  function sendEditPatch(patch) {
+    var orig = state.editOrig;
+    state.editSaving = true;
+    setAutoStatus('saving', '저장 중…');
+    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch)).then(function (res) {
+      if (isStale(res)) { state.editSaving = false; return; }
+      state.editSaving = false;
+      if (res.status === 409) {
+        state.editQueued = false;
+        state.editClosePending = false;
+        setAutoStatus('error', '저장 실패 · 다시 시도');
+        showEditConflict(orig);
+        return;
+      }
+      if (res.status === 401) { showLogin(); return; }
+      if (res.status === 400) {
+        var msg = (res.body && res.body.message) || '입력값을 확인해 주세요.';
+        state.editQueued = false;
+        state.editClosePending = false;
+        editError(msg);
+        setAutoStatus('warn', msg);
+        return;
+      }
+      if (!res.ok || !res.body || !res.body.row) {
+        state.editQueued = false;
+        state.editClosePending = false;
+        editError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setAutoStatus('error', '저장 실패 · 다시 시도');
+        return;
+      }
+      var saved = res.body.row;
+      upsertRow(saved, orig);
+      state.editOrig = Object.assign({}, saved);
+      if (state.editId !== null) {
+        $('editSheetTitle').textContent = saved.name || '';
+        $('editSheetSub').textContent = editSubText(saved);
+      }
+      renderList();
+      markEditSaved();
+      if (state.editId === null) return;
+      var next = buildEditPatch();
+      var queued = state.editQueued;
+      state.editQueued = false;
+      if (next.error) {
+        if (queued || state.editClosePending) {
+          state.editClosePending = false;
+          editError(next.error);
+          setAutoStatus('warn', next.error);
+        }
+        return;
+      }
+      if (Object.keys(next.patch).length && (queued || state.editClosePending)) {
+        sendEditPatch(next.patch);
+        return;
+      }
+      if (state.editClosePending) {
+        state.editClosePending = false;
+        closeSheets();
+      }
+    });
+  }
+  /** 모든 닫기 경로(스와이프 다운·바깥 탭·Esc) — 대기 중 변경을 즉시 저장하고, 실패하면 시트를 열어 둔다 */
+  function requestCloseEdit() {
+    if ($('editSheet').hidden) return;
+    clearTimeout(state.editTimer); state.editTimer = null;
+    if (!state.editOrig) { closeSheets(); return; }
+    var r = buildEditPatch();
+    if (r.error) {
+      state.editClosePending = false;
+      editError(r.error);
+      setAutoStatus('warn', r.error);
+      return;
+    }
+    if (state.editSaving) {
+      state.editClosePending = true;
+      state.editQueued = true;
+      return;
+    }
+    if (Object.keys(r.patch).length) {
+      state.editClosePending = true;
+      sendEditPatch(r.patch);
+      return;
+    }
+    closeSheets();
+  }
+
+  /* ── 시트 아래로 쓸어 내려 닫기 — 손잡이·제목 위쪽을 70px 이상 당기면 닫힘(대기분은 flush 저장) ── */
+  function bindSheetSwipe() {
+    var sheet = $('editSheet');
+    var handles = [sheet.querySelector('.sheet-grip'), sheet.querySelector('.sheet-head')];
+    var drag = null;
+    function reset(animate) {
+      drag = null;
+      if (animate) {
+        sheet.style.transition = 'transform 0.16s ease-out';
+        sheet.style.transform = 'translate(-50%, 0)';
+        setTimeout(function () {
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+        }, 170);
+      } else {
+        sheet.style.transition = '';
+        sheet.style.transform = '';
+      }
+    }
+    function onDown(ev) {
+      if (sheet.hidden) return;
+      if (ev.button != null && ev.button !== 0) return;
+      // 상태 배지 같은 버튼을 누를 때는 스와이프 캡처를 하지 않는다
+      if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea')) return;
+      drag = { id: ev.pointerId, y: ev.clientY, dy: 0 };
+      sheet.style.transition = 'none';
+      try { if (ev.currentTarget.setPointerCapture) ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {}
+    }
+    function onMove(ev) {
+      if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
+      var dy = ev.clientY - drag.y;
+      if (dy <= 0) { drag.dy = 0; sheet.style.transform = 'translate(-50%, 0)'; return; }
+      drag.dy = dy;
+      sheet.style.transform = 'translate(-50%, ' + dy + 'px)';
+      if (ev.cancelable) ev.preventDefault();
+    }
+    function onUp(ev) {
+      if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
+      var dy = drag.dy;
+      reset(true);
+      if (dy >= SWIPE_CLOSE_PX) requestCloseEdit();
+    }
+    function onCancel(ev) {
+      if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
+      reset(true);
+    }
+    handles.forEach(function (h) {
+      if (!h) return;
+      h.addEventListener('pointerdown', onDown);
+      h.addEventListener('pointermove', onMove);
+      h.addEventListener('pointerup', onUp);
+      h.addEventListener('pointercancel', onCancel);
+    });
   }
 
   /* ── 편집 바텀시트 ── */
@@ -1267,7 +1399,7 @@
     if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
   }
   function editSubText(row) {
-    return [row.kind, row.source, fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')].filter(Boolean).join(' · ');
+    return [kindLabel(row.kind), row.source, fmtDate(row.visitDate) + (row.visitTime ? ' ' + row.visitTime : '')].filter(Boolean).join(' · ');
   }
   function syncEditPhoneDisplay() {
     var d = digits($('editPhoneInput').value);
@@ -1317,6 +1449,7 @@
       phone: digits($('editPhoneInput').value),
       visitDate: $('editVisitDate').value.trim(),
       visitTime: normFormTime($('editVisitTime').value),
+      kind: $('editKind').value,
       status: $('editStatus').value,
       outcome: $('editOutcome').value,
       followUpAt: $('editFollowUp').value.trim(),
@@ -1329,6 +1462,7 @@
       phone: digits(row.phone),
       visitDate: row.visitDate || '',
       visitTime: normFormTime(row.visitTime || ''),
+      kind: KINDS.indexOf(row.kind) >= 0 ? row.kind : '체험',
       status: STATUSES.indexOf(row.status) >= 0 ? row.status : '예정',
       outcome: OUTCOMES.indexOf(normOutcome(row.outcome)) >= 0 ? normOutcome(row.outcome) : '미정',
       followUpAt: row.followUpAt || '',
@@ -1342,6 +1476,7 @@
     $('editPhoneInput').value = fmtPhone(row.phone);
     $('editVisitDate').value = row.visitDate || '';
     $('editVisitTime').value = row.visitTime || '';
+    $('editKind').value = KINDS.indexOf(row.kind) >= 0 ? row.kind : '체험';
     $('editStatus').value = STATUSES.indexOf(row.status) >= 0 ? row.status : '예정';
     $('editOutcome').value = OUTCOMES.indexOf(normOutcome(row.outcome)) >= 0 ? normOutcome(row.outcome) : '미정';
     $('editFollowUp').value = row.followUpAt || '';
@@ -1354,6 +1489,7 @@
     if ('phone' in mine) $('editPhoneInput').value = fmtPhone(mine.phone);
     if ('visitDate' in mine) $('editVisitDate').value = mine.visitDate;
     if ('visitTime' in mine) $('editVisitTime').value = mine.visitTime;
+    if ('kind' in mine) $('editKind').value = mine.kind;
     if ('status' in mine) $('editStatus').value = mine.status;
     if ('outcome' in mine) $('editOutcome').value = mine.outcome;
     if ('followUpAt' in mine) $('editFollowUp').value = mine.followUpAt;
@@ -1365,7 +1501,8 @@
       var shown = Object.assign({}, fresh, {
         name: $('editName').value.trim() || fresh.name || '',
         visitDate: $('editVisitDate').value.trim() || fresh.visitDate || '',
-        visitTime: $('editVisitTime').value.trim() || fresh.visitTime || ''
+        visitTime: $('editVisitTime').value.trim() || fresh.visitTime || '',
+        kind: 'kind' in mine ? mine.kind : fresh.kind
       });
       $('editSheetTitle').textContent = shown.name;
       $('editSheetSub').textContent = editSubText(shown);
@@ -1374,66 +1511,13 @@
   function openEdit(id) {
     var row = findRow(id);
     if (!row) return;
+    clearEditAuto();
     state.editId = id;
     state.editOrig = Object.assign({}, row);
     hideEditConflict();
-    hideEditDiscard();
     fillEditForm(row);
     editError('');
-    $('editActions').hidden = false;
-    $('editConfirm').hidden = true;
-    $('editSaveBtn').disabled = false;
-    $('editSaveBtn').textContent = '저장';
     openSheet('editSheet');
-  }
-  function setEditSaving(on) {
-    $('editSaveBtn').disabled = !!on;
-    $('editSaveBtn').textContent = on ? '저장 중…' : '저장';
-  }
-  function saveEdit() {
-    if (state.pending || !state.editOrig) return;
-    var orig = state.editOrig;
-    var patch = {};
-    var name = $('editName').value.trim();
-    var phoneDigits = digits($('editPhoneInput').value);
-    var visitDate = $('editVisitDate').value.trim();
-    var nt = normTime($('editVisitTime').value);
-    var status = $('editStatus').value;
-    var outcome = $('editOutcome').value;
-    var follow = $('editFollowUp').value.trim();
-    var memo = $('editMemo').value.trim();
-    if (!name) { editError('이름을 입력해 주세요.'); return; }
-    if (name.length > 30) { editError('이름은 30자 이하로 입력해 주세요.'); return; }
-    if (!/^01[0-9][0-9]{7,8}$/.test(phoneDigits)) { editError('휴대폰 번호를 확인해 주세요.'); return; }
-    if (!isValidDateStr(visitDate)) { editError('방문 날짜를 선택해 주세요.'); return; }
-    if (nt === null) { editError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
-    if (memo.length > 300) { editError('메모는 300자 이하로 입력해 주세요.'); return; }
-    if (follow && !isValidDateStr(follow)) { editError('후속 연락일이 올바르지 않습니다.'); return; }
-    if (name !== (orig.name || '')) patch.name = name;
-    if (phoneDigits !== digits(orig.phone)) patch.phone = phoneDigits;
-    if (visitDate !== (orig.visitDate || '')) patch.visitDate = visitDate;
-    if (nt !== (orig.visitTime || '')) patch.visitTime = nt;
-    if (status !== orig.status) patch.status = status;
-    if (outcome !== orig.outcome) patch.outcome = outcome;
-    if (follow !== (orig.followUpAt || '')) patch.followUpAt = follow;
-    if (memo !== (orig.memo || '')) patch.memo = memo;
-    if (!Object.keys(patch).length) { closeSheets(); showToast('변경된 내용이 없어요'); return; }
-    state.pending = true;
-    setEditSaving(true);
-    editError('');
-    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch)).then(function (res) {
-      if (isStale(res)) { state.pending = false; return; }
-      state.pending = false;
-      setEditSaving(false);
-      if (res.status === 409) { showEditConflict(orig); return; }
-      if (res.status === 401) { showLogin(); return; }
-      if (res.status === 400) { editError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
-      if (!res.ok || !res.body || !res.body.row) { editError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
-      upsertRow(res.body.row, orig);
-      closeSheets();
-      renderList();
-      showToast('저장했어요');
-    });
   }
 
   /* ── 409 충돌: 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ── */
@@ -1498,169 +1582,14 @@
     if (mineKeys.length) overlayEditForm(mine, fresh);
     hideEditConflict();
     $('conflictBanner').hidden = true;
-    editError('최신값을 불러왔어요.' + (mineKeys.length ? ' 내가 바꾼 항목은 그대로 두었어요' : '') + ' — 다시 저장을 눌러 주세요.');
-  }
-  function confirmDelete() {
-    if (state.pending || !state.editOrig) return;
-    var orig = state.editOrig;
-    state.pending = true;
-    $('editConfirmDelete').disabled = true;
-    $('editConfirmDelete').textContent = '삭제 중…';
-    apiPost({ action: 'delete_care', id: orig.id, version: orig.version }).then(function (res) {
-      if (isStale(res)) { state.pending = false; return; }
-      state.pending = false;
-      $('editConfirmDelete').disabled = false;
-      $('editConfirmDelete').textContent = '삭제';
-      if (res.status === 409) { $('editConfirm').hidden = true; $('editActions').hidden = false; showEditConflict(orig); return; }
-      if (res.status === 401) { showLogin(); return; }
-      if (!res.ok || !res.body || !res.body.row) {
-        $('editConfirm').hidden = true;
-        $('editActions').hidden = false;
-        editError((res.status === 404 ? '이미 삭제된 기록이에요. 새로고침해 주세요.' : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'));
-        return;
-      }
-      var deletedRow = res.body.row;
-      dropRow(orig.id);
-      closeSheets();
-      renderList();
-      showToast('삭제했어요', '되돌리기', function () { undoDelete(deletedRow); });
-    });
-  }
-  function undoDelete(deletedRow) {
-    if (state.pending) return;
-    state.pending = true;
-    apiPost({ action: 'save_care', id: deletedRow.id, version: deletedRow.version, deletedAt: '' }).then(function (res) {
-      if (isStale(res)) { state.pending = false; return; }
-      state.pending = false;
-      if (res.status === 409) { showConflict(); return; }
-      if (res.status === 401) { showLogin(); return; }
-      if (!res.ok || !res.body || !res.body.row) { showToast('되돌리지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
-      upsertRow(res.body.row, deletedRow);
-      renderList();
-      showToast('되돌렸어요');
-    });
-  }
-
-  /* ── 수동 추가 바텀시트 ── */
-  function addError(msg) {
-    var p = $('addMsg');
-    if (msg) { p.textContent = msg; p.hidden = false; } else { p.textContent = ''; p.hidden = true; }
-  }
-  function findDuplicate(phone, date, time, excludeId) {
-    var p = digits(phone);
-    var d = String(date || '');
-    var nt = normTime(time);
-    var t = nt === null ? String(time || '').trim() : nt;
-    if (!p || !d) return null;
-    var list = state.index || [];
-    for (var i = 0; i < list.length; i++) {
-      var k = list[i];
-      if (!k || k.id === excludeId) continue;
-      if (digits(k.phone) === p && k.visitDate === d && String(k.visitTime || '') === t) return k;
-    }
-    return null;
-  }
-  function updateAddDup() {
-    var dup = findDuplicate($('addPhone').value, $('addDate').value, $('addTime').value, null);
-    var box = $('addDupWarn');
-    if (dup) {
-      box.hidden = false;
-      box.textContent = '같은 번호·날짜·시간의 기록이 이미 있어요: ' + dup.name + ' (' + fmtDateShort(dup.visitDate) + (dup.visitTime ? ' ' + dup.visitTime : '') + ')';
-      $('addSaveBtn').textContent = '그래도 추가';
+    if (mineKeys.length) {
+      editError('최신값을 불러왔어요. 내가 바꾼 항목을 다시 저장할게요…');
+      autoSaveNow();
     } else {
-      box.hidden = true;
-      box.textContent = '';
-      $('addSaveBtn').textContent = '추가';
+      editError('최신값을 불러왔어요.');
+      markEditSaved();
     }
-    return dup;
   }
-  function newClientKey() {
-    var s = '';
-    try { if (window.crypto && typeof window.crypto.randomUUID === 'function') s = window.crypto.randomUUID(); } catch (e) {}
-    if (!s) s = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + Math.random().toString(36).slice(2, 10);
-    return 'care_' + s;
-  }
-  function addPayloadSig() {
-    return JSON.stringify([
-      $('addName').value.trim(),
-      digits($('addPhone').value),
-      $('addDate').value,
-      normFormTime($('addTime').value),
-      $('addKind').value,
-      $('addSource').value
-    ]);
-  }
-  /** Low 2: 실패(응답 유실) 뒤 내용을 고쳐 다시 보내면 새 clientKey 로 — 옛 키의 기존 행으로 중복 처리돼 새 내용이 버려지지 않게.
-      내용이 그대로면(또는 되돌리면) 그 내용에 썼던 키를 그대로 재사용해 멱등성을 지킨다.
-      같은 내용에 blur/change 가 또 와도 키는 그대로다(addKeySig 비교). */
-  function ensureAddKeyForPayload() {
-    var sig = addPayloadSig();
-    if (state.addClientKey && state.addKeySig === sig) return sig;
-    state.addClientKey = state.addKeyByPayload[sig] || newClientKey();
-    state.addKeySig = sig;
-    return sig;
-  }
-  function syncAddClientKey() {
-    if (!state.addClientKey) return;
-    ensureAddKeyForPayload();
-  }
-  function openAdd() {
-    $('addName').value = '';
-    $('addPhone').value = '';
-    $('addDate').value = state.today || kstToday();
-    $('addTime').value = '';
-    $('addKind').value = '체험';
-    $('addSource').value = '기타';
-    addError('');
-    $('addDupWarn').hidden = true;
-    $('addSaveBtn').textContent = '추가';
-    $('addSaveBtn').disabled = false;
-    // M5: 수동 추가 1회용 멱등키 — 타임아웃 후 재시도해도 서버가 같은 키를 찾으면 중복 생성하지 않고 기존 행을 돌려준다
-    state.addClientKey = newClientKey();
-    state.addKeySig = addPayloadSig();
-    state.addKeyByPayload = {};
-    openSheet('addSheet', '#addName');
-  }
-  function submitAdd() {
-    if (state.pending) return;
-    var name = $('addName').value.trim();
-    var phone = digits($('addPhone').value);
-    var date = $('addDate').value;
-    var nt = normTime($('addTime').value);
-    var kind = $('addKind').value;
-    var source = $('addSource').value;
-    if (!name) { addError('이름을 입력해 주세요.'); return; }
-    if (!/^01[0-9][0-9]{7,8}$/.test(phone)) { addError('휴대폰 번호를 확인해 주세요.'); return; }
-    if (!isValidDateStr(date)) { addError('방문 날짜를 선택해 주세요.'); return; }
-    if (nt === null) { addError('시간은 HH:MM 형식으로 입력해 주세요.'); return; }
-    updateAddDup();
-    if (!state.addClientKey) { state.addClientKey = newClientKey(); state.addKeySig = ''; }
-    var sig = ensureAddKeyForPayload();
-    if (!state.addKeyByPayload[sig]) state.addKeyByPayload[sig] = state.addClientKey;
-    state.pending = true;
-    $('addSaveBtn').disabled = true;
-    var label = $('addSaveBtn').textContent;
-    $('addSaveBtn').textContent = '추가 중…';
-    addError('');
-    apiPost({ action: 'save_care', clientKey: state.addClientKey, name: name, phone: phone, visitDate: date, visitTime: nt, kind: kind, source: source }).then(function (res) {
-      $('addSaveBtn').disabled = false;
-      $('addSaveBtn').textContent = label;
-      if (isStale(res)) { state.pending = false; return; }
-      state.pending = false;
-      if (res.status === 409) { closeSheets(); showConflict(); return; }
-      if (res.status === 401) { showLogin(); return; }
-      if (res.status === 400) { addError((res.body && res.body.message) || '입력값을 확인해 주세요.'); return; }
-      if (!res.ok || !res.body || !res.body.row) { addError('추가하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
-      var deduped = res.body.created === false || res.body.deduped === true;
-      state.addClientKey = '';
-      state.addKeySig = '';
-      state.addKeyByPayload = {};
-      closeSheets();
-      showToast(deduped ? '이미 추가된 기록이에요' : '추가했어요');
-      loadList(state.view);
-    });
-  }
-
   /* ── 번호 복사 ── */
   function fallbackCopy(txt) {
     try {
@@ -1697,23 +1626,11 @@
   function hideToast() {
     clearTimeout(state.toastTimer);
     $('toast').hidden = true;
-    $('toastAction').hidden = true;
-    $('toastAction').onclick = null;
   }
-  function showToast(text, actionLabel, actionFn, durationMs) {
+  function showToast(text) {
     clearTimeout(state.toastTimer);
     $('toastText').textContent = text;
-    var btn = $('toastAction');
-    if (actionLabel && typeof actionFn === 'function') {
-      btn.hidden = false;
-      btn.textContent = actionLabel;
-      btn.onclick = function () { hideToast(); actionFn(); };
-      state.toastTimer = setTimeout(hideToast, durationMs || 7000);
-    } else {
-      btn.hidden = true;
-      btn.onclick = null;
-      state.toastTimer = setTimeout(hideToast, 2600);
-    }
+    state.toastTimer = setTimeout(hideToast, 2600);
     $('toast').hidden = false;
   }
 
@@ -1775,7 +1692,6 @@
       });
     });
 
-    $('addBtn').addEventListener('click', openAdd);
     $('retryBtn').addEventListener('click', function () { loadList(state.view); });
     $('conflictReloadBtn').addEventListener('click', function () { loadList(state.view); });
 
@@ -1798,42 +1714,40 @@
     });
 
     $('sheetBackdrop').addEventListener('click', function () {
-      if (!$('editSheet').hidden) askCloseEdit();
+      if (!$('editSheet').hidden) requestCloseEdit();
       else closeSheets();
     });
-    $('editCloseBtn').addEventListener('click', askCloseEdit);
-    $('addCloseBtn').addEventListener('click', function () { closeSheets(); });
-    $('editDiscardKeep').addEventListener('click', function () {
-      hideEditDiscard();
-      try { $('editSaveBtn').focus(); } catch (e) {}
-    });
-    $('editDiscardClose').addEventListener('click', function () { closeSheets(); });
+    bindSheetSwipe();
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') return;
-      if (!$('editSheet').hidden) askCloseEdit();
-      else if (!$('addSheet').hidden) closeSheets();
+      if (!$('editSheet').hidden) requestCloseEdit();
     });
 
     $('copyPhoneBtn').addEventListener('click', function () {
       copyPhone(this.getAttribute('data-copy'));
     });
-    $('editPhoneInput').addEventListener('input', syncEditPhoneDisplay);
+    $('editPhoneInput').addEventListener('input', function () { syncEditPhoneDisplay(); scheduleAutoSave(); });
     $('editQuick').addEventListener('click', function (ev) {
       var t = ev.target;
       var btn = t && t.closest ? t.closest('.sq') : null;
-      if (btn) { applyEditQuick(btn.getAttribute('data-sq')); hideEditDiscard(); }
+      if (btn) { applyEditQuick(btn.getAttribute('data-sq')); autoSaveNow(); }
     });
-    // 입력을 다시 시작하면 확인 바를 닫는다 — 텍스트 칸의 change 는 blur 때도 오므로 input 만 듣는다
-    ['editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo'].forEach(function (id) {
-      $(id).addEventListener('input', hideEditDiscard);
+    // 텍스트 입력(이름·번호·메모)은 600ms 디바운스 — blur 되면 대기 중인 타이머를 즉시 flush
+    ['editName', 'editPhoneInput', 'editMemo'].forEach(function (id) {
+      $(id).addEventListener('input', scheduleAutoSave);
+      $(id).addEventListener('blur', flushScheduledSave);
     });
-    ['editStatus', 'editOutcome'].forEach(function (id) {
-      $(id).addEventListener('input', hideEditDiscard);
-      $(id).addEventListener('change', hideEditDiscard);
+    // 선택·날짜·시간은 바뀌는 즉시 자동 저장
+    ['editKind', 'editStatus', 'editOutcome', 'editVisitDate', 'editVisitTime', 'editFollowUp'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        if (id === 'editStatus' || id === 'editOutcome') syncEditQuick();
+        autoSaveNow();
+      });
     });
-    $('editStatus').addEventListener('change', syncEditQuick);
-    $('editOutcome').addEventListener('change', syncEditQuick);
+    $('editAutoStatus').addEventListener('click', function () {
+      if (this.classList.contains('is-error')) autoSaveNow();
+    });
     $('editConflictReloadBtn').addEventListener('click', applyConflictReload);
     $('editDraftCopyBtn').addEventListener('click', function () {
       var draft = $('editMemo').value;
@@ -1841,30 +1755,11 @@
       copyText(draft, '메모를 복사했어요', '복사하지 못했어요. 길게 눌러 복사해 주세요.');
     });
 
-    $('editSaveBtn').addEventListener('click', saveEdit);
-    $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; hideEditDiscard(); });
-    $('editDeleteBtn').addEventListener('click', function () {
-      $('editActions').hidden = true;
-      $('editConfirm').hidden = false;
-      editError('');
-    });
-    $('editCancelDelete').addEventListener('click', function () {
-      $('editConfirm').hidden = true;
-      $('editActions').hidden = false;
-    });
-    $('editConfirmDelete').addEventListener('click', confirmDelete);
+    $('editFollowUpClear').addEventListener('click', function () { $('editFollowUp').value = ''; autoSaveNow(); });
 
     // Low 1: '오늘 후속 n건' 안내를 누르면 후속 추적 탭으로
     $('todayFollowNotice').addEventListener('click', function () {
       if (state.view !== 'followup') loadList('followup');
-    });
-
-    $('addSaveBtn').addEventListener('click', submitAdd);
-    ['addName', 'addPhone', 'addDate', 'addTime', 'addKind', 'addSource'].forEach(function (id) {
-      $(id).addEventListener('input', updateAddDup);
-      $(id).addEventListener('change', updateAddDup);
-      $(id).addEventListener('input', syncAddClientKey);
-      $(id).addEventListener('change', syncAddClientKey);
     });
 
     // M2: 앱으로 돌아올 때(visibilitychange) / KST 날짜가 바뀔 때 자동 재조회 (편집 중이면 보류)
@@ -1878,6 +1773,7 @@
 
   /* 로그아웃 성공 시 보드 상태를 비운다 */
   function resetBoard() {
+    clearEditAuto();
     state.rows = [];
     state.index = [];
     state.counts = { today: 0, week: 0, followup: 0, followupDueToday: 0 };
@@ -1920,15 +1816,19 @@
     filterLocal: filterLocal,
     followupEligible: followupEligible,
     isFollowupDeclinedFolded: isFollowupDeclinedFolded,
-    findDuplicate: findDuplicate,
     recalcHistory: recalcHistory,
     autoRefresh: maybeAutoRefresh,
     setLastRefreshAt: function (ms) { state.lastAutoRefreshAt = ms; },
     snapshot: function () {
+      var st = $('editAutoStatus');
       return {
         view: state.view, today: state.today, epoch: state.authEpoch,
-        addClientKey: state.addClientKey, lastAutoRefreshAt: state.lastAutoRefreshAt,
-        editConflict: !$('editConflictBox').hidden
+        lastAutoRefreshAt: state.lastAutoRefreshAt,
+        editConflict: !$('editConflictBox').hidden,
+        editSaving: !!state.editSaving,
+        editTimer: !!state.editTimer,
+        editStatus: st.hidden ? '' : st.textContent,
+        editStatusClass: st.className
       };
     }
   };
