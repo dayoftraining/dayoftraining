@@ -1,5 +1,5 @@
 /*!
- * DOT Movements — 데이오브 트레이닝 모란점 WOD 동작명 사전 (v1.8.0)
+ * DOT Movements — 데이오브 트레이닝 모란점 WOD 동작명 사전 (v1.8.1)
  *
  * /edit 코치 수정 페이지에서 함께 쓴다. 외부 의존성 없음.
  *   1) 표기 통일 — 에르그 4종(Row · Ski · Run · Bike)·데드리프트 약어(DL · RDL)·MB·WBS·T2B·Single DB·Plate Snatch·오타·변형·화살표를 표준 표기로, 동작 복수형은 단수로
@@ -12,8 +12,9 @@
  *   6) 묶김(v1.7.0) — 집계·검색·이력에서만 복합 동작을 나누고(Burpee Bench Hop → Burpee + Bench Hop 등),
  *      Burpee 변형을 Burpee 로 합치며, 수식어(Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed)를 떼어 기본 동작에 묶는다.
  *      시트·TV 원문과 표기 정리 결과는 그대로 둔다 (Weighted · Reverse · Incline/Decline · Narrow · Sumo · Strict · DB/KB Box Step-up 유지).
- *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0) — 슬레드 / 랜드마인·T-bar / 로프 키워드를 본문·제목에서 찾고(구분선 줄·※ 안내줄 제외),
- *      월~토 영업일 기준 앞뒤 1영업일 연속 여부로 '단독' 세팅 날을 판정한다. or Rest 대소문자 무관 규칙(or Rest) 자동 삽입 계획·중복 방지도 여기서 계산한다.
+ *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0 · 휴강 건너뛰기 v1.8.1) — 슬레드 / 랜드마인·T-bar / 로프 키워드를 본문·제목에서 찾고(구분선 줄·※ 안내줄 제외),
+ *      월~토 영업일 기준 앞뒤 1영업일 연속 여부로 '단독' 세팅 날을 판정한다. 평일 휴강(휴강·휴무·휴관)은 건너뛰고 그 앞뒤 영업일을 잇는다.
+ *      or Rest 대소문자 무관 규칙(or Rest) 자동 삽입 계획·중복 방지도 여기서 계산한다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -24,7 +25,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.8.0';
+  var VERSION = '1.8.1';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -1387,7 +1388,7 @@
    * 매칭 규칙 (테스트로 고정):
    *   - 슬레드  : '슬레드' 또는 영어 단어 sled / sleds (\bsleds?\b) — Sledge 는 제외
    *   - 랜드마인/T-bar : '랜드마인' · 'landmine' · t-bar / t bar / tbar (\bt[\s-]?bar\b) · '티바' — T2B(Toes to Bar) 는 제외
-   *   - 로프    : '로프' · '로프 클라임' · rope / ropes (\bropes?\b) — 'jump rope' / 'jumping rope' / '줄넘기' 는 같은 구간을 지운 뒤 검사해 제외.
+   *   - 로프    : '로프' · '로프 클라임' · rope / ropes (\bropes?\b) — 'jump rope' / 'jumping rope' / 'skipping rope' / '줄넘기' · '점프 로프' · '점프로프' · '마운틴 클라임(버)' 는 같은 구간을 지운 뒤 검사해 제외.
    *     맨몸 '클라임' 단독은 잡지 않는다('월 클라임' · '스텝 클라임' · '마운틴 클라이머' 오탐 방지).
    *   - 제목 + 본문(없으면 preview)만 본다. 줄이 구분선(3자 이상 ─━—–-_=)이면 그 줄은 건너뛰고 아래 본문은 계속 본다(본문 중간 구분선 뒤에도 실제 동작이 이어진다).
    *     '※' 로 시작하는 안내줄은 건너뛴다.
@@ -1404,7 +1405,7 @@
   var EQUIP_SLED_RE = /슬레드|\bsleds?\b/i;
   var EQUIP_LANDMINE_RE = /랜드마인|landmine|티바|\bt[\s-]?bars?\b/i;
   var EQUIP_ROPE_RE = /로프\s*클라임|로프|\bropes?\b/i;
-  var EQUIP_NOT_ROPE_RE = /줄넘기|jump(?:ing)?\s*ropes?/gi;
+  var EQUIP_NOT_ROPE_RE = /줄넘기|마운틴\s*클라임(?:버)?|(?:점프|jump(?:ing)?|skipping)[\s-]*(?:로프|ropes?)/gi;
 
   /** 장비 감지용 줄만 추린다 — 구분선 줄과 '※' 안내줄은 건너뛰고 본문은 끝까지 본다 */
   function equipmentScanLines(text) {
@@ -1463,13 +1464,33 @@
     return d;
   }
 
+  /** 휴강·휴무일 판별 — 배열(['YYYY-MM-DD']) 또는 객체({'YYYY-MM-DD': true}) 모두 허용 */
+  function isClosedIso(iso, closed) {
+    if (!closed) return false;
+    if (Object.prototype.toString.call(closed) === '[object Array]') return closed.indexOf(iso) >= 0;
+    return !!closed[iso];
+  }
+  /** 앞 영업일 — 일요일과 휴강·휴무일은 연달아 건너뛴다 (연속 휴강 포함) */
+  function prevOpenIso(iso, closed) {
+    var d = prevBusinessIso(iso);
+    for (var i = 0; i < 400 && isClosedIso(d, closed); i++) d = prevBusinessIso(d);
+    return d;
+  }
+  /** 다음 영업일 — 일요일과 휴강·휴무일은 연달아 건너뛴다 (연속 휴강 포함) */
+  function nextOpenIso(iso, closed) {
+    var d = nextBusinessIso(iso);
+    for (var i = 0; i < 400 && isClosedIso(d, closed); i++) d = nextBusinessIso(d);
+    return d;
+  }
+
   /**
-   * 장비별 단독 세팅 날 판정 — 앞뒤 1영업일(월~토 · 일요일 건너뜀)에 같은 장비가 이어지지 않는 날.
+   * 장비별 단독 세팅 날 판정 — 앞뒤 1영업일(월~토 · 일요일 건너뜀 · 휴강일 건너뜀)에 같은 장비가 이어지지 않는 날.
    * dayEq: { 'YYYY-MM-DD': { sled, landmine, rope } } — 장비가 있는 날만 넣어도 되고 전 날짜를 넣어도 된다.
    * from·to: 지금 보고 있는 범위(월요일~토요일). 범위 밖 이웃 영업일은 알 수 없으므로 단독으로 단정하지 않는다(오탐 방지).
+   * closed: 휴강·휴무일 목록(배열 또는 객체) — 있으면 그 날을 건너뛰고 앞뒤 영업일과 잇는다. 없으면 기존과 동일.
    * 반환: { 'YYYY-MM-DD': { sled: true, ... } } — 단독인 장비만 true.
    */
-  function equipmentContinuity(dayEq, from, to) {
+  function equipmentContinuity(dayEq, from, to, closed) {
     var out = {};
     var eq = dayEq || {};
     if (!isValidIso(from) || !isValidIso(to)) return out;
@@ -1477,9 +1498,10 @@
     for (var i = 0; i < keys.length; i++) {
       var d = keys[i];
       if (isoDow(d) === 0) continue;
+      if (isClosedIso(d, closed)) continue;
       var cur = eq[d] || {};
-      var prev = prevBusinessIso(d);
-      var next = nextBusinessIso(d);
+      var prev = prevOpenIso(d, closed);
+      var next = nextOpenIso(d, closed);
       var prevKnown = prev >= from && prev <= to;
       var nextKnown = next >= from && next <= to;
       if (!prevKnown || !nextKnown) continue;   // 범위 밖 이웃은 모른다 → 단독 경고하지 않는다
@@ -1582,6 +1604,9 @@
     isoDow: isoDow,
     prevBusinessIso: prevBusinessIso,
     nextBusinessIso: nextBusinessIso,
+    isClosedIso: isClosedIso,
+    prevOpenIso: prevOpenIso,
+    nextOpenIso: nextOpenIso,
     equipmentContinuity: equipmentContinuity,
     OR_REST_SEP: OR_REST_SEP,
     OR_REST_NOTE: OR_REST_NOTE,

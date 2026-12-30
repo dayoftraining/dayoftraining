@@ -963,7 +963,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.8.0', 'VERSION is 1.8.0');
+  eq(M.VERSION, '1.8.1', 'VERSION is 1.8.1');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1179,14 +1179,17 @@
     eq([r.sled, r.landmine, r.rope], [false, p[1], false], 'v1.8.0 landmine/T-bar detection: ' + p[0]);
   });
   // 12-c) 장비 감지 — 로프 (jump rope / 줄넘기 · 맨몸 '클라임' 단독 오탐 금지)
-  [['로프 클라임 5', true], ['로프클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['Battle Rope 30', true],
+  [['로프 클라임 5', true], ['로프클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['Battle Rope 30', true], ['로프', true],
     ['클라임 10', false], ['월 클라임 20', false], ['스텝 클라임 20', false], ['마운틴 클라이머 20', false],
-    ['Jump Rope 100', false], ['jumping rope 50', false], ['Jumping Ropes', false], ['줄넘기 100회', false], ['property', false], ['Europe 2027', false]
+    ['Jump Rope 100', false], ['jumping rope 50', false], ['Jumping Ropes', false], ['줄넘기 100회', false], ['property', false], ['Europe 2027', false],
+    ['점프 로프', false], ['점프로프', false], ['Jump-Rope', false], ['Skipping Rope', false], ['마운틴 클라임버', false]
   ].forEach(function (p) {
     var r = M.detectEquipment(p[0]);
     eq([r.sled, r.landmine, r.rope], [false, false, p[1]], 'v1.8.0 rope detection: ' + p[0]);
   });
   eq(M.detectEquipment('Jump Rope + Rope Climb').rope, true, 'v1.8.0 rope still detected when jump rope and rope climb share a line');
+  eq(M.detectEquipment('점프 로프 100회 후 5 로프 클라임').rope, true, 'v1.8.1 rope still detected when 점프 로프 and 로프 클라임 share a line');
+  eq(M.detectEquipment('Skipping Rope 대신 Battle Rope 30').rope, true, 'v1.8.1 rope still detected when Skipping Rope and Battle Rope share a line');
 
   // 12-d) ※ 안내줄은 감지에서 제외, 구분선은 그 줄만 건너뛰고 아래 본문은 계속 본다 (제목은 포함)
   var sepLine = '─────────────';
@@ -1230,6 +1233,31 @@
   eq(M.equipmentContinuity({ '2027-01-11': { sled: true } }, '2027-01-11', '2027-01-16'), {}, 'v1.8.0 range-edge Monday (prev Saturday outside range) is not flagged standalone (conservative)');
   eq(M.equipmentContinuity({ '2027-01-12': { sled: true } }, '2027-01-11', '2027-01-16'), { '2027-01-12': { sled: true } }, 'v1.8.0 non-edge day with both business neighbours in range is judged normally');
   eq(M.equipmentContinuity({ '2027-01-13': { sled: true } }, '2027-01-11', '2027-01-11'), {}, 'v1.8.0 invalid/short range returns nothing');
+
+  // 12-e-2) 평일 휴강 건너뛰기 (v1.8.1 · 2026-12-29 대표 확인 #35887)
+  // 12/24(목) · 12/25(금 휴강) · 12/26(토) — 휴강을 건너뛰어 앞뒤 슬레드가 이어진 것으로 본다
+  var xmasRange = ['2026-12-21', '2027-01-02'];
+  var xmasEq = { '2026-12-24': { sled: true }, '2026-12-26': { sled: true } };
+  var xmasClosed = { '2026-12-25': true };
+  eq(M.equipmentContinuity(xmasEq, xmasRange[0], xmasRange[1], xmasClosed), {}, 'v1.8.1 12/24 and 12/26 sled across 12/25 closure are connected (no standalone)');
+  eq(M.equipmentContinuity(xmasEq, xmasRange[0], xmasRange[1]), { '2026-12-24': { sled: true }, '2026-12-26': { sled: true } }, 'v1.8.1 without closure list both sides of 12/25 are standalone (unchanged legacy behavior)');
+  eq(M.equipmentContinuity(xmasEq, xmasRange[0], xmasRange[1], ['2026-12-25']), {}, 'v1.8.1 closure list can be an ISO array');
+  // 진짜 운동하는 날(장비 없음)은 계속 끊는다 — 12/25가 휴강이 아니면 12/24·12/26 모두 단독
+  eq(M.equipmentContinuity(xmasEq, xmasRange[0], xmasRange[1], { '2026-12-23': true }), { '2026-12-24': { sled: true }, '2026-12-26': { sled: true } }, 'v1.8.1 a real workout day without the equipment still breaks the run');
+  // 연속 휴강(금·토) + 일요일까지 건너뛰고 12/24 ↔ 12/28(월) 연결
+  var longClosed = { '2026-12-25': true, '2026-12-26': true };
+  var longEq = { '2026-12-24': { sled: true }, '2026-12-28': { sled: true } };
+  eq(M.equipmentContinuity(longEq, xmasRange[0], xmasRange[1], longClosed), {}, 'v1.8.1 consecutive weekday closures (Fri+Sat) and Sunday are skipped together');
+  // 범위 경계 — 건너뛴 앞 영업일이 범위 밖이면 모른다(보수적, 단독 경고 안 함)
+  eq(M.equipmentContinuity({ '2026-12-24': { sled: true } }, '2026-12-24', '2026-12-26', xmasClosed), {}, 'v1.8.1 closure-skip neighbor outside range stays conservative');
+  // 닫힌 날 자체는 단독으로 표시하지 않는다
+  eq(M.equipmentContinuity({ '2026-12-25': { sled: true } }, xmasRange[0], xmasRange[1], xmasClosed), {}, 'v1.8.1 closed day itself is never flagged standalone');
+  // 헬퍼
+  eq(M.prevOpenIso('2026-12-26', xmasClosed), '2026-12-24', 'v1.8.1 prevOpenIso skips a Friday closure');
+  eq(M.nextOpenIso('2026-12-24', xmasClosed), '2026-12-26', 'v1.8.1 nextOpenIso skips a Friday closure');
+  eq(M.nextOpenIso('2026-12-24', longClosed), '2026-12-28', 'v1.8.1 nextOpenIso skips consecutive closures + Sunday');
+  eq(M.prevOpenIso('2026-12-28', longClosed), '2026-12-24', 'v1.8.1 prevOpenIso skips consecutive closures + Sunday');
+  eq(M.prevBusinessIso('2026-12-26'), '2026-12-25', 'v1.8.1 prevBusinessIso itself is unchanged (still plain Mon~Sat)');
 
   // 12-f) or Rest 구문 판별 (대소문자 무관, Rest or 제외)
   ok(M.hasOrRestPhrase('6 BB Close Grip Bench Press → 6 Pull-up or Rest') === true, 'v1.8.0 or Rest phrase detected');

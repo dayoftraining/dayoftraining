@@ -1887,8 +1887,8 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
-        check('v1.8.0: movements.js VERSION is 1.8.0 and script tag is ?v=1.8.0',
-              mv_ver == '1.8.0' and '<script src="/edit/movements.js?v=1.8.0"></script>' in html, mv_ver)
+        check('v1.8.1: movements.js VERSION is 1.8.1 and script tag is ?v=1.8.1',
+              mv_ver == '1.8.1' and '<script src="/edit/movements.js?v=1.8.1"></script>' in html, mv_ver)
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
@@ -2482,6 +2482,53 @@ def main():
               and mob_eq['overflow'] <= 1 and mob_eq['legend'] == ['슬레드 4', '랜드마인/T-bar 4', '로프 5'], mob_eq)
         check('v1.8.0 mobile: no page errors', len(merr_eq) == 0, merr_eq[:3])
         ctxM.close()
+
+        # ── 22) v1.8.1 평일 휴강 건너뛰기 — 휴강 앞뒤 같은 장비 날은 이어지고, 장비 없는 실제 운동일은 계속 끊는다 ──
+        # 오늘 주 기준 목(d(3)) · 금(d(4) 휴강) · 토(d(5)) 슬레드 → 휴강을 건너뛰고 연결(단독 아님)
+        # 화(d(8)) · 수(d(9) 실제 운동·장비 없음) · 목(d(10)) 슬레드 → 실제 운동일이 끊어 두 날 모두 단독
+        DAYS.clear()
+        DAYS.update(backup_days)
+        DAYS[d(0)] = {'classType': '스트렝스', 'title': '장비 없음', 'body': '1. 10 BB Back Squat'}
+        DAYS[d(2)] = {'classType': '하이브리드', 'title': '장비 없음', 'body': '1. 10 Burpee'}
+        DAYS[d(3)] = {'classType': '스트렝스', 'title': '슬레드 세션', 'body': '1. 20m Sled Push'}
+        DAYS[d(4)] = {'classType': '휴강', 'title': '평일 휴강', 'body': ''}
+        DAYS[d(5)] = {'classType': '하이브리드', 'title': '슬레드 세션', 'body': '1. 20m Sled Pull'}
+        DAYS[d(7)] = {'classType': '스트렝스', 'title': '장비 없음', 'body': '1. 10 BB Back Squat'}
+        DAYS[d(8)] = {'classType': '스트렝스', 'title': '슬레드 세션', 'body': '1. 20m Sled Push'}
+        DAYS[d(9)] = {'classType': '컨디셔닝', 'title': 'Team of 2 · 장비 없음', 'body': '1. 20 Burpee'}
+        DAYS[d(10)] = {'classType': '하이브리드', 'title': '슬레드 세션', 'body': '1. 20m Sled Pull'}
+        DAYS[d(11)] = {'classType': '하이브리드', 'title': '장비 없음', 'body': '1. 10 Burpee'}
+        DAYS[d(12)] = {'classType': '컨디셔닝', 'title': '장비 없음', 'body': '1. 10 Burpee'}
+        ctxF = browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctxF.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxF.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        pf = ctxF.new_page()
+        ferr = []
+        pf.on('pageerror', lambda e: ferr.append(str(e)))
+        pf.route('**/*', lambda r: r.fulfill(status=200, content_type='text/css', body='') if ('fonts.googleapis.com' in r.request.url or 'fonts.gstatic.com' in r.request.url) else r.continue_())
+        pf.goto(base + '/edit?date=' + f4, wait_until='domcontentloaded')
+        pf.wait_for_timeout(700)
+        pf.click('#tabCycleBtn')
+        pf.wait_for_function("() => !document.getElementById('cyGridWrap').hidden && document.getElementById('cyState').hidden", timeout=8000)
+        pf.wait_for_timeout(200)
+        cf3 = pf.evaluate(EQ_JS, d(3))
+        cf5 = pf.evaluate(EQ_JS, d(5))
+        cf4 = pf.evaluate("""(d) => { const cell = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]'); const b = cell ? cell.querySelector('.cy-badge') : null; return {badge: b ? b.textContent : '', cls: b ? b.className : '', equip: cell ? (cell.getAttribute('data-equip') || '') : null}; }""", d(4))
+        check('v1.8.1: weekday 휴강 is skipped — Thu and Sat sled around Fri closure are connected (no 단독)',
+              cf3['equip'] == 'sled' and cf3['tags'] == [] and not cf3['chips'][0]['alone']
+              and cf5['equip'] == 'sled' and cf5['tags'] == [] and not cf5['chips'][0]['alone']
+              and cf4['badge'] == '휴강' and 'cy-t-off' in cf4['cls'] and cf4['equip'] == '', (cf3, cf4, cf5))
+        cf8 = pf.evaluate(EQ_JS, d(8))
+        cf9 = pf.evaluate(EQ_JS, d(9))
+        cf10 = pf.evaluate(EQ_JS, d(10))
+        check('v1.8.1: a real workout day without the equipment still breaks the run — Tue and Thu sled across Wed are standalone',
+              cf8['equip'] == 'sled' and cf8['tags'] == ['단독'] and cf8['chips'][0]['alone']
+              and cf9['equip'] == '' and cf9['tags'] == []
+              and cf10['equip'] == 'sled' and cf10['tags'] == ['단독'] and cf10['chips'][0]['alone'], (cf8, cf9, cf10))
+        legsF = pf.evaluate("""() => [...document.querySelectorAll('#cyEquipLegend .cy-eqleg')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())""")
+        check('v1.8.1: legend still counts all 4 sled days (closure day itself not counted)', legsF == ['슬레드 4', '랜드마인/T-bar 0', '로프 0'], legsF)
+        check('v1.8.1: closure-skip page has no errors', len(ferr) == 0, ferr[:3])
+        ctxF.close()
         # 원래 합성 데이터로 복원
         DAYS.clear()
         DAYS.update(backup_days)

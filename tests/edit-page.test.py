@@ -765,6 +765,95 @@ def main():
         check('Rest or: save leaves body untouched (no note inserted)', DAYS['2026-12-28']['body'] == rest_or, repr(DAYS['2026-12-28']['body']))
         ctx7.close()
 
+        # ── 11-b) M1: 저장 실패 후 '이번 저장은 빼기' 체크 유지 → 재시도에서 건너뛰고 성공 시 해제 ──
+        DAYS['2026-12-28'] = dict(original['2026-12-28'])
+        ctx9 = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctx9.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx9.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        p9 = ctx9.new_page()
+        p9.on('pageerror', lambda e: errors.append('m1: ' + str(e)))
+        p9_saves = []
+
+        def route9(r):
+            u = r.request.url
+            if 'fonts.googleapis.com' in u or 'fonts.gstatic.com' in u:
+                r.fulfill(status=200, content_type='text/css', body='')
+                return
+            if '/api/wod-edit' in u and r.request.method == 'POST' and '"action"' not in (r.request.post_data or ''):
+                p9_saves.append(r.request.post_data)
+                if len(p9_saves) == 1:
+                    r.fulfill(status=502, content_type='application/json', body=json.dumps({'ok': False, 'error': 'upstream_error', 'message': '저장 서버 오류(모의 502)'}))
+                    return
+            r.continue_()
+
+        p9.route('**/*', route9)
+        p9.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
+        p9.wait_for_timeout(900)
+        p9.keyboard.press('Escape')
+        m1_initial = p9.evaluate("""() => ({body: document.getElementById('bodyInput').value, bannerShown: !document.getElementById('autoNoteBanner').hidden, checked: document.getElementById('autoNoteSkipInput').checked})""")
+        check('M1: or Rest body shows banner unchecked before skip', m1_initial['bannerShown'] and not m1_initial['checked'] and 'or Rest' in m1_initial['body'], m1_initial)
+        p9.click('.autonote-skip')
+        p9.wait_for_timeout(120)
+        p9.click('#saveBtn')
+        p9.wait_for_timeout(700)
+        m1_fail = p9.evaluate("""() => ({checked: document.getElementById('autoNoteSkipInput').checked, bannerHidden: document.getElementById('autoNoteBanner').hidden, title: document.getElementById('autoNoteTitle').textContent, msg: document.getElementById('saveMsg').textContent, msgHidden: document.getElementById('saveMsg').hidden})""")
+        check('M1: after 502 save failure checkbox stays checked and or Rest note is NOT inserted',
+              len(p9_saves) == 1 and m1_fail['checked'] and not m1_fail['bannerHidden'] and '자동 추가하지 않아요' in m1_fail['title']
+              and (not m1_fail['msgHidden']) and '502' in m1_fail['msg'] and OR_SEP not in DAYS['2026-12-28']['body'], (m1_fail, DAYS['2026-12-28']['body']))
+        p9.click('#saveBtn')
+        p9.wait_for_timeout(700)
+        m1_retry = p9.evaluate("""() => ({checked: document.getElementById('autoNoteSkipInput').checked, bannerHidden: document.getElementById('autoNoteBanner').hidden, title: document.getElementById('autoNoteTitle').textContent, badgeHidden: document.getElementById('previewAutoNoteBadge').hidden})""")
+        retry_body = DAYS['2026-12-28']['body']
+        check('M1: retry with checkbox still checked skips the ※ note (noted body rejected, raw body saved)',
+              len(p9_saves) == 2 and 'or Rest' in retry_body and OR_SEP not in retry_body and OR_NOTE not in retry_body
+              and json.loads(p9_saves[0])['body'] == json.loads(p9_saves[1])['body'], (p9_saves, retry_body))
+        check('M1: after retry succeeds the skip resets and banner returns unchecked',
+              not m1_retry['bannerHidden'] and not m1_retry['checked'] and m1_retry['title'] == '저장 시 or Rest 안내 자동 추가' and not m1_retry['badgeHidden'], m1_retry)
+        p9.click('#saveBtn')
+        p9.wait_for_timeout(700)
+        third_body = DAYS['2026-12-28']['body']
+        check('M1: next save after the reset inserts the ※ note once', third_body == retry_body + '\n' + OR_SEP + '\n' + OR_NOTE, repr(third_body))
+        ctx9.close()
+        DAYS['2026-12-28'] = dict(original['2026-12-28'])
+
+        # ── 11-c) L3: or Rest 안내를 붙이면 5000자를 넘는 본문은 저장 전에 배너에서 경고 ──
+        OR_TAIL = '\n' + OR_SEP + '\n' + OR_NOTE
+        base_over = '1. 10 Push-up or Rest\n'
+        over_final_len = 5001
+        body_over = base_over + '가' * (over_final_len - len(OR_TAIL) - len(base_over))
+        body_ok = base_over + '가' * (5000 - len(OR_TAIL) - len(base_over))
+        ctx10 = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctx10.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');}catch(e){}")
+        ctx10.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        p10 = ctx10.new_page()
+        p10.on('pageerror', lambda e: errors.append('l3: ' + str(e)))
+        p10.route('**/*', route)
+        p10.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
+        p10.wait_for_timeout(900)
+        p10.keyboard.press('Escape')
+        p10.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", body_over)
+        p10.wait_for_timeout(200)
+        l3_over = p10.evaluate("""() => ({bannerShown: !document.getElementById('autoNoteBanner').hidden, warnShown: !document.getElementById('autoNoteWarn').hidden, warn: document.getElementById('autoNoteWarn').textContent, badgeShown: !document.getElementById('previewAutoNoteBadge').hidden})""")
+        check('L3: when appending the note pushes body over 5000 chars the banner warns before save',
+              l3_over['bannerShown'] and l3_over['warnShown'] and '5001자' in l3_over['warn'] and '5000자' in l3_over['warn'] and '빼기' in l3_over['warn'] and l3_over['badgeShown'], l3_over)
+        p10.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.dispatchEvent(new Event('input', {bubbles:true})); }""", body_ok)
+        p10.wait_for_timeout(200)
+        l3_ok = p10.evaluate("""() => ({bannerShown: !document.getElementById('autoNoteBanner').hidden, warnShown: !document.getElementById('autoNoteWarn').hidden, warn: document.getElementById('autoNoteWarn').textContent})""")
+        check('L3: at exactly 5000 chars after appending, no warning is shown', l3_ok['bannerShown'] and not l3_ok['warnShown'] and l3_ok['warn'] == '', l3_ok)
+        p10.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.dispatchEvent(new Event('input', {bubbles:true})); }""", body_over)
+        p10.wait_for_timeout(200)
+        p10.click('.autonote-skip')
+        p10.wait_for_timeout(150)
+        l3_skip = p10.evaluate("""() => ({warnShown: !document.getElementById('autoNoteWarn').hidden, title: document.getElementById('autoNoteTitle').textContent, checked: document.getElementById('autoNoteSkipInput').checked})""")
+        check('L3: with skip checked the note will not be appended so the over-5000 warning clears',
+              l3_skip['checked'] and (not l3_skip['warnShown']) and '자동 추가하지 않아요' in l3_skip['title'], l3_skip)
+        p10.click('.autonote-skip')
+        p10.wait_for_timeout(150)
+        l3_unskip = p10.evaluate("""() => ({warnShown: !document.getElementById('autoNoteWarn').hidden, warn: document.getElementById('autoNoteWarn').textContent})""")
+        check('L3: unchecking skip shows the over-5000 warning again', l3_unskip['warnShown'] and '5001자' in l3_unskip['warn'], l3_unskip)
+        ctx10.close()
+        DAYS['2026-12-28'] = dict(original['2026-12-28'])
+
         # ── 11) /edit 쿠키 인증 전환(v1.8.0) — 평문 PIN 저장 제거·400일 쿠키 로그인/세션/로그아웃 ──
         ctx8 = browser.new_context(viewport={'width': 390, 'height': 844})
         ctx8.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');localStorage.setItem('dotCoachEditPin','1234');sessionStorage.setItem('dotCoachEditPin','1234');sessionStorage.setItem('dot_edit_pin','1234');}catch(e){}")
