@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.8.1 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
+  /* 코치 WOD 편집 v1.8.2 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
@@ -2092,11 +2092,10 @@
     '스페셜': 'cy-t-special',
     '휴강': 'cy-t-off'
   };
-  // 장비 세팅 3종 (KEY · 라벨) — 감지·연속성 판정은 movements.js v1.8.0 detectEquipment · equipmentContinuity
+  // 장비 세팅 2종 (KEY · 라벨) — 감지·연속성 판정은 movements.js detectEquipment · equipmentContinuity (v1.8.2 로프 제거 · 랜드마인 라벨 통일)
   var CYCLE_EQUIP_KINDS = [
     { key: 'sled', label: '슬레드' },
-    { key: 'landmine', label: '랜드마인/T-bar' },
-    { key: 'rope', label: '로프' }
+    { key: 'landmine', label: '랜드마인' }
   ];
   var cycleCache = {};   // 'from|to' → { at, days, staleAt }
   var cycleReqSeq = 0;
@@ -2111,7 +2110,7 @@
     filterType: '',
     query: '',
     movement: '',    // TOP 막대에서 고른 동작 (검색창과 연동)
-    equipFilter: '', // 장비 세팅 범례에서 고른 장비 키 ('' | sled | landmine | rope)
+    equipFilter: '', // 장비 세팅 범례에서 고른 장비 키 ('' | sled | landmine)
     hideErg: true,   // 주요 동작에서 에르그(Ski/Bike/Row/Run/Erg) 제외 여부 — 2026-12-27 대표: 기본값 에르그 제외
     summaryOpen: false, // 모바일에서 요약 펼침 여부 (기본 접힘 · 데스크톱은 CSS 로 항상 펼침)
     freshNext: false,   // 다음 주기화 조회를 fresh 로 강제할지 (스페셜 저장 직후)
@@ -2323,22 +2322,22 @@
         }
       }
     });
-    // 장비 세팅(슬레드 · 랜드마인/T-bar · 로프) — 정규 WOD의 제목·본문에서만 감지
+    // 장비 세팅(슬레드 · 랜드마인) — 정규 WOD의 제목·본문에서만 감지 (v1.8.2 로프 제거 · 랜드마인 라벨 통일)
     // (구분선 줄·※ 안내줄은 movements.js 가 건너뛴다). 앞뒤 1영업일 연속성으로 '단독' 판정.
     // 평일 휴강(휴강·휴무·휴관)은 건너뛰고 그 앞뒤 영업일을 잇는다 (2026-12-29 대표 확인 #35887).
-    var equipCounts = { sled: 0, landmine: 0, rope: 0 };
+    var equipCounts = { sled: 0, landmine: 0 };
     var equipDays = {};
     var closedDays = {};
     dates.forEach(function (dt) {
       var info = dayInfo[dt];
-      var eq = { sled: false, landmine: false, rope: false };
+      var eq = { sled: false, landmine: false };
       if (info && info.holiday) closedDays[dt] = true;
       if (info && info.day && !info.holiday && !info.specialOnly) {
-        if (MOV && MOV.detectDayEquipment) { try { eq = MOV.detectDayEquipment(info.day); } catch (e) { eq = { sled: false, landmine: false, rope: false }; } }
+        if (MOV && MOV.detectDayEquipment) { try { eq = MOV.detectDayEquipment(info.day); } catch (e) { eq = { sled: false, landmine: false }; } }
       }
       info.equip = eq;
       info.equipAlone = {};
-      if (eq.sled || eq.landmine || eq.rope) equipDays[dt] = eq;
+      if (eq.sled || eq.landmine) equipDays[dt] = eq;
     });
     var equipAlone = {};
     if (MOV && MOV.equipmentContinuity) { try { equipAlone = MOV.equipmentContinuity(equipDays, r.from, r.to, closedDays); } catch (e) { equipAlone = {}; } }

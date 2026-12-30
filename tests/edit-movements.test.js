@@ -963,7 +963,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.8.1', 'VERSION is 1.8.1');
+  eq(M.VERSION, '1.8.2', 'VERSION is 1.8.2');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1160,51 +1160,56 @@
   ok(!Object.keys(idxV171.byMovement).some(function (n) { return /Bent|Barbell/i.test(n); }), 'v1.7.1 no Bent/Barbell key in index', Object.keys(idxV171.byMovement).join(','));
   ok(M.rankCandidates('BB Bent', 8).every(function (x) { return x.name !== 'BB Bent Over Row'; }), 'v1.7.1 rankCandidates has no BB Bent Over Row entry');
 
-  /* ── 12. v1.8.0 — 장비 세팅 감지 · 영업일 연속/단독 판정 · or Rest 안내 자동 삽입 ── */
+  /* ── 12. v1.8.0 — 장비 세팅 감지 · 영업일 연속/단독 판정 · or Rest 안내 자동 삽입 (v1.8.2 로프 제거 · 랜드마인 라벨 통일) ── */
   ok(typeof M.detectEquipment === 'function' && typeof M.equipmentContinuity === 'function' && typeof M.planOrRestNote === 'function', 'v1.8.0 equipment/auto-note API exposed');
-  eq(M.EQUIPMENT_KINDS.map(function (k) { return k.key; }), ['sled', 'landmine', 'rope'], 'v1.8.0 equipment kinds are sled / landmine / rope');
+  eq(M.EQUIPMENT_KINDS.map(function (k) { return k.key; }), ['sled', 'landmine'], 'v1.8.2 equipment kinds are sled / landmine (rope removed)');
+  eq(M.EQUIPMENT_KINDS.map(function (k) { return k.label; }), ['슬레드', '랜드마인'], 'v1.8.2 equipment labels are 슬레드 / 랜드마인');
+  ok(M.EQUIPMENT_KINDS.every(function (k) { return k.label.indexOf('T-bar') < 0 && k.label.indexOf('티바') < 0; }), 'v1.8.2 no displayed equipment label carries T-bar/티바');
+  eq(Object.keys(M.detectEquipment('10m Sled Push 16 BB Landmine Thruster')), ['sled', 'landmine'], 'v1.8.2 detectEquipment result has only sled/landmine keys (no rope key)');
 
-  // 12-a) 장비 감지 — 슬레드
+  // 12-a) 장비 감지 — 슬레드 (유지)
   [['10m Sled Push MAX', true], ['1R Sled Pull & Sprint', true], ['20m Sled Shuttle Run', true], ['1R Sleds', true],
     ['★슬레드 주간', true], ['슬레드 연속', true], ['Sledgehammer 10', false], ['12 Slide Board', false], ['30 Burpee', false]
   ].forEach(function (p) {
     var r = M.detectEquipment(p[0]);
-    eq([r.sled, r.landmine, r.rope], [p[1], false, false], 'v1.8.0 sled detection: ' + p[0]);
+    eq([r.sled, r.landmine, r.rope], [p[1], false, undefined], 'v1.8.2 sled detection kept, rope key absent: ' + p[0]);
   });
-  // 12-b) 장비 감지 — 랜드마인 / T-bar (T2B · Toes to Bar 오탐 금지)
+  // 12-b) 장비 감지 — 랜드마인 (T-bar·티바 표기도 계속 인식, 표시 라벨만 랜드마인 · T2B · Toes to Bar 오탐 금지)
   [['16 BB Landmine Thruster', true], ['BB T-bar Row', true], ['T bar row 10', true], ['Tbar Row', true], ['티바 로우 12', true], ['랜드마인 스러스터', true],
     ['12 T2B', false], ['Toes to Bar 12', false], ['Burpee Bar Touch', false], ['12 BB Row', false], ['T-Bone?', false]
   ].forEach(function (p) {
     var r = M.detectEquipment(p[0]);
-    eq([r.sled, r.landmine, r.rope], [false, p[1], false], 'v1.8.0 landmine/T-bar detection: ' + p[0]);
+    eq([r.sled, r.landmine, r.rope], [false, p[1], undefined], 'v1.8.2 landmine detection (T-bar/티바 included): ' + p[0]);
   });
-  // 12-c) 장비 감지 — 로프 (jump rope / 줄넘기 · 맨몸 '클라임' 단독 오탐 금지)
-  [['로프 클라임 5', true], ['로프클라임 5', true], ['Rope Climb 5', true], ['20 Rope Pull', true], ['15 Ropes', true], ['Battle Rope 30', true], ['로프', true],
-    ['클라임 10', false], ['월 클라임 20', false], ['스텝 클라임 20', false], ['마운틴 클라이머 20', false],
-    ['Jump Rope 100', false], ['jumping rope 50', false], ['Jumping Ropes', false], ['줄넘기 100회', false], ['property', false], ['Europe 2027', false],
-    ['점프 로프', false], ['점프로프', false], ['Jump-Rope', false], ['Skipping Rope', false], ['마운틴 클라임버', false]
+  // 12-c) v1.8.2 — 로프는 장비 세팅으로 감지하지 않는다 (로프 클라임 · Rope Climb · Battle Rope · 줄넘기 모두 무시)
+  [['로프 클라임 5'], ['로프클라임 5'], ['Rope Climb 5'], ['20 Rope Pull'], ['15 Ropes'], ['Battle Rope 30'], ['로프'],
+    ['클라임 10'], ['월 클라임 20'], ['스텝 클라임 20'], ['마운틴 클라이머 20'],
+    ['Jump Rope 100'], ['jumping rope 50'], ['Jumping Ropes'], ['줄넘기 100회'], ['property'], ['Europe 2027'],
+    ['점프 로프'], ['점프로프'], ['Jump-Rope'], ['Skipping Rope'], ['마운틴 클라임버']
   ].forEach(function (p) {
     var r = M.detectEquipment(p[0]);
-    eq([r.sled, r.landmine, r.rope], [false, false, p[1]], 'v1.8.0 rope detection: ' + p[0]);
+    eq([r.sled, r.landmine, r.rope], [false, false, undefined], 'v1.8.2 rope is not detected as equipment: ' + p[0]);
   });
-  eq(M.detectEquipment('Jump Rope + Rope Climb').rope, true, 'v1.8.0 rope still detected when jump rope and rope climb share a line');
-  eq(M.detectEquipment('점프 로프 100회 후 5 로프 클라임').rope, true, 'v1.8.1 rope still detected when 점프 로프 and 로프 클라임 share a line');
-  eq(M.detectEquipment('Skipping Rope 대신 Battle Rope 30').rope, true, 'v1.8.1 rope still detected when Skipping Rope and Battle Rope share a line');
+  eq(M.detectEquipment('Jump Rope + Rope Climb').rope, undefined, 'v1.8.2 rope not detected when jump rope and rope climb share a line');
+  eq(M.detectEquipment('점프 로프 100회 후 5 로프 클라임').rope, undefined, 'v1.8.2 rope not detected when 점프 로프 and 로프 클라임 share a line');
+  eq(M.detectEquipment('Skipping Rope 대신 Battle Rope 30').rope, undefined, 'v1.8.2 rope not detected when Skipping Rope and Battle Rope share a line');
+  var ropePlusLandmine = M.detectEquipment('1. 5 Rope Climb\n2. 16 BB Landmine Thruster');
+  eq([ropePlusLandmine.sled, ropePlusLandmine.landmine, ropePlusLandmine.rope], [false, true, undefined], 'v1.8.2 rope line is ignored while landmine on the next line is still detected');
 
   // 12-d) ※ 안내줄은 감지에서 제외, 구분선은 그 줄만 건너뛰고 아래 본문은 계속 본다 (제목은 포함)
   var sepLine = '─────────────';
   eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in ※ note after separator is ignored');
-  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').rope, false, 'v1.8.0 rope in ※ note after separator is ignored');
+  eq(M.detectEquipment('1. 10 Burpee\n' + sepLine + '\n※ 슬레드 2대·로프 2줄 활용 가능').rope, undefined, 'v1.8.2 rope is never detected (※ note after separator)');
   eq(M.detectEquipment('1. 10 Burpee\n※ 슬레드 2대·로프 2줄 활용 가능').sled, false, 'v1.8.0 sled in standalone ※ note line is ignored');
   eq(M.detectEquipment('1. 10 Sled Push\n' + sepLine + '\n※ 상급자 2인조').sled, true, 'v1.8.0 sled in workout line before notes is kept');
   // 본문 중간 구분선 뒤에 실제 동작이 이어지는 실시트 구조 — 구분선은 건너뛰고 계속 스캔
   eq(M.detectEquipment('Part A\n---\nPart B: Sled Push').sled, true, 'v1.8.0 mid-body --- separator does not stop scan (sled after separator detected)');
   var afterSepNote = M.detectEquipment('Part A\n' + sepLine + '\n※ 슬레드 2대·로프 2줄');
-  eq([afterSepNote.sled, afterSepNote.landmine, afterSepNote.rope], [false, false, false], 'v1.8.0 ※ equipment-count note after separator is still excluded (sled/rope false)');
+  eq([afterSepNote.sled, afterSepNote.landmine, afterSepNote.rope], [false, false, undefined], 'v1.8.0 ※ equipment-count note after separator is still excluded (sled false · rope removed)');
   var afterSep = M.detectEquipment('Part A\n' + sepLine + '\nPart B: 20m Sled Push');
-  eq([afterSep.sled, afterSep.landmine, afterSep.rope], [true, false, false], 'v1.8.0 real workout line after box-drawing separator is scanned');
+  eq([afterSep.sled, afterSep.landmine, afterSep.rope], [true, false, undefined], 'v1.8.0 real workout line after box-drawing separator is scanned');
   var dayTitleNote = M.detectDayEquipment({ title: '[실현기 공란] 코치 직접 작성 예정 (★슬레드 2대·로프 2줄 활용 가능)', body: '' });
-  eq([dayTitleNote.sled, dayTitleNote.landmine, dayTitleNote.rope], [true, false, true], 'v1.8.0 title note (★슬레드 2대·로프 2줄) is detected from title');
+  eq([dayTitleNote.sled, dayTitleNote.landmine, dayTitleNote.rope], [true, false, undefined], 'v1.8.2 title note (★슬레드 2대·로프 2줄) detects sled only, rope no longer counted');
   var dayPrev = M.detectDayEquipment({ title: '', body: '', preview: '20m Sled Shuttle Run' });
   eq(dayPrev.sled, true, 'v1.8.0 detectDayEquipment falls back to preview when body is empty');
   eq(M.equipmentScanLines('1. 10 Sled Push\n' + sepLine + '\n※ 슬레드 2대\n2. 20m Sled Pull'), ['1. 10 Sled Push', '2. 20m Sled Pull'], 'v1.8.0 equipmentScanLines skips the separator line and ※ lines but keeps scanning lines after the separator');
@@ -1230,6 +1235,7 @@
     '2027-01-13': { landmine: true }
   };
   eq(M.equipmentContinuity(multi, '2027-01-11', '2027-01-16'), { '2027-01-12': { sled: true } }, 'v1.8.0 per-equipment standalone (sled alone on 1/12, landmine continues on 1/13)');
+  eq(M.equipmentContinuity({ '2027-01-13': { rope: true } }, '2027-01-11', '2027-01-16'), {}, 'v1.8.2 rope key in dayEq is ignored (not an equipment key)');
   eq(M.equipmentContinuity({ '2027-01-11': { sled: true } }, '2027-01-11', '2027-01-16'), {}, 'v1.8.0 range-edge Monday (prev Saturday outside range) is not flagged standalone (conservative)');
   eq(M.equipmentContinuity({ '2027-01-12': { sled: true } }, '2027-01-11', '2027-01-16'), { '2027-01-12': { sled: true } }, 'v1.8.0 non-edge day with both business neighbours in range is judged normally');
   eq(M.equipmentContinuity({ '2027-01-13': { sled: true } }, '2027-01-11', '2027-01-11'), {}, 'v1.8.0 invalid/short range returns nothing');

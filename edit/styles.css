@@ -603,13 +603,11 @@
     --cy-special-bg: rgba(199, 160, 242, 0.15);
     --cy-off-bg: rgba(154, 149, 140, 0.15);
     --cy-track: rgba(255, 255, 255, 0.10);
-    /* 장비 세팅 3종 — 선명한 청록 · 로즈핑크 · 라임 (기존 수업 종류 색과 구분) */
+    /* 장비 세팅 2종 — 선명한 청록 · 로즈핑크 (기존 수업 종류 색과 구분 · v1.8.2 로프 제거) */
     --cy-eq-sled: #2dd4bf;
     --cy-eq-landmine: #f472b6;
-    --cy-eq-rope: #a3e635;
     --cy-eq-sled-bg: rgba(45, 212, 191, 0.16);
     --cy-eq-landmine-bg: rgba(244, 114, 182, 0.16);
-    --cy-eq-rope-bg: rgba(163, 230, 53, 0.16);
   }
   html[data-theme="white"] {
     --cy-strength: #b03a22;
@@ -625,10 +623,8 @@
     --cy-track: rgba(17, 17, 17, 0.09);
     --cy-eq-sled: #0f766e;
     --cy-eq-landmine: #be185d;
-    --cy-eq-rope: #3f6212;
     --cy-eq-sled-bg: rgba(15, 118, 110, 0.12);
     --cy-eq-landmine-bg: rgba(190, 24, 93, 0.11);
-    --cy-eq-rope-bg: rgba(63, 98, 18, 0.13);
   }
 
   /* 주기화 탭에서만 넓은 화면의 본문 폭을 크게 넓힌다 (정규 WOD·스페셜 클래스 탭 폭은 그대로)
@@ -714,7 +710,6 @@
   .cy-eqleg .cy-eqn { font-weight: 900; }
   .cy-eqleg.cy-eq-sled { color: var(--cy-eq-sled); border-color: var(--cy-eq-sled); }
   .cy-eqleg.cy-eq-landmine { color: var(--cy-eq-landmine); border-color: var(--cy-eq-landmine); }
-  .cy-eqleg.cy-eq-rope { color: var(--cy-eq-rope); border-color: var(--cy-eq-rope); }
   .cy-eqleg.is-zero { opacity: 0.45; }
   .cy-eqleg[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
   .cy-eqleg:active { transform: scale(0.97); }
@@ -722,7 +717,6 @@
   .cy-eqalone { display: inline-flex; align-items: center; font-size: 8.5px; font-weight: 900; line-height: 1.35; padding: 0 4px; border-radius: 999px; border: 1px dashed currentColor; white-space: nowrap; }
   .cy-eqalone.cy-eq-sled { color: var(--cy-eq-sled); }
   .cy-eqalone.cy-eq-landmine { color: var(--cy-eq-landmine); }
-  .cy-eqalone.cy-eq-rope { color: var(--cy-eq-rope); }
   .cy-eqlegend .cy-eqalone { color: var(--muted); background: transparent; }
 
   .cy-cell, .cy-card { position: relative; }
@@ -732,7 +726,6 @@
   .cy-eqchip { display: inline-flex; align-items: center; font-size: 9.5px; font-weight: 900; line-height: 1.35; padding: 1px 5px; border-radius: 5px; border: 1px solid currentColor; white-space: nowrap; }
   .cy-eqchip.cy-eq-sled { color: var(--cy-eq-sled); background: var(--cy-eq-sled-bg); }
   .cy-eqchip.cy-eq-landmine { color: var(--cy-eq-landmine); background: var(--cy-eq-landmine-bg); }
-  .cy-eqchip.cy-eq-rope { color: var(--cy-eq-rope); background: var(--cy-eq-rope-bg); }
   .cy-eqchip.is-alone { border-style: dashed; }
   #cycleView[data-weeks="8"] .cy-eqchip { font-size: 9px; padding: 0 4px; }
   #cycleView[data-weeks="8"] .cy-eqalone { font-size: 8px; padding: 0 3px; }
