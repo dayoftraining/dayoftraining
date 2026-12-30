@@ -1,11 +1,14 @@
 /* eslint-disable no-console */
 /**
- * wod.gs(Code.gs) + lead.gs 팀 편성 함수 테스트 — 가짜 PropertiesService 로 today_team 1건을 실제 저장.
- *   · PropertiesService 단일 JSON 레코드(today_team) — 시트를 쓰지 않는다
- *   · API_SECRET fail-closed (mode=team · save_team)
- *   · LockService.tryLock 실패 → busy · version 낙관적 동시 편집(conflict)
- *   · teamSize 2|3|4 · teams 검증 · classTime/date 정규화 · 중복 이름 플래그 · 90분 만료
- *   · lead.gs doPost 화이트리스트에 save_team 추가 + unknown_action 방어 유지
+ * wod.gs(Code.gs) + lead.gs 팀 편성 함수 테스트 — 가짜 PropertiesService 로 today_team(slots) 을 실제 저장.
+ *   · PropertiesService 단일 JSON(today_team.slots) — 시트를 쓰지 않는다
+ *   · API_SECRET fail-closed (mode=team · save_team · delete_team_slot)
+ *   · LockService.tryLock 실패 → busy · 슬롯별 version 낙관적 동시 편집(conflict)
+ *   · 시간대별 슬롯: 18:30 저장 후 19:30 저장 → 둘 다 유지 · showFrom(-10분)/expiresAt(+50분) · 과거 슬롯 자동 정리
+ *   · GET mode=team: 활성 슬롯(team) · 만료 전 slots 전체 · nextSlot 요약(이름 없음) · 레거시 단일 JSON 호환
+ *   · delete_team_slot / save_team{deleteSlot:true} — 지정한 슬롯만 삭제
+ *   · teamSize 2|3|4 · teams 검증 · classTime 필수/정규화 · 중복 이름 플래그 · M4 전화번호 거절
+ *   · lead.gs doPost 화이트리스트(save_team 경유) + unknown_action 방어 유지
  *
  * 실행: python3 tests/run-tests.py  (team-gs suite — Code.gs + lead.gs 를 이 파일보다 먼저 올린다)
  */
@@ -75,20 +78,30 @@
   window.__OPEN_BY_ID_CALLS = 0;
   window.SpreadsheetApp.openById = function () { window.__OPEN_BY_ID_CALLS += 1; return {}; };
 
+  var realNow = Date.now;
+  function withNow(iso, fn) {
+    var ms = Date.parse(iso);
+    Date.now = function () { return ms; };
+    try { return fn(); } finally { Date.now = realNow; }
+  }
+
+  var DAY = '2026-12-30';
   function saveBody(over) {
     var base = {
-      action: 'save_team', teamSize: 3, classTime: '18:30', date: '2026-12-29', version: 0,
+      action: 'save_team', teamSize: 3, classTime: '18:30', date: DAY, version: 0,
       teams: [['민수', '지연', '태호'], ['서연', '현우', '유진']]
     };
     Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
     return base;
   }
+  function stored() { return JSON.parse(window.__GS_PROPS.today_team); }
 
   try {
-    ok(typeof saveTeam_ === 'function' && typeof teamGet_ === 'function' && typeof readTeamRecord_ === 'function' && typeof requireTeamSecret_ === 'function',
-      'Code.gs defines team functions (saveTeam_/teamGet_/readTeamRecord_/requireTeamSecret_)');
+    ok(typeof saveTeam_ === 'function' && typeof teamGet_ === 'function' && typeof deleteTeamSlot_ === 'function' && typeof requireTeamSecret_ === 'function',
+      'Code.gs defines team functions (saveTeam_/teamGet_/deleteTeamSlot_/requireTeamSecret_)');
     ok(typeof doPost === 'function' && typeof doGet === 'function' && typeof VERSION !== 'undefined',
       'lead.gs loaded alongside Code.gs (doPost/doGet/VERSION present)');
+    eq(DOT_API_VERSION, '1.10.0', 'DOT_API_VERSION is 1.10.0');
     eq(TEAM_PROP_KEY, 'today_team', 'TEAM_PROP_KEY is today_team');
     ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'lead.gs keeps YOUR_SHEET_ID placeholder');
 
@@ -108,95 +121,187 @@
 
     /* 2) 처음엔 저장된 팀 없음 */
     var before = teamGet_();
-    ok(before.ok === true && before.exists === false && before.team === null && before.expired === true,
-      'teamGet_ before any save → exists:false, team:null, expired:true', before);
+    ok(before.ok === true && before.exists === false && before.team === null && before.expired === true && JSON.stringify(before.slots) === '{}' && before.nextSlot === null,
+      'teamGet_ before any save → exists:false, team:null, expired:true, slots:{}, nextSlot:null', before);
     ok(window.__GS_PROPS.today_team === undefined, 'no today_team property before first save');
 
-    /* 3) 저장 — PropertiesService today_team 1건, 정규화·버전 1 */
+    /* 3) 저장 — 슬롯 1개 · showFrom(-10분)/expiresAt(+50분) · 슬롯별 version 1 */
     propWrites.length = 0;
-    var saved = saveTeam_(saveBody({ classTime: '9:05', updatedBy: '윤찬호' }));
+    var saved = withNow('2026-12-29T23:00:00.000Z', function () { return saveTeam_(saveBody({ classTime: '9:05', updatedBy: '윤찬호' })); }); // 2026-12-30 08:00 KST
     ok(saved.ok === true && saved.mode === 'team' && saved.created === true && saved.team.version === 1 && saved.expired === false,
       'saveTeam_ create → ok, created:true, version 1', saved);
-    eq([saved.team.date, saved.team.classTime, saved.team.teamSize, saved.team.updatedBy, saved.team.version],
-      ['2026-12-29', '09:05', 3, '윤찬호', 1], 'saveTeam_ normalizes classTime/date and stores updatedBy/version');
+    eq([saved.team.classDate, saved.team.classTime, saved.team.teamSize, saved.team.updatedBy, saved.team.version,
+      saved.team.showFrom, saved.team.expiresAt],
+      [DAY, '09:05', 3, '윤찬호', 1, '2026-12-29T23:55:00.000Z', '2026-12-30T00:55:00.000Z'],
+      'saveTeam_ normalizes classTime + showFrom = start-10m (08:55 KST) + expiresAt = start+50m (09:55 KST)');
     eq(saved.team.teams, [['민수', '지연', '태호'], ['서연', '현우', '유진']], 'saveTeam_ keeps names exactly as entered (no surname stripping)');
+    eq(saved.team.roster, ['민수', '지연', '태호', '서연', '현우', '유진'], 'saveTeam_ stores flattened roster');
     ok(propWrites.length === 1 && propWrites[0] === 'today_team', 'only script property today_team is written', propWrites);
-    var storedRaw = window.__GS_PROPS.today_team;
-    var storedObj = JSON.parse(storedRaw);
-    ok(typeof storedRaw === 'string' && storedObj.teamSize === 3 && storedObj.teams.length === 2 && typeof storedObj.updatedAt === 'string' && storedObj.version === 1,
-      'today_team is a single JSON record with date/classTime/teamSize/teams/updatedAt/updatedBy/version');
+    var storedObj = stored();
+    ok(storedObj && storedObj.slots && typeof storedObj.slots[DAY + ' 09:05'] === 'object' && storedObj.slots[DAY + ' 09:05'].version === 1,
+      'today_team JSON has slots["YYYY-MM-DD HH:mm"] = { classDate, classTime, teamSize, teams, roster, updatedAt, updatedBy, showFrom, expiresAt, version }', Object.keys(storedObj));
     eq(Object.keys(window.__GS_PROPS).sort(), ['API_SECRET', 'today_team'], 'no other script property is created (still 1 record, no history)');
 
-    // 다시 읽기
-    var got = teamGet_();
-    ok(got.ok === true && got.exists === true && got.expired === false && got.team.version === 1 && got.team.classTime === '09:05' && got.team.teams[0][0] === '민수',
-      'teamGet_ returns the stored record (expired:false)');
-    var viaRoute = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
-    ok(viaRoute.ok === true && viaRoute.mode === 'team' && viaRoute.team && viaRoute.team.version === 1,
-      'GET mode=team through dotApiGet_ returns record', viaRoute);
+    /* 4) 다중 슬롯 — 18:30 저장 후 19:30 저장 → 둘 다 유지 · 같은 시간대만 version 증가 */
+    window.__GS_PROPS.today_team = undefined; propWrites.length = 0;
+    var s1830 = withNow('2026-12-30T04:00:00.000Z', function () { return saveTeam_(saveBody({ classTime: '18:30', version: 0 })); });
+    var s1930 = withNow('2026-12-30T04:05:00.000Z', function () { return saveTeam_(saveBody({ classTime: '19:30', version: 0, teams: [['다른팀', '둘째'], ['셋째']] })); });
+    eq([s1830.team.version, s1930.team.version, s1930.created], [1, 1, true], '18:30 slot v1 · 19:30 slot v1 independently (created:true)');
+    eq([s1830.team.showFrom, s1830.team.expiresAt], ['2026-12-30T09:20:00.000Z', '2026-12-30T10:20:00.000Z'], '18:30 slot: showFrom 18:20 KST · expiresAt 19:20 KST');
+    eq([s1930.team.showFrom, s1930.team.expiresAt], ['2026-12-30T10:20:00.000Z', '2026-12-30T11:20:00.000Z'], '19:30 slot: showFrom 19:20 KST · expiresAt 20:20 KST');
+    eq(Object.keys(stored().slots).sort(), [DAY + ' 18:30', DAY + ' 19:30'], 'both 18:30 and 19:30 slots kept in today_team.slots');
+    eq(stored().slots[DAY + ' 18:30'].teams[0][0], '민수', 'saving 19:30 leaves the 18:30 teams untouched');
+    var s1830b = withNow('2026-12-30T04:10:00.000Z', function () { return saveTeam_(saveBody({ classTime: '18:30', version: 1, teams: [['민수', '지연'], ['태호', '서연']] })); });
+    eq([s1830b.team.version, s1830b.created, s1830b.team.teams[0]], [2, false, ['민수', '지연']], 're-save 18:30 with current version 1 → version 2');
+    eq(stored().slots[DAY + ' 19:30'].version, 1, '19:30 slot version stays 1 after re-saving 18:30');
+    ok(throwsCode(function () { withNow('2026-12-30T04:11:00.000Z', function () { saveTeam_(saveBody({ classTime: '18:30', version: 1 })); }); }, 'conflict'),
+      'save 18:30 with stale version 1 (now 2) → conflict');
+    ok(throwsCode(function () { withNow('2026-12-30T04:11:00.000Z', function () { saveTeam_(saveBody({ classTime: '19:30', version: 0 })); }); }, 'conflict'),
+      'save 19:30 without version (0) while slot exists (v1) → conflict');
+    var s2030 = withNow('2026-12-30T04:12:00.000Z', function () { return saveTeam_(saveBody({ classTime: '20:30', version: 0 })); });
+    ok(s2030.ok === true && s2030.team.version === 1, 'different time slot (20:30) can be saved with version 0 while 18:30/19:30 exist');
 
-    /* 4) version 낙관적 동시 편집(conflict) */
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 0 })); }, 'conflict'), 'save with stale version 0 → conflict');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 99 })); }, 'conflict'), 'save with future version 99 → conflict');
-    ok(throwsCode(function () { saveTeam_(saveBody()); }, 'conflict'), 'save without version (0) after existing record → conflict');
-    var saved2 = saveTeam_(saveBody({ version: 1, teamSize: 2, teams: [['민수', '지연'], ['태호', '서연'], ['현우', '유진']], classTime: '19:30' }));
-    ok(saved2.ok === true && saved2.created === false && saved2.team.version === 2 && saved2.team.teamSize === 2 && saved2.team.classTime === '19:30',
-      'save with current version 1 → version 2 (replaces the single record)', saved2.team);
-    ok(propWrites.length === 2 && window.__GS_PROPS.today_team === JSON.stringify(saved2.team),
-      'PropertiesService still holds exactly one today_team record (overwritten, not appended)', propWrites);
+    /* 5) GET — 활성 슬롯(showFrom <= now < expiresAt) · 만료 전 슬롯 전체 · nextSlot(이름 없음) */
+    function getAt(iso) { return withNow(iso, function () { return teamGet_(); }); }
+    var g1819 = getAt('2026-12-30T18:19:59+09:00');
+    ok(g1819.team === null && g1819.expired === true && g1819.nextSlot && g1819.nextSlot.classTime === '18:30' &&
+      g1819.nextSlot.teamCount === 2 && g1819.nextSlot.memberCount === 4, '18:19:59 → no active slot yet · nextSlot 18:30 (2팀·4명)', g1819.nextSlot);
+    ok(JSON.stringify(g1819.nextSlot).indexOf('민수') < 0 && JSON.stringify(g1819.nextSlot).indexOf('지연') < 0,
+      'nextSlot summary contains no member names');
+    eq([g1819.nextSlot.classDate, g1819.nextSlot.showFrom, g1819.nextSlot.expiresAt], [DAY, '2026-12-30T09:20:00.000Z', '2026-12-30T10:20:00.000Z'],
+      'nextSlot summary has classDate/showFrom/expiresAt');
+    var g1820 = getAt('2026-12-30T18:20:00+09:00');
+    ok(g1820.team && g1820.team.classTime === '18:30' && g1820.expired === false && g1820.expiresAt === '2026-12-30T10:20:00.000Z' &&
+      g1820.nextSlot && g1820.nextSlot.classTime === '19:30' && g1820.nextSlot.teamCount === 2 && g1820.nextSlot.memberCount === 3,
+      '18:20:00 → active = 18:30 team · nextSlot = 19:30 (2팀·3명)', g1820.nextSlot);
+    var g1919 = getAt('2026-12-30T19:19:59.999+09:00');
+    ok(g1919.team && g1919.team.classTime === '18:30', '19:19:59.999 → still 18:30 team');
+    var g1920 = getAt('2026-12-30T19:20:00+09:00');
+    ok(g1920.team && g1920.team.classTime === '19:30' && g1920.team.teams[0][0] === '다른팀' && g1920.nextSlot && g1920.nextSlot.classTime === '20:30',
+      '19:20:00 exactly → switches to 19:30 team (no gap/overlap) · nextSlot 20:30', g1920.team && g1920.team.classTime);
+    var g2030 = getAt('2026-12-30T20:20:00+09:00');
+    ok(g2030.team && g2030.team.classTime === '20:30' && g2030.nextSlot === null, '20:20:00 → 20:30 team · no nextSlot');
+    var g2120 = getAt('2026-12-30T21:20:00+09:00');
+    ok(g2120.team === null && g2120.expired === true && JSON.stringify(g2120.slots) === '{}' && g2120.nextSlot === null,
+      '21:20:00 (last slot expired) → team null · expired true · slots {}', g2120);
+    ok(g1819.slots && Object.keys(g1819.slots).length === 3, 'GET slots includes all non-expired slots (18:30 · 19:30 · 20:30)');
 
-    /* 5) LockService.tryLock 실패 → busy */
+    /* 6) 만료 슬롯 자동 정리 — 저장 시 expiresAt <= now 인 과거 슬롯은 삭제 */
+    withNow('2026-12-30T20:22:00+09:00', function () {}); // (기준 시각 설명용)
+    var pruned = withNow('2026-12-30T20:22:00+09:00', function () { return saveTeam_(saveBody({ classTime: '20:30', version: 1, teams: [['정리후']] })); });
+    eq(Object.keys(stored().slots).sort(), [DAY + ' 20:30'], 'saving at 20:22 auto-prunes expired 18:30/19:30 slots (only 20:30 left)', Object.keys(stored().slots));
+    ok(pruned.ok === true && pruned.slots && Object.keys(pruned.slots).length === 1, 'save response slots only has live slots');
+
+    /* 7) delete_team_slot / save_team{deleteSlot:true} — 지정한 슬롯만 삭제 · 다른 시간대 유지 */
+    window.__GS_PROPS.today_team = undefined;
+    withNow('2026-12-30T04:00:00.000Z', function () { saveTeam_(saveBody({ classTime: '18:30', version: 0 })); });
+    withNow('2026-12-30T04:00:00.000Z', function () { saveTeam_(saveBody({ classTime: '19:30', version: 0 })); });
+    var del1 = withNow('2026-12-30T04:30:00.000Z', function () { return deleteTeamSlot_({ classTime: '19:30', date: DAY }); });
+    ok(del1.ok === true && del1.deleted === true && Object.keys(del1.slots).join(',') === DAY + ' 18:30',
+      'delete_team_slot 19:30 → deleted:true, only 18:30 remains', Object.keys(del1.slots));
+    eq(Object.keys(stored().slots), [DAY + ' 18:30'], 'stored today_team.slots keeps 18:30 after deleting 19:30');
+    var del2 = withNow('2026-12-30T04:31:00.000Z', function () { return deleteTeamSlot_({ classTime: '19:30', date: DAY }); });
+    ok(del2.ok === true && del2.deleted === false, 'delete_team_slot on missing slot → ok, deleted:false (idempotent)');
+    var del3 = withNow('2026-12-30T04:32:00.000Z', function () { return saveTeam_(saveBody({ deleteSlot: true, classTime: '18:30', date: DAY })); });
+    ok(del3.ok === true && del3.deleted === true && Object.keys(del3.slots).length === 0 && Object.keys(stored().slots).length === 0,
+      'save_team{deleteSlot:true} deletes that slot (used by api/team.js because lead.gs whitelist allows only save_team)', del3);
+    ok(throwsCode(function () { deleteTeamSlot_({ classTime: '99:99' }); }, 'bad_request'), 'delete_team_slot invalid classTime → bad_request');
+    ok(throwsCode(function () { deleteTeamSlot_({ classTime: '18:30', date: '2026-02-30' }); }, 'bad_request'), 'delete_team_slot invalid date → bad_request');
+
+    /* 8) LockService.tryLock 실패 → busy */
+    window.__GS_PROPS.today_team = undefined;
+    withNow('2026-12-30T04:00:00.000Z', function () { saveTeam_(saveBody({ classTime: '18:30', version: 0 })); });
     window.__GS_LOCK.tryLockResult = false;
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2 })); }, 'busy'), 'saveTeam_: tryLock failure → busy');
+    ok(throwsCode(function () { withNow('2026-12-30T04:01:00.000Z', function () { saveTeam_(saveBody({ classTime: '19:30', version: 0 })); }); }, 'busy'), 'saveTeam_: tryLock failure → busy');
+    ok(throwsCode(function () { deleteTeamSlot_({ classTime: '18:30', date: DAY }); }, 'busy'), 'deleteTeamSlot_: tryLock failure → busy');
     window.__GS_LOCK.tryLockResult = true;
-    ok(JSON.parse(window.__GS_PROPS.today_team).version === 2, 'busy failure leaves stored record untouched');
+    eq(Object.keys(stored().slots), [DAY + ' 18:30'], 'busy failure leaves stored record untouched');
 
-    /* 6) 입력 검증 */
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teamSize: 5 })); }, 'bad_request'), 'teamSize 5 → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teamSize: 1 })); }, 'bad_request'), 'teamSize 1 → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teamSize: 'abc' })); }, 'bad_request'), 'non-numeric teamSize → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [] })); }, 'bad_request'), 'empty teams → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [[]] })); }, 'bad_request'), 'empty team → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['민수', '  ']] })); }, 'bad_request'), 'blank name → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [[42]] })); }, 'bad_request'), 'non-string name → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['가'.repeat(31)]] })); }, 'bad_request'), 'name over 30 chars → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, classTime: '25:00' })); }, 'bad_request'), 'invalid classTime → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, date: '2026-02-30' })); }, 'bad_request'), 'invalid date → bad_request');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: -1 })); }, 'bad_request'), 'negative version → bad_request');
-    // M4: 전화번호(숫자 7자리 이상)는 이름으로 저장 거절
+    /* 9) 입력 검증 + M4 전화번호 거절 */
+    function bad(over, code) { return throwsCode(function () { withNow('2026-12-30T04:02:00.000Z', function () { saveTeam_(saveBody(Object.assign({ classTime: '21:00', version: 0 }, over))); }); }, code || 'bad_request'); }
+    ok(bad({ teamSize: 5 }), 'teamSize 5 → bad_request');
+    ok(bad({ teamSize: 1 }), 'teamSize 1 → bad_request');
+    ok(bad({ teamSize: 'abc' }), 'non-numeric teamSize → bad_request');
+    ok(bad({ teams: [] }), 'empty teams → bad_request');
+    ok(bad({ teams: [[]] }), 'empty team → bad_request');
+    ok(bad({ teams: [['민수', '  ']] }), 'blank name → bad_request');
+    ok(bad({ teams: [[42]] }), 'non-string name → bad_request');
+    ok(bad({ teams: [['가'.repeat(31)]] }), 'name over 30 chars → bad_request');
+    ok(bad({ classTime: '' }), 'empty classTime → bad_request (수업 시간 선택 필요)');
+    ok(bad({ classTime: '25:00' }), 'invalid classTime → bad_request');
+    ok(bad({ date: '2026-02-30' }), 'invalid date → bad_request');
+    ok(bad({ version: -1 }), 'negative version → bad_request');
     ok(typeof teamLooksLikePhone_ === 'function' && teamLooksLikePhone_('010-1234-5678') === true && teamLooksLikePhone_('01012345678') === true &&
       teamLooksLikePhone_('민수') === false && teamLooksLikePhone_('010-123') === false, 'teamLooksLikePhone_: phone digits >=7 → true, plain names → false');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['민수', '010-1234-5678']] })); }, 'bad_request'), 'saveTeam_ with 010-1234-5678 → bad_request (phone rejected)');
-    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['01012345678']] })); }, 'bad_request'), 'saveTeam_ with 01012345678 → bad_request (phone rejected)');
-    ok(JSON.parse(window.__GS_PROPS.today_team).version === 2, 'validation failures never change the stored record');
+    ok(bad({ teams: [['민수', '010-1234-5678']] }), 'saveTeam_ with 010-1234-5678 → bad_request (phone rejected)');
+    ok(bad({ teams: [['01012345678']] }), 'saveTeam_ with 01012345678 → bad_request (phone rejected)');
+    eq(Object.keys(stored().slots), [DAY + ' 18:30'], 'validation failures never change the stored record');
 
-    /* 7) 중복 이름 플래그(차단하지 않음) */
-    var dup = saveTeam_(saveBody({ version: 2, teamSize: 2, teams: [['민수', '지연'], ['민수', '태호']] }));
-    ok(dup.ok === true && JSON.stringify(dup.duplicates) === JSON.stringify(['민수']) && dup.team.version === 3,
+    /* 10) 중복 이름 플래그(차단하지 않음) */
+    var dup = withNow('2026-12-30T04:03:00.000Z', function () {
+      return saveTeam_(saveBody({ classTime: '21:00', version: 0, teamSize: 2, teams: [['민수', '지연'], ['민수', '태호']] }));
+    });
+    ok(dup.ok === true && JSON.stringify(dup.duplicates) === JSON.stringify(['민수']) && dup.team.version === 1,
       'duplicate names are flagged in duplicates[] and still saved (UI warns first)', dup.duplicates);
 
-    /* 8) 90분 만료 */
-    var recNow = readTeamRecord_();
-    ok(recNow.version === 3 && recNow.teams[0][0] === '민수', 'readTeamRecord_ reads latest');
-    var base = JSON.parse(window.__GS_PROPS.today_team);
-    var old = Object.assign({}, base, { updatedAt: new Date(Date.now() - 91 * 60000).toISOString() });
-    window.__GS_PROPS.today_team = JSON.stringify(old);
-    var ex = teamGet_();
-    ok(ex.ok === true && ex.exists === true && ex.expired === true, 'teamGet_: updatedAt 91 minutes ago → expired:true', ex.expired);
-    var fresh = Object.assign({}, base, { updatedAt: new Date(Date.now() - 89 * 60000).toISOString() });
-    window.__GS_PROPS.today_team = JSON.stringify(fresh);
-    ok(teamGet_().expired === false, 'teamGet_: updatedAt 89 minutes ago → expired:false');
-    window.__GS_PROPS.today_team = JSON.stringify(Object.assign({}, base, { updatedAt: 'garbage' }));
-    ok(teamGet_().expired === true, 'teamGet_: unreadable updatedAt → expired:true');
+    /* 11) 레거시 단일 JSON 호환 — slots 없는 구형 today_team 을 슬롯 1개로 읽는다 */
+    var legacyRec = {
+      date: DAY, classTime: '18:30', teamSize: 3, teams: [['옛팀', '둘째', '셋째']],
+      updatedAt: '2026-12-30T04:00:00.000Z', updatedBy: 'coach', version: 7
+    };
+    window.__GS_PROPS.today_team = JSON.stringify(legacyRec);
+    var legBefore = getAt('2026-12-30T18:00:00+09:00');
+    ok(legBefore.team && legBefore.team.classTime === '18:30' && legBefore.team.teams[0][0] === '옛팀' && legBefore.team.version === 7 &&
+      Object.keys(legBefore.slots).join(',') === DAY + ' 18:30', 'legacy single JSON (no slots) is read as 1 slot · active even before 18:20 (old immediate-show behaviour)', legBefore.team && legBefore.team.classTime);
+    var legExpired = getAt('2026-12-30T19:20:00+09:00');
+    ok(legExpired.team === null && legExpired.expired === true && Object.keys(legExpired.slots).length === 0, 'legacy classTime slot expires at start+50m (19:20)');
+    // 레거시(classTime 없음): updatedAt + 90분
+    var legacyNoSlot = { date: '', classTime: '', teamSize: 3, teams: [['옛팀']], updatedAt: '2026-12-30T04:00:00.000Z', updatedBy: 'coach', version: 2 };
+    window.__GS_PROPS.today_team = JSON.stringify(legacyNoSlot);
+    var legOld = getAt('2026-12-30T05:31:00.000Z'); // 13:00 + 91분
+    ok(legOld.team === null && legOld.expired === true, 'legacy record without classTime: updatedAt + 91m → expired:true');
+    var legFresh = getAt('2026-12-30T04:10:00.000Z');
+    ok(legFresh.team && legFresh.team.teams[0][0] === '옛팀' && legFresh.expiresAt === '2026-12-30T05:30:00.000Z',
+      'legacy record without classTime: updatedAt + 10m → active · expiresAt = updatedAt + 90m', legFresh.expiresAt);
+    // 레거시를 읽은 뒤 다른 시간대 새 슬롯 저장 → 레거시(살아 있으면) 유지 + 새 슬롯 추가
+    window.__GS_PROPS.today_team = JSON.stringify(legacyRec);
+    var afterLegacySave = withNow('2026-12-30T04:30:00.000Z', function () { return saveTeam_(saveBody({ classTime: '19:30', version: 0, teams: [['새팀']] })); });
+    eq(Object.keys(stored().slots).sort(), [DAY + ' 18:30', DAY + ' 19:30'], 'saving 19:30 after legacy record keeps live legacy 18:30 + adds 19:30');
+    ok(afterLegacySave.ok === true, 'save on top of legacy record succeeds');
 
-    /* 9) lead.gs doPost 화이트리스트 — save_team 경유, unknown_action 방어 유지 */
-    window.__GS_PROPS.today_team = JSON.stringify(base);
-    var leadPost = JSON.parse(doPost({
-      parameter: { secret: 'test-secret' },
-      postData: { contents: JSON.stringify({ action: 'save_team', teamSize: 3, teams: [['새팀', '둘째']], classTime: '10:00', date: '2026-12-29', version: 3 }) }
-    }).content);
-    ok(leadPost.ok === true && leadPost.mode === 'team' && leadPost.team.version === 4 && leadPost.team.teams[0][0] === '새팀',
+    /* 12) 라우팅 — GET mode=team · POST save_team · POST delete_team_slot · lead.gs 화이트리스트 */
+    window.__GS_PROPS.today_team = undefined;
+    var routedSave = withNow('2026-12-30T04:00:00.000Z', function () {
+      return JSON.parse(dotApiPost_({ parameter: { secret: 'test-secret' }, postData: { contents: JSON.stringify(saveBody({ classTime: '18:30', date: DAY, version: 0 })) } }).content);
+    });
+    ok(routedSave.ok === true && routedSave.mode === 'team' && routedSave.team.classTime === '18:30' && routedSave.team.version === 1,
+      'POST dotApiPost_ action=save_team saves slot via router', routedSave.team && routedSave.team.classTime);
+    var routedGet = withNow('2026-12-30T04:00:00.000Z', function () {
+      return JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
+    });
+    ok(routedGet.ok === true && routedGet.mode === 'team' && routedGet.slots && Object.keys(routedGet.slots).length === 1,
+      'GET dotApiGet_ mode=team returns slots map', routedGet);
+    var routedDel = withNow('2026-12-30T04:00:00.000Z', function () {
+      return JSON.parse(dotApiPost_({ parameter: { secret: 'test-secret' }, postData: { contents: JSON.stringify({ action: 'delete_team_slot', classTime: '18:30', date: DAY }) } }).content);
+    });
+    ok(routedDel.ok === true && routedDel.deleted === true && Object.keys(routedDel.slots).length === 0, 'POST dotApiPost_ action=delete_team_slot deletes slot via router', routedDel);
+
+    // lead.gs doPost 화이트리스트 — save_team 경유 · deleteSlot 위임 · unknown_action 방어 유지
+    var leadPost = withNow('2026-12-30T04:00:00.000Z', function () {
+      return JSON.parse(doPost({
+        parameter: { secret: 'test-secret' },
+        postData: { contents: JSON.stringify({ action: 'save_team', teamSize: 3, teams: [['새팀', '둘째']], classTime: '18:30', date: DAY, version: 0 }) }
+      }).content);
+    });
+    ok(leadPost.ok === true && leadPost.mode === 'team' && leadPost.team.version === 1 && leadPost.team.teams[0][0] === '새팀',
       'lead.gs doPost routes action=save_team → dotApiPost_ (whitelist)', leadPost);
+    var leadDel = withNow('2026-12-30T04:00:00.000Z', function () {
+      return JSON.parse(doPost({
+        parameter: { secret: 'test-secret' },
+        postData: { contents: JSON.stringify({ action: 'save_team', deleteSlot: true, classTime: '18:30', date: DAY }) }
+      }).content);
+    });
+    ok(leadDel.ok === true && leadDel.deleted === true, 'lead.gs doPost save_team{deleteSlot:true} → deletes slot without touching lead.gs whitelist', leadDel);
     window.__OPEN_BY_ID_CALLS = 0;
     var leadOther = JSON.parse(doPost({
       parameter: {},
@@ -204,10 +309,6 @@
     }).content);
     ok(leadOther.v === 2 && leadOther.ok === false && leadOther.error === 'unknown_action' && window.__OPEN_BY_ID_CALLS === 0,
       'H1: lead.gs doPost still rejects non-whitelisted action with unknown_action (no lead sheet/mail)', leadOther);
-
-    var viaGetRoute = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
-    ok(viaGetRoute.ok === true && viaGetRoute.expired === false && viaGetRoute.team.version === 4 && viaGetRoute.team.updatedBy === 'team',
-      'GET mode=team returns saved record with default updatedBy=team', viaGetRoute.team);
   } catch (e) {
     record('team-gs suite ran', false, (e && e.stack) || e);
   }

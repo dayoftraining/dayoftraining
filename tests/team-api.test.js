@@ -293,10 +293,11 @@
     ok(I.validateTeamSave({ teamSize: 3, teams: [['a', '  ']] }).field === 'teams', 'blank name rejected');
     ok(I.validateTeamSave({ teamSize: 3, teams: [[42]] }).field === 'teams', 'non-string name rejected');
     ok(I.validateTeamSave({ teamSize: 3, teams: [['가'.repeat(31)]] }).field === 'teams', 'name over 30 chars rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '18:30' }).ok === true, 'valid with classTime');
     ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '25:00' }).field === 'classTime', 'invalid classTime rejected');
-    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], date: '2026-02-30' }).field === 'date', 'invalid date rejected');
-    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], version: -1 }).field === 'version', 'negative version rejected');
-    var dup = I.validateTeamSave({ teamSize: 2, teams: [['민수', '지연'], ['민수', '태호']], version: 0 });
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '18:30', date: '2026-02-30' }).field === 'date', 'invalid date rejected');
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '18:30', version: -1 }).field === 'version', 'negative version rejected');
+    var dup = I.validateTeamSave({ teamSize: 2, teams: [['민수', '지연'], ['민수', '태호']], classTime: '18:30', version: 0 });
     ok(dup.ok === true && JSON.stringify(dup.duplicates) === JSON.stringify(['민수']),
       'duplicate names are flagged (not blocked) in duplicates[]', dup.duplicates);
     eq(I.findDuplicateNames([['a', 'b'], ['b', 'c'], ['c']]), ['b', 'c'], 'findDuplicateNames lists names appearing 2+ times');
@@ -627,7 +628,7 @@
     res = fakeRes();
     await handler(fakeReq({
       method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
-      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 })
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], classTime: '18:30', version: 1 })
     }), res);
     restoreFetch();
     ok(res.statusCode === 409 && res.body.error === 'conflict', 'upstream version mismatch → HTTP 409 conflict', [res.statusCode, res.body]);
@@ -641,7 +642,7 @@
     res = fakeRes();
     await handler(fakeReq({
       method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
-      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [[xssName]], version: 1 })
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [[xssName]], classTime: '18:30', version: 1 })
     }), res);
     restoreFetch();
     ok(res.statusCode === 200 && res.body.team.teams[0][0] === xssName &&
@@ -654,6 +655,131 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'nope' }) }), res);
     ok(res.statusCode === 400 && res.body.field === 'action', 'unknown action → 400');
+
+    /* ── 10b. 시간대별 슬롯(v1.10.0) — 활성 슬롯(showFrom -10분 ~ expiresAt +50분) · nextSlot · 코치 전용 slots · delete_slot ── */
+    function isoAgo(ms) { return new Date(Date.now() + ms).toISOString(); }
+    function mkSlot(over) {
+      var base = {
+        classDate: I.kstDateStr(Date.now()), classTime: '18:30', teamSize: 3,
+        teams: [['민수', '지연', '태호'], ['서연', '현우', '유진']],
+        roster: ['민수', '지연', '태호', '서연', '현우', '유진'],
+        updatedAt: new Date().toISOString(), updatedBy: 'coach', version: 1,
+        showFrom: isoAgo(-5 * 60000), expiresAt: isoAgo(40 * 60000)
+      };
+      Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
+      return base;
+    }
+    var slot1830 = mkSlot({ classTime: '18:30', showFrom: isoAgo(-5 * 60000), expiresAt: isoAgo(40 * 60000), version: 2 });
+    var slot1930 = mkSlot({ classTime: '19:30', teams: [['비밀명단', '둘째'], ['셋째']], roster: ['비밀명단', '둘째', '셋째'], showFrom: isoAgo(40 * 60000), expiresAt: isoAgo(100 * 60000), version: 1 });
+    var slotPast = mkSlot({ classTime: '10:00', showFrom: isoAgo(-200 * 60000), expiresAt: isoAgo(-150 * 60000), teams: [['지난명단']], roster: ['지난명단'] });
+    var slotsMap = {};
+    slotsMap[I.slotKeyOf(slot1830.classDate, '18:30')] = slot1830;
+    slotsMap[I.slotKeyOf(slot1930.classDate, '19:30')] = slot1930;
+    slotsMap[I.slotKeyOf(slotPast.classDate, '10:00')] = slotPast;
+
+    // helper 직접 검증 — 경계: 18:20 ~ 19:20 = 18:30팀, 19:20 ~ 20:20 = 19:30팀 (겹침 0 · 빈틈 0)
+    var bDate = '2026-12-30';
+    var bs = {};
+    bs[I.slotKeyOf(bDate, '18:30')] = I.pickSlotRecord({ classDate: bDate, classTime: '18:30', teamSize: 3, teams: [['가', '나', '다']], updatedAt: '2026-12-30T01:00:00.000Z', version: 1 });
+    bs[I.slotKeyOf(bDate, '19:30')] = I.pickSlotRecord({ classDate: bDate, classTime: '19:30', teamSize: 3, teams: [['라', '마', '바']], updatedAt: '2026-12-30T01:00:00.000Z', version: 1 });
+    eq([bs['2026-12-30 18:30'].showFrom, bs['2026-12-30 18:30'].expiresAt], ['2026-12-30T09:20:00.000Z', '2026-12-30T10:20:00.000Z'],
+      'slot 18:30 → showFrom 18:20 KST (-10m) · expiresAt 19:20 KST (+50m)');
+    eq([bs['2026-12-30 19:30'].showFrom, bs['2026-12-30 19:30'].expiresAt], ['2026-12-30T10:20:00.000Z', '2026-12-30T11:20:00.000Z'],
+      'slot 19:30 → showFrom 19:20 KST · expiresAt 20:20 KST');
+    var t1819 = Date.parse('2026-12-30T18:19:59+09:00');
+    var t1820 = Date.parse('2026-12-30T18:20:00+09:00');
+    var t1919 = Date.parse('2026-12-30T19:19:59.999+09:00');
+    var t1920 = Date.parse('2026-12-30T19:20:00+09:00');
+    ok(I.pickActiveSlot(bs, t1819) === null && I.pickActiveSlot(bs, t1820).classTime === '18:30' && I.pickActiveSlot(bs, t1919).classTime === '18:30' &&
+      I.pickActiveSlot(bs, t1920).classTime === '19:30', 'TV active window: 18:19 none · 18:20 → 18:30 · 19:19:59.999 → 18:30 · 19:20 → 19:30 (no gap/overlap)');
+    eq(I.nextSlotSummary(I.pickNextSlot(bs, t1819)), { classDate: bDate, classTime: '18:30', showFrom: '2026-12-30T09:20:00.000Z', expiresAt: '2026-12-30T10:20:00.000Z', teamCount: 1, memberCount: 3 },
+      'nextSlot summary has classDate/classTime/showFrom/expiresAt/teamCount/memberCount and NO names');
+    ok(JSON.stringify(I.nextSlotSummary(I.pickNextSlot(bs, t1819))).indexOf('가') < 0, 'nextSlot summary never includes member names');
+
+    // TV 읽기 쿠키 GET — 활성 슬롯만 team, slots 미포함, 다른 시간대 명단 미노출
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, slots: slotsMap, nextSlot: null } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    var tvBody = JSON.stringify(res.body);
+    ok(res.statusCode === 200 && res.body.expired === false && res.body.team && res.body.team.classTime === '18:30' && res.body.team.version === 2 &&
+      res.body.expiresAt === slot1830.expiresAt, 'GET slots (TV read cookie): active slot 18:30 returned as team + expiresAt', res.body);
+    ok(res.body.slots === undefined && tvBody.indexOf('비밀명단') < 0 && tvBody.indexOf('지난명단') < 0,
+      'TV read cookie: no slots map · other time-slot names (비밀명단/지난명단) never returned');
+    ok(res.body.nextSlot && res.body.nextSlot.classTime === '19:30' && res.body.nextSlot.teamCount === 2 && res.body.nextSlot.memberCount === 3 &&
+      tvBody.indexOf('둘째') < 0 && tvBody.indexOf('셋째') < 0, 'TV read cookie: nextSlot summary 19:30 (2팀·3명) with no names', res.body.nextSlot);
+
+    // 코치 쿠키 GET — slots 전체(만료 슬롯 제외) + 활성 + nextSlot
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, slots: slotsMap, nextSlot: null } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
+    restoreFetch();
+    var coachKeys = Object.keys(res.body.slots || {});
+    ok(res.statusCode === 200 && coachKeys.length === 2 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')] && res.body.slots[I.slotKeyOf(slot1930.classDate, '19:30')] &&
+      !res.body.slots[I.slotKeyOf(slotPast.classDate, '10:00')], 'GET slots (coach cookie): slots has live 18:30 + 19:30, expired 10:00 filtered out', coachKeys);
+    ok(res.body.team && res.body.team.classTime === '18:30' && res.body.nextSlot && res.body.nextSlot.classTime === '19:30' && res.body.expired === false,
+      'coach GET slots: team = active 18:30 + nextSlot 19:30');
+
+    // 활성 슬롯 없음(시작 전만) → team null · expired true · nextSlot 있음
+    var futureOnly = {};
+    futureOnly[I.slotKeyOf(slot1930.classDate, '19:30')] = mkSlot({ classTime: '19:30', showFrom: isoAgo(30 * 60000), expiresAt: isoAgo(90 * 60000) });
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, slots: futureOnly, nextSlot: null } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null && res.body.nextSlot && res.body.nextSlot.classTime === '19:30',
+      'only upcoming slot: team null · expired true · nextSlot 19:30 (TV shows 다음 팀 편성 안내)', res.body);
+
+    // save — 슬롯 응답(slots 포함) 그대로 전달
+    calls = mockFetch(function () {
+      return { ok: true, payload: { ok: true, mode: 'team', created: true, team: slot1930, duplicates: [], slots: slotsMap, expired: false } };
+    });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['비밀명단', '둘째'], ['셋째']], classTime: '19:30', date: slot1930.classDate, version: 0 })
+    }), res);
+    restoreFetch();
+    var sentSlotSave = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.team.classTime === '19:30' && res.body.team.version === 1 &&
+      Object.keys(res.body.slots || {}).length === 2 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')],
+      'save slot 19:30 → response carries saved slot + coach slots map (18:30 kept)', [res.statusCode, res.body && Object.keys(res.body.slots || {})]);
+    ok(sentSlotSave.action === 'save_team' && sentSlotSave.classTime === '19:30' && sentSlotSave.date === slot1930.classDate && sentSlotSave.version === 0,
+      'save forwards action=save_team + classTime + date + version to Apps Script', sentSlotSave);
+
+    // classTime 필수
+    var noCt = I.validateTeamSave({ teamSize: 3, teams: [['민수']], version: 0 });
+    ok(noCt.ok === false && noCt.field === 'classTime', 'save without classTime → 400 field classTime (수업 시간 필요)', noCt);
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 0 }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 400 && res.body.field === 'classTime' && calls.length === 0, 'save without classTime → 400 without upstream call');
+
+    // delete_slot — 코치 전용 · 업스트림에는 save_team + deleteSlot:true 로 위임(lead.gs 화이트리스트 유지)
+    var remaining = {};
+    remaining[I.slotKeyOf(slot1830.classDate, '18:30')] = slot1830;
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'delete_slot', classTime: '19:30' }) }), res);
+    ok(res.statusCode === 401, 'delete_slot without cookie → 401');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'delete_slot', classTime: '19:30' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'forbidden', 'delete_slot with TV read-only cookie → 403 forbidden');
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'delete_slot', classTime: '25:99' }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 400 && res.body.field === 'classTime' && calls.length === 0, 'delete_slot invalid classTime → 400 without upstream call');
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', deleted: true, slots: remaining } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'delete_slot', classTime: '19:30', date: slot1930.classDate }) }), res);
+    restoreFetch();
+    var sentDel = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.deleted === true && Object.keys(res.body.slots || {}).length === 1 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')],
+      'delete_slot 19:30 → deleted:true + remaining slots keeps 18:30', [res.statusCode, res.body]);
+    ok(sentDel.action === 'save_team' && sentDel.deleteSlot === true && sentDel.classTime === '19:30' && sentDel.date === slot1930.classDate,
+      'delete_slot upstream call = save_team + deleteSlot:true (lead.gs whitelist unchanged)', sentDel);
+    ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'delete_slot renews coach cookie');
 
     /* ── 11. 📷 캡처로 이름 채우기 (extract_names → Gemini 비전 · 이미지 저장 없음) ── */
     function geminiOk(names) {

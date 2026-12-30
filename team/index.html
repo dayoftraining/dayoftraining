@@ -269,6 +269,50 @@
     color: var(--accent-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
   }
 
+  .sec-head-right { display: inline-flex; align-items: center; gap: 6px; }
+  .reset-btn {
+    min-height: 30px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--border-strong); background: transparent; color: var(--muted);
+    font-size: 12px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .reset-btn:active { transform: scale(0.97); }
+  .inline-confirm {
+    display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+    font-size: 13px; font-weight: 800; line-height: 1.45; word-break: keep-all;
+  }
+  .inline-confirm[hidden] { display: none; }
+  .inline-confirm-text { margin: 0; font-weight: 900; }
+  .inline-confirm-sub { margin: 0; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+  .inline-confirm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .inline-confirm-actions .confirm-btn { min-height: 40px; padding: 0 12px; font-size: 12.5px; border-radius: 12px; }
+  .btn-danger-ghost {
+    border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger-fg);
+    font-weight: 900; cursor: pointer;
+  }
+  .btn-danger-ghost:active { transform: scale(0.97); }
+  .slot-chip .slot-range { max-width: 100%; font-size: 9.5px; font-weight: 800; line-height: 1.1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot-chip .slot-saved {
+    font-size: 9px; font-weight: 900; letter-spacing: 0.02em; padding: 0 5px; border-radius: 999px;
+    border: 1px solid var(--accent-30); color: var(--accent-fg); background: var(--accent-10); line-height: 1.4;
+  }
+  .slot-chip .slot-saved[hidden] { display: none; }
+  .slot-chip[aria-pressed="true"] .slot-range { color: var(--accent-ink); opacity: 0.8; }
+  .slot-chip[aria-pressed="true"] .slot-saved { border-color: var(--accent-ink); color: var(--accent-ink); background: transparent; opacity: 0.9; }
+  .slot-chip.is-saved { border-color: var(--accent-30); }
+  .saved-box { display: flex; flex-direction: column; gap: 6px; }
+  .saved-status { margin: 0; }
+  .saved-status[hidden] { display: none; }
+  .saved-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .saved-prefix { font-size: 12px; font-weight: 900; }
+  .saved-chip {
+    min-height: 28px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ok-border);
+    background: transparent; color: inherit; font-size: 12px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .saved-chip.is-current { background: var(--accent-10); border-color: var(--accent-30); }
+  .saved-chip:active { transform: scale(0.97); }
+  .saved-dot { opacity: 0.7; }
+
   .action-row { display: grid; grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); gap: 8px; }
   .action-row .btn-primary, .action-row .btn-secondary { min-height: 52px; }
   .share-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
@@ -394,7 +438,19 @@
     <div class="card sec" id="namesCard">
       <div class="sec-head">
         <h2 class="sec-title">1. 명단</h2>
-        <span id="namesCount" class="sec-count">0명</span>
+        <div class="sec-head-right">
+          <span id="namesCount" class="sec-count">0명</span>
+          <button type="button" id="resetBtn" class="reset-btn" hidden aria-label="명단과 팀 초기화">초기화</button>
+        </div>
+      </div>
+      <div id="resetConfirm" class="inline-confirm" role="alertdialog" aria-label="초기화 확인" hidden>
+        <p id="resetConfirmText" class="inline-confirm-text"></p>
+        <p class="inline-confirm-sub">TV에 떠 있는 화면은 그대로예요</p>
+        <div class="inline-confirm-actions">
+          <button type="button" id="resetCancelBtn" class="btn-secondary confirm-btn">취소</button>
+          <button type="button" id="resetConfirmBtn" class="btn-secondary confirm-btn">초기화</button>
+          <button type="button" id="resetDeleteSavedBtn" class="btn-danger-ghost confirm-btn" hidden>저장분도 삭제</button>
+        </div>
       </div>
       <textarea id="namesInput" rows="3" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="이름을 붙여넣으세요 (쉼표·줄바꿈·띄어쓰기)" aria-label="명단 붙여넣기"></textarea>
       <p class="hint">이름만 입력 — 성은 적지 않아도 돼요. 입력한 이름 그대로 표시되고, 전화번호는 이름으로 저장되지 않아요.</p>
@@ -432,14 +488,25 @@
         <p id="slotClosed" class="slot-closed" hidden>일요일은 정규 수업이 없어요</p>
         <p id="slotNote" class="slot-note"></p>
         <p id="slotWarn" class="slot-warn" role="alert" hidden>이미 끝난 수업이에요 — TV에 바로 안 떠요</p>
+        <div id="slotSwitchConfirm" class="inline-confirm" role="alertdialog" aria-label="수업 시간 이동 확인" hidden>
+          <p id="slotSwitchText" class="inline-confirm-text">저장 전 변경이 있어요. 버리고 이동할까요?</p>
+          <div class="inline-confirm-actions">
+            <button type="button" id="slotSwitchCancelBtn" class="btn-secondary confirm-btn">취소</button>
+            <button type="button" id="slotSwitchOkBtn" class="btn-secondary confirm-btn">이동</button>
+          </div>
+        </div>
       </div>
       <div class="action-row">
         <button type="button" id="shuffleBtn" class="btn-secondary">랜덤 섞기</button>
-        <button type="button" id="saveBtn" class="btn-primary share-btn" disabled>TV에 띄우기</button>
+        <button type="button" id="saveBtn" class="btn-primary share-btn" disabled>팀 저장</button>
       </div>
-      <p id="dirtyNote" class="dirty-note" role="status" hidden>저장 전 변경이 있어요 — TV에 띄우기를 눌러야 반영돼요.</p>
+      <p id="saveHint" class="slot-note save-hint"></p>
+      <p id="dirtyNote" class="dirty-note" role="status" hidden>저장 전 변경이 있어요 — 저장을 눌러야 TV에 반영돼요.</p>
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
-      <p id="savedBox" class="ok-note" role="status" hidden></p>
+      <div id="savedBox" class="ok-note saved-box" role="status" hidden>
+        <p id="savedStatus" class="saved-status" hidden></p>
+        <div id="savedChips" class="saved-chips" role="group" aria-label="저장된 수업 시간"></div>
+      </div>
       <div id="conflictBox" class="conflict-box" role="alert" hidden>
         <p>다른 기기에서 먼저 바뀌었어요. 최신 상태를 불러온 뒤 다시 시도해 주세요.</p>
         <button type="button" id="conflictReloadBtn" class="btn-secondary">최신 불러오기</button>
@@ -482,6 +549,7 @@
     6: ['10:00', '11:30']
   };
   var SLOT_DURATION_MIN = 50; // 수업 시작 + 50분이 지나면 자동 만료
+  var SLOT_SHOW_BEFORE_MIN = 10; // 수업 시작 10분 전부터 TV에 자동으로 뜬다 (API · TV 와 같은 기준)
   var DAY_NAMES = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
   var DRAG_DISTANCE_PX = 8; // 마우스: 이만큼 움직이면 드래그 시작
   var DRAG_HOLD_MS = 120; // 터치: 이만큼 누르고 있으면 드래그 시작 (빠른 스크롤과 분리)
@@ -494,6 +562,11 @@
     loginError: $('loginError'), loginBtn: $('loginBtn'),
     builderScreen: $('builderScreen'),
     namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'), namesError: $('namesError'),
+    resetBtn: $('resetBtn'), resetConfirm: $('resetConfirm'), resetConfirmText: $('resetConfirmText'),
+    resetCancelBtn: $('resetCancelBtn'), resetConfirmBtn: $('resetConfirmBtn'), resetDeleteSavedBtn: $('resetDeleteSavedBtn'),
+    slotSwitchConfirm: $('slotSwitchConfirm'), slotSwitchText: $('slotSwitchText'),
+    slotSwitchCancelBtn: $('slotSwitchCancelBtn'), slotSwitchOkBtn: $('slotSwitchOkBtn'),
+    saveHint: $('saveHint'), savedStatus: $('savedStatus'), savedChips: $('savedChips'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
     ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
@@ -520,6 +593,12 @@
     loadedCurrent: false,
     classTimeTouched: false,
     classTime: '',
+    classTimeRestored: false,
+    classDate: '',
+    slots: {},
+    pendingSlot: null,
+    legacyBanner: '',
+    deleting: false,
     daySig: null,
     dirty: false,
     drag: null,
@@ -705,6 +784,123 @@
     return out;
   }
 
+  /* ───── 시간대별 저장 슬롯 (서버 slots · 키 "YYYY-MM-DD HH:MM" KST) ───── */
+  function todayKstStr(nowMs) {
+    return kstParts(typeof nowMs === 'number' ? nowMs : Date.now()).dateStr;
+  }
+  function hmToMin(hm) {
+    var m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hm || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+  }
+  function minToHm(total) {
+    total = ((total % 1440) + 1440) % 1440;
+    return pad2(Math.floor(total / 60)) + ':' + pad2(total % 60);
+  }
+  /** '18:30' → '18:20~19:20' (수업 시작 -10분 ~ +50분 TV 표시 구간) */
+  function slotWindowLabel(slot) {
+    var m = hmToMin(slot);
+    if (!isFinite(m)) return '';
+    return minToHm(m - SLOT_SHOW_BEFORE_MIN) + '~' + minToHm(m + SLOT_DURATION_MIN);
+  }
+  function slotKeyFor(dateStr, slot) {
+    return String(dateStr || '') + ' ' + String(slot || '');
+  }
+  function slotStartAt(dateStr, slot) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return NaN;
+    var m = hmToMin(slot);
+    if (!isFinite(m)) return NaN;
+    var p = String(dateStr).split('-').map(Number);
+    return Date.UTC(p[0], p[1] - 1, p[2]) - 9 * 3600 * 1000 + m * 60000;
+  }
+  function fmtHmKst(ms) {
+    var t = typeof ms === 'number' ? ms : Date.parse(ms);
+    if (!isFinite(t)) return '';
+    var k = new Date(t + 9 * 3600 * 1000);
+    return pad2(k.getUTCHours()) + ':' + pad2(k.getUTCMinutes());
+  }
+  function normalizeClientSlots(map) {
+    var out = {};
+    if (!map || typeof map !== 'object') return out;
+    Object.keys(map).forEach(function (k) {
+      var sl = map[k];
+      if (!sl || typeof sl !== 'object') return;
+      var teams = Array.isArray(sl.teams) ? sl.teams.map(function (t) { return Array.isArray(t) ? t.slice() : []; }) : [];
+      if (!teams.length) return;
+      var key = typeof k === 'string' && k ? k : slotKeyFor(sl.classDate || sl.date, sl.classTime);
+      out[key] = {
+        classDate: String(sl.classDate || sl.date || '').slice(0, 10),
+        classTime: String(sl.classTime || ''),
+        teamSize: Number(sl.teamSize) || 3,
+        teams: teams,
+        roster: Array.isArray(sl.roster) ? sl.roster.slice() : flatten(teams),
+        updatedAt: sl.updatedAt || '',
+        updatedBy: sl.updatedBy || '',
+        showFrom: sl.showFrom || '',
+        expiresAt: sl.expiresAt || '',
+        version: Number(sl.version) || 0
+      };
+    });
+    return out;
+  }
+  /** 레거시 응답(team 1건 · slots 없음)을 슬롯 1개로 감싼다. */
+  function slotFromLegacyTeam(team) {
+    if (!team || typeof team !== 'object' || !Array.isArray(team.teams) || !team.teams.length) return null;
+    var classDate = String(team.classDate || team.date || '').slice(0, 10);
+    var classTime = String(team.classTime || '');
+    var start = slotStartAt(classDate, classTime);
+    var showFrom = team.showFrom || (isFinite(start) ? new Date(start - SLOT_SHOW_BEFORE_MIN * 60000).toISOString() : (team.updatedAt || ''));
+    var expiresAt = team.expiresAt || (isFinite(start) ? new Date(start + SLOT_DURATION_MIN * 60000).toISOString() : '');
+    var teams = team.teams.map(function (t) { return (t || []).slice(); });
+    return {
+      classDate: classDate, classTime: classTime, teamSize: Number(team.teamSize) || 3, teams: teams,
+      roster: Array.isArray(team.roster) ? team.roster.slice() : flatten(teams),
+      updatedAt: team.updatedAt || '', updatedBy: team.updatedBy || '', showFrom: showFrom, expiresAt: expiresAt,
+      version: Number(team.version) || 0
+    };
+  }
+
+  function letterIndex(suf) {
+    var n = 0;
+    for (var i = 0; i < suf.length; i++) n = n * 26 + (suf.charCodeAt(i) - 64);
+    return n - 1;
+  }
+  /**
+   * TV에 저장된 표시 이름(민수 A · 민수 B …)을 원래 이름(민수)으로 되돌린다 (PR #79 역정규화).
+   * 같은 base 에 연속된 대문자 접미사 A·B·C… 가 2명 이상(g.length >= 2 · A 부터 빈틈없이)일 때만 되돌린다.
+   * 쌍이 없는 단일 이름("현 A")은 원문 그대로 둔다.
+   */
+  function restoreBaseNames(teams) {
+    var groups = {}, order = [];
+    flatten(teams).forEach(function (raw) {
+      var s = String(raw == null ? '' : raw).trim();
+      if (!s) return;
+      var m = /^(.+) ([A-Z]+)$/.exec(s);
+      if (!m) return;
+      if (!groups[m[1]]) { groups[m[1]] = []; order.push(m[1]); }
+      groups[m[1]].push(letterIndex(m[2]));
+    });
+    var revert = {};
+    order.forEach(function (base) {
+      var idxs = groups[base];
+      if (idxs.length < 2) return;
+      var seen = {};
+      var ok = true;
+      idxs.forEach(function (ix) {
+        if (ix < 0 || ix >= idxs.length || seen[ix]) ok = false;
+        seen[ix] = true;
+      });
+      if (ok) revert[base] = true;
+    });
+    return (teams || []).map(function (t) {
+      return (t || []).map(function (raw) {
+        var s = String(raw == null ? '' : raw).trim();
+        var m = /^(.+) ([A-Z]+)$/.exec(s);
+        if (m && revert[m[1]]) return m[1];
+        return s;
+      });
+    });
+  }
+
   /* ───── 요일별 수업 시간표 선택기 ─────
    * 오늘(KST) 요일의 정규 슬롯만 버튼으로 보여 준다. 30초마다·탭 복귀 시 기본 슬롯을 다시 계산하되,
    * 코치가 직접 고르면(classTimeTouched) 그 선택을 유지한다. 날짜가 바뀌면 그 날 시간표로 갈아 끼운다. */
@@ -726,17 +922,34 @@
       btn.className = 'slot-chip';
       btn.setAttribute('data-slot', slot);
       btn.setAttribute('aria-pressed', 'false');
-      btn.setAttribute('aria-label', slot + ' 수업 · ' + slotEndLabel(slot) + ' 자동 종료');
+      btn.setAttribute('aria-label', slot + ' 수업 · ' + slotWindowLabel(slot) + ' TV 표시');
       var time = document.createElement('span');
       time.className = 'slot-time';
       time.textContent = slot;
-      var end = document.createElement('span');
-      end.className = 'slot-end';
-      end.textContent = slotEndLabel(slot) + ' 종료';
+      var range = document.createElement('span');
+      range.className = 'slot-range';
+      range.textContent = slotWindowLabel(slot);
+      var saved = document.createElement('span');
+      saved.className = 'slot-saved';
+      saved.textContent = '저장됨';
+      saved.hidden = true;
       btn.appendChild(time);
-      btn.appendChild(end);
+      btn.appendChild(range);
+      btn.appendChild(saved);
       el.slotChips.appendChild(btn);
     });
+    syncSlotSavedMarks();
+  }
+  /** 오늘 저장돼 있는 시간 버튼에 작은 '저장됨' 표시를 켠다. */
+  function syncSlotSavedMarks() {
+    var chips = el.slotChips.querySelectorAll('.slot-chip');
+    for (var i = 0; i < chips.length; i++) {
+      var slot = chips[i].getAttribute('data-slot');
+      var saved = !!(state.slots && state.slots[slotKeyFor(state.classDate, slot)]);
+      chips[i].classList.toggle('is-saved', saved);
+      var badge = chips[i].querySelector('.slot-saved');
+      if (badge) badge.hidden = !saved;
+    }
   }
   function syncTimetableUI(nowMs) {
     var now = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -754,24 +967,34 @@
       el.slotNote.appendChild(document.createTextNode(' · ' + slotEndLabel(state.classTime) + ' 자동 종료'));
       el.slotWarn.hidden = slotEndMs(state.classTime, now) > now;
     } else {
-      el.slotNote.textContent = '오늘은 정규 수업이 없어요 — 이 날 저장한 팀은 90분 뒤 자동 종료돼요.';
+      el.slotNote.textContent = '오늘은 정규 수업이 없어요 — 수업 시간을 고를 수 없어요.';
       el.slotWarn.hidden = true;
     }
+    syncSlotSavedMarks();
+    renderSaveArea(now);
   }
   function refreshTimetable(nowMs) {
     var now = typeof nowMs === 'number' ? nowMs : Date.now();
     var p = kstParts(now);
+    var dateChanged = state.classDate !== p.dateStr;
+    state.classDate = p.dateStr;
     var slots = slotsForDay(p.day);
     var sig = p.day + '|' + slots.join(',');
     if (state.daySig !== sig) {
       state.daySig = sig;
       renderSlotChips(p.day, slots);
-      if (!(state.classTimeTouched && slots.indexOf(state.classTime) >= 0)) {
+      // 저장돼 있던 classTime 은 오늘 슬롯이 아니어도 값이 사라지지 않게 유지한다.
+      if (!(state.classTimeTouched && (slots.indexOf(state.classTime) >= 0 || state.classTimeRestored))) {
         state.classTimeTouched = false;
+        state.classTimeRestored = false;
         state.classTime = defaultSlot(now);
       }
     } else if (!state.classTimeTouched) {
       state.classTime = defaultSlot(now);
+    }
+    if (dateChanged) {
+      syncSlotSavedMarks();
+      renderSlotsSummary();
     }
     syncTimetableUI(now);
   }
@@ -831,6 +1054,12 @@
     state.saving = false;
     state.classTimeTouched = false;
     state.classTime = '';
+    state.classTimeRestored = false;
+    state.classDate = '';
+    state.slots = {};
+    state.pendingSlot = null;
+    state.legacyBanner = '';
+    state.deleting = false;
     state.daySig = null;
     state.dirty = false;
     state.dragJustEndedAt = 0;
@@ -844,7 +1073,11 @@
     renderDirty();
     el.saveMsg.hidden = true;
     el.savedBox.hidden = true;
+    el.savedStatus.textContent = '';
+    el.savedChips.textContent = '';
     el.conflictBox.hidden = true;
+    hideResetConfirm();
+    hideSlotSwitchConfirm();
     renderAll();
   }
 
@@ -898,7 +1131,7 @@
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    el.saveBtn.disabled = state.saving || n === 0;
+    el.saveBtn.disabled = state.saving || n === 0 || !state.classTime;
     el.shuffleBtn.disabled = state.saving;
   }
   function renderTeams() {
@@ -980,6 +1213,8 @@
     renderNames();
     renderSummary();
     renderTeams();
+    renderResetButton();
+    renderSaveArea();
   }
   function renderDirty() {
     if (!el.dirtyNote) return;
@@ -1000,6 +1235,231 @@
     state.swap = null;
     renderAll();
     markDirty();
+  }
+
+  /* ───── 저장 버튼 · 저장된 슬롯 요약 · 초기화 · 시간 전환 ───── */
+  /** 저장 버튼 문구(18:30 저장) + 아래 안내(18:20~19:20 동안 TV에 자동으로 떠요 / 지금 TV에 바로 떠요 · 19:20 종료). */
+  function renderSaveArea(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    if (el.saveBtn) {
+      el.saveBtn.textContent = state.classTime ? state.classTime + ' 저장' : '팀 저장';
+      el.saveBtn.disabled = state.saving || state.members.length === 0 || !state.classTime;
+    }
+    if (!el.saveHint) return;
+    if (!state.classTime) {
+      el.saveHint.textContent = '오늘은 정규 수업이 없어 저장할 수 없어요.';
+      return;
+    }
+    var start = slotStartAt(state.classDate, state.classTime);
+    var showMs = start - SLOT_SHOW_BEFORE_MIN * 60000;
+    var expMs = start + SLOT_DURATION_MIN * 60000;
+    if (isFinite(start) && showMs <= now && now < expMs) {
+      el.saveHint.textContent = '지금 TV에 바로 떠요 · ' + fmtHmKst(expMs) + ' 종료';
+    } else {
+      el.saveHint.textContent = slotWindowLabel(state.classTime) + ' 동안 TV에 자동으로 떠요';
+    }
+  }
+
+  /** savedBox — 현재 시간대 상태 한 줄 + 저장돼 있는 오늘 슬롯 칩(탭하면 그 시간으로 전환). */
+  function renderSlotsSummary(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var keys = Object.keys(state.slots || {}).sort();
+    var curKey = state.classTime ? slotKeyFor(state.classDate, state.classTime) : '';
+    var cur = curKey ? state.slots[curKey] : null;
+    var statusText = '';
+    if (cur) {
+      var showMs = Date.parse(cur.showFrom);
+      var expMs = Date.parse(cur.expiresAt);
+      if (isFinite(expMs) && now >= expMs) {
+        statusText = savedBanner(cur, true, '', cur.expiresAt);
+      } else if (isFinite(showMs) && now < showMs) {
+        statusText = cur.classTime + ' 저장됨 · ' + slotWindowLabel(cur.classTime) + ' 동안 TV에 자동으로 떠요';
+      } else {
+        var hm = fmtHmKst(cur.updatedAt);
+        statusText = '지금 TV에 표시 중 · ' + cur.classTime + ' 수업 · ' + (hm ? hm + ' 업데이트 · ' : '') + fmtHmKst(cur.expiresAt) + ' 자동 종료';
+      }
+    } else if (state.legacyBanner) {
+      statusText = state.legacyBanner;
+    }
+    el.savedStatus.textContent = statusText;
+    el.savedStatus.hidden = !statusText;
+    el.savedChips.textContent = '';
+    if (keys.length) {
+      var prefix = document.createElement('span');
+      prefix.className = 'saved-prefix';
+      prefix.textContent = '저장됨:';
+      el.savedChips.appendChild(prefix);
+      keys.forEach(function (k, idx) {
+        if (idx > 0) {
+          var dot = document.createElement('span');
+          dot.className = 'saved-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          dot.textContent = '·';
+          el.savedChips.appendChild(dot);
+        }
+        var sl = state.slots[k];
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'saved-chip' + (k === curKey ? ' is-current' : '');
+        btn.setAttribute('data-slot', sl.classTime);
+        btn.setAttribute('aria-pressed', k === curKey ? 'true' : 'false');
+        btn.setAttribute('aria-label', sl.classTime + ' 저장된 팀 보기');
+        btn.textContent = sl.classTime + ' (' + sl.teams.length + '팀)';
+        el.savedChips.appendChild(btn);
+      });
+    }
+    el.savedBox.hidden = !statusText && !keys.length;
+  }
+
+  /** 슬롯을 편집 화면에 불러온다 — 동명이인 역정규화(민수 A·B → 민수) · teamSize · classTime 복원 · dirty 해제. */
+  function applySlotToEditor(slot, opts) {
+    opts = opts || {};
+    if (!slot || !Array.isArray(slot.teams) || !slot.teams.length) return false;
+    var teams = restoreBaseNames(slot.teams);
+    var members = flatten(teams);
+    if (!members.length) return false;
+    cancelDrag();
+    state.teams = teams.map(function (t) { return t.slice(); });
+    state.members = members;
+    state.swap = null;
+    state.size = TEAM_SIZES.indexOf(Number(slot.teamSize)) >= 0 ? Number(slot.teamSize) : state.size;
+    state.version = Number(slot.version) || 0;
+    state.savedTeam = slot;
+    state.legacyBanner = '';
+    if (slot.classTime && hmToMin(slot.classTime)) {
+      state.classTime = slot.classTime;
+      state.classTimeTouched = true;
+      var todaySlots = slotsForDay(kstParts(Date.now()).day);
+      state.classTimeRestored = todaySlots.indexOf(slot.classTime) < 0;
+    }
+    namesErrorShow('');
+    saveMsgShow('');
+    el.conflictBox.hidden = true;
+    clearDirty();
+    renderAll();
+    refreshTimetable();
+    syncSlotSavedMarks();
+    renderSlotsSummary();
+    if (!opts.silent) showToast(slot.classTime + ' 수업 · 저장된 팀을 불러왔어요');
+    return true;
+  }
+
+  /** 편집 화면만 비운다 (저장돼 있던 슬롯·TV 화면은 그대로). */
+  function clearEditor(opts) {
+    opts = opts || {};
+    cancelDrag();
+    state.members = [];
+    state.teams = [];
+    state.swap = null;
+    state.version = 0;
+    state.savedTeam = null;
+    state.pendingSlot = null;
+    namesErrorShow('');
+    saveMsgShow('');
+    el.conflictBox.hidden = true;
+    if (el.ocrStatus) { ocrStatusShow(''); setOcrBusy(false); }
+    try { if (el.ocrFileInput) el.ocrFileInput.value = ''; } catch (e) {}
+    state.dirty = false;
+    renderDirty();
+    renderAll();
+    if (!opts.keepConfirm) hideResetConfirm();
+    hideSlotSwitchConfirm();
+  }
+
+  function hideResetConfirm() {
+    if (el.resetConfirm) el.resetConfirm.hidden = true;
+  }
+  function hideSlotSwitchConfirm() {
+    if (el.slotSwitchConfirm) el.slotSwitchConfirm.hidden = true;
+    state.pendingSlot = null;
+  }
+  function renderResetButton() {
+    if (!el.resetBtn) return;
+    el.resetBtn.hidden = !(state.members.length > 0 || state.teams.length > 0);
+  }
+
+  /** 수업 시간 버튼 클릭 — dirty 면 인라인 확인("저장 전 변경이 있어요. 버리고 이동할까요?") 후 이동. */
+  function requestSlotSwitch(slot) {
+    if (!slot || !isFinite(hmToMin(slot))) return;
+    if (slot === state.classTime) { hideSlotSwitchConfirm(); syncTimetableUI(); return; }
+    if (state.dirty) {
+      state.pendingSlot = slot;
+      if (el.slotSwitchText) el.slotSwitchText.textContent = '저장 전 변경이 있어요. 버리고 이동할까요?';
+      el.slotSwitchConfirm.hidden = false;
+      return;
+    }
+    performSwitch(slot);
+  }
+  /** 해당 시간에 저장된 슬롯이 있으면 바로 복원, 없으면 깨끗한 빈 화면. */
+  function performSwitch(slot) {
+    state.pendingSlot = null;
+    el.slotSwitchConfirm.hidden = true;
+    if (state.classTime !== slot) state.classTimeRestored = false;
+    state.classTimeTouched = true;
+    state.classTime = slot;
+    state.legacyBanner = '';
+    var saved = state.slots[slotKeyFor(state.classDate, slot)] || null;
+    if (saved) {
+      applySlotToEditor(saved);
+      return;
+    }
+    clearEditor();
+    refreshTimetable();
+    syncSlotSavedMarks();
+    renderSlotsSummary();
+    showToast(slot + '은 저장된 팀이 없어요 — 새로 편성해요');
+  }
+
+  function resetSavedSlot() {
+    if (!state.classTime) return null;
+    return state.slots[slotKeyFor(state.classDate, state.classTime)] || null;
+  }
+  /** 초기화 버튼 → 인라인 확인 바. 저장된 슬롯이 있으면 [화면만 비우기] + [저장분도 삭제], 없으면 [초기화]. */
+  function openResetConfirm() {
+    if (!(state.members.length > 0 || state.teams.length > 0)) return;
+    var saved = resetSavedSlot();
+    el.resetConfirmText.textContent = saved
+      ? state.classTime + ' 명단과 팀을 비울까요?'
+      : '명단과 팀 편성을 모두 비울까요?';
+    el.resetConfirmBtn.textContent = saved ? '화면만 비우기' : '초기화';
+    el.resetDeleteSavedBtn.hidden = !saved;
+    el.resetConfirm.hidden = false;
+  }
+  /** 화면만 비우기 / 초기화 확인 — dirty=false 유지 · savedBox(지금 TV에 표시 중)는 그대로 둔다. */
+  function confirmResetClearOnly() {
+    clearEditor();
+    refreshTimetable();
+    renderSlotsSummary();
+    syncSlotSavedMarks();
+    renderResetButton();
+    showToast('화면을 비웠어요 (TV 화면은 유지돼요)');
+  }
+  /** 저장분도 삭제 — 이 시간대 슬롯만 서버에서 지운다 (POST action=delete_slot · 다른 시간대 유지). */
+  function confirmResetDeleteSaved() {
+    if (state.deleting || !state.classTime) return;
+    var date = state.classDate;
+    var slot = state.classTime;
+    state.deleting = true;
+    el.resetDeleteSavedBtn.disabled = true;
+    apiPost({ action: 'delete_slot', classTime: slot, date: date }).then(function (res) {
+      state.deleting = false;
+      el.resetDeleteSavedBtn.disabled = false;
+      if (res.status === 200 && res.ok) {
+        if (res.body && res.body.slots) state.slots = normalizeClientSlots(res.body.slots);
+        else delete state.slots[slotKeyFor(date, slot)];
+        state.legacyBanner = '';
+        clearEditor();
+        refreshTimetable();
+        renderSlotsSummary();
+        syncSlotSavedMarks();
+        renderResetButton();
+        showToast(slot + ' 저장분을 삭제했어요');
+        return;
+      }
+      if (res.status === 401) { state.authed = false; showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.'); return; }
+      if (res.status === 403) { saveMsgShow('삭제할 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.'); return; }
+      saveMsgShow((res.body && res.body.message) || '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
   }
 
   /* ───── 📷 캡처로 이름 채우기 (canvas 압축 → /api/team extract_names → 명단에 추가) ─────
@@ -1408,31 +1868,34 @@
     return (prefix || '지금 TV에 표시 중') + ' · ' + ct + (hm ? hm + ' 업데이트 · ' : '') +
       (endHm ? endHm + ' 자동 종료' : '저장 후 90분 뒤 자동 종료');
   }
-  function loadCurrentTeam() {
-    if (state.loadingTeam) return Promise.resolve();
+  /**
+   * 서버에서 오늘 시간대별 슬롯(slots)을 불러온다.
+   *   · force:true — 최초 로드 · 로그인 직후 · '최신 불러오기'(409) 에서만 편집 화면을 복원/덮어쓴다.
+   *   · dirty 상태의 우발적 호출은 편집 중 내용을 덮어쓰지 않는다.
+   */
+  function loadCurrentTeam(opts) {
+    var force = !!(opts && opts.force);
+    if (state.loadingTeam) return state.loadingPromise || Promise.resolve();
+    if (!force && state.dirty) return Promise.resolve();
     state.loadingTeam = true;
-    return apiGet().then(function (res) {
+    state.loadingPromise = apiGet().then(function (res) {
       state.loadingTeam = false;
+      state.loadingPromise = null;
       if (res.status === 401) {
         state.authed = false;
         showLogin('다시 로그인해 주세요.');
         return;
       }
       if (res.status === 200 && res.ok) {
-        var team = res.body.team || null;
-        var expired = res.body.expired !== false;
-        state.version = team ? Number(team.version) || 0 : 0;
-        state.savedTeam = team;
+        var body = res.body || {};
+        var team = body.team || null;
+        var expired = body.expired !== false;
+        state.slots = normalizeClientSlots(body.slots);
         state.loadedCurrent = true;
-        clearDirty();
-        if (team && !expired) {
-          el.savedBox.textContent = savedBanner(team, false, '지금 TV에 표시 중', res.body.expiresAt);
-          el.savedBox.hidden = false;
-        } else if (team && expired) {
-          el.savedBox.textContent = savedBanner(team, true, '', res.body.expiresAt);
-          el.savedBox.hidden = false;
-        } else {
-          el.savedBox.hidden = true;
+        state.legacyBanner = (expired && team && !Object.keys(state.slots).length) ? savedBanner(team, true, '', body.expiresAt) : '';
+        if (force) {
+          clearDirty();
+          applyLoadedState(team, expired);
         }
         return;
       }
@@ -1441,6 +1904,30 @@
         el.saveMsg.hidden = false;
       }
     });
+    return state.loadingPromise;
+  }
+  /** 서버 상태를 편집 화면에 반영 — 활성 슬롯(또는 현재 선택 시간에 저장된 슬롯)이 있으면 복원, 없으면 빈 화면. */
+  function applyLoadedState(team, expired) {
+    var now = Date.now();
+    if (team && !expired && team.classTime && isFinite(hmToMin(team.classTime))) {
+      state.classTimeTouched = true;
+      state.classTime = team.classTime;
+    } else if (!state.classTimeTouched) {
+      state.classTime = defaultSlot(now);
+    }
+    var saved = state.classTime ? state.slots[slotKeyFor(state.classDate, state.classTime)] : null;
+    if (!saved && team && !expired && team.classTime === state.classTime && Array.isArray(team.teams) && team.teams.length) {
+      saved = slotFromLegacyTeam(team);
+      if (saved) state.slots[slotKeyFor(state.classDate, saved.classTime)] = saved;
+    }
+    if (saved) {
+      applySlotToEditor(saved, { silent: true });
+      return;
+    }
+    clearEditor();
+    refreshTimetable();
+    syncSlotSavedMarks();
+    renderSlotsSummary();
   }
   function saveMsgShow(text) {
     el.saveMsg.textContent = text || '';
@@ -1457,35 +1944,49 @@
     return out;
   }
   function saveToTv() {
-    if (state.saving || !state.members.length) return;
+    if (state.saving || !state.members.length || !state.classTime) return;
     state.saving = true;
     saveMsgShow('');
     el.conflictBox.hidden = true;
-    el.savedBox.hidden = true;
     renderSummary();
-    el.saveBtn.textContent = 'TV에 띄우는 중…';
+    renderSaveArea();
+    el.saveBtn.textContent = '저장 중…';
+    var key = slotKeyFor(state.classDate, state.classTime);
+    var curSlot = state.slots[key] || null;
     var payload = {
       action: 'save',
       teamSize: state.size,
       teams: savePayloadTeams(),
       classTime: state.classTime || '',
-      version: state.version
+      date: state.classDate || todayKstStr(),
+      version: curSlot ? curSlot.version : 0
     };
     apiPost(payload).then(function (res) {
       state.saving = false;
-      el.saveBtn.textContent = 'TV에 띄우기';
       renderSummary();
+      renderSaveArea();
       if (res.status === 200 && res.ok && res.body.team) {
         var team = res.body.team;
+        var savedExpired = res.body.expired === true;
         state.version = Number(team.version) || state.version + 1;
         state.savedTeam = team;
         state.loadedCurrent = true;
+        if (res.body.slots && typeof res.body.slots === 'object') {
+          state.slots = normalizeClientSlots(res.body.slots);
+        }
+        if (!state.slots[key] && Array.isArray(team.teams) && !savedExpired) {
+          var added = slotFromLegacyTeam(team);
+          if (added && added.classTime) state.slots[slotKeyFor(added.classDate || state.classDate, added.classTime)] = added;
+        }
         var duplicates = Array.isArray(res.body.duplicates) ? res.body.duplicates : [];
-        var savedExpired = res.body.expired === true;
-        el.savedBox.textContent = savedBanner(team, savedExpired, 'TV에 띄웠어요', res.body.expiresAt) +
-          (duplicates.length ? ' · 같은 이름: ' + duplicates.join(', ') : '');
-        el.savedBox.hidden = false;
         if (!savedExpired) clearDirty();
+        state.legacyBanner = '';
+        renderSlotsSummary();
+        syncSlotSavedMarks();
+        renderSaveArea();
+        if (duplicates.length && el.savedStatus) {
+          el.savedStatus.textContent += ' · 같은 이름: ' + duplicates.join(', ');
+        }
         showToast(savedExpired ? '이미 끝난 수업이에요' : 'TV에 띄웠어요');
         return;
       }
@@ -1528,7 +2029,7 @@
         state.authed = true;
         el.pinInput.value = '';
         showBuilder();
-        loadCurrentTeam();
+        loadCurrentTeam({ force: true });
         return;
       }
       if (res.status === 401) loginError('PIN이 올바르지 않아요. 다시 확인해 주세요.');
@@ -1575,9 +2076,7 @@
     if (!btn) return;
     var slot = btn.getAttribute('data-slot');
     if (!slot) return;
-    state.classTimeTouched = true;
-    state.classTime = slot;
-    syncTimetableUI();
+    requestSlotSwitch(slot);
   });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshTimetable(); });
   setInterval(function () { refreshTimetable(); }, 30000);
@@ -1691,7 +2190,32 @@
 
   el.conflictReloadBtn.addEventListener('click', function () {
     el.conflictBox.hidden = true;
-    loadCurrentTeam().then(function () { showToast('최신 상태를 불러왔어요'); });
+    loadCurrentTeam({ force: true }).then(function () { showToast('최신 상태를 불러왔어요'); });
+  });
+
+  /* 저장된 슬롯 칩 — 탭하면 그 시간으로 바로 전환 (dirty 면 인라인 확인) */
+  el.savedChips.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.saved-chip') : null;
+    if (!btn) return;
+    var slot = btn.getAttribute('data-slot');
+    if (slot) requestSlotSwitch(slot);
+  });
+
+  /* 초기화 — 인라인 확인 바 (window.confirm 금지) */
+  el.resetBtn.addEventListener('click', openResetConfirm);
+  el.resetCancelBtn.addEventListener('click', hideResetConfirm);
+  el.resetConfirmBtn.addEventListener('click', confirmResetClearOnly);
+  el.resetDeleteSavedBtn.addEventListener('click', confirmResetDeleteSaved);
+
+  /* 저장 전 변경이 있을 때 수업 시간 이동 확인 */
+  el.slotSwitchCancelBtn.addEventListener('click', function () {
+    hideSlotSwitchConfirm();
+    syncTimetableUI();
+  });
+  el.slotSwitchOkBtn.addEventListener('click', function () {
+    var pending = state.pendingSlot;
+    el.slotSwitchConfirm.hidden = true;
+    if (pending) performSwitch(pending);
   });
 
   /* ───── 시작 ───── */
@@ -1704,7 +2228,7 @@
       if (res.status === 200 && res.ok && res.body && res.body.coach) {
         state.authed = true;
         showBuilder();
-        loadCurrentTeam();
+        loadCurrentTeam({ force: true });
         return;
       }
       showLogin('');
@@ -1731,12 +2255,16 @@
     compressImageFile: compressImageFile,
     OCR_MAX_SIDE: OCR_MAX_SIDE,
     OCR_JPEG_QUALITY: OCR_JPEG_QUALITY,
+    restoreBaseNames: restoreBaseNames,
+    slotWindowLabel: slotWindowLabel,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
         labels: displayLabels(state.teams), saveTeams: savePayloadTeams(),
         swap: state.swap, version: state.version, saving: state.saving,
         duplicates: currentDuplicates(), classTime: state.classTime, classTimeTouched: state.classTimeTouched,
+        classDate: state.classDate, slots: Object.keys(state.slots || {}).sort(),
+        savedStatus: el.savedStatus ? el.savedStatus.textContent : '',
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
         ocrPending: state.ocrPending, ocrStatus: el.ocrStatus ? el.ocrStatus.textContent : '',
         savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden

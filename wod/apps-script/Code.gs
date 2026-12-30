@@ -37,8 +37,9 @@
  *   GET  ?mode=care                        → '케어' 탭 살아 있는 행 전체 (soft delete 제외, /api/care 전용 · v1.7.0)
  *   POST { action:"save_care", id?, version?, ...필드 } → '케어' 탭 새 기록·부분 필드 패치 (version 불일치 = conflict)
  *   POST { action:"delete_care", id, version } → '케어' 탭 soft delete (deletedAt 세팅 · version+1)
- *   GET  ?mode=team                        → PropertiesService `today_team` 1건 (오늘 팀 편성 · /api/team 전용 · v1.8.0)
- *   POST { action:"save_team", teamSize, teams, classTime?, date?, version?, updatedBy? } → today_team 저장 (version 불일치 = conflict)
+ *   GET  ?mode=team                        → PropertiesService `today_team` 의 slots(시간대별 팀 편성) + 활성 슬롯 + nextSlot (v1.10.0)
+ *   POST { action:"save_team", teamSize, teams, classTime, date?, version?, updatedBy? } → 지정한 (date, classTime) 슬롯에 저장 (슬롯별 version 불일치 = conflict · deleteSlot:true 면 삭제 위임)
+ *   POST { action:"delete_team_slot", classTime, date? } → 지정한 시간대 슬롯 1개 삭제 (다른 시간대 유지)
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *   단, care 조회·쓰기(mode=care · save_care · delete_care)와 team 조회·쓰기(mode=team · save_team)는
  *   API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
@@ -72,7 +73,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.9.0';
+var DOT_API_VERSION = '1.10.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -95,7 +96,8 @@ var CARE_MAX_ROWS = 5000;
 var CARE_ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
 var CARE_HEADER_TAG_RE = /^'[=+\-@]/;
 
-// 팀 편성 — /team·/tv (v1.8.0). 구글 시트가 아니라 PropertiesService 스크립트 속성 today_team 1건(JSON)만 저장한다.
+// 팀 편성 — /team·/tv (v1.10.0). PropertiesService 스크립트 속성 today_team JSON 하나에 시간대별 slots 를 저장한다.
+//   slots["YYYY-MM-DD HH:mm"(KST)] = { classDate, classTime, teamSize, teams, roster, updatedAt, updatedBy, showFrom(-10분), expiresAt(+50분), version }
 var TEAM_PROP_KEY = 'today_team';
 var TEAM_SIZES = [2, 3, 4];
 var TEAM_NAME_MAX = 30;
@@ -105,6 +107,8 @@ var TEAM_MAX_MEMBERS = 80;
 var TEAM_UPDATED_BY_MAX = 20;
 var TEAM_CLASS_TIME_RE = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/;
 var TEAM_EXPIRY_MS = 90 * 60 * 1000;
+var TEAM_SHOW_BEFORE_MS = 10 * 60 * 1000; // 수업 시작 10분 전부터 TV에 자동 표시
+var TEAM_SLOT_DURATION_MS = 50 * 60 * 1000; // 수업 시작 + 50분에 자동 종료
 var TEAM_PHONE_DIGITS_MIN = 7; // 숫자가 7자리 이상 들어간 값은 전화번호로 보고 이름 저장을 거절
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
@@ -208,13 +212,14 @@ function handle_(e, method) {
     if (action === 'save_care') { requireCareSecret_(params); return json_(saveCare_(body)); }
     if (action === 'delete_care') { requireCareSecret_(params); return json_(deleteCare_(body)); }
     if (action === 'save_team') { requireTeamSecret_(params); return json_(saveTeam_(body)); }
+    if (action === 'delete_team_slot') { requireTeamSecret_(params); return json_(deleteTeamSlot_(body)); }
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
     if (action === 'update_special') return json_(updateSpecial_(body));
     if (action === 'save_rule') return json_(saveRule_(body));
     if (action === 'delete_rule') return json_(deleteRule_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care, save_team 중 하나여야 합니다.' });
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care, save_team, delete_team_slot 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -1476,8 +1481,8 @@ function teamNormTime_(v) {
   return ('0' + m[1]).slice(-2) + ':' + m[2];
 }
 
-/** 저장된 팀 레코드를 검증하며 정리한다. 형식이 깨져 있으면 null. */
-function teamNormalizeStored_(raw) {
+/** 저장된 슬롯의 공통 필드(teamSize · teams · 이름)를 검증·정리한다. 형식이 깨져 있으면 null. */
+function teamCleanFields_(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   var teamSize = Number(raw.teamSize);
   if (!isFinite(teamSize) || Math.floor(teamSize) !== teamSize || TEAM_SIZES.indexOf(teamSize) < 0) return null;
@@ -1496,45 +1501,209 @@ function teamNormalizeStored_(raw) {
     }
     teams.push(names);
   }
-  if (!total) return null;
+  if (!total || total > TEAM_MAX_MEMBERS) return null;
   var ver = Number(raw.version);
   if (!isFinite(ver) || Math.floor(ver) !== ver || ver < 0) ver = 0;
-  var ct = '';
-  try { ct = teamNormTime_(raw.classTime); } catch (e) { ct = ''; }
+  return { teamSize: teamSize, teams: teams, version: ver };
+}
+
+/** 'YYYY-MM-DD'(KST) + 'HH:MM' 수업 시작 epoch ms. 형식이 틀리면 NaN. */
+function teamSlotStartMs_(classDate, classTime) {
+  var ct = String(classTime || '').trim();
+  var m = TEAM_CLASS_TIME_RE.exec(ct);
+  var cd = String(classDate || '').trim();
+  if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(cd)) return NaN;
+  var p = cd.split('-').map(Number);
+  var day = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+  if (day.getUTCFullYear() !== p[0] || day.getUTCMonth() !== p[1] - 1 || day.getUTCDate() !== p[2]) return NaN;
+  return day.getTime() + (Number(m[1]) * 60 + Number(m[2])) * 60000 - 9 * 3600 * 1000;
+}
+
+/** 슬롯 키 — KST "YYYY-MM-DD HH:mm". */
+function teamSlotKey_(classDate, classTime) {
+  return String(classDate) + ' ' + String(classTime);
+}
+
+function teamEmptyStore_() {
+  return { slots: {} };
+}
+
+function teamRosterOf_(teams) {
+  var out = [];
+  for (var i = 0; i < teams.length; i++) {
+    for (var j = 0; j < teams[i].length; j++) out.push(teams[i][j]);
+  }
+  return out;
+}
+
+/** 저장된 슬롯 1개(hh:mm 슬롯)를 검증·정리한다. 형식이 깨져 있으면 null. */
+function teamNormalizeSlot_(raw) {
+  var base = teamCleanFields_(raw);
+  if (!base) return null;
+  var classTime = '';
+  try { classTime = teamNormTime_(raw.classTime); } catch (e) { classTime = ''; }
+  var classDate = str_(raw.classDate) || str_(raw.date);
+  classDate = classDate.slice(0, 10);
+  var start = teamSlotStartMs_(classDate, classTime);
+  if (!classTime || !isFinite(start)) return null;
   return {
-    date: str_(raw.date).slice(0, 10),
-    classTime: ct,
-    teamSize: teamSize,
-    teams: teams,
+    classDate: classDate,
+    classTime: classTime,
+    teamSize: base.teamSize,
+    teams: base.teams,
+    roster: teamRosterOf_(base.teams),
     updatedAt: str_(raw.updatedAt),
     updatedBy: cleanText_(raw.updatedBy).slice(0, TEAM_UPDATED_BY_MAX),
-    version: ver
+    showFrom: new Date(start - TEAM_SHOW_BEFORE_MS).toISOString(),
+    expiresAt: new Date(start + TEAM_SLOT_DURATION_MS).toISOString(),
+    version: base.version
   };
 }
 
-/** PropertiesService 스크립트 속성 today_team 1건을 읽는다. 없거나 깨졌으면 null. */
-function readTeamRecord_() {
+/** 레거시 단일 today_team 객체(슬롯 없음)를 슬롯 1개로 변환한다. 형식이 깨져 있으면 null. */
+function teamNormalizeLegacy_(raw) {
+  var base = teamCleanFields_(raw);
+  if (!base) return null;
+  var classTime = '';
+  try { classTime = teamNormTime_(raw.classTime); } catch (e) { classTime = ''; }
+  var updatedAt = str_(raw.updatedAt);
+  var updatedMs = Date.parse(updatedAt);
+  var classDate = str_(raw.date).slice(0, 10);
+  var start = teamSlotStartMs_(classDate, classTime);
+  var showMs = NaN;
+  var expMs = NaN;
+  if (classTime && isFinite(start)) {
+    showMs = start - TEAM_SHOW_BEFORE_MS;
+    expMs = start + TEAM_SLOT_DURATION_MS;
+    if (isFinite(updatedMs) && updatedMs < showMs) showMs = updatedMs; // 구버전처럼 저장 즉시 표시
+  } else if (isFinite(updatedMs)) {
+    showMs = updatedMs;
+    expMs = updatedMs + TEAM_EXPIRY_MS; // 슬롯 없는 레거시: updatedAt + 90분
+  } else {
+    return null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(classDate) && isFinite(updatedMs)) {
+    classDate = Utilities.formatDate(new Date(updatedMs), TIME_ZONE, 'yyyy-MM-dd');
+  }
+  return {
+    classDate: classDate,
+    classTime: classTime,
+    teamSize: base.teamSize,
+    teams: base.teams,
+    roster: teamRosterOf_(base.teams),
+    updatedAt: updatedAt,
+    updatedBy: cleanText_(raw.updatedBy).slice(0, TEAM_UPDATED_BY_MAX),
+    showFrom: new Date(showMs).toISOString(),
+    expiresAt: new Date(expMs).toISOString(),
+    version: base.version,
+    legacy: true
+  };
+}
+
+/** today_team JSON 문자열 → { slots: { key: slot } }. 레거시 단일 레코드도 slots 1개로 취급한다. */
+function teamStoreFromRaw_(raw) {
+  var store = teamEmptyStore_();
+  if (!raw) return store;
+  var obj;
+  try { obj = JSON.parse(raw); } catch (e) { return store; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return store;
+  if (obj.slots && typeof obj.slots === 'object' && !Array.isArray(obj.slots)) {
+    var keys = Object.keys(obj.slots);
+    for (var i = 0; i < keys.length; i++) {
+      var s = teamNormalizeSlot_(obj.slots[keys[i]]);
+      if (s) store.slots[teamSlotKey_(s.classDate, s.classTime)] = s;
+    }
+    return store;
+  }
+  var legacy = teamNormalizeLegacy_(obj);
+  if (legacy) {
+    var kd = legacy.classDate || '0000-00-00';
+    var kt = legacy.classTime || '00:00';
+    store.slots[teamSlotKey_(kd, kt)] = legacy;
+  }
+  return store;
+}
+
+/** PropertiesService 스크립트 속성 today_team 을 읽어 { slots } 로 돌려준다. 없거나 깨졌으면 빈 저장소. */
+function teamReadStore_() {
   var raw = '';
   try { raw = String(teamScriptProps_().getProperty(TEAM_PROP_KEY) || ''); } catch (e) { raw = ''; }
-  if (!raw) return null;
-  var obj;
-  try { obj = JSON.parse(raw); } catch (e) { return null; }
-  return teamNormalizeStored_(obj);
+  return teamStoreFromRaw_(raw);
 }
 
-/** updatedAt 이 90분보다 오래됐으면 true. 레코드가 없거나 날짜를 읽을 수 없으면 true. */
-function teamExpired_(team, nowMs) {
-  if (!team || !team.updatedAt) return true;
-  var ts = Date.parse(team.updatedAt);
-  if (!isFinite(ts)) return true;
-  var now = (typeof nowMs === 'number') ? nowMs : Date.now();
-  return (now - ts) > TEAM_EXPIRY_MS;
+/** 만료(expiresAt <= now)된 슬롯을 뺀 살아 있는 슬롯만 남긴다. */
+function teamPruneSlots_(slots, nowMs) {
+  var out = {};
+  var keys = Object.keys(slots || {});
+  for (var i = 0; i < keys.length; i++) {
+    var s = slots[keys[i]];
+    var exp = s ? Date.parse(s.expiresAt) : NaN;
+    if (isFinite(exp) && exp > nowMs) out[keys[i]] = s;
+  }
+  return out;
 }
 
-/** GET ?mode=team — today_team 1건 (없으면 exists:false · team:null). */
+/** 지금 시각 기준 활성 슬롯(showFrom <= now < expiresAt) — 겹치면 가장 늦게 시작한 것. 없으면 null. */
+function teamActiveSlot_(slots, nowMs) {
+  var keys = Object.keys(slots || {});
+  var active = null;
+  var activeShow = -Infinity;
+  for (var i = 0; i < keys.length; i++) {
+    var s = slots[keys[i]];
+    var show = s ? Date.parse(s.showFrom) : NaN;
+    var exp = s ? Date.parse(s.expiresAt) : NaN;
+    if (isFinite(show) && isFinite(exp) && show <= nowMs && nowMs < exp && show > activeShow) {
+      active = s;
+      activeShow = show;
+    }
+  }
+  return active;
+}
+
+/** 지금 저장돼 있는 활성 슬롯(없으면 null) — readTeamRecord_ 호환. */
+function readTeamRecord_() {
+  var now = Date.now();
+  var store = teamReadStore_();
+  return teamActiveSlot_(teamPruneSlots_(store.slots, now), now);
+}
+
+/** GET ?mode=team — 활성 슬롯(team) + 만료 전 슬롯 전체(slots) + 다음 슬롯 안내(nextSlot · 이름 없음). */
 function teamGet_() {
-  var team = readTeamRecord_();
-  return { ok: true, mode: 'team', exists: !!team, team: team, expired: team ? teamExpired_(team, Date.now()) : true };
+  var now = Date.now();
+  var store = teamReadStore_();
+  var live = teamPruneSlots_(store.slots, now);
+  var keys = Object.keys(live);
+  var active = teamActiveSlot_(live, now);
+  var next = null;
+  var nextShow = Infinity;
+  for (var i = 0; i < keys.length; i++) {
+    var s = live[keys[i]];
+    var show = Date.parse(s.showFrom);
+    if (isFinite(show) && show > now && show < nextShow) { next = s; nextShow = show; }
+  }
+  var nextSlot = null;
+  if (next) {
+    var members = 0;
+    for (var t = 0; t < next.teams.length; t++) members += next.teams[t].length;
+    nextSlot = {
+      classDate: next.classDate,
+      classTime: next.classTime,
+      showFrom: next.showFrom,
+      expiresAt: next.expiresAt,
+      teamCount: next.teams.length,
+      memberCount: members
+    };
+  }
+  return {
+    ok: true,
+    mode: 'team',
+    exists: keys.length > 0,
+    team: active,
+    expired: !active,
+    expiresAt: active ? active.expiresAt : null,
+    slots: live,
+    nextSlot: nextSlot
+  };
 }
 
 /** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
@@ -1560,9 +1729,10 @@ function teamLooksLikePhone_(value) {
   return digits.length >= TEAM_PHONE_DIGITS_MIN;
 }
 
-/** POST action=save_team — today_team 1건 저장 (LockService 8초 + version 낙관적 동시 편집). */
+/** POST action=save_team — 지정한 (date, classTime) 슬롯 1개만 저장한다 (다른 시간대 슬롯은 유지 · 만료 슬롯 정리 · 슬롯별 version). */
 function saveTeam_(body) {
   body = body || {};
+  if (body.deleteSlot === true || body.deleteSlot === 'true') return deleteTeamSlot_(body);
   var teamSize = Number(body.teamSize);
   if (!isFinite(teamSize) || Math.floor(teamSize) !== teamSize || TEAM_SIZES.indexOf(teamSize) < 0) {
     throw apiErr_('bad_request', '팀 크기는 2인조, 3인조, 4인조 중 하나여야 합니다.');
@@ -1590,7 +1760,11 @@ function saveTeam_(body) {
   if (total > TEAM_MAX_MEMBERS) throw apiErr_('bad_request', '전체 인원이 너무 많습니다.');
 
   var classTime = teamNormTime_(body.classTime);
-  var date = str_(body.date) ? validDateOrThrow_(body.date) : kstToday_();
+  if (!classTime) throw apiErr_('bad_request', '수업 시간을 선택해 주세요.');
+  var rawDate = (body.date !== undefined && body.date !== null && body.date !== '') ? body.date : body.classDate;
+  var date = str_(rawDate) ? validDateOrThrow_(rawDate) : kstToday_();
+  var start = teamSlotStartMs_(date, classTime);
+  if (!isFinite(start)) throw apiErr_('bad_request', '수업 시간은 HH:MM 형식이어야 합니다.');
   var reqVer = 0;
   if (body.version !== undefined && body.version !== null && body.version !== '') {
     reqVer = Number(body.version);
@@ -1600,26 +1774,60 @@ function saveTeam_(body) {
   }
   var updatedBy = clean_optional_(body.updatedBy, TEAM_UPDATED_BY_MAX) || 'team';
   var duplicates = teamDuplicateNames_(teams);
+  var key = teamSlotKey_(date, classTime);
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) throw apiErr_('busy', '저장소가 바쁩니다. 잠시 후 다시 시도해 주세요.');
   try {
-    var current = readTeamRecord_();
-    var currentVer = current ? current.version : 0;
+    var now = Date.now();
+    var store = teamReadStore_();
+    var slots = teamPruneSlots_(store.slots, now);
+    var cur = hasOwnKey_(slots, key) ? slots[key] : null;
+    var currentVer = cur ? cur.version : 0;
     if (reqVer !== currentVer) {
       throw apiErr_('conflict', '다른 기기에서 먼저 바꿨어요. 새로고침 후 다시 시도해 주세요.');
     }
     var rec = {
-      date: date,
+      classDate: date,
       classTime: classTime,
       teamSize: teamSize,
       teams: teams,
-      updatedAt: new Date().toISOString(),
+      roster: teamRosterOf_(teams),
+      updatedAt: new Date(now).toISOString(),
       updatedBy: updatedBy,
+      showFrom: new Date(start - TEAM_SHOW_BEFORE_MS).toISOString(),
+      expiresAt: new Date(start + TEAM_SLOT_DURATION_MS).toISOString(),
       version: currentVer + 1
     };
-    teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify(rec));
-    return { ok: true, mode: 'team', created: !current, team: rec, expired: false, duplicates: duplicates };
+    var expMs = Date.parse(rec.expiresAt);
+    var expired = !(expMs > now);
+    if (!expired) slots[key] = rec; // 이미 끝난 수업 슬롯은 저장하지 않는다 (TV에 내려간 팀이 남지 않게)
+    teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify({ slots: slots }));
+    return { ok: true, mode: 'team', created: !cur, team: rec, expired: expired, expiresAt: rec.expiresAt, duplicates: duplicates, slots: slots };
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+/** POST action=delete_team_slot — 지정한 (date, classTime) 슬롯 1개만 삭제한다 (다른 시간대 유지 · 만료 슬롯 정리). */
+function deleteTeamSlot_(body) {
+  body = body || {};
+  var classTime = teamNormTime_(body.classTime);
+  if (!classTime) throw apiErr_('bad_request', '수업 시간을 선택해 주세요.');
+  var rawDate = (body.date !== undefined && body.date !== null && body.date !== '') ? body.date : body.classDate;
+  var date = str_(rawDate) ? validDateOrThrow_(rawDate) : kstToday_();
+  var key = teamSlotKey_(date, classTime);
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) throw apiErr_('busy', '저장소가 바쁩니다. 잠시 후 다시 시도해 주세요.');
+  try {
+    var now = Date.now();
+    var store = teamReadStore_();
+    var slots = teamPruneSlots_(store.slots, now);
+    var existed = hasOwnKey_(slots, key);
+    delete slots[key];
+    teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify({ slots: slots }));
+    var active = teamActiveSlot_(slots, now);
+    return { ok: true, mode: 'team', deleted: existed, expired: !active, team: active || null, expiresAt: active ? active.expiresAt : null, slots: slots };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }

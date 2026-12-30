@@ -39,9 +39,13 @@
  *   POST /api/team?action=read_login  { code }               → dot_team_read (8자리 TV 읽기 코드 · 앞뒤 공백 trim · 대소문자 무시)
  *   POST /api/team?action=session                            → { ok:true, authenticated, coach, read }
  *   POST /api/team?action=logout                             → 두 쿠키 삭제 (POST 만 · GET ?action=logout → 405)
- *   POST /api/team?action=save        { teamSize, teams, classTime?, date?, version?, updatedBy? }
+ *   POST /api/team?action=save        { teamSize, teams, classTime, date?, version?, updatedBy? }
+ *        → 지정한 (date, classTime) 슬롯에 저장 (다른 시간대 슬롯 유지 · 슬롯별 version · 만료 슬롯 자동 정리)
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden). version 불일치 → 409 conflict.
- *        → { ok:true, team, duplicates:[…], expired:boolean, expiresAt:ISO|null }
+ *        → { ok:true, team, duplicates:[…], expired:boolean, expiresAt:ISO|null, slots:{…} }
+ *   POST /api/team { action:"delete_slot", classTime, date? }
+ *        → 코치 쿠키 필요. 지정한 시간대 슬롯 1개만 삭제 → { ok:true, deleted:boolean, slots:{…} }
+ *        → 상류(Apps Script)에는 save_team + deleteSlot:true 로 위임한다 (lead.gs 화이트리스트 미변경)
  *        → 이름에 숫자가 7자리 이상(전화번호 010-1234-5678 · 01012345678 등)이면 400 bad_request.
  *   POST /api/team { action:"extract_names", imageBase64, mimeType }
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden · 미인증 401). Origin 403 bad_origin.
@@ -51,10 +55,13 @@
  *        → 출석 화면 캡처/칠판 사진에서 회원 이름만 추출 → { ok:true, names:[…] } (최대 30명 · 전화번호/숫자/UI 금지어 제거 · 중복 제거)
  *        → 이미지는 로그·DB·시트에 저장하지 않는다. API 원문 오류 바디는 클라이언트에 돌려주지 않는다.
  *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
- *        → { ok:true, expired:boolean, expiresAt:ISO|null, team:{…}|null }
+ *        → { ok:true, expired:boolean, expiresAt:ISO|null, team:{…}|null, nextSlot:{…}|null }
+ *        → team = 지금 활성 슬롯(showFrom = 수업 시작 -10분 <= now < expiresAt = 시작 +50분) · 없으면 null.
+ *        → nextSlot = 아직 시작 전인 가장 가까운 슬롯 요약 { classDate, classTime, showFrom, expiresAt, teamCount, memberCount }
+ *          — 이름·명단은 절대 넣지 않는다.
+ *        → slots(만료 전 슬롯 전체 맵 · 다른 시간대 명단 포함)는 코치 쿠키 요청에만 포함한다 (TV 읽기 쿠키에 절대 미노출).
  *        → 만료 기준은 expiresAt <= now (수업 시작 + 50분 · 레거시는 updatedAt + 90분).
- *        → 만료된 팀은 TV 읽기 전용 요청에는 team:null (이름을 돌려주지 않는다).
- *          코치 요청에는 version·시각 안내를 위해 expired:true + team 을 그대로 돌려준다.
+ *        → 구형 업스트림(단일 team 레코드 · slots 없음)은 기존 규칙 그대로 호환한다.
  *        → GET 에 action 쿼리(?action=logout 등)가 붙으면 405 — 상태 변경은 POST 로만.
  *   POST 요청은 Origin 헤더가 있으면 Host 와 같은 출처만 허용(다르면 403 bad_origin · Sec-Fetch-Site cross-site 도 거절).
  *   모든 응답: X-Robots-Tag: noindex, nofollow · Cache-Control: no-store · CORS 헤더 없음.
@@ -74,6 +81,7 @@ const SESSION_TTL_MS = SESSION_TTL_S * 1000;
 
 const TEAM_EXPIRY_MS = 90 * 60 * 1000; // 레거시(classTime 없음) 폴백: updatedAt + 90분
 const TEAM_SLOT_DURATION_MS = 50 * 60 * 1000; // 수업 시작 시각 + 50분
+const TEAM_SHOW_BEFORE_MS = 10 * 60 * 1000; // 수업 시작 10분 전부터 TV/팀 화면에 자동으로 뜬다
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const SLOT_RE = /^([01]\d|2[0-3]):([0-5]\d)$/; // classTime(HH:MM) — normTime 이 0 채움
 const TEAM_SIZES = [2, 3, 4];
@@ -712,6 +720,162 @@ function computeExpired(team, nowMs) {
   return now >= exp;
 }
 
+/** KST 'YYYY-MM-DD' + 'HH:MM' 수업 시작 epoch ms. 형식이 틀리면 NaN. */
+function classStartMs(classDate, classTime) {
+  if (!isValidDate(String(classDate || ''))) return NaN;
+  const m = SLOT_RE.exec(String(classTime || ''));
+  if (!m) return NaN;
+  return kstDateStartMs(String(classDate)) + (Number(m[1]) * 60 + Number(m[2])) * 60000;
+}
+
+/** 슬롯 키 — KST "YYYY-MM-DD HH:mm". */
+function slotKeyOf(classDate, classTime) {
+  return String(classDate || '') + ' ' + String(classTime || '');
+}
+
+/**
+ * 시간대별 슬롯 레코드 1개를 공개 모양으로 정리한다. 형식이 깨졌으면 null.
+ *   · classDate/classTime 이 있으면 showFrom = 시작 -10분 · expiresAt = 시작 +50분
+ *   · 서버가 보낸 showFrom/expiresAt(ISO) 이 있으면 그 값을 우선한다
+ *   · classTime 이 없는 레거시 레코드는 저장 즉시(updatedAt) 표시 · updatedAt + 90분 만료
+ */
+function pickSlotRecord(raw, fallbackKey) {
+  const base = pickTeamRecord(raw);
+  if (!base) return null;
+  const rawDate = raw.classDate != null && raw.classDate !== '' ? raw.classDate : raw.date;
+  let classDate = strField(rawDate, DATE_MAX);
+  if (!isValidDate(classDate)) classDate = '';
+  const classTime = base.classTime;
+  const start = classDate && classTime ? classStartMs(classDate, classTime) : NaN;
+  const rawShowMs = typeof raw.showFrom === 'string' ? Date.parse(raw.showFrom) : NaN;
+  const rawExpMs = typeof raw.expiresAt === 'string' ? Date.parse(raw.expiresAt) : NaN;
+  let showMs = NaN;
+  let expMs = NaN;
+  if (isFinite(start)) {
+    showMs = start - TEAM_SHOW_BEFORE_MS;
+    expMs = start + TEAM_SLOT_DURATION_MS;
+  }
+  if (isFinite(rawExpMs)) expMs = rawExpMs;
+  if (isFinite(rawShowMs)) showMs = rawShowMs;
+  if (!isFinite(expMs)) {
+    const legacyExp = computeTeamExpiryMs(raw);
+    if (isFinite(legacyExp)) expMs = legacyExp;
+  }
+  if (!isFinite(expMs)) return null;
+  if (!isFinite(showMs)) {
+    const upMs = Date.parse(base.updatedAt || '');
+    showMs = isFinite(upMs) ? upMs : (isFinite(start) ? start - TEAM_SHOW_BEFORE_MS : expMs - TEAM_EXPIRY_MS);
+  }
+  const key = typeof fallbackKey === 'string' && fallbackKey ? fallbackKey : slotKeyOf(classDate || base.date, classTime || '00:00');
+  let roster = [];
+  if (Array.isArray(raw.roster)) {
+    roster = raw.roster.map((n) => strField(n, NAME_MAX)).filter(Boolean);
+  }
+  if (!roster.length) {
+    base.teams.forEach((t) => { (t || []).forEach((n) => roster.push(n)); });
+  }
+  return {
+    key: key,
+    classDate: classDate,
+    classTime: classTime,
+    date: classDate,
+    teamSize: base.teamSize,
+    teams: base.teams,
+    roster: roster,
+    updatedAt: base.updatedAt,
+    updatedBy: base.updatedBy,
+    showFrom: new Date(showMs).toISOString(),
+    expiresAt: new Date(expMs).toISOString(),
+    version: base.version,
+  };
+}
+
+/** 슬롯에서 클라이언트에 보여 줄 팀 객체(레거시 team 모양 + classDate/roster/showFrom/expiresAt). */
+function teamFromSlot(slot) {
+  if (!slot) return null;
+  return {
+    date: slot.classDate,
+    classDate: slot.classDate,
+    classTime: slot.classTime,
+    teamSize: slot.teamSize,
+    teams: slot.teams,
+    roster: slot.roster,
+    updatedAt: slot.updatedAt,
+    updatedBy: slot.updatedBy,
+    showFrom: slot.showFrom,
+    expiresAt: slot.expiresAt,
+    version: slot.version,
+  };
+}
+
+/** 공개 슬롯 객체(slots 맵 값) — 코치 전용으로만 내려간다. */
+function publicSlot(slot) {
+  return teamFromSlot(slot);
+}
+
+/** 업스트림 slots 맵에서 만료되지 않은 슬롯만 골라 { key: slot } 로 정리한다. */
+function normalizeLiveSlots(rawSlots, nowMs) {
+  const out = {};
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (!isPlainObject(rawSlots)) return out;
+  Object.keys(rawSlots).forEach((k) => {
+    const s = pickSlotRecord(rawSlots[k], k);
+    if (!s) return;
+    if (!(Date.parse(s.expiresAt) > now)) return; // expiresAt <= now → 만료 정리
+    out[s.key] = s;
+  });
+  return out;
+}
+
+/** showFrom <= now < expiresAt 인 활성 슬롯 (겹치면 가장 늦게 시작한 슬롯). 없으면 null. */
+function pickActiveSlot(slots, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  let active = null;
+  let activeShow = -Infinity;
+  Object.keys(slots || {}).forEach((k) => {
+    const s = slots[k];
+    const show = Date.parse(s.showFrom);
+    const exp = Date.parse(s.expiresAt);
+    if (isFinite(show) && isFinite(exp) && show <= now && now < exp && show > activeShow) {
+      active = s;
+      activeShow = show;
+    }
+  });
+  return active;
+}
+
+/** 아직 시작 전(showFrom > now)인 가장 가까운 슬롯. 없으면 null. */
+function pickNextSlot(slots, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  let next = null;
+  let nextShow = Infinity;
+  Object.keys(slots || {}).forEach((k) => {
+    const s = slots[k];
+    const show = Date.parse(s.showFrom);
+    if (isFinite(show) && show > now && show < nextShow) {
+      next = s;
+      nextShow = show;
+    }
+  });
+  return next;
+}
+
+/** nextSlot 요약 — 이름·명단 절대 제외, 시간과 인원 수만. */
+function nextSlotSummary(slot) {
+  if (!slot) return null;
+  const teams = Array.isArray(slot.teams) ? slot.teams : [];
+  let memberCount = 0;
+  teams.forEach((t) => { memberCount += (t || []).length; });
+  return {
+    classDate: slot.classDate,
+    classTime: slot.classTime,
+    showFrom: slot.showFrom,
+    expiresAt: slot.expiresAt,
+    teamCount: teams.length,
+    memberCount: memberCount,
+  };
+}
+
 /** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
 function findDuplicateNames(teams) {
   const counts = {};
@@ -779,19 +943,21 @@ function validateTeamSave(input) {
   }
 
   let classTime = '';
-  if (input.classTime != null && input.classTime !== '') {
-    if (typeof input.classTime !== 'string') return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
-    const ct = normTime(input.classTime);
-    if (ct === null) return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
-    classTime = ct;
+  if (input.classTime == null || input.classTime === '') {
+    return failField('classTime', '수업 시간을 선택해 주세요.');
   }
+  if (typeof input.classTime !== 'string') return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
+  const ct = normTime(input.classTime);
+  if (ct === null || !ct) return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
+  classTime = ct;
 
   let date = '';
-  if (input.date != null && input.date !== '') {
-    if (typeof input.date !== 'string' || !isValidDate(input.date.trim())) {
+  const rawDate = input.date != null && input.date !== '' ? input.date : input.classDate;
+  if (rawDate != null && rawDate !== '') {
+    if (typeof rawDate !== 'string' || !isValidDate(rawDate.trim())) {
       return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
     }
-    date = input.date.trim();
+    date = rawDate.trim();
   }
 
   let version = 0;
@@ -813,6 +979,26 @@ function validateTeamSave(input) {
   if (updatedBy) data.updatedBy = updatedBy;
   const duplicates = findDuplicateNames(teams);
   return { ok: true, data: data, duplicates: duplicates };
+}
+
+/** POST action=delete_slot 입력 검증 — classTime 필수(HH:MM) · date(선택, YYYY-MM-DD). */
+function validateDeleteSlot(input) {
+  if (!isPlainObject(input)) return failField('body', '요청 본문은 JSON 객체여야 합니다.');
+  const ct = normTime(input.classTime);
+  if (input.classTime == null || input.classTime === '' || ct === null || !ct) {
+    return failField('classTime', '수업 시간은 HH:MM 형식이어야 합니다.');
+  }
+  let date = '';
+  const rawDate = input.date != null && input.date !== '' ? input.date : input.classDate;
+  if (rawDate != null && rawDate !== '') {
+    if (typeof rawDate !== 'string' || !isValidDate(rawDate.trim())) {
+      return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
+    }
+    date = rawDate.trim();
+  }
+  const data = { classTime: ct };
+  if (date) data.date = date;
+  return { ok: true, data: data };
 }
 
 function validateCredentialInput(input, field) {
@@ -1005,12 +1191,35 @@ module.exports = async function handler(req, res) {
       if (read.ok) appendSetCookie(res, renewalCookie(READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, secure, now).cookie);
 
       const up = await callUpstream(env, { method: 'GET', params: { mode: 'team' } });
+      const nowMs = Date.now();
+      if (isPlainObject(up.slots)) {
+        // 시간대별 슬롯 저장소(v1.10.0): 활성 슬롯(showFrom <= now < expiresAt) + nextSlot, 코치에게만 slots 전체.
+        const live = normalizeLiveSlots(up.slots, nowMs);
+        const active = pickActiveSlot(live, nowMs);
+        const next = pickNextSlot(live, nowMs);
+        const out = {
+          ok: true,
+          expired: !active,
+          expiresAt: active ? active.expiresAt : null,
+          team: active ? teamFromSlot(active) : null,
+          nextSlot: nextSlotSummary(next),
+        };
+        // TV 읽기 쿠키에는 다른 시간대 명단을 절대 내려보내지 않는다 — slots 는 코치에게만.
+        if (coach.ok) out.slots = live;
+        return send(res, 200, out);
+      }
+      // 구형 업스트림(단일 team 레코드) 호환 — 기존 규칙 그대로.
       const team = pickTeamRecord(up.team);
       const expiresAt = teamExpiresAtIso(team);
-      const expired = computeExpired(team, Date.now());
+      const expired = computeExpired(team, nowMs);
       // 만료된 팀 이름은 TV(읽기 전용 쿠키)에 돌려주지 않는다 — 코치 화면(/team)은 version·안내를 위해 그대로 받는다.
       const visibleTeam = expired && !coach.ok ? null : team;
-      return send(res, 200, { ok: true, expired: expired, expiresAt: expiresAt, team: visibleTeam });
+      const legacyOut = { ok: true, expired: expired, expiresAt: expiresAt, team: visibleTeam, nextSlot: null };
+      if (coach.ok) {
+        const slot = team ? pickSlotRecord(team) : null;
+        legacyOut.slots = slot && !expired ? { [slot.key]: publicSlot(slot) } : {};
+      }
+      return send(res, 200, legacyOut);
     }
 
     /* ── POST ── */
@@ -1142,18 +1351,47 @@ module.exports = async function handler(req, res) {
       if (!v.ok) return send(res, 400, { ok: false, error: 'bad_request', field: v.field, message: v.message });
 
       const up = await callUpstream(env, { method: 'POST', body: Object.assign({ action: 'save_team' }, v.data) });
-      const team = pickTeamRecord(up.team);
-      if (!team) throw new ApiError(502, 'upstream_bad_response', '팀 저장소 응답 형식이 올바르지 않습니다.');
+      const slot = pickSlotRecord(up.team);
+      if (!slot) throw new ApiError(502, 'upstream_bad_response', '팀 저장소 응답 형식이 올바르지 않습니다.');
       const duplicates = Array.isArray(up.duplicates) ? up.duplicates.map((x) => strField(x, NAME_MAX)).filter(Boolean) : v.duplicates;
-      const expiresAt = teamExpiresAtIso(team);
-      return send(res, 200, {
+      const nowMs = Date.now();
+      const expired = !(Date.parse(slot.expiresAt) > nowMs);
+      const out = {
         ok: true,
         created: up.created === true,
-        expired: computeExpired(team, Date.now()),
-        expiresAt: expiresAt,
-        team: team,
+        expired: expired,
+        expiresAt: slot.expiresAt,
+        team: teamFromSlot(slot),
         duplicates: duplicates,
-      });
+      };
+      if (isPlainObject(up.slots)) {
+        out.slots = normalizeLiveSlots(up.slots, nowMs);
+      } else {
+        out.slots = expired ? {} : { [slot.key]: publicSlot(slot) };
+      }
+      return send(res, 200, out);
+    }
+
+    /* ── 슬롯 삭제: 코치(쓰기) 쿠키 필요 — 지정한 (date, classTime) 슬롯 1개만 삭제한다 ──
+     * lead.gs 화이트리스트(변경 금지)가 save_team 만 통과시키므로 업스트림에는 save_team + deleteSlot:true 로 위임한다. */
+    if (action === 'delete_slot') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      if (!coach.ok) {
+        const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+        if (read.ok) {
+          return send(res, 403, { ok: false, error: 'forbidden', message: '읽기 전용 쿠키로는 삭제할 수 없습니다. 코치 PIN 으로 로그인해 주세요.' });
+        }
+        return send(res, 401, { ok: false, error: 'unauthorized', message: '코치 PIN 으로 로그인해 주세요.' });
+      }
+      appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+
+      const dv = validateDeleteSlot(input);
+      if (!dv.ok) return send(res, 400, { ok: false, error: 'bad_request', field: dv.field, message: dv.message });
+
+      const up = await callUpstream(env, { method: 'POST', body: Object.assign({ action: 'save_team', deleteSlot: true }, dv.data) });
+      const nowMs = Date.now();
+      const live = isPlainObject(up.slots) ? normalizeLiveSlots(up.slots, nowMs) : {};
+      return send(res, 200, { ok: true, deleted: up.deleted === true, slots: live });
     }
 
     return send(res, 400, { ok: false, error: 'bad_request', field: 'action', message: '알 수 없는 action 입니다.' });
@@ -1178,6 +1416,7 @@ module.exports._internals = {
   SESSION_SECRET_MIN_LEN,
   TEAM_EXPIRY_MS,
   TEAM_SLOT_DURATION_MS,
+  TEAM_SHOW_BEFORE_MS,
   KST_OFFSET_MS,
   SLOT_RE,
   TEAM_SIZES,
@@ -1214,8 +1453,18 @@ module.exports._internals = {
     sleepFn = typeof fn === 'function' ? fn : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   },
   validateTeamSave,
+  validateDeleteSlot,
   validateCredentialInput,
   pickTeamRecord,
+  pickSlotRecord,
+  teamFromSlot,
+  publicSlot,
+  classStartMs,
+  slotKeyOf,
+  normalizeLiveSlots,
+  pickActiveSlot,
+  pickNextSlot,
+  nextSlotSummary,
   computeTeamExpiryMs,
   teamExpiresAtIso,
   computeExpired,
