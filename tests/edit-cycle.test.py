@@ -1883,7 +1883,7 @@ def main():
         check('new cycle CSS uses no champagne/gold accent tokens', not bad, bad)
         check('new cycle JS builds DOM without innerHTML', 'innerHTML' not in cy_js, 'innerHTML found')
         check('edit page uses WOD wording only (no 와드) and 월간 보기 tab (no 월간·8주)',
-              page_src.count('와드') == 0 and '와드' not in cy_js and '<title>코치 WOD 편집' in html and 'name="description"' in html
+              page_src.count('와드') == 0 and '와드' not in cy_js and '<title>WOD 편집 · 데이오브 트레이닝 모란점</title>' in html and 'name="description"' in html
               and '정규 WOD' in page_src and '월간 보기' in page_src and '월간·8주' not in page_src and '일부만' not in page_src,
               (page_src.count('와드'), page_src.count('월간·8주')))
         mv_src = open(os.path.join(ROOT, 'edit/movements.js'), encoding='utf-8').read()

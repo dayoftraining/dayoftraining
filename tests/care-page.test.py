@@ -279,9 +279,16 @@ def main():
     check(not found, 'care/index.html contains no tracking code (GA4/Clarity/GTM/Meta Pixel)', found)
     check('name="robots" content="noindex,nofollow"' in html, 'care/index.html has noindex,nofollow meta')
     check('/images/logo-light.png' in html, 'care/index.html uses the real logo asset')
-    color_tokens = ['#e6d5b8', '#d8c9ae', 'gold', 'champagne']
-    badcolors = [c for c in color_tokens if c in html.lower()]
-    check(not badcolors, 'care/index.html has no gold/champagne accent', badcolors)
+    # 브랜드 톤: /edit 다크 테마의 차콜·아이보리 토큰을 그대로 쓴다 (하늘색·보라·네온 없음)
+    brand_tokens = ['--bg: #111111', '--surface: #1A1A18', '--surface-2: #24231F',
+                    '--border: rgba(230, 213, 184, 0.16)', '--text: #F5F2EC', '--muted: #A8A399',
+                    '--accent: #e6d5b8', '--accent-ink: #141311']
+    missing_brand = [t for t in brand_tokens if t not in html]
+    check(not missing_brand, 'care/index.html uses the /edit dark brand tokens (charcoal · ivory)', missing_brand)
+    old_accents = ['#4cc9f0', '#a78bfa', '#34d399', '#ff5c39', 'rgba(76, 201, 240', 'rgba(167, 139, 250']
+    stale_colors = [c for c in old_accents if c in html.lower()]
+    check(not stale_colors, 'care/index.html drops old sky/purple/neon accents', stale_colors)
+    check('<title>체험 관리 · 데이오브 트레이닝 모란점</title>' in html, 'care/index.html title reads 체험 관리')
     badjargon = []
     if re.search(r'\bLMS\b', html):
         badjargon.append('LMS')
@@ -351,7 +358,7 @@ def main():
         # ── 1. 로그인 화면 ──
         page.wait_for_selector('#loginScreen:not([hidden])')
         check(page.is_visible('#loginScreen'), 'unauthenticated → login screen shown')
-        check(page.inner_text('#loginTitle') == '수업 브리핑', 'login title reads 수업 브리핑', page.inner_text('#loginTitle'))
+        check(page.inner_text('#loginTitle') == '체험 관리', 'login title reads 체험 관리', page.inner_text('#loginTitle'))
         check(page.get_attribute('#pinInput', 'type') == 'password', 'PIN input is type=password')
         page.wait_for_timeout(120)
         shot('care_login_mobile.png')

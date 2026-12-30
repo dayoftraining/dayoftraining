@@ -1044,11 +1044,10 @@
      · 푸터 '팀' 버튼 또는 ↓ / g 로 열고, 팀 화면에서는 Esc 로 닫는다 (←/→ 날짜 이동 차단).
      · 가로 16:9 분할: 왼쪽 WOD 요약 40% · 오른쪽 TEAM 카드 60% (repeat(3, 1fr) 격자).
      · 타이머가 돌고 있으면 타이머는 백그라운드에서 계속 돌고 상단 배지에 남은 시간을 작게 보여 준다.
-     · 팀 화면에만 쓰는 포인트 색은 스카이(#4CC9F0) — 금색·샴페인 없음. 테두리는 max(1px, …) 보장.
+     · 팀 화면에만 쓰는 포인트 색은 /edit 과 같은 차콜·아이보리(#e6d5b8) — 테두리는 max(1px, …) 보장.
      ───────────────────────────────────────────────────────────────────── */
   #teamPanel { display: none; }
-  #teamBtn.is-open { opacity: 0.95; border-color: var(--accent); }
-  html[data-theme="white"] #teamBtn.is-open { opacity: 0.95; border-color: #2b3034; }
+  #teamBtn.is-open { opacity: 0.95; border-color: var(--team-accent, var(--accent)); }
   .logo-right { display: flex; align-items: center; gap: calc(10px * var(--k, 1)); min-width: 0; }
   .team-timer-badge {
     display: inline-flex; align-items: center; white-space: nowrap;
@@ -1059,8 +1058,8 @@
     font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
   }
   .team-timer-badge[hidden] { display: none; }
-  #screen.is-team { --team-accent: #4CC9F0; --team-card: var(--info-card); --team-line: var(--info-line); }
-  html[data-theme="white"] #screen.is-team { --team-accent: #0A7EA4; --team-card: #FFFFFF; --team-line: #C9CDD2; }
+  #screen.is-team { --team-accent: #e6d5b8; --team-card: #1A1A18; --team-line: rgba(230, 213, 184, 0.16); }
+  html[data-theme="white"] #screen.is-team { --team-accent: #666666; --team-card: #FBFAF7; --team-line: rgba(17, 17, 17, 0.10); }
 
   #screen.is-landscape.is-team {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
@@ -1181,13 +1180,13 @@
   .team-gate-btn {
     height: calc(64px * var(--k, 1)); padding: 0 calc(22px * var(--k, 1));
     border: 1px solid var(--team-accent); border-width: max(1px, calc(1.5px * var(--k, 1))); border-radius: calc(14px * var(--k, 1));
-    background: var(--team-accent); color: #06141A;
+    background: var(--team-accent); color: #141311;
     font-family: inherit; font-size: calc(20px * var(--k, 1)); font-weight: 900; cursor: pointer; white-space: nowrap;
   }
   html[data-theme="white"] .team-gate-btn { color: #FFFFFF; }
   .team-gate-btn:disabled { opacity: 0.5; cursor: default; }
-  .team-gate-msg { margin: 0; font-size: calc(16px * var(--k, 1)); font-weight: 800; color: #FF8A73; word-break: keep-all; }
-  html[data-theme="white"] .team-gate-msg { color: #C0301A; }
+  .team-gate-msg { margin: 0; font-size: calc(16px * var(--k, 1)); font-weight: 800; color: #FFC2B3; word-break: keep-all; }
+  html[data-theme="white"] .team-gate-msg { color: #9A2E12; }
   .team-gate-msg[hidden] { display: none; }
   .team-empty-big { font-size: calc(42px * var(--k, 1)); font-weight: 900; line-height: 1.15; letter-spacing: -0.01em; }
   .team-empty-sub { margin: 0; font-size: calc(17px * var(--k, 1)); font-weight: 700; color: var(--muted); word-break: keep-all; }
