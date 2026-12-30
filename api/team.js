@@ -56,6 +56,11 @@
  *        → 이미지는 로그·DB·시트에 저장하지 않는다. API 원문 오류 바디는 클라이언트에 돌려주지 않는다.
  *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
  *        → { ok:true, expired:boolean, expiresAt:ISO|null, team:{…}|null, nextSlot:{…}|null }
+ *        → team = expiresAt > now 인 저장 슬롯 중 가장 빠른(오름차순 첫 번째) 슬롯 — 10분 전 제한 없이 바로 표시 (v1.11.0).
+ *          19:20 정각(18:30 + 50분)엔 18:30 이 만료돼 19:30 으로 바통 터치 · 21:20 이후 빈 화면(expired:true).
+ *        → nextSlot = 활성 슬롯을 뺀 나머지 살아 있는 슬롯 중 가장 빠른 하나의 요약(이름·명단 없음)
+ *        → pairs = 최근 56일 같은 팀 동반 횟수 [{ a, b, count }] (count>=2 · 최대 100 · 동명이인 A/B 접미사 제외)
+ *          — 코치 쿠키 응답에만 포함한다. TV 읽기 쿠키에는 절대 넣지 않는다 (v1.11.0).
  *        → team = 지금 활성 슬롯(showFrom = 수업 시작 -10분 <= now < expiresAt = 시작 +50분) · 없으면 null.
  *        → nextSlot = 아직 시작 전인 가장 가까운 슬롯 요약 { classDate, classTime, showFrom, expiresAt, teamCount, memberCount }
  *          — 이름·명단은 절대 넣지 않는다.
@@ -95,6 +100,8 @@ const TS_MAX = 40;
 const DATE_MAX = 10;
 const CLASS_TIME_MAX = 5;
 const READ_CODE_RE = /^[A-Za-z0-9]{8}$/;
+const PAIRS_MAX = 100;
+const PAIRS_DUPE_SUFFIX_RE = /\s+[A-Z]$/;
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 const SESSION_SECRET_MIN_LEN = 32;
@@ -641,6 +648,23 @@ async function extractNamesFromImage(apiKey, mimeType, imageBase64) {
   throw new ApiError(502, 'gemini_error', '이미지에서 이름을 읽지 못했어요. 잠시 후 다시 시도해 주세요.');
 }
 
+/** 업스트림 pairs 정리 — { a, b, count>=2 } 만, 동명이인 접미사 제외, 최댓값 100쌍. */
+function normalizePairs(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (let i = 0; i < raw.length && out.length < PAIRS_MAX; i++) {
+    const p = raw[i];
+    if (!isPlainObject(p)) continue;
+    const a = strField(p.a, NAME_MAX);
+    const b = strField(p.b, NAME_MAX);
+    const count = parseIntStrict(p.count);
+    if (!a || !b || a === b || count == null || count < 2) continue;
+    if (PAIRS_DUPE_SUFFIX_RE.test(a) || PAIRS_DUPE_SUFFIX_RE.test(b)) continue;
+    out.push({ a: a, b: b, count: count });
+  }
+  return out;
+}
+
 function cleanNameList(rawTeams) {
   if (!Array.isArray(rawTeams)) return [];
   const out = [];
@@ -827,37 +851,42 @@ function normalizeLiveSlots(rawSlots, nowMs) {
   return out;
 }
 
-/** showFrom <= now < expiresAt 인 활성 슬롯 (겹치면 가장 늦게 시작한 슬롯). 없으면 null. */
+/** expiresAt > now 인 저장 슬롯 중 가장 빠른(오름차순 첫 번째) 활성 슬롯. 없으면 null. (v1.11.0: 10분 전 제한 제거) */
 function pickActiveSlot(slots, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
   let active = null;
-  let activeShow = -Infinity;
+  let bestExp = Infinity;
+  let bestShow = Infinity;
   Object.keys(slots || {}).forEach((k) => {
     const s = slots[k];
-    const show = Date.parse(s.showFrom);
     const exp = Date.parse(s.expiresAt);
-    if (isFinite(show) && isFinite(exp) && show <= now && now < exp && show > activeShow) {
+    const show = Date.parse(s.showFrom);
+    if (!isFinite(exp) || !(exp > now)) return;
+    if (exp < bestExp || (exp === bestExp && isFinite(show) && show < bestShow)) {
       active = s;
-      activeShow = show;
+      bestExp = exp;
+      bestShow = isFinite(show) ? show : Infinity;
     }
   });
   return active;
 }
 
-/** 아직 시작 전(showFrom > now)인 가장 가까운 슬롯. 없으면 null. */
+/** 다음 타임 — 활성(가장 이른) 슬롯을 뺀 나머지 살아 있는 슬롯 중 가장 빠른 것. 없으면 null. */
 function pickNextSlot(slots, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  let next = null;
-  let nextShow = Infinity;
+  const live = [];
   Object.keys(slots || {}).forEach((k) => {
     const s = slots[k];
-    const show = Date.parse(s.showFrom);
-    if (isFinite(show) && show > now && show < nextShow) {
-      next = s;
-      nextShow = show;
-    }
+    const exp = Date.parse(s.expiresAt);
+    if (isFinite(exp) && exp > now) live.push(s);
   });
-  return next;
+  live.sort((a, b) => {
+    const ea = Date.parse(a.expiresAt), eb = Date.parse(b.expiresAt);
+    if (ea !== eb) return ea - eb;
+    const sa = Date.parse(a.showFrom), sb = Date.parse(b.showFrom);
+    return (isFinite(sa) ? sa : 0) - (isFinite(sb) ? sb : 0);
+  });
+  return live.length > 1 ? live[1] : null;
 }
 
 /** nextSlot 요약 — 이름·명단 절대 제외, 시간과 인원 수만. */
@@ -1204,8 +1233,11 @@ module.exports = async function handler(req, res) {
           team: active ? teamFromSlot(active) : null,
           nextSlot: nextSlotSummary(next),
         };
-        // TV 읽기 쿠키에는 다른 시간대 명단을 절대 내려보내지 않는다 — slots 는 코치에게만.
-        if (coach.ok) out.slots = live;
+        // TV 읽기 쿠키에는 다른 시간대 명단을 절대 내려보내지 않는다 — slots · pairs 는 코치에게만.
+        if (coach.ok) {
+          out.slots = live;
+          out.pairs = normalizePairs(up.pairs);
+        }
         return send(res, 200, out);
       }
       // 구형 업스트림(단일 team 레코드) 호환 — 기존 규칙 그대로.
@@ -1218,6 +1250,7 @@ module.exports = async function handler(req, res) {
       if (coach.ok) {
         const slot = team ? pickSlotRecord(team) : null;
         legacyOut.slots = slot && !expired ? { [slot.key]: publicSlot(slot) } : {};
+        legacyOut.pairs = normalizePairs(up.pairs);
       }
       return send(res, 200, legacyOut);
     }
@@ -1369,6 +1402,7 @@ module.exports = async function handler(req, res) {
       } else {
         out.slots = expired ? {} : { [slot.key]: publicSlot(slot) };
       }
+      if (Array.isArray(up.pairs)) out.pairs = normalizePairs(up.pairs);
       return send(res, 200, out);
     }
 
@@ -1465,6 +1499,7 @@ module.exports._internals = {
   pickActiveSlot,
   pickNextSlot,
   nextSlotSummary,
+  normalizePairs, PAIRS_MAX,
   computeTeamExpiryMs,
   teamExpiresAtIso,
   computeExpired,

@@ -37,9 +37,10 @@
  *   GET  ?mode=care                        → '케어' 탭 살아 있는 행 전체 (soft delete 제외, /api/care 전용 · v1.7.0)
  *   POST { action:"save_care", id?, version?, ...필드 } → '케어' 탭 새 기록·부분 필드 패치 (version 불일치 = conflict)
  *   POST { action:"delete_care", id, version } → '케어' 탭 soft delete (deletedAt 세팅 · version+1)
- *   GET  ?mode=team                        → PropertiesService `today_team` 의 slots(시간대별 팀 편성) + 활성 슬롯 + nextSlot (v1.10.0)
+ *   GET  ?mode=team                        → PropertiesService `today_team` 의 slots(시간대별 팀 편성) + 활성 슬롯(만료 전 가장 이른 수업 즉시) + nextSlot + pairs(최근 56일 동반 횟수, v1.11.0)
  *   POST { action:"save_team", teamSize, teams, classTime, date?, version?, updatedBy? } → 지정한 (date, classTime) 슬롯에 저장 (슬롯별 version 불일치 = conflict · deleteSlot:true 면 삭제 위임)
  *   POST { action:"delete_team_slot", classTime, date? } → 지정한 시간대 슬롯 1개 삭제 (다른 시간대 유지)
+ *   팀기록(v1.11.0): save_team 성공 시 구글 시트 `팀기록` 탭의 같은 (classDate, classTime) 행을 팀별 1행으로 교체(최신본만 유지 · 실패해도 슬롯 저장은 막지 않고 warnings) · deleteSlot:true 면 그 시간 행도 삭제 · teamPairs_ 가 최근 56일 같은 팀 동반 횟수(count>=2)를 pairs 로 내려준다 (동명이인 A/B 접미사 제외).
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *   단, care 조회·쓰기(mode=care · save_care · delete_care)와 team 조회·쓰기(mode=team · save_team)는
  *   API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
@@ -73,7 +74,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.10.0';
+var DOT_API_VERSION = '1.11.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -110,6 +111,13 @@ var TEAM_EXPIRY_MS = 90 * 60 * 1000;
 var TEAM_SHOW_BEFORE_MS = 10 * 60 * 1000; // 수업 시작 10분 전부터 TV에 자동 표시
 var TEAM_SLOT_DURATION_MS = 50 * 60 * 1000; // 수업 시작 + 50분에 자동 종료
 var TEAM_PHONE_DIGITS_MIN = 7; // 숫자가 7자리 이상 들어간 값은 전화번호로 보고 이름 저장을 거절
+// 팀기록 탭 — save_team 성공 시 (classDate, classTime) 최신본만 팀별 1행으로 기록 (v1.11.0)
+var TEAM_HISTORY_TAB_NAME = '팀기록';
+var TEAM_HISTORY_HEADER = ['classDate', 'classTime', 'teamIndex', 'teamName', 'members', 'teamSize', 'updatedAt', 'updatedBy', 'version'];
+var TEAM_PAIRS_DAYS = 56; // 최근 56일(8주) 동반 횟수만 집계
+var TEAM_PAIRS_MIN = 2; // 2회 이상 함께한 쌍만
+var TEAM_PAIRS_MAX = 100; // 최대 100쌍
+var TEAM_DUPE_SUFFIX_RE = /\s+[A-Z]$/; // 동명이인 자동 구분 접미사(민수 A·민수 B)는 쌍 집계에서 제외
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -1643,18 +1651,20 @@ function teamPruneSlots_(slots, nowMs) {
   return out;
 }
 
-/** 지금 시각 기준 활성 슬롯(showFrom <= now < expiresAt) — 겹치면 가장 늦게 시작한 것. 없으면 null. */
+/** 지금 시각 기준 활성 슬롯 — expiresAt > now 인 저장 슬롯 중 가장 빠른(오름차순 첫 번째) 수업. 없으면 null.
+ *  v1.11.0: '10분 전 열림' 제한을 없앴다 — 14:00 에 18:30·19:30 을 저장해도 18:30 팀이 바로 TV 에 뜨고, 19:20 만료 시 19:30 으로 바뀐다. */
 function teamActiveSlot_(slots, nowMs) {
   var keys = Object.keys(slots || {});
   var active = null;
-  var activeShow = -Infinity;
+  var bestExp = Infinity;
+  var bestShow = Infinity;
   for (var i = 0; i < keys.length; i++) {
     var s = slots[keys[i]];
-    var show = s ? Date.parse(s.showFrom) : NaN;
     var exp = s ? Date.parse(s.expiresAt) : NaN;
-    if (isFinite(show) && isFinite(exp) && show <= nowMs && nowMs < exp && show > activeShow) {
-      active = s;
-      activeShow = show;
+    var show = s ? Date.parse(s.showFrom) : NaN;
+    if (!isFinite(exp) || !(exp > nowMs)) continue;
+    if (exp < bestExp || (exp === bestExp && isFinite(show) && show < bestShow)) {
+      active = s; bestExp = exp; bestShow = isFinite(show) ? show : Infinity;
     }
   }
   return active;
@@ -1667,20 +1677,19 @@ function readTeamRecord_() {
   return teamActiveSlot_(teamPruneSlots_(store.slots, now), now);
 }
 
-/** GET ?mode=team — 활성 슬롯(team) + 만료 전 슬롯 전체(slots) + 다음 슬롯 안내(nextSlot · 이름 없음). */
+/** GET ?mode=team — 활성 슬롯(만료 전 가장 이른 수업 즉시 · team) + 만료 전 슬롯 전체(slots) + 다음 슬롯 안내(nextSlot · 이름 없음) + pairs. */
 function teamGet_() {
   var now = Date.now();
   var store = teamReadStore_();
   var live = teamPruneSlots_(store.slots, now);
   var keys = Object.keys(live);
-  var active = teamActiveSlot_(live, now);
-  var next = null;
-  var nextShow = Infinity;
-  for (var i = 0; i < keys.length; i++) {
-    var s = live[keys[i]];
-    var show = Date.parse(s.showFrom);
-    if (isFinite(show) && show > now && show < nextShow) { next = s; nextShow = show; }
-  }
+  keys.sort(function (ka, kb) {
+    var ea = Date.parse(live[ka].expiresAt), eb = Date.parse(live[kb].expiresAt);
+    if (ea !== eb) return ea - eb;
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  });
+  var active = keys.length ? live[keys[0]] : null;
+  var next = keys.length > 1 ? live[keys[1]] : null;
   var nextSlot = null;
   if (next) {
     var members = 0;
@@ -1702,8 +1711,195 @@ function teamGet_() {
     expired: !active,
     expiresAt: active ? active.expiresAt : null,
     slots: live,
-    nextSlot: nextSlot
+    nextSlot: nextSlot,
+    pairs: teamPairs_(now)
   };
+}
+
+/* ───────────────────────── 팀기록 탭 (v1.11.0) ───────────────────────── */
+
+/** '팀기록' 탭 — create=false 면 없을 때 null (GET 집계는 시트를 만들지 않는다). */
+function teamHistorySheet_(create) {
+  var ss = activeSpreadsheetOrThrow_();
+  var sh = ss.getSheetByName(TEAM_HISTORY_TAB_NAME);
+  if (!sh) {
+    if (!create) return null;
+    sh = ss.insertSheet(TEAM_HISTORY_TAB_NAME);
+  }
+  if (create) {
+    var first = '';
+    try { first = str_(sh.getRange(1, 1).getValue()); } catch (e) { first = ''; }
+    if (!first) {
+      try { sh.getRange(1, 1, 1, TEAM_HISTORY_HEADER.length).setValues([TEAM_HISTORY_HEADER]); } catch (e) {}
+    }
+  }
+  return sh;
+}
+
+/** 팀 표시 이름 — TEAM A · TEAM B … TEAM Z · TEAM AA */
+function teamHistoryName_(i) {
+  var s = '', n = i;
+  do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return 'TEAM ' + s;
+}
+
+/** 시트에서 읽은 classTime 셀(Date · HH:MM 문자열 · 소수 시각)을 HH:MM 로 정규화. 없으면 ''. */
+function teamHistoryTime_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TIME_ZONE, 'HH:mm');
+  var s = str_(v);
+  var m = /^(\d{1,2}):(\d{2})/.exec(s);
+  if (m) return ('0' + m[1]).slice(-2) + ':' + m[2];
+  if (typeof v === 'number' && v >= 0 && v < 1) {
+    var mins = Math.round(v * 24 * 60);
+    return ('0' + Math.floor(mins / 60)).slice(-2) + ':' + ('0' + (mins % 60)).slice(-2);
+  }
+  return '';
+}
+
+/** members 셀을 이름 배열로 — 쉼표가 있으면 쉼표 구분(이름 안의 공백 예: '민수 A' 보존), 없으면 공백 구분. */
+function teamHistoryMembers_(v) {
+  var s = str_(v);
+  if (!s) return [];
+  var parts = s.indexOf(',') >= 0 ? s.split(',') : s.split(/\s+/);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var name = cleanText_(parts[i]);
+    if (name) out.push(name);
+  }
+  return out;
+}
+
+function teamHistoryRowBlank_(row) {
+  for (var i = 0; i < TEAM_HISTORY_HEADER.length; i++) {
+    if (str_(row[i])) return false;
+  }
+  return true;
+}
+
+function teamHistoryRowMatches_(row, date, classTime) {
+  return dateOnly_(row[0]) === date && teamHistoryTime_(row[1]) === classTime;
+}
+
+function teamHistoryEnsureRows_(sh, need) {
+  var maxRows = sh.getMaxRows();
+  if (need + 1 > maxRows) {
+    try { sh.insertRowsAfter(maxRows, need + 1 - maxRows); } catch (e) {}
+  }
+}
+
+/** 같은 (classDate, classTime) 의 기존 행을 모두 지우고 팀별 1행으로 교체한다 (최신본만 유지). */
+function teamHistoryReplace_(date, classTime, teams, teamSize, updatedAt, updatedBy, version) {
+  var sh = teamHistorySheet_(true);
+  var width = TEAM_HISTORY_HEADER.length;
+  var lastRow = sh.getLastRow();
+  var kept = [];
+  if (lastRow >= 2) {
+    var vals = sh.getRange(2, 1, lastRow - 1, width).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      var row = vals[r] || [];
+      if (teamHistoryRowMatches_(row, date, classTime)) continue;
+      if (teamHistoryRowBlank_(row)) continue;
+      kept.push(row);
+    }
+  }
+  var fresh = [];
+  for (var i = 0; i < teams.length; i++) {
+    fresh.push([
+      date, classTime, i + 1, teamHistoryName_(i),
+      teams[i].join(', '), teamSize, updatedAt, updatedBy, version
+    ]);
+  }
+  var all = kept.concat(fresh);
+  if (lastRow >= 2) sh.getRange(2, 1, lastRow - 1, width).clearContent();
+  if (!all.length) return;
+  teamHistoryEnsureRows_(sh, all.length);
+  var range = sh.getRange(2, 1, all.length, width);
+  try { range.setNumberFormat('@'); } catch (e) {}
+  range.setValues(all);
+}
+
+/** 같은 (classDate, classTime) 의 팀기록 행을 모두 지운다 (deleteSlot:true). */
+function teamHistoryDelete_(date, classTime) {
+  var sh = teamHistorySheet_(false);
+  if (!sh) return;
+  var width = TEAM_HISTORY_HEADER.length;
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return;
+  var vals = sh.getRange(2, 1, lastRow - 1, width).getValues();
+  var kept = [];
+  var removed = 0;
+  for (var r = 0; r < vals.length; r++) {
+    var row = vals[r] || [];
+    if (teamHistoryRowMatches_(row, date, classTime)) { removed++; continue; }
+    if (teamHistoryRowBlank_(row)) continue;
+    kept.push(row);
+  }
+  if (!removed) return;
+  sh.getRange(2, 1, lastRow - 1, width).clearContent();
+  if (kept.length) sh.getRange(2, 1, kept.length, width).setValues(kept);
+}
+
+/**
+ * 최근 56일(8주) `팀기록` 에서 같은 (classDate, classTime, teamIndex) 에 함께 있던 두 사람의 동반 횟수.
+ * 동명이인 접미사(민수 A · 민수 B)는 제외 · count >= 2 인 쌍만 { a, b, count } 내림차순 최대 100쌍.
+ */
+function teamPairs_(nowMs) {
+  var out = [];
+  var sh;
+  try { sh = teamHistorySheet_(false); } catch (e) { return out; }
+  if (!sh) return out;
+  var lastRow = 0;
+  try { lastRow = sh.getLastRow(); } catch (e) { return out; }
+  if (lastRow < 2) return out;
+  var vals;
+  try { vals = sh.getRange(2, 1, lastRow - 1, TEAM_HISTORY_HEADER.length).getValues(); } catch (e) { return out; }
+  var now = typeof nowMs === 'number' ? nowMs : Date.now();
+  var cutoff = Utilities.formatDate(new Date(now - TEAM_PAIRS_DAYS * 86400000), TIME_ZONE, 'yyyy-MM-dd');
+  var groups = {};
+  for (var r = 0; r < vals.length; r++) {
+    var row = vals[r] || [];
+    var d = dateOnly_(row[0]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < cutoff) continue;
+    var t = teamHistoryTime_(row[1]);
+    if (!t) continue;
+    var members = teamHistoryMembers_(row[4]);
+    if (members.length < 2) continue;
+    var key = d + '|' + t + '|' + str_(row[2]);
+    if (!groups[key]) groups[key] = [];
+    for (var m = 0; m < members.length; m++) {
+      var name = members[m];
+      if (TEAM_DUPE_SUFFIX_RE.test(name)) continue;
+      if (groups[key].indexOf(name) < 0) groups[key].push(name);
+    }
+  }
+  var counts = {};
+  var pairKeys = [];
+  var keys = Object.keys(groups);
+  for (var g = 0; g < keys.length; g++) {
+    var list = groups[keys[g]];
+    for (var i = 0; i < list.length; i++) {
+      for (var j = i + 1; j < list.length; j++) {
+        var a = list[i], b = list[j];
+        if (a === b) continue;
+        if (b < a) { var tmp = a; a = b; b = tmp; }
+        var pk = a + '\u0001' + b;
+        if (!hasOwnKey_(counts, pk)) { counts[pk] = 0; pairKeys.push(pk); }
+        counts[pk] += 1;
+      }
+    }
+  }
+  for (var k = 0; k < pairKeys.length; k++) {
+    var pk2 = pairKeys[k];
+    if (counts[pk2] < TEAM_PAIRS_MIN) continue;
+    var ab = pk2.split('\u0001');
+    out.push({ a: ab[0], b: ab[1], count: counts[pk2] });
+  }
+  out.sort(function (x, y) {
+    if (y.count !== x.count) return y.count - x.count;
+    if (x.a !== y.a) return x.a < y.a ? -1 : 1;
+    return x.b < y.b ? -1 : (x.b > y.b ? 1 : 0);
+  });
+  return out.slice(0, TEAM_PAIRS_MAX);
 }
 
 /** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
@@ -1803,7 +1999,13 @@ function saveTeam_(body) {
     var expired = !(expMs > now);
     if (!expired) slots[key] = rec; // 이미 끝난 수업 슬롯은 저장하지 않는다 (TV에 내려간 팀이 남지 않게)
     teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify({ slots: slots }));
-    return { ok: true, mode: 'team', created: !cur, team: rec, expired: expired, expiresAt: rec.expiresAt, duplicates: duplicates, slots: slots };
+    var warnings = [];
+    try {
+      teamHistoryReplace_(date, classTime, teams, teamSize, rec.updatedAt, updatedBy, rec.version);
+    } catch (e) {
+      warnings.push('팀기록 저장 실패: ' + String((e && e.message) || e));
+    }
+    return { ok: true, mode: 'team', created: !cur, team: rec, expired: expired, expiresAt: rec.expiresAt, duplicates: duplicates, slots: slots, warnings: warnings, pairs: teamPairs_(now) };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
@@ -1826,8 +2028,14 @@ function deleteTeamSlot_(body) {
     var existed = hasOwnKey_(slots, key);
     delete slots[key];
     teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify({ slots: slots }));
+    var warnings = [];
+    try {
+      teamHistoryDelete_(date, classTime);
+    } catch (e) {
+      warnings.push('팀기록 삭제 실패: ' + String((e && e.message) || e));
+    }
     var active = teamActiveSlot_(slots, now);
-    return { ok: true, mode: 'team', deleted: existed, expired: !active, team: active || null, expiresAt: active ? active.expiresAt : null, slots: slots };
+    return { ok: true, mode: 'team', deleted: existed, expired: !active, team: active || null, expiresAt: active ? active.expiresAt : null, slots: slots, warnings: warnings, pairs: teamPairs_(now) };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
