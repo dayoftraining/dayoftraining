@@ -249,7 +249,25 @@
     ok(I.validateCareSave({ id: 'bad id!', version: 1, memo: 'x' }).field === 'id', 'patch: bad id format rejected');
     ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, followUpAt: '2027-01-02' }).data.followUpAt === '2027-01-02', 'patch: followUpAt date accepted');
     ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, followUpAt: 'nope' }).field === 'followUpAt', 'patch: bad followUpAt rejected');
-    ok(I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, callAt: '2026-12-29T01:00:00.000Z' }).data.callAt === '2026-12-29T01:00:00.000Z', 'patch: callAt timestamp accepted');
+    // v18: callAt(전화 확인함) 제거 — 구 클라이언트가 보내도 에러 없이 무시한다.
+    var callOnly = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, callAt: '2026-12-29T01:00:00.000Z' });
+    ok(callOnly.ok === true && callOnly.noop === true && callOnly.data.id === 'C20261229-AAAAAA' && callOnly.data.version === 1 && !('callAt' in callOnly.data),
+      'v18: callAt-only legacy patch → ok noop (no 400, no callAt forwarded)', callOnly);
+    var memoWithCall = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, memo: '메모', callAt: '2026-12-29T01:00:00.000Z' });
+    ok(memoWithCall.ok === true && memoWithCall.data.memo === '메모' && !('callAt' in memoWithCall.data),
+      'v18: patch with memo + leftover callAt ignores callAt and keeps memo', memoWithCall);
+    var createWithCall = I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', callAt: '2026-12-29T01:00:00.000Z' });
+    ok(createWithCall.ok === true && !('callAt' in createWithCall.data), 'v18: create with leftover callAt ignores callAt', createWithCall);
+    // v18: '등록 거절' 통일 — 레거시 '미등록' 입력은 '등록 거절'로 정규화
+    ok(I.CARE_OUTCOMES.indexOf('등록 거절') >= 0 && I.CARE_OUTCOMES.indexOf('미등록') < 0, 'v18: CARE_OUTCOMES uses 등록 거절 (not 미등록)', I.CARE_OUTCOMES);
+    var outNew = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, outcome: '등록 거절' });
+    ok(outNew.ok === true && outNew.data.outcome === '등록 거절', 'v18: outcome 등록 거절 accepted', outNew);
+    var outLegacy = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, outcome: '미등록' });
+    ok(outLegacy.ok === true && outLegacy.data.outcome === '등록 거절', 'v18: legacy outcome 미등록 normalized to 등록 거절 on patch', outLegacy);
+    var outCreateLegacy = I.validateCareSave({ name: '김민수', phone: '010-0000-0001', visitDate: '2026-12-29', outcome: '미등록' });
+    ok(outCreateLegacy.ok === true && outCreateLegacy.data.outcome === '등록 거절', 'v18: legacy outcome 미등록 normalized to 등록 거절 on create', outCreateLegacy);
+    ok(I.pickCareRow({ id: 'X1-0001', outcome: '미등록' }).outcome === '등록 거절', 'v18: pickCareRow normalizes legacy sheet value 미등록 → 등록 거절');
+    ok(!('callAt' in I.pickCareRow({ id: 'X1-0001', outcome: '미정', callAt: '2026-12-29T01:00:00.000Z' })), 'v18: pickCareRow drops callAt field');
     // M4: 편집 시트의 이름·번호·날짜·시간 패치 검증
     var pIdent = I.validateCareSave({ id: 'C20261229-AAAAAA', version: 1, name: ' 김민수 ', phone: '010-0000-0011', visitDate: '2026-12-30', visitTime: '9:05' });
     ok(pIdent.ok === true && pIdent.data.name === '김민수' && pIdent.data.phone === '01000000011' && pIdent.data.visitDate === '2026-12-30' && pIdent.data.visitTime === '09:05',
@@ -287,10 +305,14 @@
     eq(lwk.map(function (r) { return r.id; }), ['C20261230-BBBBBB', 'C20270105-IIIIII'],
       'filter week: tomorrow..+7 inclusive, excludes today and +8');
     var lfu = I.filterCareRows(rows, 'followup', today);
-    eq(lfu.map(function (r) { return r.id; }), ['C20261220-DDDDDD', 'C20261228-CCCCCC'],
-      'filter followup: last 14 days (past+today) with 미정/보류/미등록 or 노쇼; excludes 등록·취소·older·tomorrow');
-    ok(I.filterCareRows(rows, 'followup', today).every(function (r) { return r.id !== 'C20261228-GGGGGG' && r.id !== 'C20261227-FFFFFF'; }),
-      'filter followup: 취소 and 등록 excluded');
+    eq(lfu.map(function (r) { return r.id; }), ['C20261220-DDDDDD', 'C20261228-GGGGGG', 'C20261228-CCCCCC'],
+      'filter followup: last 14 days with outcome !== 등록 — 보류·노쇼·취소 included; excludes 등록·older·tomorrow');
+    ok(lfu.every(function (r) { return r.id !== 'C20261228-GGGGGG' ? true : r.status === '취소'; }) && lfu.some(function (r) { return r.id === 'C20261228-GGGGGG'; }),
+      'filter followup: 취소 row (recent 14 days, outcome 미정) is now INCLUDED');
+    ok(I.filterCareRows(rows, 'followup', today).every(function (r) { return r.id !== 'C20261227-FFFFFF'; }),
+      'filter followup: 등록 outcome excluded');
+    ok(rows.filter(function (r) { return r.id === 'C20261201-EEEEEE'; })[0].outcome === '등록 거절',
+      'pickCareRow: legacy sheet value 미등록 is normalized to 등록 거절');
     ok(I.filterCareRows(rows, 'followup', today).every(function (r) { return r.id !== 'C20261229-AAAAAA'; }),
       'M3: today 방문 + status 예정 + followUpAt 없음 is excluded from followup');
     ok(I.filterCareRows(rows, 'nope', today) === null, 'filter: unknown view returns null');
@@ -315,11 +337,13 @@
       // M3: 오늘 방문 + 예정 + followUpAt 내일(도래 전) → 후속 추적 제외, 이번주 포함
       extra({ id: 'M3C-0006', visitDate: '2026-12-29', visitTime: '09:20', name: '예정후속내일', phone: '010-0000-0106', status: '예정', outcome: '미정', followUpAt: '2026-12-30' }),
       // 방문일 아주 오래전 + followUpAt 도래(과거) → 반드시 후속 추적 포함
-      extra({ id: 'H2D-0007', visitDate: '2026-11-20', visitTime: '10:00', name: '지난후속', phone: '010-0000-0107', status: '방문', outcome: '미등록', followUpAt: '2026-12-20' }),
-      // 취소 + followUpAt 오늘 → 제외
-      extra({ id: 'H2E-0008', visitDate: '2026-12-20', visitTime: '10:00', name: '취소됨', phone: '010-0000-0108', status: '취소', outcome: '미등록', followUpAt: '2026-12-29' }),
+      extra({ id: 'H2D-0007', visitDate: '2026-11-20', visitTime: '10:00', name: '지난후속', phone: '010-0000-0107', status: '방문', outcome: '등록 거절', followUpAt: '2026-12-20' }),
+      // 취소 + followUpAt 오늘 → v18부터는 포함 (outcome !== 등록)
+      extra({ id: 'H2E-0008', visitDate: '2026-12-20', visitTime: '10:00', name: '취소됨', phone: '010-0000-0108', status: '취소', outcome: '등록 거절', followUpAt: '2026-12-29' }),
       // 19일 전 + followUpAt 없음 → 후속 추적 제외 (14일 밖)
-      extra({ id: 'H2F-0009', visitDate: '2026-12-10', visitTime: '10:00', name: '오래미등록', phone: '010-0000-0109', status: '방문', outcome: '미등록', followUpAt: '' }),
+      extra({ id: 'H2F-0009', visitDate: '2026-12-10', visitTime: '10:00', name: '오래거절', phone: '010-0000-0109', status: '방문', outcome: '등록 거절', followUpAt: '' }),
+      // 최근 14일 + 등록 거절 + 후속일 없음 → 목록에는 들어가고 하단 접힘('등록 거절 n건')
+      extra({ id: 'H2H-0014', visitDate: '2026-12-26', visitTime: '10:00', name: '접힘거절', phone: '010-0000-0114', status: '방문', outcome: '등록 거절', followUpAt: '' }),
       // 오늘 방문 + 노쇼 → 후속 추적 포함 (예정이 아님)
       extra({ id: 'H2G-0010', visitDate: '2026-12-29', visitTime: '09:30', name: '오늘노쇼', phone: '010-0000-0110', status: '노쇼', outcome: '미정', followUpAt: '' }),
       // 내일 방문 → today 아님, 예정(week) 포함, 후속 추적 아님
@@ -332,8 +356,20 @@
     var fuIds = I.filterCareRows(fx, 'followup', today).map(function (r) { return r.id; });
     ok(fuIds.indexOf('H2A-0001') >= 0,
       'H2: 15일 전 방문 + 보류 + followUpAt=오늘 → 후속 추적에 반드시 노출', fuIds);
-    eq(fuIds, ['H2D-0007', 'H2A-0001', 'M3B-0005', 'H2G-0010'],
-      'H2/M3 followup: due followUpAt rows included regardless of visit age; 오늘 예정 without due followUpAt excluded; 취소/등록/14일밖/도래전 제외');
+    eq(fuIds, ['H2D-0007', 'H2A-0001', 'H2E-0008', 'H2H-0014', 'M3B-0005', 'H2G-0010'],
+      'H2/M3 followup v18: due followUpAt included regardless of visit age; 취소+due included; 오늘 예정 without due excluded; 등록/14일밖/도래전 excluded; 접힌 등록 거절도 rows 에 포함');
+    var fuRowsFx = I.filterCareRows(fx, 'followup', today);
+    var foldedIds = fuRowsFx.filter(function (r) { return I.isFollowupDeclinedFolded(r, today); }).map(function (r) { return r.id; });
+    eq(foldedIds, ['H2H-0014'], 'followup folded: 등록 거절 without due followUpAt → 하단 접힘(등록 거절 n건) 대상');
+    ok(I.isFollowupDeclinedFolded(fuRowsFx.filter(function (r) { return r.id === 'H2D-0007'; })[0], today) === false,
+      'followup folded: 등록 거절 with due followUpAt is NOT folded (stays in main list)');
+    ok(I.isFollowupDeclinedFolded(extra({ id: 'H2I-0015', visitDate: '2026-12-27', outcome: '등록 거절', status: '방문', followUpAt: '2026-12-29' }), today) === false,
+      'followup folded: 등록 거절 with followUpAt == today is NOT folded (stays in main list)');
+    ok(I.followupEligible(extra({ id: 'X1-0020', status: '취소', outcome: '미정' })) === true &&
+      I.followupEligible(extra({ id: 'X2-0021', status: '노쇼', outcome: '미정' })) === true &&
+      I.followupEligible(extra({ id: 'X3-0022', status: '방문', outcome: '등록 거절' })) === true &&
+      I.followupEligible(extra({ id: 'X4-0023', status: '방문', outcome: '등록' })) === false,
+      'followupEligible v18: outcome !== 등록 (취소·노쇼·등록 거절 included, 등록 excluded)');
     eq(I.filterCareRows(fx, 'today', today).map(function (r) { return r.id; }),
       ['M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
       'today: ONLY today visits (visitDate === today); followUpAt-only, tomorrow, future, 등록/취소 excluded');
@@ -344,8 +380,8 @@
       'today: followUpAt-only rows (today/내일/과거) and tomorrow visit are NOT pulled into today');
 
     /* ── 10-c. Low 1·Low 2: 오늘 후속 도래 건수 · 오늘 탭 활성 건수 ── */
-    eq(I.followUpDueToday(fx, today), 3,
-      'Low 1: followUpDueToday = due unfinished follow-ups (H2D overdue + H2A today + M3B today; 취소 H2E and no-followUpAt H2G excluded)');
+    eq(I.followUpDueToday(fx, today), 4,
+      'Low 1: followUpDueToday = due follow-ups (H2D overdue + H2A today + H2E 취소·due today + M3B today = 4)');
     eq(I.filterCareRows(fx, 'today', today).filter(I.isTodayActive).length, 3,
       'Low 2: today active count excludes 노쇼 (M3A·M3B·M3C 예정 = 3, H2G 노쇼 excluded)');
     var fxToday = fx.concat([
@@ -354,10 +390,13 @@
     var pFx = I.buildCarePayload(fxToday, 'today', today);
     ok(pFx.count === 5 && pFx.rows.length === 5,
       'Low 2: today rows still include 당일 취소·노쇼 (rendered in a folded section)', [pFx.count, pFx.rows.length]);
-    eq(pFx.counts, { today: 3, week: 2, followup: 4, followupDueToday: 3 },
-      'Low 2/Low 1: counts.today = active today only (3, 취소·노쇼 제외) · followup counts include today 노쇼 (4) · followupDueToday = 3');
+    eq(pFx.counts, { today: 3, week: 2, followup: 6, followupDueToday: 4 },
+      'v18 counts: today active 3 · week 2 · followup = main 6 (7 followup rows - 1 folded 등록 거절 H2H) · followupDueToday 4 (취소 with due followUpAt counts)');
     ok(pFx.counts.today === I.filterCareRows(fxToday, 'today', today).filter(I.isTodayActive).length,
       'Low 2: counts.today matches isTodayActive filter (badge = 예정·방문 only)');
+    var pFxFup = I.buildCarePayload(fxToday, 'followup', today);
+    ok(pFxFup.count === 7 && pFxFup.rows.length === 7 && pFxFup.counts.followup === 6,
+      'v18 followup payload: count = all rows (7, includes folded), counts.followup = main list only (6)', [pFxFup.count, pFxFup.counts]);
 
     /* ── 11. 이력 배지·counts·index ── */
     var dec = I.decorateHistory(rows.filter(function (r) { return !r.deletedAt; }));
@@ -367,7 +406,7 @@
     ok(h2[0].historyCount === 1, 'decorateHistory: single row → historyCount 1');
     var payload = I.buildCarePayload(rows, 'today', today);
     ok(payload.ok === true && payload.view === 'today' && payload.today === today && payload.count === 1 && payload.rows.length === 1, 'buildCarePayload: today payload (today only)', payload.count);
-    eq(payload.counts, { today: 1, week: 2, followup: 2, followupDueToday: 0 }, 'buildCarePayload: counts for all three views + followupDueToday (Low 1/Low 2)');
+    eq(payload.counts, { today: 1, week: 2, followup: 3, followupDueToday: 0 }, 'buildCarePayload: counts for all three views + followupDueToday (v18: 취소 included in followup)');
     ok(payload.index.length === 9 && payload.index.every(function (k) { return k.id && k.name && k.phone && k.visitDate && !('memo' in k); }),
       'buildCarePayload: index has minimal fields for all active rows (deleted excluded)');
 
@@ -529,7 +568,7 @@
     }
     ok(res.statusCode === 200 && res.body.ok === true && res.body.view === 'today' && res.body.count === 1 && res.body.rows.length === 1,
       'GET today: filters to today only', [res.statusCode, res.body && res.body.count]);
-    ok(res.body.counts && res.body.counts.week === 2 && res.body.counts.followup === 2 && res.body.counts.today === 1 && res.body.counts.followupDueToday === 0, 'GET: counts for all views (today active only · 예정 tomorrow..+7 · followup excludes today 예정 — M3 · followupDueToday Low 1)', JSON.stringify(res.body.counts || res.body));
+    ok(res.body.counts && res.body.counts.week === 2 && res.body.counts.followup === 3 && res.body.counts.today === 1 && res.body.counts.followupDueToday === 0, 'GET: counts for all views (today active only · 예정 tomorrow..+7 · followup v18 includes 취소 row — 3 · followupDueToday Low 1)', JSON.stringify(res.body.counts || res.body));
     ok(res.body.rows[0].id === 'C20261229-AAAAAA' && res.body.rows[0].historyCount === 2, 'GET: historyCount included for repeat phone badge', JSON.stringify(res.body.rows[0] || {}).slice(0, 200));
     ok(/dot_care_session=/.test(res.headers['set-cookie'] || '') && /Max-Age=34560000/.test(res.headers['set-cookie'] || ''), 'GET list renews cookie (Set-Cookie 400 days)');
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''), 'GET response headers: X-Robots-Tag + Cache-Control no-store');
@@ -557,6 +596,31 @@
     var sentBody = JSON.parse(calls[0].init.body);
     ok(sentBody.action === 'save_care' && sentBody.id === 'C20261229-AAAAAA' && sentBody.version === 1 && sentBody.outcome === '등록' && !('memo' in sentBody),
       'save_care forwards action + partial patch to Apps Script');
+
+    // v18: legacy outcome 미등록은 등록 거절로 정규화해 전달
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', created: false, row: { id: 'C20261229-AAAAAA', visitDate: '2026-12-29', visitTime: '10:00', name: '김민수', phone: '01000000001', kind: '체험', source: '네이버', status: '방문', outcome: '등록 거절', version: 2 } } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 },
+      body: JSON.stringify({ action: 'save_care', id: 'C20261229-AAAAAA', version: 1, status: '방문', outcome: '미등록', callAt: '2026-12-29T01:00:00.000Z' })
+    }), res);
+    restoreFetch();
+    var sentLegacy = JSON.parse(calls[0].init.body);
+    ok(res.statusCode === 200 && sentLegacy.outcome === '등록 거절' && !('callAt' in sentLegacy),
+      'v18: save_care normalizes legacy outcome 미등록 → 등록 거절 and drops callAt before upstream', [res.statusCode, sentLegacy]);
+
+    // v18: callAt-only 레거시 패치 → 400 없이 noop 200 + 현재 행 반환 (업스트림 저장 없음)
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', exists: true, count: 1, rows: [{ id: 'C20261229-AAAAAA', visitDate: '2026-12-29', visitTime: '10:00', name: '김민수', phone: '01000000001', kind: '체험', source: '네이버', status: '방문', outcome: '보류', version: 4 }] } }; });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_care_session=' + renewed1 },
+      body: JSON.stringify({ action: 'save_care', id: 'C20261229-AAAAAA', version: 4, callAt: '2026-12-29T01:00:00.000Z' })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.noop === true && res.body.row && res.body.row.id === 'C20261229-AAAAAA',
+      'v18: callAt-only legacy patch → 200 noop (not 400) with current row', [res.statusCode, res.body]);
+    ok(calls.length === 1 && calls[0].init && calls[0].init.method !== 'POST',
+      'v18: callAt-only noop does not POST save_care upstream (GET mode=care only)', calls.length);
 
     // M4: 편집 시트 이름·번호·날짜·시간 패치를 그대로 전달
     calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'care', created: false, row: { id: 'C20261229-AAAAAA', visitDate: '2026-12-30', visitTime: '11:15', name: '김민수2', phone: '01000000011', kind: '체험', source: '네이버', status: '예정', outcome: '미정', version: 2 } } }; });

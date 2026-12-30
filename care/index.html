@@ -257,7 +257,7 @@
   .badge.st-취소 { background: var(--neutral-bg); border-color: var(--neutral-border); color: var(--neutral-fg); }
   .badge.oc-등록 { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
   .badge.oc-보류 { background: var(--hold-bg); border-color: var(--hold-border); color: var(--hold-fg); }
-  .badge.oc-미등록 { background: rgba(168, 163, 153, 0.16); border-color: rgba(168, 163, 153, 0.50); color: var(--neutral-fg); }
+  .badge.oc-등록거절 { background: rgba(168, 163, 153, 0.16); border-color: rgba(168, 163, 153, 0.50); color: var(--neutral-fg); }
 
   .memo {
     display: block; margin: 0; min-width: 0;
@@ -290,11 +290,10 @@
     font-size: 11px; font-weight: 800; white-space: nowrap;
   }
   .tag.is-follow { background: var(--hold-bg); color: var(--hold-fg); }
-  .tag.is-called { background: var(--accent-10); color: var(--accent-fg); }
   .tag.is-repeat { background: var(--ok-bg); color: var(--ok-fg); }
 
-  /* 편집 시트 빠른 선택 */
-  .sheet-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  /* 편집 시트 빠른 선택 — 4개 1줄 (등록 완료 · 고민 중 · 등록 거절 · 노쇼) */
+  .sheet-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .sq {
     min-height: 44px; padding: 0 4px; border-radius: 12px;
     border: 1px solid var(--border); background: var(--surface-2);
@@ -303,10 +302,8 @@
   .sq:active { transform: scale(0.97); }
   .sq.is-on.q-등록 { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
   .sq.is-on.q-보류 { background: var(--hold-bg); border-color: var(--hold-border); color: var(--hold-fg); }
-  .sq.is-on.q-미등록 { background: rgba(168, 163, 153, 0.16); border-color: rgba(168, 163, 153, 0.50); color: var(--neutral-fg); }
+  .sq.is-on.q-등록거절 { background: rgba(168, 163, 153, 0.16); border-color: rgba(168, 163, 153, 0.50); color: var(--neutral-fg); }
   .sq.is-on.q-노쇼 { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
-  .sq.is-on.q-취소 { background: rgba(168, 163, 153, 0.20); border-color: rgba(168, 163, 153, 0.60); color: #E4DFD6; }
-  .sq.is-on.q-예정 { background: var(--accent-10); border-color: var(--accent-30); color: var(--accent-fg); }
 
   /* 바텀시트 */
   .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); }
@@ -345,15 +342,6 @@
     border: 1px solid var(--border-strong); background: var(--surface);
     color: var(--text); font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;
   }
-
-  .check-row {
-    display: flex; align-items: center; gap: 10px;
-    min-height: 50px; padding: 0 12px; border-radius: 13px;
-    background: var(--surface-2); border: 1px solid var(--border);
-    font-size: 14px; font-weight: 800; cursor: pointer;
-  }
-  .check-row input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
-  .check-time { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
 
   .field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
   .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -435,6 +423,8 @@
     .topbar { gap: 6px; }
     /* Low 3: 320px 편집 시트에서 전화번호·날짜 칸이 잘리지 않게 여백·글자를 줄인다 */
     .sheet { padding-left: 14px; padding-right: 14px; }
+    .sheet-quick { gap: 4px; }
+    .sq { font-size: 12px; padding: 0 2px; }
     .field-grid { gap: 8px; }
     .field input, .field select { padding: 10px 8px; font-size: 15px; }
     .field input[type="date"], .field input[type="time"] { font-size: 14.5px; }
@@ -485,7 +475,7 @@
     <div class="tabs" role="tablist" aria-label="체험 관리 보기">
       <button type="button" class="tab is-on" id="tabToday" data-view="today" role="tab" aria-selected="true">오늘<span class="tab-count" id="countToday"></span></button>
       <button type="button" class="tab" id="tabWeek" data-view="week" role="tab" aria-selected="false">예정<span class="tab-count" id="countWeek"></span></button>
-      <button type="button" class="tab" id="tabFollowup" data-view="followup" role="tab" aria-selected="false">후속 추적<span class="tab-count" id="countFollowup"></span></button>
+      <button type="button" class="tab" id="tabFollowup" data-view="followup" role="tab" aria-selected="false">후속<span class="tab-count" id="countFollowup"></span></button>
     </div>
     <p id="viewHint" class="view-hint"></p>
     <button type="button" id="todayFollowNotice" class="follow-notice" hidden></button>
@@ -531,10 +521,8 @@
       <div id="editQuick" class="sheet-quick" role="group" aria-label="빠른 선택">
         <button type="button" class="sq q-등록" data-sq="등록">등록 완료</button>
         <button type="button" class="sq q-보류" data-sq="보류">고민 중</button>
-        <button type="button" class="sq q-미등록" data-sq="미등록">미등록</button>
+        <button type="button" class="sq q-등록거절" data-sq="등록 거절">등록 거절</button>
         <button type="button" class="sq q-노쇼" data-sq="노쇼">노쇼</button>
-        <button type="button" class="sq q-취소" data-sq="취소">취소</button>
-        <button type="button" class="sq q-예정" data-sq="예정">예정</button>
       </div>
     </div>
 
@@ -557,12 +545,6 @@
       <input id="editVisitTime" type="time" step="300">
     </label>
 
-    <label class="check-row" for="editCallDone">
-      <input id="editCallDone" type="checkbox">
-      <span>전화 확인함</span>
-      <span id="editCallAtText" class="check-time"></span>
-    </label>
-
     <div class="field-grid">
       <label class="field">
         <span>상태</span>
@@ -578,7 +560,7 @@
         <select id="editOutcome">
           <option value="미정">아직 미정</option>
           <option value="등록">등록 완료</option>
-          <option value="미등록">미등록</option>
+          <option value="등록 거절">등록 거절</option>
           <option value="보류">고민 중</option>
         </select>
       </label>
@@ -694,13 +676,13 @@
   var API = '/api/care';
   var KST_OFFSET = 9 * 3600 * 1000;
   var STATUSES = ['예정', '방문', '노쇼', '취소'];
-  var OUTCOMES = ['미정', '등록', '미등록', '보류'];
-  var OUTCOME_LABELS = { '미정': '아직 미정', '등록': '등록 완료', '보류': '고민 중', '미등록': '미등록' };
+  var OUTCOMES = ['미정', '등록', '등록 거절', '보류'];
+  var OUTCOME_LABELS = { '미정': '아직 미정', '등록': '등록 완료', '보류': '고민 중', '등록 거절': '등록 거절' };
   var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   var HINTS = {
     today: '오늘 수업만 모았어요. 카드를 누르면 결과·메모를 바꿀 수 있어요.',
     week: '내일부터 7일 뒤까지 예정된 수업이에요.',
-    followup: '최근 14일 중 결과가 아직 없거나 후속 연락할 분이에요.'
+    followup: '최근 14일 중 아직 등록하지 않았거나 후속 연락할 분이에요.'
   };
   var EMPTY_TEXT = {
     today: '오늘 예정된 수업이 없어요.',
@@ -828,10 +810,17 @@
   }
 
   /* ── 목록 필터 (api/care.js filterCareRows 와 완전히 같은 규칙) ── */
+  /** 레거시 표기 read 호환 — '미등록' → '등록 거절' */
+  function normOutcome(o) { return o === '미등록' ? '등록 거절' : o; }
+  /** 후속 대상 = 아직 등록하지 않은 건 (outcome !== '등록') — 취소·노쇼·고민 중·미정·등록 거절 모두 포함 */
   function followupEligible(r) {
-    if (r.status === '취소') return false;
-    if (r.outcome === '등록') return false;
-    return r.status === '노쇼' || r.outcome === '미정' || r.outcome === '보류' || r.outcome === '미등록';
+    return r.outcome !== '등록';
+  }
+  /** '등록 거절' 중 도래한 후속 연락일(followUpAt <= today)도 없는 건 → 후속 탭 하단 기본 접힘 */
+  function isFollowupDeclinedFolded(r, today) {
+    if (!r) return false;
+    var d = today || state.today || kstToday();
+    return r.outcome === '등록 거절' && !(r.followUpAt && r.followUpAt <= d);
   }
   function followUpInRange(r, from, to) {
     if (!followupEligible(r)) return false;
@@ -893,11 +882,14 @@
     for (var i = 0; i < state.rows.length; i++) if (state.rows[i].id === id) return state.rows[i];
     return null;
   }
-  /** 행 하나가 각 탭에 속하는지 — counts 를 즉시(배지 stale 없이) 맞추기 위함. 오늘 탭은 취소·노쇼 제외(활성 건수 기준 · Low 2). */
+  /** 행 하나가 각 탭에 속하는지 — counts 를 즉시(배지 stale 없이) 맞추기 위함. 오늘 탭은 취소·노쇼 제외(활성 건수 기준 · Low 2).
+      후속 탭 배지는 위쪽 메인 건수 — 접힌 '등록 거절'은 세지 않는다. */
   function inView(row, view) {
     if (!row) return false;
-    if (filterLocal([row], view, state.today || kstToday()).length === 0) return false;
+    var today = state.today || kstToday();
+    if (filterLocal([row], view, today).length === 0) return false;
     if (view === 'today' && !isTodayActive(row)) return false;
+    if (view === 'followup' && isFollowupDeclinedFolded(row, today)) return false;
     return true;
   }
   function adjustCounts(prev, next) {
@@ -987,12 +979,16 @@
       return;
     }
     box.hidden = false;
-    box.textContent = '오늘 후속 ' + n + '건 · 후속 추적에서 보기';
+    box.textContent = '오늘 후속 ' + n + '건 · 후속 탭에서 보기';
   }
 
   /* ── 목록 불러오기 ── */
   function applyListPayload(body) {
-    state.rows = body.rows;
+    // 레거시 '미등록' 값이 응답에 남아 있어도 화면에는 '등록 거절'로 보여 준다 (api/care.js 도 정규화한다)
+    state.rows = (body.rows || []).map(function (r) {
+      if (r && r.outcome === '미등록') r.outcome = '등록 거절';
+      return r;
+    });
     state.index = Array.isArray(body.index) ? body.index : [];
     if (body.counts && typeof body.counts === 'object') {
       state.counts = {
@@ -1043,11 +1039,23 @@
     det.appendChild(inner);
     return det;
   }
+  /** 후속 탭 하단 기본 접힘 — 도래한 후속 연락일이 없는 '등록 거절' 건들 */
+  function buildDeclinedFold(foldedRows) {
+    var det = el('details', 'closed-fold');
+    det.setAttribute('id', 'followupDeclinedFold');
+    var sum = el('summary', null, '등록 거절 ' + foldedRows.length + '건');
+    det.appendChild(sum);
+    var inner = el('div', 'card-list');
+    foldedRows.forEach(function (r) { inner.appendChild(buildCard(r)); });
+    det.appendChild(inner);
+    return det;
+  }
   function renderList() {
     var listEl = $('cardList');
     listEl.textContent = '';
     recalcHistory();
-    var rows = filterLocal(state.rows, state.view, state.today || kstToday());
+    var today = state.today || kstToday();
+    var rows = filterLocal(state.rows, state.view, today);
     if (state.view === 'today') {
       // Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 센다. 당일 취소·노쇼는 하단에 접어 둔다.
       var activeRows = rows.filter(isTodayActive);
@@ -1063,6 +1071,23 @@
         activeRows.forEach(function (r) { listEl.appendChild(buildCard(r)); });
       }
       if (closedRows.length) listEl.appendChild(buildClosedFold(closedRows));
+      return;
+    }
+    if (state.view === 'followup') {
+      // 등록 거절(후속 연락일 미도래)은 하단 기본 접힘으로 분리. 배지는 위쪽 메인 건수.
+      var mainRows = rows.filter(function (r) { return !isFollowupDeclinedFolded(r, today); });
+      var declinedRows = rows.filter(function (r) { return isFollowupDeclinedFolded(r, today); });
+      state.counts.followup = mainRows.length;
+      updateCounts();
+      updateTodayFollowNotice();
+      if (!rows.length) {
+        $('emptyCard').hidden = false;
+        $('emptyText').textContent = EMPTY_TEXT.followup || '표시할 기록이 없어요.';
+        return;
+      }
+      $('emptyCard').hidden = true;
+      mainRows.forEach(function (r) { listEl.appendChild(buildCard(r)); });
+      if (declinedRows.length) listEl.appendChild(buildDeclinedFold(declinedRows));
       return;
     }
     state.counts[state.view] = rows.length;
@@ -1095,6 +1120,10 @@
 
   function outcomeLabel(o) {
     return OUTCOME_LABELS[o] || o || '';
+  }
+  /** 배지 CSS 클래스 — '등록 거절'처럼 공백이 있으면 한 클래스로 (예: oc-등록거절) */
+  function outcomeClass(o) {
+    return 'oc-' + String(o || '').replace(/\s+/g, '');
   }
   /* 메모는 저장된 원문을 바꾸지 않고 그릴 때만 줄을 나눈다.
      · 짧은 메모(28자 이하)는 ' · '가 있어도 쪼개지 않고 한 줄 그대로 (줄바꿈은 그대로 존중).
@@ -1152,7 +1181,7 @@
     nameRow.appendChild(el('strong', 'name', row.name));
     if (row.kind) nameRow.appendChild(el('span', 'badge kind-' + row.kind, row.kind));
     if (row.status && row.status !== '예정') nameRow.appendChild(el('span', 'badge st-' + row.status, row.status));
-    if (row.outcome && row.outcome !== '미정') nameRow.appendChild(el('span', 'badge oc-' + row.outcome, outcomeLabel(row.outcome)));
+    if (row.outcome && row.outcome !== '미정') nameRow.appendChild(el('span', 'badge ' + outcomeClass(row.outcome), outcomeLabel(row.outcome)));
     main.appendChild(nameRow);
     main.appendChild(buildMemo(row));
     open.appendChild(main);
@@ -1167,7 +1196,6 @@
     var tags = el('div', 'foot-tags');
     if ((row.historyCount || 0) > 1) tags.appendChild(el('span', 'tag is-repeat', '이력 ' + row.historyCount));
     if (row.followUpAt) tags.appendChild(el('span', 'tag is-follow', '후속 ' + fmtDateShort(row.followUpAt)));
-    if (row.callAt) tags.appendChild(el('span', 'tag is-called', '전화 확인'));
     foot.appendChild(tags);
     art.appendChild(foot);
     return art;
@@ -1246,14 +1274,12 @@
     $('editPhone').textContent = fmtPhone(d);
     $('copyPhoneBtn').setAttribute('data-copy', d);
   }
-  /* 빠른 선택 칩 — 상태/결과 셀렉트를 바로 맞춰 두고, 저장은 저장 버튼으로 한 번에. */
+  /* 빠른 선택 칩 4개 — 등록 완료 · 고민 중 · 등록 거절 · 노쇼 (취소·예정은 아래 상태 드롭다운으로) */
   var SHEET_QUICK = {
     '등록': { status: '방문', outcome: '등록' },
     '보류': { status: '방문', outcome: '보류' },
-    '미등록': { status: '방문', outcome: '미등록' },
-    '노쇼': { status: '노쇼', outcome: '미정' },
-    '취소': { status: '취소' },
-    '예정': { status: '예정', outcome: '미정' }
+    '등록 거절': { status: '방문', outcome: '등록 거절' },
+    '노쇼': { status: '노쇼', outcome: '미정' }
   };
   function applyEditQuick(kind) {
     var q = SHEET_QUICK[kind];
@@ -1268,10 +1294,8 @@
     for (var i = 0; i < btns.length; i++) {
       var k = btns[i].getAttribute('data-sq');
       var on = false;
-      if (k === '등록' || k === '보류' || k === '미등록') on = (st === '방문' && oc === k);
+      if (k === '등록' || k === '보류' || k === '등록 거절') on = (st === '방문' && oc === k);
       else if (k === '노쇼') on = (st === '노쇼');
-      else if (k === '취소') on = (st === '취소');
-      else if (k === '예정') on = (st === '예정' && oc === '미정');
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
@@ -1296,8 +1320,7 @@
       status: $('editStatus').value,
       outcome: $('editOutcome').value,
       followUpAt: $('editFollowUp').value.trim(),
-      memo: $('editMemo').value.trim(),
-      callChecked: $('editCallDone').checked
+      memo: $('editMemo').value.trim()
     };
   }
   function editableFromRow(row) {
@@ -1307,10 +1330,9 @@
       visitDate: row.visitDate || '',
       visitTime: normFormTime(row.visitTime || ''),
       status: STATUSES.indexOf(row.status) >= 0 ? row.status : '예정',
-      outcome: OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정',
+      outcome: OUTCOMES.indexOf(normOutcome(row.outcome)) >= 0 ? normOutcome(row.outcome) : '미정',
       followUpAt: row.followUpAt || '',
-      memo: row.memo || '',
-      callChecked: !!row.callAt
+      memo: row.memo || ''
     };
   }
   function fillEditForm(row) {
@@ -1320,10 +1342,8 @@
     $('editPhoneInput').value = fmtPhone(row.phone);
     $('editVisitDate').value = row.visitDate || '';
     $('editVisitTime').value = row.visitTime || '';
-    $('editCallDone').checked = !!row.callAt;
-    $('editCallAtText').textContent = row.callAt ? ('확인 ' + fmtDateTime(row.callAt)) : '';
     $('editStatus').value = STATUSES.indexOf(row.status) >= 0 ? row.status : '예정';
-    $('editOutcome').value = OUTCOMES.indexOf(row.outcome) >= 0 ? row.outcome : '미정';
+    $('editOutcome').value = OUTCOMES.indexOf(normOutcome(row.outcome)) >= 0 ? normOutcome(row.outcome) : '미정';
     $('editFollowUp').value = row.followUpAt || '';
     $('editMemo').value = row.memo || '';
     syncEditPhoneDisplay();
@@ -1338,7 +1358,6 @@
     if ('outcome' in mine) $('editOutcome').value = mine.outcome;
     if ('followUpAt' in mine) $('editFollowUp').value = mine.followUpAt;
     if ('memo' in mine) $('editMemo').value = mine.memo;
-    if ('callChecked' in mine) $('editCallDone').checked = mine.callChecked;
     syncEditPhoneDisplay();
     syncEditQuick();
     if (fresh) {
@@ -1383,7 +1402,6 @@
     var outcome = $('editOutcome').value;
     var follow = $('editFollowUp').value.trim();
     var memo = $('editMemo').value.trim();
-    var callChecked = $('editCallDone').checked;
     if (!name) { editError('이름을 입력해 주세요.'); return; }
     if (name.length > 30) { editError('이름은 30자 이하로 입력해 주세요.'); return; }
     if (!/^01[0-9][0-9]{7,8}$/.test(phoneDigits)) { editError('휴대폰 번호를 확인해 주세요.'); return; }
@@ -1399,7 +1417,6 @@
     if (outcome !== orig.outcome) patch.outcome = outcome;
     if (follow !== (orig.followUpAt || '')) patch.followUpAt = follow;
     if (memo !== (orig.memo || '')) patch.memo = memo;
-    if (callChecked !== !!orig.callAt) patch.callAt = callChecked ? new Date().toISOString() : '';
     if (!Object.keys(patch).length) { closeSheets(); showToast('변경된 내용이 없어요'); return; }
     state.pending = true;
     setEditSaving(true);
@@ -1811,7 +1828,7 @@
     ['editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo'].forEach(function (id) {
       $(id).addEventListener('input', hideEditDiscard);
     });
-    ['editCallDone', 'editStatus', 'editOutcome'].forEach(function (id) {
+    ['editStatus', 'editOutcome'].forEach(function (id) {
       $(id).addEventListener('input', hideEditDiscard);
       $(id).addEventListener('change', hideEditDiscard);
     });
@@ -1902,6 +1919,7 @@
     normTime: normTime,
     filterLocal: filterLocal,
     followupEligible: followupEligible,
+    isFollowupDeclinedFolded: isFollowupDeclinedFolded,
     findDuplicate: findDuplicate,
     recalcHistory: recalcHistory,
     autoRefresh: maybeAutoRefresh,

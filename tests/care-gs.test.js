@@ -221,10 +221,10 @@
     ok(created.row.memo === '- 점프 주의' && created.row.refId === '=HYPERLINK("http://x")', 'create: returned row shows original memo/refId (unescaped)');
     var careSh = ss.getSheetByName('케어');
     ok(!!careSh, 'ensureCareSheet_ created the 케어 tab');
-    eq(careSh.getRange(1, 1, 1, 21).getValues()[0], CARE_HEADER, '케어 tab header row has the 21 spec columns');
-    ok(careSh.getCell(2, 16) === "'- 점프 주의" && careSh.getCell(2, 8) === "'=HYPERLINK(\"http://x\")", 'formula-like memo/refId escaped with leading apostrophe in sheet', [careSh.getCell(2, 16), careSh.getCell(2, 8)]);
+    eq(careSh.getRange(1, 1, 1, CARE_HEADER.length).getValues()[0], CARE_HEADER, '케어 tab header row has the 20 spec columns (v18: callAt removed)');
+    ok(careSh.getCell(2, CARE_HEADER.indexOf('memo') + 1) === "'- 점프 주의" && careSh.getCell(2, 8) === "'=HYPERLINK(\"http://x\")", 'formula-like memo/refId escaped with leading apostrophe in sheet', [careSh.getCell(2, CARE_HEADER.indexOf('memo') + 1), careSh.getCell(2, 8)]);
     ok(careSh.getCell(2, 5) === '01000000001' && careSh.formats['2,5'] === '@', 'phone stored as text in @-formatted cell (leading zero kept)', [careSh.getCell(2, 5), careSh.formats['2,5']]);
-    ok(careSh.formats['2,1'] === '@' && careSh.formats['2,21'] === '@', 'new row is @ formatted before writing');
+    ok(careSh.formats['2,1'] === '@' && careSh.formats['2,' + CARE_HEADER.length] === '@', 'new row is @ formatted before writing');
 
     /* 3) 목록 — 이스케이프 되돌림·soft delete 제외 */
     var list1 = JSON.parse(dotApiGet_({ parameter: { mode: 'care', secret: 'test-secret' } }).content);
@@ -377,6 +377,76 @@
     var grewRowNo = findCareRowNo(grew.row.id);
     ok(grewRowNo === fullRows + 1 && capSh.getCell(grewRowNo, 5) === '01000000041' && capSh.formats[grewRowNo + ',5'] === '@' && capSh.formats[grewRowNo + ',1'] === '@',
       'Low: new row after growth is phone/@ formatted and stored as text', [grewRowNo, capSh.getCell(grewRowNo, 5), capSh.formats[grewRowNo + ',5']]);
+
+    /* 12) v18: '등록 거절' 통일 · callAt 제거 · 헤더 이름 기준 읽기/쓰기 호환 */
+    eq(CARE_HEADER.length, 20, 'v18: CARE_HEADER has 20 columns (callAt removed)');
+    ok(CARE_HEADER.indexOf('callAt') < 0 && CARE_HEADER.indexOf('outcome') >= 0 && CARE_HEADER.indexOf('version') === 19,
+      'v18: CARE_HEADER has no callAt (outcome/version present)', CARE_HEADER);
+    ok(CARE_OUTCOMES.indexOf('등록 거절') >= 0 && CARE_OUTCOMES.indexOf('미등록') < 0,
+      'v18: CARE_OUTCOMES uses 등록 거절 (not 미등록)', CARE_OUTCOMES);
+    var dc = saveCare_({ name: '거절자', phone: '010-0000-0051', visitDate: '2026-12-30', visitTime: '13:00', outcome: '등록 거절' });
+    ok(dc.ok === true && dc.row.outcome === '등록 거절', 'v18: create accepts outcome 등록 거절', dc.row && dc.row.outcome);
+    var dcRow = findCareRowNo(dc.row.id);
+    ok(ss.getSheetByName('케어').getCell(dcRow, CARE_HEADER.indexOf('outcome') + 1) === '등록 거절',
+      'v18: 등록 거절 stored verbatim in sheet outcome cell', ss.getSheetByName('케어').getCell(dcRow, CARE_HEADER.indexOf('outcome') + 1));
+    // 레거시 입력 '미등록' → '등록 거절'로 정규화해 저장
+    var legacyIn = saveCare_({ name: '옛표기', phone: '010-0000-0052', visitDate: '2026-12-30', visitTime: '13:10', outcome: '미등록' });
+    ok(legacyIn.ok === true && legacyIn.row.outcome === '등록 거절', 'v18: legacy outcome 미등록 input normalized to 등록 거절 on create', legacyIn.row && legacyIn.row.outcome);
+    var legacyPatch = saveCare_({ id: dc.row.id, version: 1, outcome: '미등록' });
+    ok(legacyPatch.ok === true && legacyPatch.row.outcome === '등록 거절' && legacyPatch.row.version === 2,
+      'v18: legacy outcome 미등록 patch normalized to 등록 거절', legacyPatch.row && legacyPatch.row.outcome);
+    // callAt 은 저장하지 않고 조용히 무시
+    var withCall = saveCare_({ name: '구클라', phone: '010-0000-0053', visitDate: '2026-12-30', visitTime: '13:20', callAt: '2026-12-30T01:00:00.000Z' });
+    ok(withCall.ok === true && !('callAt' in withCall.row), 'v18: create ignores callAt (no callAt in returned row)', withCall.row);
+    ok(throwsCode(function () { saveCare_({ id: dc.row.id, version: 2, callAt: '2026-12-30T01:00:00.000Z' }); }, 'bad_request'),
+      'v18: callAt-only patch has nothing to save → bad_request (api/care.js handles it as a noop before upstream)');
+    var withCallPatch = saveCare_({ id: dc.row.id, version: 2, memo: 'callAt 섞인 패치', callAt: '2026-12-30T01:00:00.000Z' });
+    ok(withCallPatch.ok === true && withCallPatch.row.memo === 'callAt 섞인 패치' && !('callAt' in withCallPatch.row),
+      'v18: patch ignores callAt but applies remaining fields', withCallPatch.row);
+
+    /* 13) 레거시 21열 시트(callAt 열 있음) — 헤더 이름으로 읽고, callAt 셀은 건드리지 않는다 */
+    function makeFreshCareSheet(header, rowsData) {
+      ss.sheets = ss.sheets.filter(function (s) { return s.name !== '케어'; });
+      var sh = ss.insertSheet('케어');
+      sh.maxRows = 1000;
+      sh.getRange(1, 1, 1, header.length).setValues([header]);
+      for (var i = 0; i < rowsData.length; i++) {
+        sh.getRange(i + 2, 1, 1, rowsData[i].length).setValues([rowsData[i]]);
+      }
+      return sh;
+    }
+    var LEGACY21 = ['id', 'visitDate', 'visitTime', 'name', 'phone', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy', 'deletedAt', 'version'];
+    var legacyRow21 = ['C20261230-OLD001', '2026-12-30', '10:00', '옛시트', '01000000061', '체험', '네이버', '', '', '방문', '미등록', '', '2026-12-30T02:00:00.000Z', '', '', '옛 메모', '2026-12-30T00:00:00.000Z', '2026-12-30T00:00:00.000Z', 'care', '', 3];
+    var sh21 = makeFreshCareSheet(LEGACY21, [legacyRow21]);
+    var list21 = careList_();
+    ok(list21.count === 1 && list21.rows[0].outcome === '등록 거절' && list21.rows[0].name === '옛시트' && list21.rows[0].memo === '옛 메모',
+      'v18 legacy 21-col header: outcome 미등록 read as 등록 거절, fields read by header name', list21.rows[0]);
+    ok(!('callAt' in list21.rows[0]), 'v18: careList_ no longer exposes callAt');
+    var patched21 = saveCare_({ id: 'C20261230-OLD001', version: 3, memo: '새 메모' });
+    ok(patched21.ok === true && patched21.row.memo === '새 메모' && patched21.row.outcome === '등록 거절' && patched21.row.version === 4,
+      'v18 legacy 21-col header: patch writes by header name and keeps every field aligned', patched21.row);
+    eq([sh21.getCell(2, 11), sh21.getCell(2, 13), sh21.getCell(2, 16), sh21.getCell(2, 21)], ['등록 거절', '2026-12-30T02:00:00.000Z', '새 메모', 4],
+      'v18 legacy 21-col header: outcome/memo/version written to right columns and legacy callAt cell preserved');
+
+    /* 14) callAt 열 삭제 후 20열 시트(라이브 마이그레이션 후) — 같은 행이 한 칸도 밀리지 않고 일치 */
+    function dropColumn(header, rowsData, colName) {
+      var ci = header.indexOf(colName);
+      var nh = header.filter(function (_, i) { return i !== ci; });
+      var nr = rowsData.map(function (r) { return r.filter(function (_, i) { return i !== ci; }); });
+      return { header: nh, rows: nr };
+    }
+    var d20 = dropColumn(LEGACY21, [legacyRow21], 'callAt');
+    var sh20 = makeFreshCareSheet(d20.header, d20.rows);
+    var list20 = careList_();
+    ok(list20.count === 1 && list20.rows[0].id === 'C20261230-OLD001' && list20.rows[0].phone === '01000000061'
+      && list20.rows[0].visitDate === '2026-12-30' && list20.rows[0].visitTime === '10:00' && list20.rows[0].status === '방문'
+      && list20.rows[0].outcome === '등록 거절' && list20.rows[0].followUpAt === '' && list20.rows[0].memo === '옛 메모' && list20.rows[0].version === 3,
+      'v18 20-col header after callAt column removal: row fields match exactly (no column shift)', list20.rows[0]);
+    var patched20 = saveCare_({ id: 'C20261230-OLD001', version: 3, outcome: '등록 거절', status: '방문', memo: '메모2' });
+    ok(patched20.ok === true && patched20.row.memo === '메모2' && patched20.row.phone === '01000000061' && patched20.row.version === 4,
+      'v18 20-col header: patch updates by header name', patched20.row);
+    ok(sh20.getCell(2, 15) === '메모2' && sh20.getCell(2, 20) === 4 && sh20.getCell(2, 5) === '01000000061',
+      'v18 20-col header: memo/version/phone in the expected cells after write', [sh20.getCell(2, 15), sh20.getCell(2, 20), sh20.getCell(2, 5)]);
   } catch (e) {
     record('care-gs suite ran', false, (e && e.stack) || e);
   }
