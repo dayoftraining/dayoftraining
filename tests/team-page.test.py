@@ -262,6 +262,24 @@ def main():
         snap = page.evaluate("() => window.__DOT_TEAM.snapshot()")
         check('chip × removes that name only', '김민수' not in snap['members'] and '박지연' in snap['members'] and len(snap['members']) == 7, snap['members'])
 
+        # ── 3b) M4: 전화번호는 이름으로 받지 않는다 ──
+        page.fill('#namesInput', '010-1234-5678')
+        page.click('#addNamesBtn')
+        page.wait_for_timeout(150)
+        ph = page.evaluate("() => ({ sn: window.__DOT_TEAM.snapshot(), msgHidden: document.getElementById('namesError').hidden, msg: document.getElementById('namesError').textContent, input: document.getElementById('namesInput').value })")
+        check('M4: phone number paste (010-1234-5678) rejected with clear message, members unchanged, input kept',
+              len(ph['sn']['members']) == 7 and not ph['msgHidden'] and '전화번호' in ph['msg'] and '010-1234-5678' in ph['msg'] and ph['input'] == '010-1234-5678', ph)
+        page.fill('#namesInput', '새이름 01012345678')
+        page.click('#addNamesBtn')
+        page.wait_for_timeout(150)
+        ph2 = page.evaluate("() => ({ n: window.__DOT_TEAM.snapshot().members.length, msg: document.getElementById('namesError').textContent, has: window.__DOT_TEAM.snapshot().members.includes('새이름') })")
+        check('M4: mixed paste with a phone token rejects the whole paste (no partial add)', ph2['n'] == 7 and not ph2['has'] and '01012345678' in ph2['msg'], ph2)
+        check('M4: looksLikePhoneToken flags phone tokens only',
+              page.evaluate("() => [window.__DOT_TEAM.looksLikePhoneToken('010-1234-5678'), window.__DOT_TEAM.looksLikePhoneToken('01012345678'), window.__DOT_TEAM.looksLikePhoneToken('김민수'), window.__DOT_TEAM.looksLikePhoneToken('010-123')]") == [True, True, False, False])
+        page.fill('#namesInput', '')
+        page.wait_for_timeout(80)
+        check('M4: clearing the input hides the phone error message', page.is_hidden('#namesError'))
+
         # ── 4) 중복 이름 경고 ──
         page.fill('#namesInput', '민수')
         page.click('#addNamesBtn')
@@ -341,6 +359,28 @@ def main():
                     4: ['10:00', '18:30', '19:30', '20:30'], 5: ['10:00', '11:30'],
                     6: ['10:00', '18:30', '19:30', '20:30']}[kst.weekday()]
         check('classTime input default filled with a valid slot', slots['input'] in wd_slots, (slots['input'], kst.isoformat()))
+
+        # Low: 수업 시간 기본값은 현재 시각 기준으로 주기 재계산 — 코치가 직접 바꾸면(touched) 덮지 않는다
+        refresh = page.evaluate("""() => {
+            const realNow = Date.now;
+            const input = document.getElementById('classTimeInput');
+            const start = input.value;
+            Date.now = () => realNow() + 6 * 3600 * 1000;
+            const expected = window.__DOT_TEAM.nearestSlot(Date.now());
+            window.__DOT_TEAM.refreshDefaultClassTime();
+            const afterIdle = input.value;
+            Date.now = realNow;
+            input.value = '19:30';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            Date.now = () => realNow() + 6 * 3600 * 1000;
+            window.__DOT_TEAM.refreshDefaultClassTime();
+            const afterTouched = input.value;
+            Date.now = realNow;
+            return { start, expected, afterIdle, afterTouched };
+        }""")
+        check('Low: class time default recalculates with current time until coach edits it (touched value kept)',
+              refresh['afterIdle'] == refresh['expected'] and refresh['afterTouched'] == '19:30', refresh)
+        page.fill('#classTimeInput', slots['input'])  # 되돌림(다음 테스트가 18:30 을 직접 채운다)
 
         # ── 9) TV에 띄우기 저장 + 시각/90분 안내 ──
         page.fill('#classTimeInput', '18:30')

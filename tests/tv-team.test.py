@@ -8,6 +8,9 @@
   · 16명 · 6팀 헤더 nowrap·무잘림 · 왼쪽 WOD 40% : 오른쪽 TEAM 60% · 카드 3열 2행
   · 타이머는 팀 보는 동안 계속 돌고 상단 배지에 남은 시간 표시 · 30초 자동 확인은 팀 화면일 때만
   · 90분 만료 → "아직 팀이 없어요" · XSS textContent · 추적 코드 없음
+  · H1: 팀 코드 입력칸에 I/i 입력이 안내 화면 단축키에 가로채이지 않음 (코드 AB12CI34 로 실제 로그인)
+  · M1: 클라이언트 90분 만료 검사 · 통신 오류 지속 시 "방금 업데이트" 대신 연결 지연·마지막 확인 안내
+  · Low: 팀 화면에서 ‹ › 날짜 이동 버튼 숨김·차단
   · 스크린샷: tv_team_code_gate_1280x720.png / tv_team_live_dark_1280x720.png / tv_team_live_white_1280x720.png
 """
 import json
@@ -22,7 +25,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SHOT_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads'))
-READ_CODE = 'AB12CD34'
+READ_CODE = 'AB12CI34'  # H1 회귀: 실제 운영처럼 I 가 들어간 코드
 TODAY = '2026-12-29'
 
 TEAM_16 = [
@@ -91,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
             c = self._cookies()
             if c.get('dot_team_read') != 'read-ok' and c.get('dot_coach_session') != 'coach-ok':
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'TV 읽기 코드를 입력해 주세요.'})
+            if self.server.fail_team:
+                return self._json(500, {'ok': False, 'error': 'upstream_error', 'message': '팀 저장소 오류'})
             return self._json(200, {'ok': True, 'expired': bool(self.server.expired), 'team': self.server.team})
         if u.path == '/api/wod':
             d = (q.get('date') or [TODAY])[0]
@@ -192,6 +197,7 @@ def main():
     srv.wod_dates = []
     srv.team = team_payload()
     srv.expired = False
+    srv.fail_team = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -245,18 +251,31 @@ def main():
         check('code gate screenshot saved', os.path.isfile(os.path.join(SHOT_DIR, 'tv_team_code_gate_1280x720.png')))
         check('team polling interval 30000ms started while team panel open', st['active30'] == 1, st['active30'])
 
+        # ── H1: 팀 코드 입력칸에서 i / I 가 안내 화면 단축키에 가로채이지 않는다 ──
+        page.click('#teamCodeInput')
+        page.keyboard.type('AB12CI34', delay=25)
+        typed_upper = page.evaluate("() => ({ val: document.getElementById('teamCodeInput').value, info: document.getElementById('screen').classList.contains('mode-info'), infoHidden: document.getElementById('info').hidden, teamPanel: !document.getElementById('teamPanel').hidden })")
+        check('H1: typing uppercase I (Shift+I) into the TV code input is kept and does not toggle info',
+              typed_upper['val'] == 'AB12CI34' and not typed_upper['info'] and typed_upper['infoHidden'] and typed_upper['teamPanel'], typed_upper)
+        page.keyboard.press('Control+a')
+        page.keyboard.press('Backspace')
+        page.keyboard.type('ab12ci34', delay=30)
+        typed_lower = page.evaluate("() => ({ val: document.getElementById('teamCodeInput').value, info: document.getElementById('screen').classList.contains('mode-info'), infoHidden: document.getElementById('info').hidden, teamPanel: !document.getElementById('teamPanel').hidden })")
+        check('H1: typing lowercase i into the TV code input is not hijacked (value keeps i, info screen stays closed)',
+              typed_lower['val'] == 'ab12ci34' and not typed_lower['info'] and typed_lower['infoHidden'] and typed_lower['teamPanel'], typed_lower)
+
         # 틀린 코드 → 오류, 게이트 유지
         page.fill('#teamCodeInput', 'ZZZZ9999')
         page.click('#teamCodeBtn')
         page.wait_for_selector('#teamGateMsg:not([hidden])', timeout=4000)
         check('wrong read code → inline error, still gated', '올바르지 않' in page.inner_text('#teamGateMsg') and page.is_visible('#teamGate'))
 
-        # 맞는 코드 → read_login → 팀 카드
-        page.fill('#teamCodeInput', 'ab12cd34')
+        # 맞는 코드 → read_login → 팀 카드 (코드에 I 포함: ab12ci34)
+        page.fill('#teamCodeInput', 'ab12ci34')
         page.click('#teamCodeBtn')
         page.wait_for_selector('#teamGrid:not([hidden])', timeout=6000)
         page.wait_for_timeout(500)
-        check('correct 8-char read code → read_login cookie → team grid visible (6 cards)',
+        check('correct 8-char read code with I (ab12ci34) → read_login cookie → team grid visible (6 cards)',
               page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6 and page.is_hidden('#teamGate'))
         check('team header: TEAM 편성 + meta "3인조 · 16명 · 6팀" + updated note',
               page.inner_text('.team-title') == 'TEAM 편성' and page.inner_text('#teamMeta') == '3인조 · 16명 · 6팀' and ('업데이트' in page.inner_text('#teamUpdated')),
@@ -318,7 +337,7 @@ def main():
         }""")
         check('team view introduces no gold/champagne color (rgb(216,201,174) absent)', '216, 201, 174' not in team_colors, team_colors)
 
-        # ── 4) 팀 화면 단축키: ←/→ 날짜 이동 차단 · ↓ 무시 · Esc/g 닫기 ──
+        # ── 4) 팀 화면 단축키: ←/→ 날짜 이동 차단 · ↓ 무시 · Esc/g 닫기 · ‹ › 버튼 숨김 ──
         wod_before = len([d for d in srv.wod_dates if d == '2026-12-30'])
         page.keyboard.press('ArrowRight')
         page.keyboard.press('ArrowLeft')
@@ -327,6 +346,12 @@ def main():
         check('team view: ArrowRight/ArrowLeft do NOT navigate dates',
               len([d for d in srv.wod_dates if d == '2026-12-30']) == wod_before and 'date=2026-12-30' not in page.evaluate("() => location.search") and page.is_visible('#teamPanel'),
               page.evaluate("() => location.search"))
+        nav_hidden = page.evaluate("() => getComputedStyle(document.querySelector('.tv-nav')).visibility")
+        page.evaluate("() => { document.getElementById('navNext').click(); document.getElementById('navPrev').click(); }")
+        page.wait_for_timeout(400)
+        check('team view: ‹ › nav buttons hidden and clicking them does NOT change date',
+              nav_hidden == 'hidden' and len([d for d in srv.wod_dates if d == '2026-12-30']) == wod_before and '2026-12-30' not in page.evaluate("() => location.search") and page.is_visible('#teamPanel'),
+              (nav_hidden, page.evaluate("() => location.search")))
         page.keyboard.press('Escape')
         page.wait_for_timeout(500)
         check('Escape closes team view (panel hidden, is-team removed, polling stopped)',
@@ -429,6 +454,49 @@ def main():
         page.wait_for_timeout(500)
         check('next 30s poll after fresh team appears → grid restores', page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6)
 
+        # ── 7b) M1: 클라이언트 90분 만료 검사 + 통신 오류 지속 시 연결 지연 안내 ──
+        old_iso = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - 91 * 60))
+        saved_fresh = srv.team
+        srv.team = dict(saved_fresh, updatedAt=old_iso)
+        srv.expired = False  # 서버가 expired:false 라고 해도 화면이 스스로 90분을 검사한다
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        cli_exp = page.evaluate("""() => ({
+            empty: !document.getElementById('teamEmpty').hidden,
+            text: document.getElementById('teamEmpty').innerText,
+            grid: document.getElementById('teamGrid').hidden,
+            updated: document.getElementById('teamUpdated').textContent,
+            land: document.getElementById('landDate').textContent
+        })""")
+        check('M1: client-side 90m expiry hides stale team names even when server says expired:false',
+              cli_exp['empty'] and '아직 팀이 없어요' in cli_exp['text'] and cli_exp['grid'] and cli_exp['updated'] == '' and '명' not in cli_exp['land'], cli_exp)
+        srv.team = saved_fresh
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        check('M1: fresh poll restores grid after client-side expiry', page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6)
+        check('M1: fresh team shows 방금 업데이트 (no 지연 note)', '방금 업데이트' in page.inner_text('#teamUpdated') and '연결 지연' not in page.inner_text('#teamUpdated'), page.inner_text('#teamUpdated'))
+        # 통신 오류 지속 + 30분 경과 → "방금 업데이트" 대신 "30분 전 업데이트 · 연결 지연 (마지막 확인 HH:MM:SS)"
+        srv.fail_team = True
+        page.evaluate("() => { window.__realNow = Date.now; Date.now = () => window.__realNow() + 30 * 60000; }")
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        stale = page.evaluate("""() => ({ updated: document.getElementById('teamUpdated').textContent, grid: !document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length })""")
+        check('M1: repeated fetch failure refreshes label → 30분 전 업데이트 + 연결 지연 + 마지막 확인 (not 방금 업데이트)',
+              '30분 전 업데이트' in stale['updated'] and '연결 지연' in stale['updated'] and '마지막 확인' in stale['updated'] and '방금' not in stale['updated'] and stale['grid'] and stale['cards'] == 6, stale)
+        # 통신 오류가 이어지는 동안 90분 경과 → 팀 이름을 내리고 마지막 확인·연결 지연 안내
+        page.evaluate("() => { Date.now = () => window.__realNow() + 91 * 60000; }")
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        down = page.evaluate("""() => ({ empty: !document.getElementById('teamEmpty').hidden, text: document.getElementById('teamEmpty').innerText, grid: document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length, updated: document.getElementById('teamUpdated').textContent })""")
+        check('M1: outage lasting past 90m clears stale team names and shows 마지막 확인 · 연결 지연 안내',
+              down['empty'] and '아직 팀이 없어요' in down['text'] and down['grid'] and down['cards'] == 0 and down['updated'] == '' and '마지막 확인' in down['text'] and '연결' in down['text'], down)
+        page.evaluate("() => { Date.now = window.__realNow; }")
+        srv.fail_team = False
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        check('M1: when connection recovers, grid returns and 지연 note disappears',
+              page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6 and '연결 지연' not in page.inner_text('#teamUpdated'), page.inner_text('#teamUpdated'))
+
         # ── 8) XSS 이름은 textContent 로만 ──
         xss = '<img src=x onerror=window.__tvxss=1>'
         saved_team = srv.team
@@ -445,6 +513,15 @@ def main():
         srv.team = saved_team
         page.keyboard.press('Escape')
         page.wait_for_timeout(400)
+
+        # H1 회귀: 입력칸 밖에서는 i 단축키가 여전히 안내 화면을 여닫는다
+        page.keyboard.press('i')
+        page.wait_for_timeout(350)
+        info_open = page.evaluate("() => ({ info: !document.getElementById('info').hidden, mode: document.getElementById('screen').classList.contains('mode-info') })")
+        page.keyboard.press('i')
+        page.wait_for_timeout(350)
+        info_closed = page.evaluate("() => document.getElementById('info').hidden && !document.getElementById('screen').classList.contains('mode-info')")
+        check('shortcut i still toggles the info screen when focus is NOT in an input', info_open['info'] and info_open['mode'] and info_closed, info_open)
 
         # ── 9) URL 파라미터 ?team=1 로 바로 열기 ──
         page.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')

@@ -101,6 +101,7 @@ var TEAM_MAX_MEMBERS = 80;
 var TEAM_UPDATED_BY_MAX = 20;
 var TEAM_CLASS_TIME_RE = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/;
 var TEAM_EXPIRY_MS = 90 * 60 * 1000;
+var TEAM_PHONE_DIGITS_MIN = 7; // 숫자가 7자리 이상 들어간 값은 전화번호로 보고 이름 저장을 거절
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -1497,6 +1498,12 @@ function teamDuplicateNames_(teams) {
   return out;
 }
 
+/** 이름에 숫자가 7자리 이상 들어가면(전화번호 010-1234-5678 · 01012345678 등) true. 구분 기호는 빼고 센다. */
+function teamLooksLikePhone_(value) {
+  var digits = String(value == null ? '' : value).replace(/[^0-9]/g, '');
+  return digits.length >= TEAM_PHONE_DIGITS_MIN;
+}
+
 /** POST action=save_team — today_team 1건 저장 (LockService 8초 + version 낙관적 동시 편집). */
 function saveTeam_(body) {
   body = body || {};
@@ -1518,6 +1525,7 @@ function saveTeam_(body) {
       var s = cleanText_(rawTeam[j]);
       if (!s) throw apiErr_('bad_request', '빈 이름은 저장할 수 없습니다.');
       if (Array.from(s).length > TEAM_NAME_MAX) throw apiErr_('bad_request', '이름은 ' + TEAM_NAME_MAX + '자 이하로 입력해 주세요.');
+      if (teamLooksLikePhone_(s)) throw apiErr_('bad_request', '전화번호처럼 숫자가 7자리 이상인 값은 이름으로 저장할 수 없어요. 이름만 입력해 주세요.');
       names.push(s);
       total++;
     }

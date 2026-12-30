@@ -213,6 +213,18 @@
     ok(I.computeExpired({ updatedAt: new Date(now - 90 * 60000 - 1).toISOString() }, now) === true, '90 minutes + 1ms old → expired');
     ok(I.computeExpired(null, now) === true && I.computeExpired({ updatedAt: 'nope' }, now) === true, 'missing/invalid updatedAt → expired');
 
+    /* ── 4b. M4 전화번호 이름 거절 (숫자 7자리 이상) ── */
+    ok(I.looksLikePhone('010-1234-5678') === true && I.looksLikePhone('01012345678') === true && I.looksLikePhone('(010) 1234 5678') === true,
+      'looksLikePhone: 010-1234-5678 · 01012345678 · (010) 1234 5678 → phone');
+    ok(I.looksLikePhone('민수') === false && I.looksLikePhone('김민수') === false && I.looksLikePhone('010-123') === false && I.looksLikePhone('') === false,
+      'looksLikePhone: plain names and short numbers (<7 digits) are not phones');
+    var ph1 = I.validateTeamSave({ teamSize: 3, teams: [['민수', '010-1234-5678']], version: 0 });
+    ok(ph1.ok === false && ph1.field === 'teams' && /전화번호/.test(ph1.message), 'save with 010-1234-5678 → rejected with clear phone message', ph1);
+    var ph2 = I.validateTeamSave({ teamSize: 3, teams: [['01012345678']], version: 0 });
+    ok(ph2.ok === false && ph2.field === 'teams' && /전화번호/.test(ph2.message), 'save with 01012345678 → rejected', ph2);
+    var ph3 = I.validateTeamSave({ teamSize: 2, teams: [['민수', '지연'], ['태호', '김민수 010-1234-5678']], version: 0 });
+    ok(ph3.ok === false && ph3.field === 'teams', 'save with name containing phone digits → rejected', ph3);
+
     /* ── 5. 입력 검증 ── */
     var good = { teamSize: 3, teams: [['민수', '지연', '태호'], ['서연', '현우']], classTime: '9:05', version: 0 };
     var v = I.validateTeamSave(good);
@@ -288,6 +300,30 @@
     ok(res.statusCode === 401 && res.body.error === 'unauthorized', 'coach login wrong PIN → 401');
     ok(sleeps.length === 1 && sleeps[0] >= 350 && sleeps[0] <= 1400, 'wrong PIN: server-side delay with jitter applied', sleeps);
     ok(JSON.stringify(res.body).indexOf(GOOD_ENV.COACH_EDIT_PIN) < 0 && JSON.stringify(res.body).indexOf('wrong-pin') < 0, 'login error never echoes PIN');
+
+    // Origin 검사 — 다른 출처(교차 사이트) POST 는 403 bad_origin, 같은 출처·Origin 없음은 통과
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'https://evil.example', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify({ action: 'login', pin: GOOD_ENV.COACH_EDIT_PIN }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin' && !findCookie(res, 'dot_coach_session'), 'cross-origin POST login (Origin != Host) → 403 bad_origin, no cookie', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'https://dayoftraining.vercel.app.evil.example', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin', 'Origin that only starts with host (suffix trick) → 403');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'null' }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin', 'Origin: null → 403 bad_origin');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'sec-fetch-site': 'cross-site' }, body: JSON.stringify({ action: 'session' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin', 'Sec-Fetch-Site: cross-site → 403 bad_origin');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'https://dayoftraining.vercel.app', 'sec-fetch-site': 'same-origin', 'x-forwarded-for': '203.0.113.77' }, body: JSON.stringify({ action: 'login', pin: GOOD_ENV.COACH_EDIT_PIN }) }), res);
+    ok(res.statusCode === 200 && !!findCookie(res, 'dot_coach_session'), 'same-origin POST (Origin == Host) → allowed');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'https://dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'logout' }) }), res);
+    ok(res.statusCode === 200 && setCookies(res).some(function (c) { return /Max-Age=0/.test(c); }), 'POST logout with same Origin → clears cookies');
+    ok(I.isSameOriginPost(fakeReq({ method: 'POST', headers: { host: 'localhost:3000', origin: 'http://localhost:3000' } })) === true &&
+      I.isSameOriginPost(fakeReq({ method: 'POST', headers: { host: 'localhost:3000', origin: 'http://localhost:4000' } })) === false &&
+      I.isSameOriginPost(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' } })) === true,
+      'isSameOriginPost: localhost port must match; missing Origin allowed for non-browser requests');
     var lastStatus = 0;
     for (var k = 0; k < I.FAIL_LIMIT_MAX; k++) {
       res = fakeRes();
@@ -321,6 +357,9 @@
     await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.11' }, body: JSON.stringify({ action: 'read_login', code: 'ab12cd34' }) }), res);
     var tvCookie = findCookie(res, 'dot_team_read');
     ok(res.statusCode === 200 && res.body.read === true && !!tvCookie, 'read_login correct code (case-insensitive) → 200 + dot_team_read');
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', 'x-forwarded-for': '203.0.113.12' }, body: JSON.stringify({ action: 'read_login', code: '  ab12cd34  ' }) }), res);
+    ok(res.statusCode === 200 && res.body.read === true && !!findCookie(res, 'dot_team_read'), 'read_login code with surrounding whitespace is trimmed and accepted');
     ok(tvCookie && /Max-Age=34560000/.test(tvCookie.full) && /HttpOnly/.test(tvCookie.full) && /Secure/.test(tvCookie.full) && /SameSite=Strict/.test(tvCookie.full),
       'TV read Set-Cookie: dot_team_read Max-Age=34560000 + HttpOnly + Secure + SameSite=Strict');
     ok(I.verifySessionToken(tvCookie.value, GOOD_ENV.TEAM_READ_CODE, GOOD_ENV.SESSION_SECRET, I.READ_CONTEXT, Date.now()).ok === true,
@@ -378,6 +417,15 @@
       logoutCookies.some(function (c) { return /^dot_team_read=;/.test(c) && /Max-Age=0/.test(c); }),
       'logout clears both dot_coach_session and dot_team_read (Max-Age=0)', logoutCookies);
 
+    // GET logout 차단 — GET ?action=logout 은 405, 쿠키를 지우지 않는다
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', url: '/api/team?action=logout', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value } }), res);
+    ok(res.statusCode === 405 && res.body.error === 'method_not_allowed' && setCookies(res).length === 0,
+      'GET /api/team?action=logout → 405 method_not_allowed and no cookie changes (logout is POST only)', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', url: '/api/team?action=login', headers: { host: 'dayoftraining.vercel.app' } }), res);
+    ok(res.statusCode === 405 && res.body.error === 'method_not_allowed', 'GET /api/team?action=login → 405 (actions only via POST)');
+
     /* ── 9. GET — 인증·만료·업스트림 ── */
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app' }, url: '/api/team' }), res);
@@ -414,8 +462,14 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
     restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null,
+      'team older than 90 minutes → TV read cookie gets expired:true + team:null (names withheld)', [res.body.expired, res.body.team]);
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: oldTeam } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
+    restoreFetch();
     ok(res.statusCode === 200 && res.body.expired === true && res.body.team && res.body.team.version === 1,
-      'team older than 90 minutes → expired:true', [res.body.expired]);
+      'team older than 90 minutes → coach cookie still gets expired:true + team (version kept for /team save)', res.body);
     calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: false, team: null } }; });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
@@ -448,6 +502,21 @@
     restoreFetch();
     ok(res.statusCode === 400 && res.body.field === 'teamSize' && calls.length === 0, 'save invalid teamSize → 400 without upstream call');
     ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save 400 response still renews 400-day coach cookie');
+
+    // M4: 전화번호 이름 → 400 (업스트림 호출 없음)
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수', '010-1234-5678']], version: 1 }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 400 && res.body.field === 'teams' && /전화번호/.test(res.body.message) && calls.length === 0,
+      'save with phone-number name → 400 with clear message, no upstream call', [res.statusCode, res.body]);
+
+    // Origin 다른 save → 403, 업스트림 호출 없음
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', origin: 'https://evil.example', cookie: 'dot_coach_session=' + renewedCoach.value }, body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], version: 1 }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin' && calls.length === 0, 'cross-origin save → 403 bad_origin without upstream call');
 
     // 정상 저장 + 멱등/version 전달 + duplicates
     calls = mockFetch(function () {

@@ -31,14 +31,19 @@
  *
  * 요청
  *   POST /api/team?action=login       { pin }                → dot_coach_session (코치 PIN)
- *   POST /api/team?action=read_login  { code }               → dot_team_read (8자리 TV 읽기 코드)
+ *   POST /api/team?action=read_login  { code }               → dot_team_read (8자리 TV 읽기 코드 · 앞뒤 공백 trim · 대소문자 무시)
  *   POST /api/team?action=session                            → { ok:true, authenticated, coach, read }
- *   POST /api/team?action=logout                             → 두 쿠키 삭제
+ *   POST /api/team?action=logout                             → 두 쿠키 삭제 (POST 만 · GET ?action=logout → 405)
  *   POST /api/team?action=save        { teamSize, teams, classTime?, date?, version?, updatedBy? }
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden). version 불일치 → 409 conflict.
  *        → { ok:true, team, duplicates:[…], expired:false }
+ *        → 이름에 숫자가 7자리 이상(전화번호 010-1234-5678 · 01012345678 등)이면 400 bad_request.
  *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
  *        → { ok:true, expired:boolean, team:{…}|null }
+ *        → 만료(90분)된 팀은 TV 읽기 전용 요청에는 team:null (이름을 돌려주지 않는다).
+ *          코치 요청에는 version·시각 안내를 위해 expired:true + team 을 그대로 돌려준다.
+ *        → GET 에 action 쿼리(?action=logout 등)가 붙으면 405 — 상태 변경은 POST 로만.
+ *   POST 요청은 Origin 헤더가 있으면 Host 와 같은 출처만 허용(다르면 403 bad_origin · Sec-Fetch-Site cross-site 도 거절).
  *   모든 응답: X-Robots-Tag: noindex, nofollow · Cache-Control: no-store · CORS 헤더 없음.
  */
 
@@ -60,6 +65,7 @@ const MAX_TEAMS = 32;
 const MAX_TEAM_MEMBERS = 8;
 const MAX_MEMBERS_TOTAL = 80;
 const NAME_MAX = 30;
+const PHONE_DIGITS_MIN = 7; // 숫자가 이만큼(7자리 이상) 들어간 토큰은 전화번호로 보고 이름 저장을 거절한다
 const UPDATED_BY_MAX = 20;
 const TS_MAX = 40;
 const DATE_MAX = 10;
@@ -447,6 +453,12 @@ function strField(v, max) {
   return max && charLen(s) > max ? Array.from(s).slice(0, max).join('') : s;
 }
 
+/** 이름에 숫자가 7자리 이상 들어가면(전화번호 010-1234-5678 · 01012345678 등) true. 구분 기호(- · 공백 · 괄호)는 빼고 센다. */
+function looksLikePhone(value) {
+  const digits = String(value == null ? '' : value).replace(/[^0-9]/g, '');
+  return digits.length >= PHONE_DIGITS_MIN;
+}
+
 function cleanNameList(rawTeams) {
   if (!Array.isArray(rawTeams)) return [];
   const out = [];
@@ -549,6 +561,9 @@ function validateTeamSave(input) {
       const s = cleanText(v);
       if (!s) return failField('teams', '빈 이름은 저장할 수 없습니다.');
       if (charLen(s) > NAME_MAX) return failField('teams', '이름은 ' + NAME_MAX + '자 이하로 입력해 주세요.');
+      if (looksLikePhone(s)) {
+        return failField('teams', '전화번호처럼 숫자가 7자리 이상인 값은 이름으로 저장할 수 없어요. 이름만 입력해 주세요.');
+      }
       names.push(s);
       total += 1;
     }
@@ -597,13 +612,40 @@ function validateTeamSave(input) {
 
 function validateCredentialInput(input, field) {
   if (!isPlainObject(input)) return failField('body', '요청 본문은 JSON 객체여야 합니다.');
-  const v = input[field];
+  let v = input[field];
   if (typeof v !== 'string' || !v) {
     return failField(field, field === 'pin' ? 'PIN 을 입력해 주세요.' : '읽기 코드를 입력해 주세요.');
   }
   const max = field === 'pin' ? PIN_MAX_LEN : CODE_MAX_LEN;
   if (v.length > max) return failField(field, '입력값이 너무 깁니다.');
+  // 읽기 코드는 붙여넣기 등으로 앞뒤 공백이 섞여도 안전하게 받는다 (PIN 은 원문 그대로 비교).
+  if (field === 'code') {
+    v = v.trim();
+    if (!v) return failField(field, '읽기 코드를 입력해 주세요.');
+  }
   return { ok: true, value: v };
+}
+
+/**
+ * POST 요청 출처 검사 — 브라우저가 보낸 Origin 이 있으면 Host 와 같은 출처여야 한다.
+ *   · Origin 헤더가 없는 비브라우저 요청(서버·curl)은 통과(SameSite=Strict 쿠키가 교차 사이트 전송을 이미 막는다).
+ *   · Origin: null(샌드박스·리다이렉트) 이나 다른 호스트, Sec-Fetch-Site: cross-site 는 거절.
+ */
+function isSameOriginPost(req) {
+  const secFetchSite = headerValue(req, 'sec-fetch-site').trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') return false;
+  const origin = headerValue(req, 'origin').trim();
+  if (!origin) return true;
+  if (origin === 'null') return false;
+  let o;
+  try {
+    o = new URL(origin);
+  } catch (e) {
+    return false;
+  }
+  if (o.protocol !== 'https:' && o.protocol !== 'http:') return false;
+  const host = headerValue(req, 'host').trim().toLowerCase();
+  return !!host && o.host.toLowerCase() === host;
 }
 
 /* ───────────────────────── 요청 본문 ───────────────────────── */
@@ -742,6 +784,11 @@ module.exports = async function handler(req, res) {
 
     /* ── GET: 오늘 팀 (코치 쿠키 또는 TV 읽기 쿠키 필요 · 없으면 401) ── */
     if (method === 'GET') {
+      // 로그아웃·로그인 같은 상태 변경 action 은 GET 으로 받지 않는다 (쿠키 삭제도 POST logout 만).
+      const getAction = String(url.searchParams.get('action') || '').trim();
+      if (getAction) {
+        return send(res, 405, { ok: false, error: 'method_not_allowed', message: '상태를 바꾸는 요청은 POST 로 보내 주세요.' });
+      }
       const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
       const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
       if (!coach.ok && !read.ok) {
@@ -752,10 +799,16 @@ module.exports = async function handler(req, res) {
 
       const up = await callUpstream(env, { method: 'GET', params: { mode: 'team' } });
       const team = pickTeamRecord(up.team);
-      return send(res, 200, { ok: true, expired: computeExpired(team, Date.now()), team: team });
+      const expired = computeExpired(team, Date.now());
+      // 만료된 팀 이름은 TV(읽기 전용 쿠키)에 돌려주지 않는다 — 코치 화면(/team)은 version·안내를 위해 그대로 받는다.
+      const visibleTeam = expired && !coach.ok ? null : team;
+      return send(res, 200, { ok: true, expired: expired, team: visibleTeam });
     }
 
     /* ── POST ── */
+    if (!isSameOriginPost(req)) {
+      return send(res, 403, { ok: false, error: 'bad_origin', message: '다른 출처에서 보낸 요청은 처리할 수 없습니다.' });
+    }
     const raw = await readBody(req);
     let input;
     try {
@@ -922,6 +975,9 @@ module.exports._internals = {
   computeExpired,
   findDuplicateNames,
   cleanNameList,
+  looksLikePhone,
+  isSameOriginPost,
+  PHONE_DIGITS_MIN,
   cleanText,
   strField,
 };

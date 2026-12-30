@@ -309,10 +309,11 @@
         <span id="namesCount" class="sec-count">0명</span>
       </div>
       <textarea id="namesInput" rows="3" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="이름을 붙여넣으세요 (쉼표·줄바꿈·띄어쓰기)" aria-label="명단 붙여넣기"></textarea>
-      <p class="hint">이름만 입력 — 성은 적지 않아도 돼요. 입력한 이름 그대로 표시됩니다.</p>
+      <p class="hint">이름만 입력 — 성은 적지 않아도 돼요. 입력한 이름 그대로 표시되고, 전화번호는 이름으로 저장되지 않아요.</p>
       <div class="add-row">
         <button type="button" id="addNamesBtn" class="btn-secondary" style="flex:1 1 auto">명단에 추가</button>
       </div>
+      <p id="namesError" class="form-msg" role="alert" hidden></p>
       <div id="nameChips" class="name-chips"></div>
       <p id="emptyNames" class="empty-names">아직 이름이 없어요. 위에 이름을 입력해 주세요.</p>
       <p id="dupWarn" class="dup-warn" role="alert" hidden></p>
@@ -382,7 +383,7 @@
     loginScreen: $('loginScreen'), loginForm: $('loginForm'), pinInput: $('pinInput'),
     loginError: $('loginError'), loginBtn: $('loginBtn'),
     builderScreen: $('builderScreen'),
-    namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'),
+    namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'), namesError: $('namesError'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'), classTimeInput: $('classTimeInput'),
     shuffleBtn: $('shuffleBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
@@ -403,7 +404,8 @@
     loadingTeam: false,
     loginPending: false,
     logoutPending: false,
-    loadedCurrent: false
+    loadedCurrent: false,
+    classTimeTouched: false
   };
   var toastTimer = null;
 
@@ -467,6 +469,10 @@
   function parseNames(text) {
     return String(text == null ? '' : text).split(/[\s,，、;；]+/).map(function (s) { return s.trim(); }).filter(Boolean);
   }
+  /** 이름에 숫자가 7자리 이상 들어가면(전화번호 010-1234-5678 · 01012345678 등) true. 구분 기호는 빼고 센다. */
+  function looksLikePhoneToken(s) {
+    return String(s == null ? '' : s).replace(/[^0-9]/g, '').length >= 7;
+  }
   function teamCountFor(n, size) {
     if (!(n > 0)) return 0;
     if (size === 2) return Math.max(1, Math.floor(n / 2));
@@ -513,6 +519,15 @@
     var n = i;
     do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
     return 'TEAM ' + s;
+  }
+
+  /* ───── 수업 시간 기본값 — 현재 시각 기준으로 주기적으로 다시 계산한다 ─────
+   * 코치가 직접 바꾸면(classTimeTouched) 자동으로 덮어쓰지 않는다. */
+  function refreshDefaultClassTime() {
+    if (!el.classTimeInput || state.classTimeTouched) return;
+    if (document.activeElement === el.classTimeInput) return;
+    var next = nearestSlot(Date.now());
+    if (el.classTimeInput.value !== next) el.classTimeInput.value = next;
   }
 
   /* ───── API ───── */
@@ -568,7 +583,10 @@
     state.logoutPending = false;
     state.loadedCurrent = false;
     state.saving = false;
+    state.classTimeTouched = false;
     el.namesInput.value = '';
+    namesErrorShow('');
+    refreshDefaultClassTime();
     el.saveMsg.hidden = true;
     el.savedBox.hidden = true;
     el.conflictBox.hidden = true;
@@ -682,12 +700,26 @@
   }
 
   /* ───── 명단 조작 ───── */
+  function namesErrorShow(msg) {
+    if (!el.namesError) return;
+    el.namesError.textContent = msg || '';
+    el.namesError.hidden = !msg;
+  }
   function addFromInput() {
     var tokens = parseNames(el.namesInput.value);
     if (!tokens.length) {
       el.namesInput.focus();
       return;
     }
+    // 전화번호(숫자 7자리 이상)를 이름으로 받지 않는다 — 명단을 통째로 거절하고 입력값을 남겨 둔다.
+    var phones = tokens.filter(looksLikePhoneToken);
+    if (phones.length) {
+      namesErrorShow('전화번호처럼 숫자가 긴 값은 이름으로 넣을 수 없어요: ' + phones.slice(0, 3).join(', ') +
+        (phones.length > 3 ? ' 외 ' + (phones.length - 3) + '개' : '') + ' — 이름만 남기고 다시 붙여넣어 주세요.');
+      try { el.namesInput.focus(); } catch (e) {}
+      return;
+    }
+    namesErrorShow('');
     state.members = state.members.concat(tokens);
     el.namesInput.value = '';
     rebuildTeams();
@@ -880,6 +912,11 @@
   });
 
   el.addNamesBtn.addEventListener('click', addFromInput);
+  el.namesInput.addEventListener('input', function () { if (!el.namesInput.value) namesErrorShow(''); });
+  el.classTimeInput.addEventListener('input', function () { state.classTimeTouched = true; });
+  el.classTimeInput.addEventListener('change', function () { state.classTimeTouched = true; });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshDefaultClassTime(); });
+  setInterval(refreshDefaultClassTime, 30000);
   el.namesInput.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
@@ -942,6 +979,8 @@
     findDuplicates: findDuplicates,
     nearestSlot: nearestSlot,
     teamLabel: teamLabel,
+    looksLikePhoneToken: looksLikePhoneToken,
+    refreshDefaultClassTime: refreshDefaultClassTime,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
