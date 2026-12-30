@@ -328,14 +328,15 @@ def main():
               all(h['ws'] == 'nowrap' and h['sw'] <= h['cw'] + 1 for h in geo['heads']), geo['heads'])
         check('names are large on TV (member font ≥ 28px at 1280×720)', geo['memberFont'] >= 28, geo['memberFont'])
         check('team view has rotation 0 (landscape 16:9 board fills 1280×720)', 'rotate(0deg)' in geo['transform'], geo['transform'])
-        # 팀 패널에는 금색/샴페인(#D8C9AE = rgb(216,201,174)) 없음
+        # 팀 화면은 /edit 브랜드 톤(차콜·아이보리 #e6d5b8 = rgb(230,213,184))만 쓰고, 스카이(#4CC9F0 = rgb(76,201,240)) 없음
         team_colors = page.evaluate("""() => {
             return ['#teamMeta', '.tc-name', '.tc-num', '.team-empty-big', '.team-gate-btn'].map(sel => {
                 const e = document.querySelector(sel); if (!e) return '';
                 const cs = getComputedStyle(e); return cs.color + '|' + cs.backgroundColor + '|' + cs.borderColor;
             }).join(' ; ') + '|' + getComputedStyle(document.querySelector('.team-card')).borderColor;
         }""")
-        check('team view introduces no gold/champagne color (rgb(216,201,174) absent)', '216, 201, 174' not in team_colors, team_colors)
+        check('team view uses /edit ivory brand accent (rgb(230, 213, 184)) and no sky (rgb(76, 201, 240))',
+              '230, 213, 184' in team_colors and '76, 201, 240' not in team_colors, team_colors)
 
         # ── 4) 팀 화면 단축키: ←/→ 날짜 이동 차단 · ↓ 무시 · Esc/g 닫기 · ‹ › 버튼 숨김 ──
         wod_before = len([d for d in srv.wod_dates if d == '2026-12-30'])
@@ -569,7 +570,8 @@ def main():
         check('white theme team view: 6 cards 3×2, 40:60, no clipping + running timer badge',
               wst['grid'] and wst['cards'] == 6 and 0.37 <= wst['ratio'] <= 0.43 and wst['fits'] and wst['metaW'] <= wst['metaC'] + 1 and wst['badgeVisible'] and wst['badge'].startswith('타이머 실행 중 '),
               wst)
-        check('white theme card is crisp white (#FFFFFF) with neutral border (no gold/champagne)', wst['bg'] == 'rgb(255, 255, 255)' and '216, 201, 174' not in wst['panelBorder'], (wst['bg'], wst['panelBorder']))
+        check('white theme card uses /edit white surface (#FBFAF7) with neutral border (no champagne/sky)',
+              wst['bg'] == 'rgb(251, 250, 247)' and '216, 201, 174' not in wst['panelBorder'] and '76, 201, 240' not in wst['panelBorder'], (wst['bg'], wst['panelBorder']))
         pw_page.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_live_white_1280x720.png'))
         check('white live team screenshot saved', os.path.isfile(os.path.join(SHOT_DIR, 'tv_team_live_white_1280x720.png')))
         ctxw.close()
