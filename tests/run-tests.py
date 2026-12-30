@@ -8,7 +8,7 @@
   tests/wod-edit-rules.test.js   /api/wod-edit 표기 규칙 검증
   tests/care-api.test.js         /api/care PIN·세션 쿠키(400일·자동 연장)·검증·목록 필터·409 변환
   tests/care-gs.test.js          wod.gs(Code.gs) 케어 함수·lead.gs 화이트리스트 (가짜 시트)
-  tests/team-api.test.js         /api/team 코치·TV 읽기 쿠키·/care 도메인 분리·400일·90분 만료·409
+  tests/team-api.test.js         /api/team 코치·TV 읽기 쿠키·/care 도메인 분리·400일·수업 시작+50분 만료(expiresAt·레거시 90분 폴백)·409
   tests/team-gs.test.js          wod.gs(Code.gs) 팀 함수(PropertiesService today_team)·lead.gs 화이트리스트
   tests/edit-cookie.test.js      /api/wod-edit 쿠키 인증 전환(dot_coach_session 400일·SESSION_SECRET 32자·logout)
 """

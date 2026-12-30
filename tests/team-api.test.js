@@ -2,7 +2,7 @@
 /**
  * /api/team 단위 테스트 — 두 쿠키(코치 쓰기 공용 dot_coach_session · TV 읽기 dot_team_read),
  * /care 와의 도메인 분리, SESSION_SECRET 32자 fail-closed, 400일 쿠키 + 자동 연장,
- * 읽기 전용 쿠키 저장 차단(403), 교체 즉시 무효화, 90분 만료, 409 version conflict, 검증·XSS.
+ * 읽기 전용 쿠키 저장 차단(403), 교체 즉시 무효화, 수업 시작+50분 만료(레거시 90분 폴백)·expiresAt, 409 version conflict, 검증·XSS.
  *
  * 실행: python3 tests/run-tests.py  (tests/care-crypto-shim.js 로 crypto 를 흉내 낸 Chromium 페이지)
  * 테스트용 PIN/코드/SECRET 은 전부 가짜 값이다. 실제 값은 코드·테스트에 없다.
@@ -114,13 +114,19 @@
     return null;
   }
   function teamRecord(over) {
+    // 기본 레코드는 '오늘(KST) 23:30 수업' — 끝나는 시각(다음날 00:20 KST)이 항상 미래라 테스트를 돌리는 시각과 무관하게 살아 있다.
     var base = {
-      date: '2026-12-29', classTime: '18:30', teamSize: 3,
+      date: I.kstDateStr(Date.now()), classTime: '23:30', teamSize: 3,
       teams: [['민수', '지연', '태호'], ['서연', '현우', '유진'], ['도윤', '하은', '준서']],
       updatedAt: new Date().toISOString(), updatedBy: 'coach', version: 1
     };
     Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
     return base;
+  }
+  function kstExpiryIso(dateStr, slot) {
+    var hm = slot.split(':');
+    var start = Date.parse(dateStr + 'T00:00:00+09:00') + (Number(hm[0]) * 60 + Number(hm[1])) * 60000;
+    return new Date(start + 50 * 60000).toISOString();
   }
 
   async function run() {
@@ -205,13 +211,61 @@
       I.isLocalHost({ headers: { host: 'dayoftraining.vercel.app' } }) === false, 'isLocalHost detection');
     eq(I.parseCookies('a=1; dot_team_read=abc.def; b=2'), { a: '1', dot_team_read: 'abc.def', b: '2' }, 'parseCookies parses pairs');
 
-    /* ── 4. 90분 만료 ── */
+    /* ── 4. 만료 — 수업 시작 시각(KST) + 50분 ── */
     var now = Date.UTC(2026, 11, 29, 12, 0, 0);
-    ok(I.TEAM_EXPIRY_MS === 90 * 60 * 1000, 'TEAM_EXPIRY_MS is 90 minutes');
-    ok(I.computeExpired({ updatedAt: new Date(now - 89 * 60000).toISOString() }, now) === false, '89 minutes old → not expired');
-    ok(I.computeExpired({ updatedAt: new Date(now - 90 * 60000).toISOString() }, now) === false, 'exactly 90 minutes old → not expired');
-    ok(I.computeExpired({ updatedAt: new Date(now - 90 * 60000 - 1).toISOString() }, now) === true, '90 minutes + 1ms old → expired');
-    ok(I.computeExpired(null, now) === true && I.computeExpired({ updatedAt: 'nope' }, now) === true, 'missing/invalid updatedAt → expired');
+    ok(I.TEAM_EXPIRY_MS === 90 * 60 * 1000, 'TEAM_EXPIRY_MS is 90 minutes (legacy fallback only)');
+    ok(I.TEAM_SLOT_DURATION_MS === 50 * 60 * 1000, 'TEAM_SLOT_DURATION_MS is 50 minutes (class start + 50m)');
+    eq(I.computeTeamExpiryMs({ date: '2026-12-29', classTime: '18:30' }), Date.parse('2026-12-29T19:20:00+09:00'),
+      '18:30 slot on 2026-12-29 → expiry 19:20 KST (2026-12-29T10:20:00Z)');
+    eq(I.teamExpiresAtIso({ date: '2026-12-29', classTime: '18:30' }), '2026-12-29T10:20:00.000Z',
+      'teamExpiresAtIso returns the expiry as an ISO string');
+    ok(I.teamExpiresAtIso({ updatedAt: 'nope' }) === null && I.teamExpiresAtIso(null) === null,
+      'teamExpiresAtIso → null when the record cannot be judged');
+    // 시간표 슬롯 5종 경계: 10:00→10:50 · 11:30→12:20 · 18:30→19:20 · 19:30→20:20 · 20:30→21:20
+    var slotPairs = [['10:00', '10:50'], ['11:30', '12:20'], ['18:30', '19:20'], ['19:30', '20:20'], ['20:30', '21:20']];
+    slotPairs.forEach(function (p) {
+      eq(I.computeTeamExpiryMs({ date: '2026-12-29', classTime: p[0] }), Date.parse('2026-12-29T' + p[1] + ':00+09:00'),
+        'slot ' + p[0] + ' → expiry ' + p[1] + ' KST (+50m)');
+    });
+    // 요일별(월/화~금/토/일) 시간표 경계 — 월 18:30·19:30·20:30 / 화 10:00 / 금 20:30(스페셜) / 토 10:00·11:30 / 일은 슬롯이 없어 폴백
+    eq(I.computeTeamExpiryMs({ date: '2026-12-28', classTime: '18:30' }), Date.parse('2026-12-28T19:20:00+09:00'), 'Mon 18:30 → 19:20 KST');
+    eq(I.computeTeamExpiryMs({ date: '2026-12-28', classTime: '20:30' }), Date.parse('2026-12-28T21:20:00+09:00'), 'Mon 20:30 → 21:20 KST');
+    eq(I.computeTeamExpiryMs({ date: '2026-12-29', classTime: '10:00' }), Date.parse('2026-12-29T10:50:00+09:00'), 'Tue 10:00 → 10:50 KST');
+    eq(I.computeTeamExpiryMs({ date: '2026-12-25', classTime: '20:30' }), Date.parse('2026-12-25T21:20:00+09:00'), 'Fri 20:30 (special) → 21:20 KST');
+    eq(I.computeTeamExpiryMs({ date: '2027-01-02', classTime: '10:00' }), Date.parse('2027-01-02T10:50:00+09:00'), 'Sat 10:00 → 10:50 KST');
+    eq(I.computeTeamExpiryMs({ date: '2027-01-02', classTime: '11:30' }), Date.parse('2027-01-02T12:20:00+09:00'), 'Sat 11:30 → 12:20 KST');
+    eq(I.computeTeamExpiryMs({ date: '2027-01-03', classTime: '10:00' }), Date.parse('2027-01-03T10:50:00+09:00'), 'Sun slot if ever sent → same +50m rule');
+    var sunLegacy = { date: '2027-01-03', classTime: '', updatedAt: '2027-01-03T04:00:00.000Z' };
+    eq(I.computeTeamExpiryMs(sunLegacy), Date.parse('2027-01-03T04:00:00.000Z') + 90 * 60000,
+      'Sunday with no slot (empty classTime) → legacy updatedAt + 90m fallback');
+    // 저장 시각이 18:00이든 18:40이든 18:30 수업은 19:20 에 만료
+    var saved1800 = { date: '2026-12-29', classTime: '18:30', updatedAt: '2026-12-29T09:00:00.000Z' }; // 18:00 KST 저장
+    var saved1840 = { date: '2026-12-29', classTime: '18:30', updatedAt: '2026-12-29T09:40:00.000Z' }; // 18:40 KST 저장
+    eq(I.computeTeamExpiryMs(saved1800), Date.parse('2026-12-29T19:20:00+09:00'), 'saved at 18:00 → expires 19:20 KST');
+    eq(I.computeTeamExpiryMs(saved1840), Date.parse('2026-12-29T19:20:00+09:00'), 'saved at 18:40 → expires 19:20 KST (not 20:10)');
+    ok(I.computeExpired(saved1800, Date.parse('2026-12-29T19:19:59.999+09:00')) === false, '18:00-saved 18:30 class: 19:19:59.999 → still shown');
+    ok(I.computeExpired(saved1800, Date.parse('2026-12-29T19:20:00.000+09:00')) === true, '18:00-saved 18:30 class: exactly 19:20 → expired (expiresAt <= now)');
+    ok(I.computeExpired(saved1840, Date.parse('2026-12-29T19:19:00+09:00')) === false, '18:40-saved 18:30 class: 19:19 → still shown');
+    ok(I.computeExpired(saved1840, Date.parse('2026-12-29T19:20:00+09:00')) === true, '18:40-saved 18:30 class: 19:20 → expired');
+    ok(I.computeExpired(saved1840, Date.parse('2026-12-29T18:45:00+09:00')) === false, '18:40-saved 18:30 class: 18:45 (during class) → shown');
+    // date 가 없으면 updatedAt 의 KST 날짜를 쓴다 (UTC 날짜가 아니라 KST 날짜)
+    var noDate = { classTime: '19:30', updatedAt: '2026-12-29T10:00:00.000Z' }; // 19:00 KST
+    eq(I.computeTeamExpiryMs(noDate), Date.parse('2026-12-29T20:20:00+09:00'), 'no date → updatedAt KST date + 19:30 + 50m = 20:20 KST');
+    var justAfterKstMidnight = { classTime: '10:00', updatedAt: '2026-12-29T15:30:00.000Z' }; // 2026-12-30 00:30 KST
+    eq(I.computeTeamExpiryMs(justAfterKstMidnight), Date.parse('2026-12-30T10:50:00+09:00'), 'updatedAt 00:30 KST Dec 30 → KST date Dec 30 + 10:00 + 50m');
+    // slot 이라는 이름으로 와도 같은 값으로 본다
+    eq(I.computeTeamExpiryMs({ date: '2026-12-29', slot: '18:30' }), Date.parse('2026-12-29T19:20:00+09:00'), 'slot alias accepted');
+    // 레거시 폴백: classTime 이 없거나 HH:MM 이 아니면 updatedAt + 90분
+    var base = Date.UTC(2026, 11, 29, 12, 0, 0);
+    var legacy = { updatedAt: new Date(base).toISOString() };
+    eq(I.computeTeamExpiryMs(legacy), base + 90 * 60000, 'legacy record without slot → updatedAt + 90m');
+    ok(I.computeExpired(legacy, base + 90 * 60000 - 1) === false, 'legacy: 89m59.999s → not expired');
+    ok(I.computeExpired(legacy, base + 90 * 60000) === true, 'legacy: exactly 90m → expired');
+    eq(I.computeTeamExpiryMs({ updatedAt: new Date(base).toISOString(), classTime: '25:00' }), base + 90 * 60000, 'invalid classTime (25:00) → 90m fallback');
+    eq(I.computeTeamExpiryMs({ updatedAt: new Date(base).toISOString(), classTime: 'abc' }), base + 90 * 60000, 'invalid classTime (abc) → 90m fallback');
+    ok(I.computeExpired(null, now) === true && I.computeExpired({ updatedAt: 'nope' }, now) === true && I.computeExpired({}, now) === true,
+      'missing record / missing updatedAt → expired');
+    ok(isNaN(I.computeTeamExpiryMs(null)) && isNaN(I.computeTeamExpiryMs({ updatedAt: 'nope' })), 'unreadable record → NaN expiry');
 
     /* ── 4b. M4 전화번호 이름 거절 (숫자 7자리 이상) ── */
     ok(I.looksLikePhone('010-1234-5678') === true && I.looksLikePhone('01012345678') === true && I.looksLikePhone('(010) 1234 5678') === true,
@@ -433,14 +487,17 @@
     ok(res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || '') && res.headers['access-control-allow-origin'] === undefined,
       '401 response: X-Robots-Tag + no-store + no CORS');
 
-    // TV read cookie 로 GET → 200 + 자동 연장
+    // TV read cookie 로 GET → 200 + 자동 연장 + expiresAt (오늘 23:30 수업 → 다음날 00:20 KST)
     var upTeam = teamRecord({ updatedAt: new Date().toISOString() });
+    var expectedExp = kstExpiryIso(upTeam.date, upTeam.classTime);
     var calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: upTeam, expired: false } }; });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
     restoreFetch();
     ok(res.statusCode === 200 && res.body.ok === true && res.body.expired === false && res.body.team && res.body.team.teamSize === 3 && res.body.team.teams.length === 3,
-      'GET with TV read cookie → 200 { ok, expired:false, team }', [res.statusCode, res.body]);
+      'GET with TV read cookie → 200 { ok, expired:false, expiresAt, team }', [res.statusCode, res.body]);
+    ok(res.body.expiresAt === expectedExp && expectedExp === kstExpiryIso(upTeam.date, '23:30'),
+      'GET response includes expiresAt = date + classTime(KST) + 50m (ISO)', [res.body.expiresAt, expectedExp]);
     var gUrl = new URL(calls[0].url);
     ok(gUrl.searchParams.get('mode') === 'team' && gUrl.searchParams.get('secret') === GOOD_ENV.RECORDS_API_SECRET,
       'GET calls Apps Script mode=team with secret');
@@ -454,27 +511,42 @@
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
     restoreFetch();
-    ok(res.statusCode === 200 && res.body.expired === false && !!findCookie(res, 'dot_coach_session'), 'GET with coach cookie → 200 + coach cookie renewal');
+    ok(res.statusCode === 200 && res.body.expired === false && !!findCookie(res, 'dot_coach_session') && res.body.expiresAt === expectedExp,
+      'GET with coach cookie → 200 + coach cookie renewal + expiresAt');
 
-    // 90분 만료 (91분 전 updatedAt) → expired:true
-    var oldTeam = teamRecord({ updatedAt: new Date(Date.now() - 91 * 60000).toISOString() });
+    // 수업 시작 + 50분 만료 (2020-01-01 18:30 수업 · expiresAt <= now) → expired:true
+    var oldTeam = teamRecord({ date: '2020-01-01', classTime: '18:30', updatedAt: new Date().toISOString() });
     calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: oldTeam } }; });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
     restoreFetch();
-    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null,
-      'team older than 90 minutes → TV read cookie gets expired:true + team:null (names withheld)', [res.body.expired, res.body.team]);
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null && res.body.expiresAt === '2020-01-01T10:20:00.000Z',
+      'past class slot (even with fresh updatedAt) → TV read cookie gets expired:true + team:null + expiresAt', [res.body.expired, res.body.team, res.body.expiresAt]);
     calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: oldTeam } }; });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value }, url: '/api/team' }), res);
     restoreFetch();
     ok(res.statusCode === 200 && res.body.expired === true && res.body.team && res.body.team.version === 1,
-      'team older than 90 minutes → coach cookie still gets expired:true + team (version kept for /team save)', res.body);
+      'past class slot → coach cookie still gets expired:true + team (version kept for /team save)', res.body);
+    // 레거시(슬롯 없음) 레코드: updatedAt + 90분 으로 판단 — 91분 전이면 만료
+    var legacyOld = teamRecord({ date: '', classTime: '', updatedAt: new Date(Date.now() - 91 * 60000).toISOString() });
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: legacyOld } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null, 'legacy record 91m old (no slot) → expired:true, team:null');
+    var legacyFresh = teamRecord({ date: '', classTime: '', updatedAt: new Date(Date.now() - 10 * 60000).toISOString() });
+    calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: true, team: legacyFresh } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === false && res.body.team && res.body.expiresAt === new Date(Date.parse(legacyFresh.updatedAt) + 90 * 60000).toISOString(),
+      'legacy record 10m old (no slot) → not expired, expiresAt = updatedAt + 90m');
     calls = mockFetch(function () { return { ok: true, payload: { ok: true, mode: 'team', exists: false, team: null } }; });
     res = fakeRes();
     await handler(fakeReq({ method: 'GET', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, url: '/api/team' }), res);
     restoreFetch();
-    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null, 'no team saved → expired:true, team:null');
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.team === null && res.body.expiresAt === null, 'no team saved → expired:true, expiresAt:null, team:null');
 
     // 업스트림 unauthorized → 502 (시크릿 노출 없음)
     calls = mockFetch(function () { return { ok: true, payload: { ok: false, error: 'unauthorized', message: 'secret 이 일치하지 않습니다.' } }; });
@@ -531,9 +603,23 @@
     var sentBody = JSON.parse(calls[0].init.body);
     ok(res.statusCode === 200 && res.body.ok === true && res.body.team.version === 2 && res.body.expired === false && JSON.stringify(res.body.duplicates) === JSON.stringify(['민수']),
       'save → 200 with updated team + duplicates flag', [res.statusCode, res.body]);
+    ok(res.body.expiresAt === expectedExp, 'save response includes expiresAt = date + classTime(KST) + 50m', [res.body.expiresAt, expectedExp]);
     ok(sentBody.action === 'save_team' && sentBody.teamSize === 3 && sentBody.classTime === '18:30' && sentBody.version === 1 &&
       sentBody.teams.length === 2 && sentBody.updatedBy === 'coach', 'save forwards action=save_team + validated fields', sentBody);
     ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save renews coach session cookie (sliding renewal)');
+
+    // 이미 끝난 슬롯을 저장하면 save 응답도 expired:true + expiresAt(과거)
+    calls = mockFetch(function () {
+      return { ok: true, payload: { ok: true, mode: 'team', created: false, team: teamRecord({ date: '2020-01-01', classTime: '18:30', version: 2 }), duplicates: [] } };
+    });
+    res = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], classTime: '18:30', version: 1 })
+    }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.expired === true && res.body.expiresAt === '2020-01-01T10:20:00.000Z',
+      'save for an already-ended slot → expired:true + past expiresAt (UI warns 이미 끝난 수업)', [res.body.expired, res.body.expiresAt]);
 
     // 409 version conflict
     calls = mockFetch(function () { return { ok: true, payload: { ok: false, error: 'conflict', message: '다른 기기에서 먼저 바꿨어요.' } }; });

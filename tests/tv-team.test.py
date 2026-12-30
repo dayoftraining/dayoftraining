@@ -7,9 +7,9 @@
   · GET /api/team 401 → TV 읽기 코드 입력 → read_login 쿠키 → 200 → 팀 카드 3×2
   · 16명 · 6팀 헤더 nowrap·무잘림 · 왼쪽 WOD 40% : 오른쪽 TEAM 60% · 카드 3열 2행
   · 타이머는 팀 보는 동안 계속 돌고 상단 배지에 남은 시간 표시 · 30초 자동 확인은 팀 화면일 때만
-  · 90분 만료 → "아직 팀이 없어요" · XSS textContent · 추적 코드 없음
+  · 수업 시작+50분 만료(expiresAt ≤ now) → "아직 팀이 없어요" · XSS textContent · 추적 코드 없음
   · H1: 팀 코드 입력칸에 I/i 입력이 안내 화면 단축키에 가로채이지 않음 (코드 AB12CI34 로 실제 로그인)
-  · M1: 클라이언트 90분 만료 검사 · 통신 오류 지속 시 "방금 업데이트" 대신 연결 지연·마지막 확인 안내
+  · M1: 클라이언트 만료 검사(① expiresAt ② date+classTime KST+50분 ③ 레거시 updatedAt+90분) · 통신 오류 지속 시 "방금 업데이트" 대신 연결 지연·마지막 확인 안내
   · Low: 팀 화면에서 ‹ › 날짜 이동 버튼 숨김·차단
   · 스크린샷: tv_team_code_gate_1280x720.png / tv_team_live_dark_1280x720.png / tv_team_live_white_1280x720.png
 """
@@ -32,6 +32,10 @@ TEAM_16 = [
     ['민수', '지연', '태호'], ['서연', '현우', '유진'], ['도윤', '하은', '준서'],
     ['수빈', '시우', '다은'], ['예린', '건우'], ['채원', '동훈'],
 ]
+
+
+def iso_utc(epoch_s):
+    return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(epoch_s))
 
 
 def team_payload():
@@ -96,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'TV 읽기 코드를 입력해 주세요.'})
             if self.server.fail_team:
                 return self._json(500, {'ok': False, 'error': 'upstream_error', 'message': '팀 저장소 오류'})
-            return self._json(200, {'ok': True, 'expired': bool(self.server.expired), 'team': self.server.team})
+            return self._json(200, {'ok': True, 'expired': bool(self.server.expired), 'expiresAt': self.server.expires_at, 'team': self.server.team})
         if u.path == '/api/wod':
             d = (q.get('date') or [TODAY])[0]
             self.server.wod_dates.append(d)
@@ -197,6 +201,7 @@ def main():
     srv.wod_dates = []
     srv.team = team_payload()
     srv.expired = False
+    srv.expires_at = iso_utc(time.time() + 60 * 60)  # 지금부터 1시간 뒤 만료(테스트용) — 테스트를 돌리는 시각과 무관하게 살아 있음
     srv.fail_team = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
@@ -439,7 +444,7 @@ def main():
         page.keyboard.press('c')
         page.wait_for_timeout(500)
 
-        # ── 7) 90분 만료 → "아직 팀이 없어요" ──
+        # ── 7) 만료(expiresAt ≤ now) → "아직 팀이 없어요" ──
         srv.expired = True
         page.keyboard.press('ArrowDown')
         page.wait_for_timeout(700)
@@ -449,17 +454,19 @@ def main():
             grid: document.getElementById('teamGrid').hidden,
             gate: document.getElementById('teamGate').hidden
         })""")
-        check('expired (>90m) → "아직 팀이 없어요" empty state (grid hidden, no gate)', exp['empty'] and '아직 팀이 없어요' in exp['text'] and exp['grid'] and exp['gate'], exp)
+        check('expired (expiresAt ≤ now) → "아직 팀이 없어요" empty state (grid hidden, no gate)', exp['empty'] and '아직 팀이 없어요' in exp['text'] and exp['grid'] and exp['gate'], exp)
+        check('expired team empty note explains the class-start+50m expiry (수업 시작 50분)', '수업 시작 50분' in exp['text'], exp['text'])
         srv.expired = False
         page.evaluate("() => window.__triggerInterval(30000)")
         page.wait_for_timeout(500)
         check('next 30s poll after fresh team appears → grid restores', page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6)
 
-        # ── 7b) M1: 클라이언트 90분 만료 검사 + 통신 오류 지속 시 연결 지연 안내 ──
-        old_iso = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - 91 * 60))
+        # ── 7b) M1: 클라이언트 만료 검사 (expiresAt 우선 → date+classTime KST+50분 → 레거시 updatedAt+90분) + 연결 지연 ──
         saved_fresh = srv.team
-        srv.team = dict(saved_fresh, updatedAt=old_iso)
-        srv.expired = False  # 서버가 expired:false 라고 해도 화면이 스스로 90분을 검사한다
+        saved_expires = srv.expires_at
+        srv.expired = False  # 서버가 expired:false 라고 해도 화면이 스스로 만료 시각을 검사한다
+        # ① expiresAt 이 이미 지났으면 이름을 내린다
+        srv.expires_at = iso_utc(time.time() - 60)
         page.evaluate("() => window.__triggerInterval(30000)")
         page.wait_for_timeout(500)
         cli_exp = page.evaluate("""() => ({
@@ -469,9 +476,37 @@ def main():
             updated: document.getElementById('teamUpdated').textContent,
             land: document.getElementById('landDate').textContent
         })""")
-        check('M1: client-side 90m expiry hides stale team names even when server says expired:false',
+        check('M1①: past expiresAt hides stale team names even when server says expired:false',
               cli_exp['empty'] and '아직 팀이 없어요' in cli_exp['text'] and cli_exp['grid'] and cli_exp['updated'] == '' and '명' not in cli_exp['land'], cli_exp)
+        srv.expires_at = saved_expires
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        check('M1: fresh poll restores grid after client-side expiry', page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6)
+        # ② expiresAt 이 없으면 date + classTime(KST) + 50분 — updatedAt 이 방금이어도 지난 수업이면 내린다
+        srv.expires_at = None
+        srv.team = dict(saved_fresh, date='2020-01-01', classTime='18:30', updatedAt=iso_utc(time.time()))
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        c2 = page.evaluate("() => ({ empty: !document.getElementById('teamEmpty').hidden, text: document.getElementById('teamEmpty').innerText, grid: document.getElementById('teamGrid').hidden })")
+        check('M1②: no expiresAt → client computes date + classTime(KST) + 50m (2020-01-01 18:30 -> 19:20 past) and hides names',
+              c2['empty'] and '아직 팀이 없어요' in c2['text'] and c2['grid'], c2)
+        # ② 반대: date+classTime 이 미래 슬롯이면 updatedAt 이 아주 오래돼도(레거시 90분 지남) 아직 보여 준다
+        today_kst = time.strftime('%Y-%m-%d', time.gmtime(time.time() + 9 * 3600))
+        srv.team = dict(saved_fresh, date=today_kst, classTime='23:30', updatedAt=iso_utc(time.time() - 5 * 3600))
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        c2b = page.evaluate("() => ({ grid: !document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length })")
+        check('M1②: slot date+classTime wins over updatedAt (today 23:30 class still shown although updatedAt is 5h old)',
+              c2b['grid'] and c2b['cards'] == 6, c2b)
+        # ③ 슬롯(classTime)이 없는 레거시 레코드만 updatedAt + 90분
+        srv.team = dict(saved_fresh, date='', classTime='', updatedAt=iso_utc(time.time() - 91 * 60))
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_timeout(500)
+        c3 = page.evaluate("() => ({ empty: !document.getElementById('teamEmpty').hidden, text: document.getElementById('teamEmpty').innerText, grid: document.getElementById('teamGrid').hidden })")
+        check('M1③: legacy record without slot → updatedAt + 90m (91m old hides names)',
+              c3['empty'] and '아직 팀이 없어요' in c3['text'] and c3['grid'], c3)
         srv.team = saved_fresh
+        srv.expires_at = saved_expires
         page.evaluate("() => window.__triggerInterval(30000)")
         page.wait_for_timeout(500)
         check('M1: fresh poll restores grid after client-side expiry', page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6)
@@ -484,12 +519,12 @@ def main():
         stale = page.evaluate("""() => ({ updated: document.getElementById('teamUpdated').textContent, grid: !document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length })""")
         check('M1: repeated fetch failure refreshes label → 30분 전 업데이트 + 연결 지연 + 마지막 확인 (not 방금 업데이트)',
               '30분 전 업데이트' in stale['updated'] and '연결 지연' in stale['updated'] and '마지막 확인' in stale['updated'] and '방금' not in stale['updated'] and stale['grid'] and stale['cards'] == 6, stale)
-        # 통신 오류가 이어지는 동안 90분 경과 → 팀 이름을 내리고 마지막 확인·연결 지연 안내
+        # 통신 오류가 이어지는 동안 만료 시각(수업 시작+50분) 경과 → 팀 이름을 내리고 마지막 확인·연결 지연 안내
         page.evaluate("() => { Date.now = () => window.__realNow() + 91 * 60000; }")
         page.evaluate("() => window.__triggerInterval(30000)")
         page.wait_for_timeout(500)
         down = page.evaluate("""() => ({ empty: !document.getElementById('teamEmpty').hidden, text: document.getElementById('teamEmpty').innerText, grid: document.getElementById('teamGrid').hidden, cards: document.querySelectorAll('.team-card').length, updated: document.getElementById('teamUpdated').textContent })""")
-        check('M1: outage lasting past 90m clears stale team names and shows 마지막 확인 · 연결 지연 안내',
+        check('M1: outage lasting past the expiry clears stale team names and shows 마지막 확인 · 연결 지연 안내',
               down['empty'] and '아직 팀이 없어요' in down['text'] and down['grid'] and down['cards'] == 0 and down['updated'] == '' and '마지막 확인' in down['text'] and '연결' in down['text'], down)
         page.evaluate("() => { Date.now = window.__realNow; }")
         srv.fail_team = False

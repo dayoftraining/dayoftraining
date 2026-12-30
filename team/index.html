@@ -218,12 +218,39 @@
   .size-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
   .size-btn:active { transform: scale(0.98); }
 
-  .time-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .time-row label { font-size: 13px; font-weight: 800; color: var(--muted); white-space: nowrap; }
-  .time-row input[type="time"] {
-    flex: 1 1 130px; min-width: 0; min-height: 46px; padding: 8px 12px;
-    border-radius: 12px; border: 1px solid var(--border);
-    background: var(--surface-2); color: var(--text); font-size: 17px; font-weight: 800;
+  /* 요일별 수업 시간표 선택 */
+  .tt-block { display: flex; flex-direction: column; gap: 8px; }
+  .tt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tt-label { font-size: 13px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+  .tt-day { font-size: 12px; font-weight: 900; color: var(--accent-fg); white-space: nowrap; }
+  .slot-chips { display: grid; grid-template-columns: repeat(var(--slot-cols, 4), minmax(0, 1fr)); gap: 6px; }
+  .slot-chip {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 52px; min-width: 0; padding: 6px 1px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    cursor: pointer; overflow: hidden;
+  }
+  .slot-chip .slot-time { font-size: 15px; font-weight: 900; line-height: 1.1; letter-spacing: 0.01em; }
+  .slot-chip .slot-end { max-width: 100%; font-size: 10px; font-weight: 800; line-height: 1.1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .slot-chip[aria-pressed="true"] .slot-end { color: var(--accent-ink); opacity: 0.8; }
+  .slot-chip:active { transform: scale(0.98); }
+  .slot-closed {
+    margin: 0; padding: 12px 12px; border-radius: 12px;
+    border: 1px dashed var(--border-strong); background: var(--surface-2);
+    color: var(--muted); font-size: 13.5px; font-weight: 800; text-align: center; line-height: 1.45; word-break: keep-all;
+  }
+  .slot-note { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.45; word-break: keep-all; }
+  .slot-note b { color: var(--accent-fg); font-weight: 900; }
+  .slot-warn {
+    margin: 0; padding: 8px 11px; border-radius: 11px;
+    border: 1px solid var(--danger-border); background: var(--danger-bg);
+    color: var(--danger-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
+  }
+  .dirty-note {
+    margin: 0; padding: 8px 11px; border-radius: 11px;
+    border: 1px dashed var(--accent-30); background: var(--accent-10);
+    color: var(--accent-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
   }
 
   .action-row { display: grid; grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); gap: 8px; }
@@ -250,9 +277,28 @@
     border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
     font-size: 15px; font-weight: 900; line-height: 1.25; cursor: pointer;
     overflow-wrap: anywhere; min-width: 0;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    touch-action: manipulation;
   }
   .member:active { transform: scale(0.985); }
   .member.is-sel { border-color: var(--accent); background: var(--accent-10); color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent-30); }
+  /* 드래그 중에만 적용: 떠 있는 원본은 흐리게, 떨어뜨릴 대상은 브랜드 아이보리 아웃라인 */
+  .member.is-dragging-src { opacity: 0.32; border-style: dashed; border-color: var(--accent-30); }
+  .member.is-drop { border-color: var(--accent); background: var(--accent-10); color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent); }
+  .team-card.is-drop { border-color: var(--accent); background: var(--accent-10); box-shadow: 0 0 0 2px var(--accent); }
+  body.is-dragging { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+  body.is-dragging, body.is-dragging * { touch-action: none; }
+  body.is-dragging .member { cursor: grabbing; }
+  .drag-ghost {
+    position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none;
+    display: flex; align-items: center; min-height: 40px; padding: 6px 12px;
+    border-radius: 10px; border: 1px solid var(--accent);
+    background: var(--surface-2); color: var(--accent-fg);
+    font-size: 15px; font-weight: 900; line-height: 1.25;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5), 0 0 0 2px var(--accent-30);
+    transform: scale(1.04) rotate(-1.5deg); transform-origin: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 78vw;
+  }
   .member-idx { flex: 0 0 auto; margin-right: 6px; font-size: 11px; font-weight: 900; color: var(--muted); }
   .member.is-sel .member-idx { color: var(--accent-fg); }
   .empty-teams { margin: 0; padding: 18px 12px; text-align: center; font-size: 13.5px; font-weight: 700; color: var(--muted); line-height: 1.5; border: 1px dashed var(--border-strong); border-radius: 14px; word-break: keep-all; }
@@ -329,14 +375,21 @@
         <button type="button" class="size-btn is-on" data-size="3" aria-pressed="true">3인조</button>
         <button type="button" class="size-btn" data-size="4" aria-pressed="false">4인조</button>
       </div>
-      <div class="time-row">
-        <label for="classTimeInput">수업 시간</label>
-        <input id="classTimeInput" type="time" step="300" aria-label="수업 시간">
+      <div class="tt-block" id="timetableBlock">
+        <div class="tt-head">
+          <span class="tt-label" id="ttLabel">수업 시간</span>
+          <span class="tt-day" id="ttDay"></span>
+        </div>
+        <div id="slotChips" class="slot-chips" role="group" aria-label="수업 시간 선택"></div>
+        <p id="slotClosed" class="slot-closed" hidden>일요일은 정규 수업이 없어요</p>
+        <p id="slotNote" class="slot-note"></p>
+        <p id="slotWarn" class="slot-warn" role="alert" hidden>이미 끝난 수업이에요 — TV에 바로 안 떠요</p>
       </div>
       <div class="action-row">
         <button type="button" id="shuffleBtn" class="btn-secondary">랜덤 섞기</button>
         <button type="button" id="saveBtn" class="btn-primary share-btn" disabled>TV에 띄우기</button>
       </div>
+      <p id="dirtyNote" class="dirty-note" role="status" hidden>저장 전 변경이 있어요 — TV에 띄우기를 눌러야 반영돼요.</p>
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
       <p id="savedBox" class="ok-note" role="status" hidden></p>
       <div id="conflictBox" class="conflict-box" role="alert" hidden>
@@ -348,7 +401,7 @@
     <div class="sec">
       <div class="teams-head">
         <h2 class="sec-title">3. 팀 편성</h2>
-        <span id="teamsHint" class="hint">이름 두 개를 눌러 자리를 바꿔요.</span>
+        <span id="teamsHint" class="hint">이름 두 개를 눌러 자리를 바꾸거나, 길게 눌러 드래그로 옮겨요.</span>
       </div>
       <div id="teamCards" class="team-cards"></div>
       <p id="emptyTeams" class="empty-teams">명단을 입력하면 팀이 자동으로 나뉘어요.</p>
@@ -367,8 +420,10 @@
   var THEMES = ['dark', 'white'];
   var THEME_LABELS = { dark: '다크', white: '화이트' };
   var TEAM_SIZES = [2, 3, 4];
+  var MAX_TEAM_MEMBERS = 8; // API 와 같은 한 팀 최대 인원
+  /* 요일별 실제 수업 시간표 (KST · getDay(): 0=일요일 … 6=토요일)
+   * 월요일은 오전 10:00 없음 · 화~금요일은 금 20:30 스페셜 포함 4개 · 토요일은 10:00·11:30 · 일요일은 정규 수업 없음 */
   var SLOTS_BY_DAY = {
-    0: ['10:00', '18:30', '19:30', '20:30'],
     1: ['18:30', '19:30', '20:30'],
     2: ['10:00', '18:30', '19:30', '20:30'],
     3: ['10:00', '18:30', '19:30', '20:30'],
@@ -376,6 +431,11 @@
     5: ['10:00', '18:30', '19:30', '20:30'],
     6: ['10:00', '11:30']
   };
+  var SLOT_DURATION_MIN = 50; // 수업 시작 + 50분이 지나면 자동 만료
+  var DAY_NAMES = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  var DRAG_DISTANCE_PX = 8; // 마우스: 이만큼 움직이면 드래그 시작
+  var DRAG_HOLD_MS = 120; // 터치: 이만큼 누르고 있으면 드래그 시작 (빠른 스크롤과 분리)
+  var CLICK_SUPPRESS_MS = 600; // 드래그 직후 따라오는 click 은 탭-맞바꾸기로 처리하지 않는다
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
@@ -385,8 +445,10 @@
     builderScreen: $('builderScreen'),
     namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'), namesError: $('namesError'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
-    teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'), classTimeInput: $('classTimeInput'),
+    teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
+    ttDay: $('ttDay'), slotChips: $('slotChips'), slotClosed: $('slotClosed'), slotNote: $('slotNote'), slotWarn: $('slotWarn'),
     shuffleBtn: $('shuffleBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
+    dirtyNote: $('dirtyNote'),
     conflictBox: $('conflictBox'), conflictReloadBtn: $('conflictReloadBtn'),
     teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'),
     toast: $('toast'), toastText: $('toastText')
@@ -405,7 +467,12 @@
     loginPending: false,
     logoutPending: false,
     loadedCurrent: false,
-    classTimeTouched: false
+    classTimeTouched: false,
+    classTime: '',
+    daySig: null,
+    dirty: false,
+    drag: null,
+    dragJustEndedAt: 0
   };
   var toastTimer = null;
 
@@ -438,24 +505,47 @@
     toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2200);
   }
 
-  /* ───── 날짜·시간 도우미 ───── */
+  /* ───── 날짜·시간 도우미 (KST 기준) ───── */
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function kstParts(nowMs) {
     var d = new Date((typeof nowMs === 'number' ? nowMs : Date.now()) + 9 * 3600 * 1000);
-    return { day: d.getUTCDay(), h: d.getUTCHours(), m: d.getUTCMinutes() };
+    return {
+      day: d.getUTCDay(), h: d.getUTCHours(), m: d.getUTCMinutes(),
+      dateStr: d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate())
+    };
   }
-  /** 지금 시각과 가장 가까운 정규 수업 슬롯 (절대 차이 최소 · 같으면 더 늦은 슬롯) */
-  function nearestSlot(nowMs) {
-    var p = kstParts(nowMs);
-    var slots = SLOTS_BY_DAY[p.day] || SLOTS_BY_DAY[2];
-    var nowMin = p.h * 60 + p.m;
-    var best = slots[0], bestDiff = Infinity;
+  /** 오늘(KST) 00:00 의 epoch ms */
+  function kstDayStartMs(nowMs) {
+    var d = new Date((typeof nowMs === 'number' ? nowMs : Date.now()) + 9 * 3600 * 1000);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 9 * 3600 * 1000;
+  }
+  function slotsForDay(day) {
+    return (SLOTS_BY_DAY[day] || []).slice();
+  }
+  /** 'HH:MM' 슬롯의 시작/종료(시작 + 50분) epoch ms — 오늘(KST) 날짜 기준 */
+  function slotStartMs(slot, nowMs) {
+    var hm = String(slot).split(':');
+    return kstDayStartMs(nowMs) + (Number(hm[0]) * 60 + Number(hm[1])) * 60000;
+  }
+  function slotEndMs(slot, nowMs) {
+    return slotStartMs(slot, nowMs) + SLOT_DURATION_MIN * 60000;
+  }
+  /** '18:30' → '19:20' (시작 + 50분 · 자정 넘기면 00:20 처럼) */
+  function slotEndLabel(slot) {
+    var hm = String(slot).split(':');
+    var total = Number(hm[0]) * 60 + Number(hm[1]) + SLOT_DURATION_MIN;
+    total = ((total % 1440) + 1440) % 1440;
+    return pad2(Math.floor(total / 60)) + ':' + pad2(total % 60);
+  }
+  /** 기본 선택값: 아직 안 끝난 가장 가까운 슬롯(시작+50분 > 지금), 다 지났으면 오늘 마지막 슬롯. 일요일은 '' */
+  function defaultSlot(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var slots = slotsForDay(kstParts(now).day);
+    if (!slots.length) return '';
     for (var i = 0; i < slots.length; i++) {
-      var hm = slots[i].split(':');
-      var diff = Math.abs(Number(hm[0]) * 60 + Number(hm[1]) - nowMin);
-      if (diff <= bestDiff) { bestDiff = diff; best = slots[i]; }
+      if (slotEndMs(slots[i], now) > now) return slots[i];
     }
-    return best;
+    return slots[slots.length - 1];
   }
   function hhmmKst(iso) {
     var t = Date.parse(iso || '');
@@ -521,13 +611,75 @@
     return 'TEAM ' + s;
   }
 
-  /* ───── 수업 시간 기본값 — 현재 시각 기준으로 주기적으로 다시 계산한다 ─────
-   * 코치가 직접 바꾸면(classTimeTouched) 자동으로 덮어쓰지 않는다. */
-  function refreshDefaultClassTime() {
-    if (!el.classTimeInput || state.classTimeTouched) return;
-    if (document.activeElement === el.classTimeInput) return;
-    var next = nearestSlot(Date.now());
-    if (el.classTimeInput.value !== next) el.classTimeInput.value = next;
+  /* ───── 요일별 수업 시간표 선택기 ─────
+   * 오늘(KST) 요일의 정규 슬롯만 버튼으로 보여 준다. 30초마다·탭 복귀 시 기본 슬롯을 다시 계산하되,
+   * 코치가 직접 고르면(classTimeTouched) 그 선택을 유지한다. 날짜가 바뀌면 그 날 시간표로 갈아 끼운다. */
+  function renderSlotChips(day, slots) {
+    el.ttDay.textContent = DAY_NAMES[day] || '';
+    el.slotChips.textContent = '';
+    if (!slots.length) {
+      el.slotChips.hidden = true;
+      el.slotClosed.hidden = false;
+      el.slotChips.style.removeProperty('--slot-cols');
+      return;
+    }
+    el.slotChips.hidden = false;
+    el.slotClosed.hidden = true;
+    el.slotChips.style.setProperty('--slot-cols', String(slots.length));
+    slots.forEach(function (slot) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slot-chip';
+      btn.setAttribute('data-slot', slot);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', slot + ' 수업 · ' + slotEndLabel(slot) + ' 자동 종료');
+      var time = document.createElement('span');
+      time.className = 'slot-time';
+      time.textContent = slot;
+      var end = document.createElement('span');
+      end.className = 'slot-end';
+      end.textContent = slotEndLabel(slot) + ' 종료';
+      btn.appendChild(time);
+      btn.appendChild(end);
+      el.slotChips.appendChild(btn);
+    });
+  }
+  function syncTimetableUI(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var chips = el.slotChips.querySelectorAll('.slot-chip');
+    for (var i = 0; i < chips.length; i++) {
+      var on = chips[i].getAttribute('data-slot') === state.classTime;
+      chips[i].classList.toggle('is-on', on);
+      chips[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (state.classTime) {
+      el.slotNote.innerHTML = '';
+      var b = document.createElement('b');
+      b.textContent = state.classTime + ' 수업';
+      el.slotNote.appendChild(b);
+      el.slotNote.appendChild(document.createTextNode(' · ' + slotEndLabel(state.classTime) + ' 자동 종료'));
+      el.slotWarn.hidden = slotEndMs(state.classTime, now) > now;
+    } else {
+      el.slotNote.textContent = '오늘은 정규 수업이 없어요 — 이 날 저장한 팀은 90분 뒤 자동 종료돼요.';
+      el.slotWarn.hidden = true;
+    }
+  }
+  function refreshTimetable(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var p = kstParts(now);
+    var slots = slotsForDay(p.day);
+    var sig = p.day + '|' + slots.join(',');
+    if (state.daySig !== sig) {
+      state.daySig = sig;
+      renderSlotChips(p.day, slots);
+      if (!(state.classTimeTouched && slots.indexOf(state.classTime) >= 0)) {
+        state.classTimeTouched = false;
+        state.classTime = defaultSlot(now);
+      }
+    } else if (!state.classTimeTouched) {
+      state.classTime = defaultSlot(now);
+    }
+    syncTimetableUI(now);
   }
 
   /* ───── API ───── */
@@ -584,9 +736,15 @@
     state.loadedCurrent = false;
     state.saving = false;
     state.classTimeTouched = false;
+    state.classTime = '';
+    state.daySig = null;
+    state.dirty = false;
+    state.dragJustEndedAt = 0;
+    cancelDrag();
     el.namesInput.value = '';
     namesErrorShow('');
-    refreshDefaultClassTime();
+    refreshTimetable();
+    renderDirty();
     el.saveMsg.hidden = true;
     el.savedBox.hidden = true;
     el.conflictBox.hidden = true;
@@ -693,10 +851,25 @@
     renderSummary();
     renderTeams();
   }
+  function renderDirty() {
+    if (!el.dirtyNote) return;
+    el.dirtyNote.hidden = !state.dirty;
+  }
+  function markDirty() {
+    if (state.dirty) return;
+    state.dirty = true;
+    renderDirty();
+  }
+  function clearDirty() {
+    if (!state.dirty) return;
+    state.dirty = false;
+    renderDirty();
+  }
   function rebuildTeams() {
     state.teams = distribute(state.members, state.size);
     state.swap = null;
     renderAll();
+    markDirty();
   }
 
   /* ───── 명단 조작 ───── */
@@ -762,19 +935,166 @@
     renderNames();
     renderSummary();
     renderTeams();
+    markDirty();
     showToast('자리를 바꿨어요');
+  }
+
+  /* ───── 드래그 앤 드롭 (Pointer Events · 터치 + 마우스) ─────
+   * 기존 탭-맞바꾸기(tapMember)는 그대로 두고 그 위에 드래그를 얹는다.
+   *   · 마우스: 8px 이상 움직이면 드래그 시작
+   *   · 터치: 120ms 홀드(그 사이 8px 넘게 움직이면 스크롤에 맡김) → 드래그 시작
+   *   · 다른 이름 위에 드롭 = 자리 맞바꾸기(swap) · 다른 팀 카드(헤더·빈 영역) 위에 드롭 = 그 팀 끝으로 이동(move)
+   *   · 드래그 중에만 touch-action: none · 플로팅 고스트 · 대상 아이보리 아웃라인 */
+  function cancelDrag() {
+    var d = state.drag;
+    if (d) cleanupDrag(d, false);
+  }
+  function cleanupDrag(d, suppressClick) {
+    if (!d) return;
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    if (d.scrollTimer) { clearInterval(d.scrollTimer); d.scrollTimer = null; }
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    if (d.srcEl) {
+      d.srcEl.classList.remove('is-dragging-src');
+      try { if (d.srcEl.hasPointerCapture && d.srcEl.hasPointerCapture(d.pointerId)) d.srcEl.releasePointerCapture(d.pointerId); } catch (e) {}
+    }
+    if (d.target && d.target.el) d.target.el.classList.remove('is-drop');
+    document.body.classList.remove('is-dragging');
+    if (state.drag === d) state.drag = null;
+    if (d.active && suppressClick) state.dragJustEndedAt = Date.now();
+  }
+  function activateDrag(d, x, y) {
+    if (state.drag !== d || d.active) return;
+    var tm = state.teams[d.fromT];
+    var name = tm && tm[d.fromM] != null ? tm[d.fromM] : null;
+    if (name == null) { cleanupDrag(d, false); return; }
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    d.active = true;
+    d.lastX = x; d.lastY = y;
+    // 탭-맞바꾸기로 골라 둔 이름이 있으면 표시만 지운다 (DOM 은 그대로 두어 원본 버튼 참조 유지)
+    if (state.swap) {
+      state.swap = null;
+      var sels = el.teamCards.querySelectorAll('.member.is-sel');
+      for (var i = 0; i < sels.length; i++) { sels[i].classList.remove('is-sel'); sels[i].setAttribute('aria-pressed', 'false'); }
+    }
+    var rect = d.srcEl.getBoundingClientRect();
+    d.offsetX = Math.max(0, Math.min(rect.width, x - rect.left));
+    d.offsetY = Math.max(0, Math.min(rect.height, y - rect.top));
+    var g = document.createElement('div');
+    g.id = 'dragGhost';
+    g.className = 'drag-ghost';
+    g.setAttribute('aria-hidden', 'true');
+    g.textContent = name; // 이름은 textContent 로만
+    g.style.width = Math.round(rect.width) + 'px';
+    document.body.appendChild(g);
+    d.ghost = g;
+    document.body.classList.add('is-dragging');
+    d.srcEl.classList.add('is-dragging-src');
+    try { d.srcEl.setPointerCapture(d.pointerId); } catch (e) {}
+    moveDrag(d, x, y);
+    d.scrollTimer = setInterval(function () {
+      if (!d.active || state.drag !== d) return;
+      var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      var edge = 72, dy = 0;
+      if (d.lastY < edge) dy = -Math.max(4, Math.ceil((edge - d.lastY) / 5));
+      else if (d.lastY > vh - edge) dy = Math.max(4, Math.ceil((d.lastY - (vh - edge)) / 5));
+      if (dy) {
+        window.scrollBy(0, dy);
+        updateDragTarget(d, d.lastX, d.lastY);
+      }
+    }, 50);
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+  }
+  function updateDragTarget(d, x, y) {
+    var hit = null;
+    try { hit = document.elementFromPoint(x, y); } catch (e) { hit = null; }
+    var target = null;
+    if (hit && hit.closest) {
+      var mem = hit.closest('.member');
+      if (mem === d.srcEl) {
+        target = null; // 아직 원본 위에 있을 때는 대상 없음
+      } else if (mem && el.teamCards.contains(mem)) {
+        target = { kind: 'member', el: mem, t: Number(mem.getAttribute('data-team')), m: Number(mem.getAttribute('data-member')) };
+      } else {
+        var card = hit.closest('.team-card');
+        if (card && el.teamCards.contains(card)) {
+          target = { kind: 'team', el: card, t: Number(card.getAttribute('data-team-index')) };
+        }
+      }
+    }
+    if (d.target && d.target.el && (!target || target.el !== d.target.el)) d.target.el.classList.remove('is-drop');
+    d.target = target;
+    if (target) target.el.classList.add('is-drop');
+  }
+  function moveDrag(d, x, y) {
+    d.lastX = x; d.lastY = y;
+    if (d.ghost) {
+      d.ghost.style.left = Math.round(x - d.offsetX) + 'px';
+      d.ghost.style.top = Math.round(y - d.offsetY) + 'px';
+    }
+    updateDragTarget(d, x, y);
+  }
+  function finishTeamsChange(msg) {
+    state.members = flatten(state.teams);
+    state.swap = null;
+    renderNames();
+    renderSummary();
+    renderTeams();
+    markDirty();
+    if (msg) showToast(msg);
+  }
+  function applyDrop(fromT, fromM, target) {
+    if (!target) return;
+    if (!state.teams[fromT] || state.teams[fromT][fromM] == null) return;
+    if (target.kind === 'member') {
+      if (target.t === fromT && target.m === fromM) return;
+      if (!state.teams[target.t] || state.teams[target.t][target.m] == null) return;
+      var tmp = state.teams[fromT][fromM];
+      state.teams[fromT][fromM] = state.teams[target.t][target.m];
+      state.teams[target.t][target.m] = tmp;
+      finishTeamsChange('자리를 바꿨어요');
+      return;
+    }
+    var tt = target.t;
+    if (tt === fromT) {
+      // 같은 팀 카드 빈 영역에 놓으면 그 팀 맨 끝으로 순서만 옮긴다
+      if (!state.teams[tt] || fromM === state.teams[tt].length - 1) return;
+      var nm = state.teams[tt].splice(fromM, 1)[0];
+      state.teams[tt].push(nm);
+      finishTeamsChange('팀 안에서 순서를 옮겼어요');
+      return;
+    }
+    if (!state.teams[tt]) return;
+    if (state.teams[tt].length >= MAX_TEAM_MEMBERS) {
+      showToast('한 팀은 ' + MAX_TEAM_MEMBERS + '명까지예요');
+      return;
+    }
+    var src = state.teams[fromT];
+    var moved = src.splice(fromM, 1)[0];
+    state.teams[tt].push(moved);
+    if (!src.length) state.teams.splice(fromT, 1); // 빈 팀은 남기지 않는다 (저장 검증도 빈 팀을 거절)
+    var msg = (src.length ? teamLabel(tt) : teamLabel(tt > fromT ? tt - 1 : tt)) + '로 옮겼어요';
+    finishTeamsChange(msg);
   }
 
   /* ───── 서버 팀 불러오기 · 저장 ───── */
   function teamIsActive(team, expired) {
     return !!(team && !expired);
   }
-  function savedBanner(team, expired, prefix) {
+  function fmtExpiryHm(iso) {
+    return hhmmKst(iso);
+  }
+  function savedBanner(team, expired, prefix, expiresAt) {
     if (!team) return '';
-    if (expired) return '저장된 팀이 있지만 90분이 지나 TV에서는 숨겨졌어요. 다시 TV에 띄우면 바로 보여요.';
+    var endHm = fmtExpiryHm(expiresAt);
+    if (expired) {
+      return '이미 끝난 수업이에요 — TV에 바로 안 떠요' + (endHm ? ' (' + endHm + ' 종료)' : '') +
+        '. 수업 시간을 골라 다시 띄워 주세요.';
+    }
     var ct = team.classTime ? team.classTime + ' 수업 · ' : '';
     var hm = hhmmKst(team.updatedAt);
-    return (prefix || '지금 TV에 표시 중') + ' · ' + ct + (hm ? hm + ' 업데이트 · ' : '') + '90분 뒤 자동으로 사라져요';
+    return (prefix || '지금 TV에 표시 중') + ' · ' + ct + (hm ? hm + ' 업데이트 · ' : '') +
+      (endHm ? endHm + ' 자동 종료' : '저장 후 90분 뒤 자동 종료');
   }
   function loadCurrentTeam() {
     if (state.loadingTeam) return Promise.resolve();
@@ -792,11 +1112,12 @@
         state.version = team ? Number(team.version) || 0 : 0;
         state.savedTeam = team;
         state.loadedCurrent = true;
+        clearDirty();
         if (team && !expired) {
-          el.savedBox.textContent = savedBanner(team, false, '지금 TV에 표시 중');
+          el.savedBox.textContent = savedBanner(team, false, '지금 TV에 표시 중', res.body.expiresAt);
           el.savedBox.hidden = false;
         } else if (team && expired) {
-          el.savedBox.textContent = savedBanner(team, true);
+          el.savedBox.textContent = savedBanner(team, true, '', res.body.expiresAt);
           el.savedBox.hidden = false;
         } else {
           el.savedBox.hidden = true;
@@ -825,7 +1146,7 @@
       action: 'save',
       teamSize: state.size,
       teams: state.teams,
-      classTime: el.classTimeInput.value || '',
+      classTime: state.classTime || '',
       version: state.version
     };
     apiPost(payload).then(function (res) {
@@ -838,10 +1159,12 @@
         state.savedTeam = team;
         state.loadedCurrent = true;
         var duplicates = Array.isArray(res.body.duplicates) ? res.body.duplicates : [];
-        el.savedBox.textContent = savedBanner(team, false, 'TV에 띄웠어요') +
+        var savedExpired = res.body.expired === true;
+        el.savedBox.textContent = savedBanner(team, savedExpired, 'TV에 띄웠어요', res.body.expiresAt) +
           (duplicates.length ? ' · 같은 이름: ' + duplicates.join(', ') : '');
         el.savedBox.hidden = false;
-        showToast('TV에 띄웠어요');
+        if (!savedExpired) clearDirty();
+        showToast(savedExpired ? '이미 끝난 수업이에요' : 'TV에 띄웠어요');
         return;
       }
       if (res.status === 401) {
@@ -913,10 +1236,17 @@
 
   el.addNamesBtn.addEventListener('click', addFromInput);
   el.namesInput.addEventListener('input', function () { if (!el.namesInput.value) namesErrorShow(''); });
-  el.classTimeInput.addEventListener('input', function () { state.classTimeTouched = true; });
-  el.classTimeInput.addEventListener('change', function () { state.classTimeTouched = true; });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshDefaultClassTime(); });
-  setInterval(refreshDefaultClassTime, 30000);
+  el.slotChips.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.slot-chip') : null;
+    if (!btn) return;
+    var slot = btn.getAttribute('data-slot');
+    if (!slot) return;
+    state.classTimeTouched = true;
+    state.classTime = slot;
+    syncTimetableUI();
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshTimetable(); });
+  setInterval(function () { refreshTimetable(); }, 30000);
   el.namesInput.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
@@ -943,10 +1273,69 @@
   el.saveBtn.addEventListener('click', saveToTv);
 
   el.teamCards.addEventListener('click', function (ev) {
+    // 방금 드래그가 끝났다면 그 뒤에 따라오는 click 은 무시 (탭-맞바꾸기로 오인하지 않도록)
+    if (Date.now() - state.dragJustEndedAt < CLICK_SUPPRESS_MS) { ev.preventDefault(); return; }
     var btn = ev.target && ev.target.closest ? ev.target.closest('.member') : null;
     if (!btn) return;
     tapMember(Number(btn.getAttribute('data-team')), Number(btn.getAttribute('data-member')));
   });
+
+  /* 드래그 앤 드롭 — Pointer Events (마우스 + 터치) */
+  el.teamCards.addEventListener('pointerdown', function (ev) {
+    if (state.drag) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.member') : null;
+    if (!btn || !el.teamCards.contains(btn)) return;
+    var ti = Number(btn.getAttribute('data-team')), mi = Number(btn.getAttribute('data-member'));
+    if (!state.teams[ti] || state.teams[ti][mi] == null) return;
+    var d = {
+      pointerId: ev.pointerId, pointerType: ev.pointerType || 'mouse',
+      fromT: ti, fromM: mi, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY,
+      active: false, timer: null, scrollTimer: null, ghost: null, offsetX: 0, offsetY: 0, srcEl: btn, target: null
+    };
+    state.drag = d;
+    if (d.pointerType !== 'mouse') {
+      d.timer = setTimeout(function () {
+        if (state.drag !== d || d.active) return;
+        var dx = d.lastX - d.startX, dy = d.lastY - d.startY;
+        if (dx * dx + dy * dy <= DRAG_DISTANCE_PX * DRAG_DISTANCE_PX) activateDrag(d, d.lastX, d.lastY);
+        else cleanupDrag(d, false);
+      }, DRAG_HOLD_MS);
+    }
+  });
+  window.addEventListener('pointermove', function (ev) {
+    var d = state.drag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    d.lastX = ev.clientX; d.lastY = ev.clientY;
+    if (!d.active) {
+      if (d.pointerType === 'mouse') {
+        var dx = ev.clientX - d.startX, dy = ev.clientY - d.startY;
+        if (dx * dx + dy * dy >= DRAG_DISTANCE_PX * DRAG_DISTANCE_PX) activateDrag(d, ev.clientX, ev.clientY);
+      }
+      return; // 터치는 홀드 타이머가 확인할 때까지 기다린다 — 빠른 손가락 이동은 페이지 스크롤에 맡긴다
+    }
+    if (ev.cancelable) { try { ev.preventDefault(); } catch (e) {} }
+    moveDrag(d, ev.clientX, ev.clientY);
+  }, { passive: false });
+  // 터치 드래그가 시작된 뒤에는 페이지가 같이 스크롤되지 않게 막는다 (드래그 전 기본 상태 스크롤은 그대로)
+  document.addEventListener('touchmove', function (ev) {
+    if (state.drag && state.drag.active && ev.cancelable) ev.preventDefault();
+  }, { passive: false });
+  window.addEventListener('pointerup', function (ev) {
+    var d = state.drag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    if (!d.active) { cleanupDrag(d, false); return; } // 단순 탭 → 이어지는 click 이 tapMember 로 처리
+    var fromT = d.fromT, fromM = d.fromM;
+    var target = d.target ? { kind: d.target.kind, t: d.target.t, m: d.target.m } : null;
+    cleanupDrag(d, true);
+    applyDrop(fromT, fromM, target);
+  });
+  window.addEventListener('pointercancel', function (ev) {
+    var d = state.drag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    cleanupDrag(d, d.active);
+  });
+  window.addEventListener('blur', cancelDrag);
 
   el.conflictReloadBtn.addEventListener('click', function () {
     el.conflictBox.hidden = true;
@@ -955,8 +1344,9 @@
 
   /* ───── 시작 ───── */
   function init() {
-    el.classTimeInput.value = nearestSlot(Date.now());
+    refreshTimetable();
     renderAll();
+    renderDirty();
     apiPost({ action: 'session' }).then(function (res) {
       if (res.status === 503) { showLogin('지금은 사용할 수 없어요. 설정을 확인해 주세요.'); return; }
       if (res.status === 200 && res.ok && res.body && res.body.coach) {
@@ -977,16 +1367,20 @@
     teamCountFor: teamCountFor,
     parseNames: parseNames,
     findDuplicates: findDuplicates,
-    nearestSlot: nearestSlot,
     teamLabel: teamLabel,
     looksLikePhoneToken: looksLikePhoneToken,
-    refreshDefaultClassTime: refreshDefaultClassTime,
+    slotsForDay: slotsForDay,
+    defaultSlot: defaultSlot,
+    slotEndLabel: slotEndLabel,
+    slotEndMs: slotEndMs,
+    refreshTimetable: refreshTimetable,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
         swap: state.swap, version: state.version, saving: state.saving,
-        duplicates: currentDuplicates(), classTime: el.classTimeInput.value,
-        savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden
+        duplicates: currentDuplicates(), classTime: state.classTime, classTimeTouched: state.classTimeTouched,
+        dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
+        savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden
       };
     }
   };
