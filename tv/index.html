@@ -18,6 +18,9 @@
       if (t !== 'dark' && t !== 'white') t = 'dark';
     }
     document.documentElement.setAttribute('data-theme', t);
+    // /tv 전체는 TV 전용 읽기 코드 게이트 뒤에서 시작한다 — 첫 페인트 전에 WOD 화면을 숨겨
+    // 인증 확인 전에 와드가 순간 노출되는 깜빡임을 막는다 (게이트 통과 시 JS 가 '0' 으로 바꾼다)
+    document.documentElement.setAttribute('data-tv-lock', '1');
   })();
 </script>
 <script>
@@ -1155,7 +1158,7 @@
     line-height: 1.14; letter-spacing: -0.01em;
   }
 
-  .team-gate, .team-empty {
+  .team-empty {
     flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center;
     gap: calc(12px * var(--k, 1));
@@ -1163,37 +1166,79 @@
     border-width: max(1px, calc(1.5px * var(--k, 1))); border-radius: calc(18px * var(--k, 1));
     padding: calc(24px * var(--k, 1));
   }
-  .team-gate[hidden], .team-empty[hidden] { display: none; }
-  .team-gate-title { font-size: calc(34px * var(--k, 1)); font-weight: 900; line-height: 1.1; }
-  .team-gate-sub { margin: 0; font-size: calc(17px * var(--k, 1)); font-weight: 700; color: var(--muted); }
-  .team-gate-row { display: flex; align-items: center; gap: calc(10px * var(--k, 1)); }
-  #teamCodeInput {
-    width: calc(330px * var(--k, 1)); max-width: 60%; height: calc(64px * var(--k, 1));
-    padding: 0 calc(16px * var(--k, 1)); text-align: center;
-    border: 1px solid var(--team-line); border-width: max(1px, calc(1.5px * var(--k, 1))); border-radius: calc(14px * var(--k, 1));
-    background: transparent; color: var(--fg);
-    font-family: inherit; font-size: calc(30px * var(--k, 1)); font-weight: 900; letter-spacing: 0.2em; text-transform: uppercase;
-    outline: none;
-  }
-  #teamCodeInput::placeholder { color: var(--muted); font-size: calc(20px * var(--k, 1)); letter-spacing: 0.08em; text-transform: none; font-weight: 700; }
-  #teamCodeInput:focus { border-color: var(--team-accent); }
-  .team-gate-btn {
-    height: calc(64px * var(--k, 1)); padding: 0 calc(22px * var(--k, 1));
-    border: 1px solid var(--team-accent); border-width: max(1px, calc(1.5px * var(--k, 1))); border-radius: calc(14px * var(--k, 1));
-    background: var(--team-accent); color: #141311;
-    font-family: inherit; font-size: calc(20px * var(--k, 1)); font-weight: 900; cursor: pointer; white-space: nowrap;
-  }
-  html[data-theme="white"] .team-gate-btn { color: #FFFFFF; }
-  .team-gate-btn:disabled { opacity: 0.5; cursor: default; }
-  .team-gate-msg { margin: 0; font-size: calc(16px * var(--k, 1)); font-weight: 800; color: #FFC2B3; word-break: keep-all; }
-  html[data-theme="white"] .team-gate-msg { color: #9A2E12; }
-  .team-gate-msg[hidden] { display: none; }
+  .team-empty[hidden] { display: none; }
   .team-empty-big { font-size: calc(42px * var(--k, 1)); font-weight: 900; line-height: 1.15; letter-spacing: -0.01em; }
   .team-empty-sub { margin: 0; font-size: calc(17px * var(--k, 1)); font-weight: 700; color: var(--muted); word-break: keep-all; }
   /* 팀 화면에서는 안내 화면처럼 타이머 패널을 숨기되, 타이머 자체는 계속 돈다 (상단 배지로 남은 시간 표시) */
   #screen.is-landscape.is-team #timerBar { display: none; }
   /* 팀 화면에서는 날짜 이동 버튼(‹ ›)을 숨긴다 — 팀 화면의 날짜는 오늘 와드 기준이고 ‹ › 로 날짜를 바꾸지 않는다 */
   #screen.is-team .tv-nav { visibility: hidden; pointer-events: none; }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     /tv 전체 TV 전용 읽기 코드 게이트 (v1.12.0)
+     · 쿠키(dot_team_read · 코치 세션)가 없거나 만료(401)면 WOD·타이머·팀 화면을 모두 숨기고
+       화면 전체를 이 게이트로 덮는다. 1회 통과하면 WOD 와 팀 편성이 함께 열린다 (400일 자동 연장).
+     · 브랜드 차콜(#111111)·아이보리(#e6d5b8) 톤 — 금색·샴페인 없음. 화이트 테마는 별도 색.
+     ───────────────────────────────────────────────────────────────────── */
+  html[data-tv-lock="1"] #screen { display: none !important; }
+  #tvGate {
+    position: absolute; inset: 0; z-index: 60;
+    display: flex; align-items: center; justify-content: center;
+    background: #111111; color: #F5F2EC;
+    padding: clamp(18px, 4vmin, 40px);
+    overflow: auto;
+  }
+  #tvGate[hidden] { display: none; }
+  html[data-theme="white"] #tvGate { background: #FFFFFF; color: #111111; }
+  .tv-gate-card {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    gap: clamp(10px, 1.9vmin, 18px);
+    width: min(620px, 100%); max-width: 100%;
+    padding: clamp(26px, 5.2vmin, 56px) clamp(20px, 4.6vmin, 52px);
+    background: #1A1A18; border: 1px solid rgba(230, 213, 184, 0.16); border-width: max(1px, 0.16vmin);
+    border-radius: clamp(16px, 2.4vmin, 26px);
+  }
+  html[data-theme="white"] .tv-gate-card { background: #FBFAF7; border-color: rgba(17, 17, 17, 0.10); }
+  .tv-gate-logo {
+    display: block; height: clamp(24px, 4.6vmin, 50px); width: auto; max-width: 78%; object-fit: contain;
+    filter: none;
+  }
+  html[data-theme="white"] .tv-gate-logo { filter: var(--brand-filter); }
+  .tv-gate-title {
+    margin: 0; font-size: clamp(26px, 4.6vmin, 52px); font-weight: 900; line-height: 1.12; letter-spacing: -0.01em;
+    color: #F5F2EC; word-break: keep-all;
+  }
+  html[data-theme="white"] .tv-gate-title { color: #111111; }
+  .tv-gate-sub {
+    margin: 0; font-size: clamp(13px, 2.05vmin, 20px); font-weight: 700; line-height: 1.45;
+    color: rgba(245, 242, 236, 0.68); word-break: keep-all;
+  }
+  html[data-theme="white"] .tv-gate-sub { color: rgba(17, 17, 17, 0.62); }
+  .tv-gate-row { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.3vmin, 14px); width: 100%; max-width: 480px; }
+  #tvGateInput {
+    flex: 1 1 auto; min-width: 0; height: clamp(48px, 8.2vmin, 78px);
+    padding: 0 clamp(10px, 1.6vmin, 18px); text-align: center;
+    border: 1px solid rgba(230, 213, 184, 0.28); border-width: max(1px, 0.15vmin); border-radius: clamp(10px, 1.6vmin, 16px);
+    background: transparent; color: #F5F2EC;
+    font-family: inherit; font-size: clamp(19px, 3.8vmin, 36px); font-weight: 900; letter-spacing: 0.2em; text-transform: uppercase;
+    outline: none;
+  }
+  html[data-theme="white"] #tvGateInput { border-color: rgba(17, 17, 17, 0.22); color: #111111; }
+  #tvGateInput::placeholder { color: rgba(245, 242, 236, 0.5); font-size: clamp(13px, 2.1vmin, 20px); letter-spacing: 0.08em; text-transform: none; font-weight: 700; }
+  html[data-theme="white"] #tvGateInput::placeholder { color: rgba(17, 17, 17, 0.45); }
+  #tvGateInput:focus { border-color: #e6d5b8; }
+  html[data-theme="white"] #tvGateInput:focus { border-color: #666666; }
+  .tv-gate-btn {
+    flex: 0 0 auto; height: clamp(48px, 8.2vmin, 78px); padding: 0 clamp(16px, 2.6vmin, 30px);
+    border: 1px solid #e6d5b8; border-width: max(1px, 0.15vmin); border-radius: clamp(10px, 1.6vmin, 16px);
+    background: #e6d5b8; color: #141311;
+    font-family: inherit; font-size: clamp(15px, 2.3vmin, 23px); font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  html[data-theme="white"] .tv-gate-btn { background: #666666; border-color: #666666; color: #FFFFFF; }
+  .tv-gate-btn:disabled { opacity: 0.5; cursor: default; }
+  .tv-gate-msg { margin: 0; min-height: 1.2em; font-size: clamp(13px, 1.9vmin, 18px); font-weight: 800; color: #FFC2B3; word-break: keep-all; }
+  html[data-theme="white"] .tv-gate-msg { color: #9A2E12; }
+  .tv-gate-msg[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -1383,15 +1428,6 @@
         </div>
         <span id="teamUpdated" class="team-updated"></span>
       </div>
-      <div id="teamGate" class="team-gate" hidden>
-        <div class="team-gate-title">TV 전용 읽기 코드</div>
-        <p class="team-gate-sub">8자리 코드를 입력하면 팀 편성이 열려요.</p>
-        <div class="team-gate-row">
-          <input id="teamCodeInput" type="text" inputmode="latin" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="8자리 코드" aria-label="TV 읽기 코드 8자리">
-          <button type="button" id="teamCodeBtn" class="team-gate-btn">확인</button>
-        </div>
-        <p id="teamGateMsg" class="team-gate-msg" role="alert" hidden></p>
-      </div>
       <div id="teamEmpty" class="team-empty" hidden>
         <div class="team-empty-big">아직 팀이 없어요</div>
         <p class="team-empty-sub">코치가 /team 에서 팀을 짜고 TV에 띄우면 여기에 보여요.</p>
@@ -1418,6 +1454,18 @@
     </footer>
     <div id="themeToast" role="status" aria-live="polite"></div>
   </main>
+  <div id="tvGate" class="tv-gate" role="dialog" aria-modal="true" aria-labelledby="tvGateTitle" hidden>
+    <div class="tv-gate-card">
+      <img id="tvGateLogo" class="tv-gate-logo" src="/tv/logos/brand.png" alt="DAY OF [TRAINING]" decoding="async">
+      <h1 id="tvGateTitle" class="tv-gate-title">TV 전용 읽기 코드</h1>
+      <p class="tv-gate-sub">최초 1회만 입력하면 WOD와 팀 편성이 함께 열려요. (400일 유지)</p>
+      <div class="tv-gate-row">
+        <input id="tvGateInput" type="text" inputmode="latin" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="8자리 코드" aria-label="TV 전용 읽기 코드 8자리">
+        <button type="button" id="tvGateBtn" class="tv-gate-btn">확인</button>
+      </div>
+      <p id="tvGateMsg" class="tv-gate-msg" role="alert" hidden></p>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1539,13 +1587,13 @@
   var teamPanelEl = document.getElementById('teamPanel');
   var teamMetaEl = document.getElementById('teamMeta');
   var teamUpdatedEl = document.getElementById('teamUpdated');
-  var teamGateEl = document.getElementById('teamGate');
-  var teamCodeInputEl = document.getElementById('teamCodeInput');
-  var teamCodeBtnEl = document.getElementById('teamCodeBtn');
-  var teamGateMsgEl = document.getElementById('teamGateMsg');
   var teamEmptyEl = document.getElementById('teamEmpty');
   var teamGridEl = document.getElementById('teamGrid');
   var teamTimerBadgeEl = document.getElementById('teamTimerBadge');
+  var tvGateEl = document.getElementById('tvGate');
+  var tvGateInputEl = document.getElementById('tvGateInput');
+  var tvGateBtnEl = document.getElementById('tvGateBtn');
+  var tvGateMsgEl = document.getElementById('tvGateMsg');
 
   /* ───── 테마 전환 (브랜드 로고 클릭/탭) ─────
    * 로고를 누를 때마다 dark → white → dark 순으로 바꾸고,
@@ -2743,6 +2791,7 @@
   }
 
   function load() {
+    if (!tvUnlocked) return; // TV 전체 게이트 중에는 WOD 를 불러오지 않는다
     if (busy) { pendingReload = true; return; }
     busy = true;
     syncXmasGate(); // 자정이 지나 크리스마스 기간이 끝나면 새로고침 없이 저절로 끈다
@@ -2765,6 +2814,7 @@
       })
       .then(function (out) {
         busy = false;
+        if (!tvUnlocked) { pendingReload = false; return; } // 그 사이 게이트로 돌아갔으면 버린다
         if (pendingReload) { pendingReload = false; schedule(0); return; }
         if (reqDate !== viewDate) { schedule(0); return; } // 그 사이 다른 날로 넘겼으면 이 응답은 버린다
         var res = out.res;
@@ -2797,6 +2847,7 @@
       })
       .catch(function (err) {
         busy = false;
+        if (!tvUnlocked) { pendingReload = false; return; }
         if (pendingReload) { pendingReload = false; schedule(0); return; }
         state.fetchedAt = 0;
         if (infoMode) {
@@ -3389,7 +3440,6 @@
   var teamPollId = null;
   var teamData = null;          // { team:{...}|null, expired:boolean, expiresAt:string|null }
   var teamFetchBusy = false;
-  var teamCodePending = false;
   var teamLastOkAt = 0;         // 마지막으로 팀을 정상 수신한 시각 (ms)
   var teamStale = false;        // 직전 자동 확인이 실패해 화면이 오래되었을 수 있음
 
@@ -3473,6 +3523,7 @@
   }
 
   function setTeamOpen(open) {
+    if (!tvUnlocked) return; // TV 전체 게이트 중에는 팀 화면을 열지 않는다
     var want = !!open;
     if (want && infoMode) { infoMode = false; syncModeUI(); }
     if (teamOpen === want) { syncPanels(); return; }
@@ -3519,16 +3570,185 @@
     return Math.max(0, Math.floor((Date.now() - t) / 60000));
   }
 
-  function showTeamGate(msg) {
-    teamGateEl.hidden = false;
-    teamEmptyEl.hidden = true;
-    teamGridEl.hidden = true;
+  /* ───── /tv 전체 TV 전용 읽기 코드 게이트 (v1.12.0) ─────
+   * 페이지를 열면 먼저 POST /api/team {action:'session'} 으로 읽기 쿠키(또는 코치 세션)를 확인한다.
+   *  · 인증됨 → 게이트를 닫고 WOD·타이머·팀 화면을 정상 시작한다 (WOD 는 그때서야 불러온다).
+   *  · 미인증(authenticated:false / 401) → 화면 전체를 게이트로 덮는다. 8자리 코드는 POST read_login 으로
+   *    보내고 200 이면 400일 HttpOnly 쿠키(dot_team_read)가 함께 온다.
+   *  · 네트워크 오류(5xx·오프라인)는 401 과 구분해 재시도 안내를 띄우고 8초마다 다시 확인한다.
+   *  · 세션 만료(팀 조회 중 401)면 다시 이 게이트로 돌아오고 팀 이름·WOD 를 모두 숨긴다 (M1).
+   * 코드 원문은 localStorage 등에 저장하지 않는다. */
+  var tvUnlocked = false;
+  var tvAppStarted = false;
+  var tvGateBusy = false;
+  var tvGateConnError = false;
+  var tvGateRetryId = null;
+  var TV_GATE_RETRY_MS = 8000;
+  var teamOpenBeforeLock = false;
+
+  function setTvGateVisible(visible) {
+    tvGateEl.hidden = !visible;
+  }
+
+  function setTvGateMsg(msg) {
+    if (!tvGateMsgEl) return;
+    tvGateMsgEl.textContent = msg || '';
+    tvGateMsgEl.hidden = !msg;
+  }
+
+  function stopTvGateRetry() {
+    if (tvGateRetryId !== null) { clearTimeout(tvGateRetryId); tvGateRetryId = null; }
+  }
+
+  function scheduleTvGateRetry() {
+    stopTvGateRetry();
+    tvGateRetryId = setTimeout(function () {
+      tvGateRetryId = null;
+      if (!tvUnlocked) checkTvSession();
+    }, TV_GATE_RETRY_MS);
+  }
+
+  function showTvGate() {
+    document.documentElement.setAttribute('data-tv-lock', '1');
+    setTvGateVisible(true);
+    try { tvGateInputEl.focus(); } catch (e) {}
+  }
+
+  /** 인증 통과 — 게이트를 닫고 /tv 화면을 시작(또는 만료 전 상태로 복귀)한다. */
+  function unlockTv() {
+    var wasLocked = !tvUnlocked;
+    tvUnlocked = true;
+    tvGateBusy = false;
+    tvGateConnError = false;
+    stopTvGateRetry();
+    setTvGateMsg('');
+    tvGateInputEl.value = '';
+    tvGateBtnEl.disabled = false;
+    tvGateBtnEl.textContent = '확인';
+    setTvGateVisible(false);
+    document.documentElement.setAttribute('data-tv-lock', '0');
+    if (!tvAppStarted) { initTvApp(); return; }
+    if (wasLocked) resumeTvApp();
+  }
+
+  /** 세션 만료·401 — 화면과 데이터를 모두 숨기고 전체 게이트로 되돌린다. */
+  function lockTv(msg) {
+    if (!tvUnlocked) { showTvGate(); setTvGateMsg(msg || ''); return; }
+    tvUnlocked = false;
+    stopTeamPolling();
+    teamOpenBeforeLock = teamOpen;
+    teamOpen = false;
+    teamData = null;
+    teamStale = false;
+    syncPanels();
+    // 화면에 남은 팀 이름·WOD 를 지운다 (M1: 만료·인증 실패 시 숨김)
+    teamGridEl.textContent = '';
+    teamMetaEl.textContent = '';
     teamMetaEl.hidden = true;
     teamUpdatedEl.textContent = '';
-    if (teamGateMsgEl) {
-      teamGateMsgEl.textContent = msg || '';
-      teamGateMsgEl.hidden = !msg;
+    teamEmptyEl.hidden = true;
+    state.data = null;
+    state.fetchedAt = 0;
+    state.mode = 'loading';
+    clearContent();
+    clearTimeout(timer);
+    timer = null;
+    tvGateConnError = false;
+    showTvGate();
+    setTvGateMsg(msg || '');
+  }
+
+  /** 첫 진입 — 저장된 읽기 쿠키(또는 코치 세션)가 아직 유효한지 서버에 물어본다. */
+  function checkTvSession() {
+    if (tvUnlocked || tvGateBusy) return;
+    tvGateBusy = true;
+    fetch('/api/team', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'session' })
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var body = null;
+        try { body = JSON.parse(txt); } catch (e) { body = null; }
+        return { status: res.status, body: body || {} };
+      });
+    }).then(function (out) {
+      tvGateBusy = false;
+      if (tvUnlocked) return;
+      if (out.status === 200 && out.body && out.body.ok === true) {
+        if (out.body.authenticated === true) { unlockTv(); return; }
+        // 미인증 — 코드 입력을 받는다 (연결 오류 안내는 지운다)
+        tvGateConnError = false;
+        stopTvGateRetry();
+        showTvGate();
+        setTvGateMsg('');
+        return;
+      }
+      if (out.status === 503) {
+        tvGateConnError = false;
+        stopTvGateRetry();
+        showTvGate();
+        setTvGateMsg('지금은 사용할 수 없어요. 설정을 확인해 주세요. (' + ((out.body && out.body.missing_env) || '환경변수') + ')');
+        return;
+      }
+      // 5xx·기타 오류 — 401(미인증)과 구분해 재시도 안내를 띄우고 잠시 뒤 다시 확인한다
+      tvGateConnError = true;
+      showTvGate();
+      setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      scheduleTvGateRetry();
+    }).catch(function () {
+      tvGateBusy = false;
+      if (tvUnlocked) return;
+      tvGateConnError = true;
+      showTvGate();
+      setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      scheduleTvGateRetry();
+    });
+  }
+
+  function submitTvGate() {
+    if (tvGateBusy || tvUnlocked) return;
+    var code = String(tvGateInputEl.value || '').trim();
+    if (!code) {
+      if (tvGateConnError) { checkTvSession(); return; } // 연결 오류 중 빈 확인 = 다시 확인
+      setTvGateMsg('8자리 코드를 입력해 주세요.');
+      try { tvGateInputEl.focus(); } catch (e) {}
+      return;
     }
+    tvGateBusy = true;
+    tvGateBtnEl.disabled = true;
+    tvGateBtnEl.textContent = '확인 중…';
+    setTvGateMsg('');
+    fetch('/api/team', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'read_login', code: code })
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var body = null;
+        try { body = JSON.parse(txt); } catch (e) { body = null; }
+        return { status: res.status, body: body || {} };
+      });
+    }).then(function (out) {
+      tvGateBusy = false;
+      tvGateBtnEl.disabled = false;
+      tvGateBtnEl.textContent = '확인';
+      if (tvUnlocked) return;
+      if (out.status === 200 && out.body && out.body.ok === true) { unlockTv(); return; }
+      var msg;
+      if (out.status === 401) msg = '코드가 올바르지 않습니다.';
+      else if (out.status === 429) msg = '시도가 너무 많아요. 잠시 후 다시 시도해 주세요.';
+      else if (out.status === 503) msg = '지금은 사용할 수 없어요. 설정을 확인해 주세요. (' + ((out.body && out.body.missing_env) || '환경변수') + ')';
+      else if (out.status === 400) msg = (out.body && out.body.message) || '8자리 코드를 입력해 주세요.';
+      else msg = '연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      setTvGateMsg(msg);
+      try { tvGateInputEl.select(); } catch (e) {}
+    }).catch(function () {
+      tvGateBusy = false;
+      tvGateBtnEl.disabled = false;
+      tvGateBtnEl.textContent = '확인';
+      setTvGateMsg('연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
   }
 
   function showTeamEmpty(big, sub) {
@@ -3553,7 +3773,6 @@
     if (!teamOpen) return;
     var tv = teamData;
     if (!tv || !tv.team || teamRecordExpired(tv)) {
-      teamGateEl.hidden = true;
       teamGridEl.hidden = true;
       teamGridEl.textContent = '';
       teamMetaEl.hidden = true;
@@ -3576,7 +3795,6 @@
     teamMetaEl.textContent = team.teamSize + '인조 · ' + total + '명 · ' + teams.length + '팀';
     teamMetaEl.hidden = false;
     teamUpdatedEl.textContent = teamUpdatedLabel();
-    teamGateEl.hidden = true;
     teamEmptyEl.hidden = true;
     teamGridEl.hidden = false;
 
@@ -3616,7 +3834,6 @@
       updateLandDate();
       return;
     }
-    teamGateEl.hidden = true;
     teamGridEl.hidden = true;
     teamGridEl.textContent = '';
     teamMetaEl.hidden = true;
@@ -3657,10 +3874,10 @@
       if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
       if (!teamOpen) return;
       if (out.status === 401) {
+        // 쿠키가 만료·무효화되면 팀 이름과 WOD 를 모두 숨기고 전체 TV 게이트로 복귀한다 (M1)
         teamData = null;
         teamStale = false;
-        showTeamGate('');
-        updateLandDate();
+        lockTv('');
         return;
       }
       if (out.status === 200 && out.body && out.body.ok === true) {
@@ -3676,7 +3893,6 @@
       }
       if (out.status === 503) {
         teamStale = false;
-        teamGateEl.hidden = true;
         teamGridEl.hidden = true;
         teamMetaEl.hidden = true;
         teamUpdatedEl.textContent = '';
@@ -3694,66 +3910,14 @@
     });
   }
 
-  function submitTeamCode() {
-    if (teamCodePending) return;
-    var code = String(teamCodeInputEl.value || '').trim();
-    if (!code) {
-      teamGateMsgEl.textContent = '8자리 코드를 입력해 주세요.';
-      teamGateMsgEl.hidden = false;
-      try { teamCodeInputEl.focus(); } catch (e) {}
-      return;
-    }
-    teamCodePending = true;
-    teamCodeBtnEl.disabled = true;
-    teamCodeBtnEl.textContent = '확인 중…';
-    teamGateMsgEl.hidden = true;
-    fetch('/api/team', {
-      method: 'POST', credentials: 'same-origin', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ action: 'read_login', code: code })
-    }).then(function (res) {
-      return res.text().then(function (txt) {
-        var body = null;
-        try { body = JSON.parse(txt); } catch (e) { body = null; }
-        return { status: res.status, body: body || {} };
-      });
-    }).then(function (out) {
-      teamCodePending = false;
-      teamCodeBtnEl.disabled = false;
-      teamCodeBtnEl.textContent = '확인';
-      if (!teamOpen) return;
-      if (out.status === 200 && out.body && out.body.ok === true) {
-        teamCodeInputEl.value = '';
-        teamGateMsgEl.hidden = true;
-        teamGateEl.hidden = true;
-        fetchTeam();
-        startTeamPolling();
-        return;
-      }
-      var msg = '코드가 올바르지 않습니다.';
-      if (out.status === 429) msg = '시도가 너무 많아요. 잠시 후 다시 시도해 주세요.';
-      else if (out.status === 503) msg = '지금은 사용할 수 없어요. 설정을 확인해 주세요. (' + ((out.body && out.body.missing_env) || '환경변수') + ')';
-      else if (out.status === 400) msg = (out.body && out.body.message) || '8자리 코드를 입력해 주세요.';
-      else if (out.status === 0) msg = '연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
-      teamGateMsgEl.textContent = msg;
-      teamGateMsgEl.hidden = false;
-      try { teamCodeInputEl.select(); } catch (e) {}
-    }).catch(function () {
-      teamCodePending = false;
-      teamCodeBtnEl.disabled = false;
-      teamCodeBtnEl.textContent = '확인';
-      teamGateMsgEl.textContent = '연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
-      teamGateMsgEl.hidden = false;
-    });
-  }
+  tvGateBtnEl.addEventListener('click', submitTvGate);
+  tvGateInputEl.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); submitTvGate(); }
+  });
 
   teamBtn.addEventListener('click', function () {
     if (teamOpen) closeTeamView();
     else setTeamOpen(true);
-  });
-  teamCodeBtnEl.addEventListener('click', submitTeamCode);
-  teamCodeInputEl.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); submitTeamCode(); }
   });
 
   /* ───── 시작 ───── */
@@ -3772,8 +3936,9 @@
   });
 
   // 첫 사용자 동작(클릭·터치·키·TV 리모컨)마다 오디오를 확실히 깨워 둔다 — 시작 버튼·방식 전환 모두 포함
+  // (게이트 중에는 오디오를 만들지 않는다)
   ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
-    document.addEventListener(ev, function () { ensureAudio(); }, true);
+    document.addEventListener(ev, function () { if (tvUnlocked) ensureAudio(); }, true);
   });
 
   // 키보드·TV 리모컨
@@ -3792,6 +3957,18 @@
   window.addEventListener('keydown', function (ev) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
     var key = ev.key;
+    // TV 전체 게이트 중에는 어떤 단축키도 동작하지 않는다.
+    // 입력칸(코드 입력)에서는 글자만 그대로 들어가고 Enter 는 입력칸 자체 리스너가 확인으로 처리한다.
+    if (!tvUnlocked) {
+      if (isEditableTarget(ev.target)) return;
+      if (key === 'Escape' || key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown' ||
+          key === 'Home' || key === ' ' || key === 'Spacebar' ||
+          key === 'i' || key === 'I' || key === 'g' || key === 'G' || key === 't' || key === 'T' ||
+          key === 'r' || key === 'R' || key === 's' || key === 'S' || key === 'c' || key === 'C') {
+        ev.preventDefault();
+      }
+      return;
+    }
     // H1: 입력칸(팀 코드 입력 등)에 포커스가 있으면 i/I 를 포함한 모든 단축키를 가로채지 않는다.
     //     입력칸 예외는 반드시 'i' 단축키보다 먼저 검사한다 — 팀 코드에 I 가 들어가도 그대로 입력된다.
     if (isEditableTarget(ev.target)) {
@@ -3883,21 +4060,41 @@
     }
   }
 
-  syncModeUI();
-  if (timerParam) setTimerOpen(true);
-  if (teamParam) setTeamOpen(true);
-  layout();
-  buildSnow();
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function () { layout(); }).catch(function () {});
+  /* ───── 시작 ─────
+   * /tv 전체는 TV 전용 읽기 코드 게이트 뒤에 있다. 서버 세션을 먼저 확인하고,
+   * 통과한 뒤에만 WOD·타이머·팀 화면을 초기화한다 (게이트 통과 전에는 /api/wod 도 부르지 않는다). */
+  function initTvApp() {
+    if (tvAppStarted) return;
+    tvAppStarted = true;
+    syncModeUI();
+    if (timerParam) setTimerOpen(true);
+    if (teamParam) setTeamOpen(true);
+    layout();
+    buildSnow();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () { layout(); }).catch(function () {});
+    }
+    // 웨이트·유니코드 서브셋이 나중에 도착해 줄바꿈이 바뀔 때마다 다시 맞춘다
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', function () { if (tvUnlocked) { if (infoMode) fitInfo(); else fitText(); } });
+    }
+    updateDateBadge();
+    updateSpecialToggle();
+    load();
   }
-  // 웨이트·유니코드 서브셋이 나중에 도착해 줄바꿈이 바뀔 때마다 다시 맞춘다
-  if (document.fonts && document.fonts.addEventListener) {
-    document.fonts.addEventListener('loadingdone', function () { if (infoMode) fitInfo(); else fitText(); });
+
+  /** 세션 만료로 게이트에 돌아갔다가 다시 통과했을 때 — 보던 화면을 다시 연다. */
+  function resumeTvApp() {
+    syncModeUI();
+    if (teamOpenBeforeLock) { teamOpenBeforeLock = false; setTeamOpen(true); }
+    layout();
+    updateDateBadge();
+    updateSpecialToggle();
+    state.mode = 'loading';
+    load();
   }
-  updateDateBadge();
-  updateSpecialToggle();
-  load();
+
+  checkTvSession();
 })();
 </script>
 </body>

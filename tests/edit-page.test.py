@@ -668,6 +668,12 @@ def main():
                 r.fulfill(status=200, content_type='application/json', body=json.dumps({
                     'ok': True, 'date': '2027-01-02', 'classType': '하이브리드', 'title': '', 'lines': numbered_lines,
                     'body': '\n'.join(l['text'] for l in numbered_lines), 'updatedAt': None, 'special': None}))
+            elif '/api/team' in u:
+                # /tv 전체 읽기 코드 게이트(v1.12.0) — 세션 확인은 통과, 팀 데이터는 없음으로 응답
+                if r.request.method == 'POST':
+                    r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'authenticated': True, 'coach': False, 'read': True}))
+                else:
+                    r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'expired': True, 'expiresAt': None, 'team': None}))
             elif 'fonts.googleapis.com' in u or 'fonts.gstatic.com' in u:
                 r.fulfill(status=200, content_type='text/css', body='')
             else:
