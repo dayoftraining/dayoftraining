@@ -3,13 +3,13 @@
 
     python3 tests/care-page.test.py [스크린샷_폴더]
 
-  · 로그인(PIN) 화면 · 오늘/예정/후속 추적 탭 · 3초 브리핑 카드(시간·이름·배지·메모·전화번호 tel: 링크)
-  · 카드 안에 버튼 뭉치 없음 — 카드 탭 → 편집/상태 시트(빠른 선택: 등록 완료·고민 중·미등록·노쇼·취소·예정)
-  · 편집 시트(이름·번호·방문 날짜·시간 + 전화 확인·상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
+  · 로그인(PIN) 화면 · 오늘/예정/후속 탭 · 3초 브리핑 카드(시간·이름·배지·메모·전화번호 tel: 링크)
+  · 카드 안에 버튼 뭉치 없음 — 카드 탭 → 편집/상태 시트(빠른 선택 4개: 등록 완료·고민 중·등록 거절·노쇼, 1줄 · 전화 확인함 없음)
+  · 편집 시트(이름·번호·방문 날짜·시간 + 상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
   · 409 시트 유지·최신값 배너(M6) · 이력 배지 재계산(Low) · 삭제 직후 탭 배지 카운트 즉시 갱신
-  · 오늘 탭은 오직 오늘(visitDate === today)만 · 예정 탭은 내일~+7일 · 후속 추적은 미완료 14일/도래 후속
+  · 오늘 탭은 오직 오늘(visitDate === today)만 · 예정 탭은 내일~+7일 · 후속은 등록이 아닌 건(취소 포함) 14일/도래 후속 + 접힌 '등록 거절 n건'
   · M1: 저장하지 않은 변경(빠른 선택 칩·체크·입력·메모)이 있으면 바깥/X/Esc 닫기를 한 번 확인(계속 편집 · 저장 안 하고 닫기)
-  · Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내(탭하면 후속 추적 탭 · 0건이면 숨김)
+  · Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내(탭하면 후속 탭 · 0건이면 숨김)
   · Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 · 당일 취소·노쇼는 하단 접기 섹션으로 구분
   · Low 3: 320px 편집 시트 전화번호·날짜 입력칸 잘림·가로 넘칩 없음
   · 긴 메모 잘림 없음(80자+ 한글 문장이 카드 안에서 여러 줄로 끝까지) · 짧은 메모(28자 이하)는 ' · '가 있어도 1줄 그대로 · 긴 메모만 ' · ' 항목/줄바꿈 분리(공백 없는 '·'는 유지, 불릿·여백 없는 컴팩트) · 편집 시트 textarea 원문 유지 · 390/320 가로 넘침 없음
@@ -17,7 +17,8 @@
   · 390×844 · 320×568 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음 · 전문용어 없음
   · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_week_mobile.png /
               care_edit_sheet_mobile.png / care_add_dup_warning_mobile.png / care_undo_toast_mobile.png /
-              care_edit_conflict_mobile.png / care_edit_conflict_reload_mobile.png / care_today_320.png / care_long_memo_390.png
+              care_edit_conflict_mobile.png / care_edit_conflict_reload_mobile.png / care_today_320.png / care_long_memo_390.png /
+              care_followup_declined_390.png / care_edit_clean_390.png
 
   데이터는 전부 가짜다 (김민수 같은 더미 이름, 010-0000-000X 번호). 실제 회원 정보 없음.
 """
@@ -53,7 +54,7 @@ def fmt_short(iso):
 
 FIELDS = [
     'id', 'visitDate', 'visitTime', 'name', 'phone', 'kind', 'source', 'refId', 'leadKey', 'status',
-    'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy',
+    'outcome', 'sms1At', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy',
     'deletedAt', 'version',
 ]
 
@@ -90,11 +91,13 @@ def add_days(iso, n):
 
 
 def followup_eligible(r):
-    if r['status'] == '취소':
-        return False
-    if r['outcome'] == '등록':
-        return False
-    return r['status'] == '노쇼' or r['outcome'] in ('미정', '보류', '미등록')
+    """후속 대상 = outcome !== '등록' (취소·노쇼·고민 중·미정·등록 거절 모두 포함)."""
+    return r['outcome'] != '등록'
+
+
+def is_followup_declined_folded(r, today):
+    """'등록 거절' 중 도래한 후속 연락일도 없는 건 → 후속 탭 하단 기본 접힘."""
+    return r['outcome'] == '등록 거절' and not (r.get('followUpAt') and r['followUpAt'] <= today)
 
 
 def filter_rows(rows, view, today):
@@ -148,7 +151,7 @@ def payload(rows, view, today):
         'counts': {
             'today': len([r for r in today_rows if is_today_active(r)]),
             'week': len(filter_rows(decorated, 'week', today)),
-            'followup': len(fu_rows),
+            'followup': len([r for r in fu_rows if not is_followup_declined_folded(r, today)]),
             'followupDueToday': len([r for r in fu_rows if r.get('followUpAt') and r['followUpAt'] <= today]),
         },
         'rows': filter_rows(decorated, view, today),
@@ -421,9 +424,10 @@ def main():
             row(id='M3A-0004', visitDate='2026-12-29', visitTime='09:00', name='오늘예정', phone='01000000104', status='예정', outcome='미정', followUpAt=''),
             row(id='M3B-0005', visitDate='2026-12-29', visitTime='09:10', name='예정후속오늘', phone='01000000105', status='예정', outcome='미정', followUpAt='2026-12-29'),
             row(id='M3C-0006', visitDate='2026-12-29', visitTime='09:20', name='예정후속내일', phone='01000000106', status='예정', outcome='미정', followUpAt='2026-12-30'),
-            row(id='H2D-0007', visitDate='2026-11-20', visitTime='10:00', name='지난후속', phone='01000000107', status='방문', outcome='미등록', followUpAt='2026-12-20'),
-            row(id='H2E-0008', visitDate='2026-12-20', visitTime='10:00', name='취소됨', phone='01000000108', status='취소', outcome='미등록', followUpAt='2026-12-29'),
-            row(id='H2F-0009', visitDate='2026-12-10', visitTime='10:00', name='오래미등록', phone='01000000109', status='방문', outcome='미등록', followUpAt=''),
+            row(id='H2D-0007', visitDate='2026-11-20', visitTime='10:00', name='지난후속', phone='01000000107', status='방문', outcome='등록 거절', followUpAt='2026-12-20'),
+            row(id='H2E-0008', visitDate='2026-12-20', visitTime='10:00', name='취소됨', phone='01000000108', status='취소', outcome='등록 거절', followUpAt='2026-12-29'),
+            row(id='H2F-0009', visitDate='2026-12-10', visitTime='10:00', name='오래거절', phone='01000000109', status='방문', outcome='등록 거절', followUpAt=''),
+            row(id='H2H-0014', visitDate='2026-12-26', visitTime='10:00', name='접힘거절', phone='01000000114', status='방문', outcome='등록 거절', followUpAt=''),
             row(id='H2G-0010', visitDate='2026-12-29', visitTime='09:30', name='오늘노쇼', phone='01000000110', status='노쇼', outcome='미정', followUpAt=''),
             row(id='F1-0011', visitDate='2026-12-30', visitTime='10:00', name='내일예정', phone='01000000111', status='예정', outcome='미정', followUpAt=''),
             row(id='F2-0012', visitDate='2027-01-05', visitTime='10:00', name='칠일뒤', phone='01000000112', status='예정', outcome='미정', followUpAt=''),
@@ -434,9 +438,13 @@ def main():
             return page.evaluate("([rows, view, today]) => window.__DOT_CARE.filterLocal(rows, view, today).map(r => r.id)", [fx_rows, view, FX_TODAY])
 
         fu_ids = local_filter('followup')
-        check('H2A-0001' in fu_ids, 'H2 (care/index.html): 15일 전 방문 + 보류 + followUpAt=오늘 → 후속 추적에 노출', fu_ids)
-        check(fu_ids == ['H2D-0007', 'H2A-0001', 'M3B-0005', 'H2G-0010'],
-              'H2/M3 filterLocal followup matches api/care.js: due followUpAt included; 오늘 예정 without due followUpAt excluded; 취소/등록/14일밖/도래전 excluded', fu_ids)
+        check('H2A-0001' in fu_ids, 'H2 (care/index.html): 15일 전 방문 + 보류 + followUpAt=오늘 → 후속에 노출', fu_ids)
+        check(fu_ids == ['H2D-0007', 'H2A-0001', 'H2E-0008', 'H2H-0014', 'M3B-0005', 'H2G-0010'],
+              'H2/M3 filterLocal followup v18 matches api/care.js: due followUpAt included; 취소+due included; 오늘 예정 without due excluded; 등록/14일밖/도래전 excluded', fu_ids)
+        folded_ids = page.evaluate("([rows, today]) => window.__DOT_CARE.filterLocal(rows, 'followup', today).filter(r => window.__DOT_CARE.isFollowupDeclinedFolded(r, today)).map(r => r.id)", [fx_rows, FX_TODAY])
+        check(folded_ids == ['H2H-0014'], 'filterLocal followup: folded set is 등록 거절 without due followUpAt only (H2H)', folded_ids)
+        check(page.evaluate("([rows, today]) => window.__DOT_CARE.followupEligible({ status: '취소', outcome: '미정' }) === true && window.__DOT_CARE.followupEligible({ status: '방문', outcome: '등록' }) === false", [fx_rows, FX_TODAY]) is True,
+              'filterLocal followupEligible v18: 취소 included, 등록 excluded')
         check(local_filter('today') == ['M3A-0004', 'M3B-0005', 'M3C-0006', 'H2G-0010'],
               'filterLocal today: ONLY today visits (visitDate === today); followUpAt-only/tomorrow/future excluded', local_filter('today'))
         check(local_filter('week') == ['F1-0011', 'F2-0012'],
@@ -488,7 +496,14 @@ def main():
         page.wait_for_selector('#editSheet:not([hidden])')
         check(page.inner_text('#editSheetTitle') == '이서연', 'tapping card opens edit sheet with member name title')
         sq_names = page.locator('#editQuick .sq').all_inner_texts()
-        check(sq_names == ['등록 완료', '고민 중', '미등록', '노쇼', '취소', '예정'], 'edit sheet has plain-Korean quick choices', sq_names)
+        check(sq_names == ['등록 완료', '고민 중', '등록 거절', '노쇼'], 'edit sheet quick choices are the 4 compact chips (등록 완료·고민 중·등록 거절·노쇼)', sq_names)
+        check(page.locator('#editQuick .sq').count() == 4, 'edit sheet has exactly 4 quick chips (취소·예정 chips removed)', page.locator('#editQuick .sq').count())
+        oc_opts = page.evaluate("() => Array.from(document.querySelectorAll('#editOutcome option')).map(o => [o.value, o.textContent])")
+        check(oc_opts == [['미정', '아직 미정'], ['등록', '등록 완료'], ['등록 거절', '등록 거절'], ['보류', '고민 중']],
+              'outcome select uses value/label 등록 거절 (미등록 gone)', oc_opts)
+        check(page.locator('#editCallDone, #editCallAtText').count() == 0 and '전화 확인함' not in page.inner_text('#editSheet'),
+              'v18: edit sheet has no 전화 확인함 checkbox / callAt UI')
+        check('미등록' not in page.inner_text('body'), 'v18: visible page text contains no 미등록 (등록 거절로 통일)')
         page.click('#editQuick .sq[data-sq="등록"]')
         check(page.input_value('#editStatus') == '방문' and page.input_value('#editOutcome') == '등록',
               'quick chip 등록 완료 sets status=방문 / outcome=등록',
@@ -528,8 +543,7 @@ def main():
         toast_text = page.inner_text('#toastText') if page.is_visible('#toast') else ''
         check('복사' in toast_text, 'copy phone shows toast', toast_text)
 
-        # 편집 저장 (전화 확인·상태·결과·후속일·메모)
-        page.check('#editCallDone')
+        # 편집 저장 (상태·결과·후속일·메모)
         page.select_option('#editStatus', '방문')
         page.select_option('#editOutcome', '보류')
         check(page.get_attribute('#editQuick .sq[data-sq="보류"]', 'aria-pressed') == 'true',
@@ -543,8 +557,8 @@ def main():
         saves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
         sb = saves[0]['body'] if saves else {}
         check(len(saves) == 1 and sb.get('status') == '방문' and sb.get('outcome') == '보류' and sb.get('followUpAt') == FUP
-              and sb.get('memo') == '어깨 부담 · 점프 주의' and sb.get('version') == 1 and 'callAt' in sb and sb.get('callAt', '').endswith('Z'),
-              'edit save sends partial patch with version + callAt timestamp', sb)
+              and sb.get('memo') == '어깨 부담 · 점프 주의' and sb.get('version') == 1 and 'callAt' not in sb,
+              'edit save sends partial patch with version (no callAt)', sb)
         check('name' not in sb and 'phone' not in sb, 'edit save does not send unchanged identity fields')
         first = page.locator('.care-card[data-id="C20261229-AAAAAA"]')
         check('어깨 부담 · 점프 주의' in first.locator('.memo').inner_text()
@@ -552,7 +566,7 @@ def main():
               'card memo updated after edit — short memo stays on one line as-is',
               [first.locator('.memo .card-memo-line').count(), first.locator('.memo').inner_text()])
         check(first.locator('.tag.is-follow').count() == 1 and fmt_short(FUP) in first.locator('.tag.is-follow').inner_text(), 'follow-up tag shown on card')
-        check(first.locator('.tag.is-called').count() == 1, 'called tag shown on card')
+        check(first.locator('.tag.is-called').count() == 0, 'v18: no 전화 확인(called) tag on card')
         check(first.locator('.badge.oc-보류').count() == 1 and first.locator('.badge.oc-보류').inner_text() == '고민 중',
               'outcome 보류 badge reads 고민 중')
         check(first.locator('.badge.st-방문').count() == 1, 'status 방문 badge shown')
@@ -646,7 +660,8 @@ def main():
               'M6: draft memo saved to the row after conflict resolution')
         check(page.is_hidden('#conflictBanner'), 'M6: conflict banner cleared after resolving conflict')
 
-        # ── 7. 후속 추적 탭 ──
+        # ── 7. 후속 탭 ──
+        check(page.inner_text('#tabFollowup').startswith('후속'), '후속 tab label is short (후속)', page.inner_text('#tabFollowup'))
         page.click('#tabFollowup')
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
         check(page.locator('.care-card[data-id="C20261226-FFFFFF"]').count() == 1, 'followup tab includes 보류 row from last 14 days')
@@ -655,6 +670,7 @@ def main():
         check(page.locator('.care-card[data-id="C20261229-AAAAAA"]').count() == 1, 'followup tab includes today 방문/보류 row')
         check(page.locator('.care-card').count() == 3, 'followup tab shows 3 cards', page.locator('.care-card').count())
         check(page.inner_text('#countFollowup') == '3', 'followup badge shows 3', page.inner_text('#countFollowup'))
+        check(page.locator('#followupDeclinedFold').count() == 0, 'followup tab has no 등록 거절 fold when there are no folded rows')
 
         # ── 7-b. Low: 삭제·되돌리기 후 이력 N 배지 즉시 재계산 + 후속 배지 즉시 갱신 ──
         check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .tag.is-repeat').count() == 1,
@@ -883,7 +899,7 @@ def main():
               'M1: late response after logout is ignored (board stays empty on login screen)', [fulfilled, page.locator('.care-card').count()])
 
         # ── 12. R1: 409 충돌 새로고침 — 내가 바꾼 항목만 보존, 나머지는 서버 최신값 ──
-        def new_care_page(width, height, rows_fixture):
+        def new_care_page(width, height, rows_fixture, wait_cards=True):
             be = MockBackend()
             be.auth = True
             be.rows = rows_fixture
@@ -916,7 +932,10 @@ def main():
             c2.route('**/*', r2)
             p2.goto(ORIGIN + '/care')
             p2.wait_for_load_state('domcontentloaded')
-            p2.wait_for_selector('.care-card')
+            if wait_cards:
+                p2.wait_for_selector('.care-card')
+            else:
+                p2.wait_for_selector('#boardScreen:not([hidden])')
             return c2, p2, be, errs
 
         def r1_scenario(width, height, tag, shot_name=None):
@@ -1024,7 +1043,7 @@ def main():
 
         r1_reverse_scenario()
 
-        # ── 12-c. R1 전화·체크박스: 안 건드린 '형식 있는 번호'는 변경으로 치지 않는다 · 전화 확인함은 내 값 유지 ──
+        # ── 12-c. R1 전화·후속일: 안 건드린 '형식 있는 번호'는 변경으로 치지 않는다 · 내가 바꾼 후속일은 내 값 유지 ──
         def r1_phone_check_scenario():
             fixture = [row(id='C20261229-R1C001', visitDate=TODAY, visitTime='13:00', name='오세훈', phone='01000000023',
                            kind='체험', source='기타', memo='첫 방문', status='예정', outcome='미정', version=1)]
@@ -1033,11 +1052,13 @@ def main():
                 p2.locator('.care-card[data-id="C20261229-R1C001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 check(p2.input_value('#editPhoneInput') == '010-0000-0023', 'R1 phone: prefilled formatted phone', p2.input_value('#editPhoneInput'))
+                check(p2.locator('#editCallDone').count() == 0, 'R1 phone: no 전화 확인함 checkbox in the edit sheet (v18 removed)')
                 other = next(r for r in be.rows if r['id'] == 'C20261229-R1C001')
                 other['phone'] = '01000000077'
                 other['memo'] = '무릎 주의'
                 other['version'] = 2
-                p2.check('#editCallDone')
+                A_FUP = add_days(TODAY, 2)
+                p2.fill('#editFollowUp', A_FUP)
                 p2.click('#editSaveBtn')
                 p2.wait_for_selector('#editConflictBox:not([hidden])')
                 p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
@@ -1046,7 +1067,7 @@ def main():
                 check(p2.input_value('#editPhoneInput') == '010-0000-0077',
                       'R1 phone: untouched formatted phone is not treated as changed — server phone (010-0000-0077) wins after reload',
                       p2.input_value('#editPhoneInput'))
-                check(p2.is_checked('#editCallDone'), 'R1 phone: A checked 전화 확인함 is preserved after reload')
+                check(p2.input_value('#editFollowUp') == A_FUP, 'R1 phone: A changed followUpAt is preserved after reload', p2.input_value('#editFollowUp'))
                 check(p2.input_value('#editMemo') == '무릎 주의', 'R1 phone: untouched memo takes the server value', p2.input_value('#editMemo'))
                 check(p2.inner_text('#editPhone') == '010-0000-0077', 'R1 phone: phone display follows server phone after reload', p2.inner_text('#editPhone'))
                 before = len(be.calls)
@@ -1054,13 +1075,13 @@ def main():
                 p2.wait_for_selector('#editSheet', state='hidden')
                 resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
                 sb2 = resaves[0]['body'] if resaves else {}
-                check(len(resaves) == 1 and sb2.get('version') == 2 and 'phone' not in sb2 and 'memo' not in sb2
-                      and str(sb2.get('callAt', '')).endswith('Z'),
-                      'R1 phone: save after reload sends version 2 + callAt only (no phone/memo overwrite)', sb2)
+                check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('followUpAt') == A_FUP and 'phone' not in sb2 and 'memo' not in sb2
+                      and 'callAt' not in sb2,
+                      'R1 phone: save after reload sends version 2 + followUpAt only (no phone/memo overwrite, no callAt)', sb2)
                 final = next(r for r in be.rows if r['id'] == 'C20261229-R1C001')
-                check(final['phone'] == '01000000077' and final['memo'] == '무릎 주의' and str(final.get('callAt', '')).endswith('Z'),
-                      'R1 phone: final row keeps server phone/memo and A checked callAt',
-                      {k: final[k] for k in ('phone', 'memo', 'callAt')})
+                check(final['phone'] == '01000000077' and final['memo'] == '무릎 주의' and final['followUpAt'] == A_FUP and 'callAt' not in final,
+                      'R1 phone: final row keeps server phone/memo and A followUpAt',
+                      {k: final[k] for k in ('phone', 'memo', 'followUpAt')})
             finally:
                 c2.close()
 
@@ -1092,6 +1113,24 @@ def main():
                 p2.screenshot(path=os.path.join(SHOT_DIR, 'care_edit_320.png'))
                 print('       saved ' + os.path.join(SHOT_DIR, 'care_edit_320.png'))
                 check(p2.is_visible('#editQuick .sq[data-sq="등록"]'), '320px: sheet quick chips visible')
+                quick_fit = p2.evaluate("""() => {
+                  const box = document.getElementById('editQuick');
+                  const br = box.getBoundingClientRect();
+                  const chips = Array.from(box.querySelectorAll('.sq')).map(el => {
+                    const r = el.getBoundingClientRect();
+                    return { text: el.textContent, left: r.left, right: r.right, top: r.top, h: r.height,
+                             scrollW: el.scrollWidth, clientW: el.clientWidth };
+                  });
+                  return { br: { left: br.left, right: br.right, top: br.top, bottom: br.bottom },
+                           scrollW: box.scrollWidth, clientW: box.clientWidth,
+                           docW: document.documentElement.scrollWidth, innerW: window.innerWidth, chips };
+                }""")
+                check(len(quick_fit['chips']) == 4, '320px: exactly 4 quick chips (등록 완료·고민 중·등록 거절·노쇼)', [c['text'] for c in quick_fit['chips']])
+                check(quick_fit['scrollW'] <= quick_fit['clientW'] and all(c['left'] >= quick_fit['br']['left'] - 0.5 and c['right'] <= quick_fit['br']['right'] + 0.5 for c in quick_fit['chips']),
+                      '320px: 4 quick chips stay inside the quick-select row (no clipped/overflowing chip)', quick_fit['chips'])
+                check(all(c['scrollW'] <= c['clientW'] + 1 for c in quick_fit['chips']) and all(c['h'] >= 40 for c in quick_fit['chips']),
+                      '320px: quick chip labels fit without clipping and stay 40px+ tall', quick_fit['chips'])
+                check(quick_fit['docW'] <= quick_fit['innerW'], '320px: no horizontal page overflow with edit sheet open', [quick_fit['docW'], quick_fit['innerW']])
                 fit = p2.evaluate("""() => {
                   const sheet = document.getElementById('editSheet');
                   const sr = sheet.getBoundingClientRect();
@@ -1179,16 +1218,19 @@ def main():
                 check('오늘 후속 2건' in p2.inner_text('#todayFollowNotice'),
                       'Low 1: due count updates immediately after saving followUpAt=today', p2.inner_text('#todayFollowNotice'))
 
-                # 안내 탭 → 후속 추적 탭으로 이동
+                # 안내 탭 → 후속 탭으로 이동
                 before = len(be.calls)
                 p2.click('#todayFollowNotice')
                 p2.wait_for_function("() => window.__DOT_CARE.snapshot().view === 'followup'")
-                p2.wait_for_function("() => document.querySelectorAll('.care-card').length >= 1")
+                p2.wait_for_function("() => !document.getElementById('listMsg').offsetParent && document.querySelectorAll('#cardList > .care-card').length === 4")
                 check(any(c.get('action') == 'get' and c.get('view') == 'followup' for c in be.calls[before:]),
                       'Low 1: tapping the notice loads the followup tab (view=followup)')
                 check(p2.get_attribute('#tabFollowup', 'aria-selected') == 'true',
-                      'Low 1: 후속 추적 tab becomes selected after tapping the notice')
+                      'Low 1: 후속 tab becomes selected after tapping the notice')
                 check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice is hidden outside the today tab')
+                check(p2.locator('#cardList > .care-card').count() == 4 and p2.locator('#followupDeclinedFold').count() == 0,
+                      'v18 followup: 취소/노쇼/미정 rows are all in the main list (4) and no fold without 등록 거절',
+                      p2.locator('#cardList > .care-card').count())
 
                 # 오늘 탭 복귀 → 안내 유지
                 p2.click('#tabToday')
@@ -1206,10 +1248,11 @@ def main():
                 check('오늘 후속 1건' in p2.inner_text('#todayFollowNotice'),
                       'Low 1: due count drops immediately when a due follow-up is marked 등록', p2.inner_text('#todayFollowNotice'))
 
-                # 오늘 방문을 취소로 저장 → 배지 2→1, 취소·노쇼 접기 3건으로 늘고, 도래 후속 0건 → 안내 숨김
+                # 오늘 방문을 취소로 저장 → 배지 2→1, 취소·노쇼 접기 3건으로 늘고,
+                # 취소여도 도래 후속일(TODAY)이 있으면 오늘 후속 1건은 유지 (v18: outcome !== 등록)
                 p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
-                p2.click('#editQuick .sq[data-sq="취소"]')
+                p2.select_option('#editStatus', '취소')
                 p2.click('#editSaveBtn')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('countToday').textContent === '1'")
@@ -1220,8 +1263,18 @@ def main():
                       p2.locator('#todayClosedFold summary').inner_text())
                 check(p2.locator('#cardList > .care-card[data-id="C20261229-T40004"]').count() == 0,
                       'Low 2: newly canceled row leaves the main today list')
+                check(p2.is_visible('#todayFollowNotice') and '오늘 후속 1건' in p2.inner_text('#todayFollowNotice'),
+                      'v18: 취소 row with due followUpAt today still counts in 오늘 후속 (outcome !== 등록)',
+                      p2.inner_text('#todayFollowNotice') if p2.is_visible('#todayFollowNotice') else '')
+                # 후속 연락일을 지우고 저장 → 도래 후속 0건 → 안내 숨김
+                p2.locator('#todayClosedFold summary').click()
+                p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.click('#editFollowUpClear')
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_selector('#todayFollowNotice', state='hidden')
-                check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice hides when due follow-ups reach 0')
+                check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice hides when due follow-ups reach 0 (followUpAt cleared)', 'still visible')
                 check(not errs, 'Low 1/Low 2: no uncaught page errors', errs)
             finally:
                 c2.close()
@@ -1511,6 +1564,108 @@ def main():
 
         newline_token_scenario(390, 844, '390px')
         newline_token_scenario(320, 568, '320px')
+
+        # ── 12-i. v18 후속 탭: 위쪽 고민 중·노쇼·취소 + 아래 기본 접힘 '등록 거절 n건' · 빠른 선택 4개 1줄 · 등록 거절 저장 ──
+        def followup_declined_scenario():
+            fixture = [
+                row(id='C20261226-DC0001', visitDate=add_days(TODAY, -3), visitTime='11:00', name='정하늘', phone='01000000071',
+                    kind='체험', source='지인', status='방문', outcome='보류', memo='허리 조심', version=1),
+                row(id='C20261227-DC0002', visitDate=add_days(TODAY, -2), visitTime='19:00', name='오민재', phone='01000000072',
+                    kind='체험', source='당근', status='노쇼', outcome='미정', memo='', version=1),
+                row(id='C20261225-DC0003', visitDate=add_days(TODAY, -4), visitTime='10:00', name='송아란', phone='01000000073',
+                    kind='드랍인', source='인스타', status='취소', outcome='미정', memo='일정 변경', version=1),
+                row(id='C20261224-DC0004', visitDate=add_days(TODAY, -5), visitTime='10:00', name='박준호', phone='01000000074',
+                    kind='체험', source='네이버', status='방문', outcome='등록 거절', memo='가격 부담 · 재방문 의사 없음', version=1),
+            ]
+            c2, p2, be, errs = new_care_page(390, 844, fixture, wait_cards=False)
+            try:
+                p2.wait_for_function("() => document.getElementById('listMsg').hidden === true && !document.getElementById('emptyCard').hidden")
+                p2.click('#tabFollowup')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().view === 'followup' && document.querySelectorAll('.care-card').length === 4")
+                main_ids = p2.evaluate("() => Array.from(document.querySelectorAll('#cardList > .care-card')).map(c => c.getAttribute('data-id'))")
+                check(main_ids == ['C20261225-DC0003', 'C20261226-DC0001', 'C20261227-DC0002'],
+                      'followup v18: main list = 취소·고민 중·노쇼 (3 cards in visit-date order; 등록 거절 not in main)', main_ids)
+                check(p2.inner_text('#countFollowup') == '3', 'followup badge counts main only (3, excluding folded 등록 거절)', p2.inner_text('#countFollowup'))
+                fold = p2.locator('details#followupDeclinedFold')
+                check(fold.count() == 1 and fold.locator('summary').inner_text().strip() == '등록 거절 1건',
+                      'followup v18: 등록 거절 folded into bottom details "등록 거절 1건"', fold.locator('summary').inner_text() if fold.count() else '')
+                check(fold.evaluate('el => el.open') is False, 'followup v18: 등록 거절 fold is collapsed by default')
+                check(fold.locator('.care-card[data-id="C20261224-DC0004"]').count() == 1, 'followup v18: folded section holds the 등록 거절 card')
+                ov = p2.evaluate("() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })")
+                check(ov['sw'] <= ov['iw'], 'followup v18 [390px]: no horizontal overflow', ov)
+                p2.wait_for_timeout(120)
+                shot_path = os.path.join(SHOT_DIR, 'care_followup_declined_390.png')
+                p2.screenshot(path=shot_path, full_page=False)
+                print('       saved ' + shot_path)
+
+                # 접힌 등록 거절 카드: 배지 라벨 '등록 거절' · 편집 시트 4칩 1줄 · 전화 확인함 없음 · 스크린샷
+                fold.locator('summary').click()
+                check(fold.evaluate('el => el.open') is True, 'followup v18: tapping summary opens the 등록 거절 fold')
+                declined_card = fold.locator('.care-card[data-id="C20261224-DC0004"]')
+                check(declined_card.locator('.badge.oc-등록거절').count() == 1 and declined_card.locator('.badge.oc-등록거절').inner_text() == '등록 거절',
+                      'v18 card badge reads 등록 거절 (class oc-등록거절)', declined_card.locator('.name-row').inner_text())
+                declined_card.locator('.card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editOutcome') == '등록 거절', 'v18 edit sheet outcome select shows 등록 거절 for the row', p2.input_value('#editOutcome'))
+                check(p2.get_attribute('#editQuick .sq[data-sq="등록 거절"]', 'aria-pressed') == 'true', 'v18 quick chip 등록 거절 is pressed for a 등록 거절 row')
+                chips = p2.evaluate("""() => {
+                  const box = document.getElementById('editQuick');
+                  const br = box.getBoundingClientRect();
+                  const list = Array.from(box.querySelectorAll('.sq')).map(el => { const r = el.getBoundingClientRect(); return { text: el.textContent, top: Math.round(r.top), left: r.left, right: r.right, h: r.height, scrollW: el.scrollWidth, clientW: el.clientWidth }; });
+                  return { br: { left: br.left, right: br.right }, chips: list, docW: document.documentElement.scrollWidth, innerW: window.innerWidth };
+                }""")
+                check([c['text'] for c in chips['chips']] == ['등록 완료', '고민 중', '등록 거절', '노쇼'], 'v18 edit sheet quick chips = 4 (등록 완료·고민 중·등록 거절·노쇼)', [c['text'] for c in chips['chips']])
+                check(len(set(c['top'] for c in chips['chips'])) == 1,
+                      'v18 [390px]: 4 quick chips sit in a single row', [c['top'] for c in chips['chips']])
+                check(all(c['left'] >= chips['br']['left'] - 0.5 and c['right'] <= chips['br']['right'] + 0.5 and c['scrollW'] <= c['clientW'] + 1 for c in chips['chips']),
+                      'v18 [390px]: quick chips fit inside the row without clipping', chips['chips'])
+                check(p2.locator('#editCallDone, #editCallAtText').count() == 0 and '전화 확인함' not in p2.inner_text('#editSheet'),
+                      'v18 edit sheet clean: no 전화 확인함 UI')
+                p2.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = 0; }")
+                p2.wait_for_timeout(120)
+                shot_path2 = os.path.join(SHOT_DIR, 'care_edit_clean_390.png')
+                p2.screenshot(path=shot_path2, full_page=False)
+                print('       saved ' + shot_path2)
+
+                # 등록 거절 + 후속 연락일 오늘 저장 → 접힘에서 빠져 위쪽 메인으로 (도래 후속일 있는 등록 거절은 접지 않는다)
+                p2.fill('#editFollowUp', TODAY)
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => document.getElementById('countFollowup').textContent === '4'")
+                saves = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                sb = saves[0]['body'] if saves else {}
+                check(len(saves) == 1 and sb.get('followUpAt') == TODAY and sb.get('outcome') is None,
+                      'v18: saving followUpAt on a 등록 거절 row sends only followUpAt (outcome unchanged)', sb)
+                check(p2.locator('#followupDeclinedFold').count() == 0,
+                      'followup v18: 등록 거절 with followUpAt <= today leaves the fold and joins the main list')
+                check(p2.locator('#cardList > .care-card[data-id="C20261224-DC0004"]').count() == 1 and
+                      p2.inner_text('#countFollowup') == '4', 'followup v18: due 등록 거절 card is in the main list and badge = 4', p2.inner_text('#countFollowup'))
+
+                # 빠른 선택 '등록 거절' 로 저장 → payload outcome === '등록 거절' (미등록 아님) → 접힘으로 이동
+                p2.locator('#cardList > .care-card[data-id="C20261226-DC0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.click('#editQuick .sq[data-sq="등록 거절"]')
+                check(p2.input_value('#editOutcome') == '등록 거절' and p2.input_value('#editStatus') == '방문',
+                      'v18 quick chip 등록 거절 sets status=방문 / outcome=등록 거절', [p2.input_value('#editStatus'), p2.input_value('#editOutcome')])
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => document.getElementById('followupDeclinedFold') !== null")
+                saves2 = [c for c in be.calls[before:] if c['action'] == 'save_care']
+                sb2 = saves2[0]['body'] if saves2 else {}
+                check(len(saves2) == 1 and sb2.get('outcome') == '등록 거절' and sb2.get('version') == 1 and sb2.get('status') in (None, '방문'),
+                      'v18: quick chip 등록 거절 saves payload outcome=등록 거절 (value 미등록 is gone)', sb2)
+                check('미등록' not in json.dumps(sb2, ensure_ascii=False), 'v18: save payload contains no 미등록', sb2)
+                fold2 = p2.locator('details#followupDeclinedFold')
+                check(fold2.locator('summary').inner_text().strip() == '등록 거절 1건' and fold2.locator('.care-card[data-id="C20261226-DC0001"]').count() == 1,
+                      'followup v18: newly 등록 거절 (no followUpAt) card folds into "등록 거절 1건"', fold2.locator('summary').inner_text() if fold2.count() else '')
+                check(p2.inner_text('#countFollowup') == '3', 'followup v18: badge stays main-only (3) after one row folds', p2.inner_text('#countFollowup'))
+                check(not errs, 'followup v18: no uncaught page errors', errs)
+            finally:
+                c2.close()
+
+        followup_declined_scenario()
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         js_console = [e for e in console_errors

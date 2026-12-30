@@ -72,16 +72,20 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.8.0';
+var DOT_API_VERSION = '1.9.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
-var CARE_HEADER = ['id', 'visitDate', 'visitTime', 'name', 'phone', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy', 'deletedAt', 'version'];
-var CARE_COL = { id: 1, visitDate: 2, visitTime: 3, name: 4, phone: 5, kind: 6, source: 7, refId: 8, leadKey: 9, status: 10, outcome: 11, sms1At: 12, callAt: 13, sms2At: 14, followUpAt: 15, memo: 16, createdAt: 17, updatedAt: 18, updatedBy: 19, deletedAt: 20, version: 21 };
+// v18: callAt(전화 확인함) 제거 — 20열. 열 위치는 헤더 행의 이름으로 찾는다(careHeaderInfo_) —
+//      2026-12-30에 라이브 시트의 callAt 열이 지워져도(20열) 그 전의 21열 헤더도 모두 안전하게 읽고 쓴다.
+var CARE_HEADER = ['id', 'visitDate', 'visitTime', 'name', 'phone', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'sms2At', 'followUpAt', 'memo', 'createdAt', 'updatedAt', 'updatedBy', 'deletedAt', 'version'];
 var CARE_KINDS = ['체험', '드랍인', '리드'];
 var CARE_SOURCES = ['네이버', '랜딩', '인스타', '당근', '지인', '기타'];
 var CARE_STATUSES = ['예정', '방문', '노쇼', '취소'];
-var CARE_OUTCOMES = ['미정', '등록', '미등록', '보류'];
+var CARE_OUTCOMES = ['미정', '등록', '등록 거절', '보류'];
+// 레거시 표기 호환 — 2026-12-30 이전 시트·구 클라이언트의 '미등록'은 '등록 거절'로 정규화한다.
+var CARE_OUTCOME_LEGACY = { '미등록': '등록 거절' };
+var CARE_ESCAPE_FIELDS = { name: true, refId: true, leadKey: true, memo: true, updatedBy: true };
 var CARE_NAME_MAX = 30;
 var CARE_MEMO_MAX = 300;
 var CARE_REF_MAX = 120;
@@ -1104,6 +1108,39 @@ function careSheet_() {
   return activeSpreadsheetOrThrow_().getSheetByName(CARE_TAB_NAME);
 }
 
+/**
+ * 헤더 행(1행)을 이름 → 1-based 열 번호로 읽는다.
+ * 열 순서가 바뀌거나 callAt 열이 지워져도 이름으로 찾으므로 안전하다.
+ * 헤더가 비어 있는 새 탭이면 CARE_HEADER 로 채운다.
+ */
+function careHeaderInfo_(sh) {
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var raw = sh.getRange(1, 1, 1, lastCol).getValues()[0] || [];
+  var names = [];
+  var col = {};
+  var hasAny = false;
+  for (var i = 0; i < raw.length; i++) {
+    var n = str_(raw[i]);
+    names.push(n);
+    if (!n) continue;
+    hasAny = true;
+    if (!hasOwnKey_(col, n)) col[n] = i + 1;
+  }
+  if (!hasAny) {
+    sh.getRange(1, 1, 1, CARE_HEADER.length).setValues([CARE_HEADER]);
+    names = CARE_HEADER.slice();
+    col = {};
+    for (var j = 0; j < CARE_HEADER.length; j++) col[CARE_HEADER[j]] = j + 1;
+  }
+  return { names: names, col: col, width: names.length };
+}
+
+/** 결과 값 정규화 — '미등록' → '등록 거절'. */
+function careNormalizeOutcome_(v) {
+  var s = str_(v);
+  return hasOwnKey_(CARE_OUTCOME_LEGACY, s) ? CARE_OUTCOME_LEGACY[s] : s;
+}
+
 /** '케어' 탭이 없으면 만들고 헤더를 쓴다. 이미 있으면 내용을 건드리지 않는다. */
 function ensureCareSheet_() {
   var ss = activeSpreadsheetOrThrow_();
@@ -1116,7 +1153,10 @@ function ensureCareSheet_() {
     created = true;
   }
   if (created) {
-    try { sh.getRange(2, CARE_COL.phone, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); } catch (e) {}
+    var info = careHeaderInfo_(sh);
+    if (info.col.phone) {
+      try { sh.getRange(2, info.col.phone, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); } catch (e) {}
+    }
   }
   return sh;
 }
@@ -1151,44 +1191,55 @@ function careEnum_(label, v, list) {
   return s;
 }
 
-function careRowFromValues_(row, rowNumber) {
+function careRowFromValues_(row, rowNumber, col) {
   row = row || [];
-  var ver = Number(str_(row[CARE_COL.version - 1]));
+  col = col || {};
+  var get = function (key) { var c = col[key]; return c ? row[c - 1] : ''; };
+  var ver = Number(str_(get('version')));
   if (!isFinite(ver) || ver < 1 || Math.floor(ver) !== ver) ver = 1;
   return {
     rowNumber: rowNumber,
-    id: str_(row[CARE_COL.id - 1]),
-    visitDate: dateOnly_(row[CARE_COL.visitDate - 1]),
-    visitTime: str_(row[CARE_COL.visitTime - 1]),
-    name: careUnescape_(row[CARE_COL.name - 1]),
-    phone: careDigits_(row[CARE_COL.phone - 1]),
-    kind: str_(row[CARE_COL.kind - 1]),
-    source: str_(row[CARE_COL.source - 1]),
-    refId: careUnescape_(row[CARE_COL.refId - 1]),
-    leadKey: careUnescape_(row[CARE_COL.leadKey - 1]),
-    status: str_(row[CARE_COL.status - 1]),
-    outcome: str_(row[CARE_COL.outcome - 1]),
-    sms1At: isoString_(row[CARE_COL.sms1At - 1]),
-    callAt: isoString_(row[CARE_COL.callAt - 1]),
-    sms2At: isoString_(row[CARE_COL.sms2At - 1]),
-    followUpAt: str_(row[CARE_COL.followUpAt - 1]),
-    memo: careUnescape_(row[CARE_COL.memo - 1]),
-    createdAt: isoString_(row[CARE_COL.createdAt - 1]),
-    updatedAt: isoString_(row[CARE_COL.updatedAt - 1]),
-    updatedBy: careUnescape_(row[CARE_COL.updatedBy - 1]),
-    deletedAt: isoString_(row[CARE_COL.deletedAt - 1]),
+    id: str_(get('id')),
+    visitDate: dateOnly_(get('visitDate')),
+    visitTime: str_(get('visitTime')),
+    name: careUnescape_(get('name')),
+    phone: careDigits_(get('phone')),
+    kind: str_(get('kind')),
+    source: str_(get('source')),
+    refId: careUnescape_(get('refId')),
+    leadKey: careUnescape_(get('leadKey')),
+    status: str_(get('status')),
+    outcome: careNormalizeOutcome_(get('outcome')),
+    sms1At: isoString_(get('sms1At')),
+    sms2At: isoString_(get('sms2At')),
+    followUpAt: str_(get('followUpAt')),
+    memo: careUnescape_(get('memo')),
+    createdAt: isoString_(get('createdAt')),
+    updatedAt: isoString_(get('updatedAt')),
+    updatedBy: careUnescape_(get('updatedBy')),
+    deletedAt: isoString_(get('deletedAt')),
     version: ver
   };
 }
 
-/** 시트에 쓸 21칸 배열 — 텍스트 필드는 수식 인젝션 방어로 ' 를 앞에 붙인다. phone 은 숫자 문자열 그대로. */
-function careCellsFromRow_(r) {
-  return [
-    r.id, r.visitDate, r.visitTime, escapeFormula_(r.name), r.phone, r.kind, r.source,
-    escapeFormula_(r.refId), escapeFormula_(r.leadKey), r.status, r.outcome,
-    r.sms1At, r.callAt, r.sms2At, r.followUpAt, escapeFormula_(r.memo),
-    r.createdAt, r.updatedAt, escapeFormula_(r.updatedBy), r.deletedAt, r.version
-  ];
+/** 케어 필드 하나를 시트 셀 값으로 — 텍스트 필드는 수식 인젝션 방어로 ' 를 앞에 붙인다. phone 은 숫자 문자열 그대로. */
+function careFieldCell_(key, r) {
+  var v = r[key] == null ? '' : r[key];
+  return CARE_ESCAPE_FIELDS[key] ? escapeFormula_(v) : v;
+}
+
+/**
+ * 시트에 쓸 행 배열 — 헤더 행의 열 이름 순서 그대로 만든다. CARE_HEADER 에 없는 열(레거시 callAt 등)은
+ * existingRow 가 있으면 그 값을 그대로 보존하고, 새 행이면 빈 값으로 둔다.
+ */
+function careRowArrayForWrite_(info, r, existingRow) {
+  var out = [];
+  for (var i = 0; i < info.width; i++) {
+    var key = info.names[i];
+    if (key && CARE_HEADER.indexOf(key) >= 0) out.push(careFieldCell_(key, r));
+    else out.push(existingRow && existingRow.length > i ? existingRow[i] : '');
+  }
+  return out;
 }
 
 function carePublicRow_(r) {
@@ -1205,7 +1256,6 @@ function carePublicRow_(r) {
     status: r.status,
     outcome: r.outcome,
     sms1At: r.sms1At,
-    callAt: r.callAt,
     sms2At: r.sms2At,
     followUpAt: r.followUpAt,
     memo: r.memo,
@@ -1221,10 +1271,11 @@ function readCareRows_(sh) {
   if (!sh) return [];
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return [];
-  var values = sh.getRange(2, 1, lastRow - 1, CARE_HEADER.length).getValues();
+  var info = careHeaderInfo_(sh);
+  var values = sh.getRange(2, 1, lastRow - 1, info.width).getValues();
   var out = [];
   for (var i = 0; i < values.length; i++) {
-    var r = careRowFromValues_(values[i], i + 2);
+    var r = careRowFromValues_(values[i], i + 2, info.col);
     if (!r.id) continue;
     out.push(r);
   }
@@ -1285,12 +1336,12 @@ function careCreate_(sh, rows, body) {
   var kind = (hasOwnKey_(body, 'kind') && str_(body.kind)) ? careEnum_('구분', body.kind, CARE_KINDS) : '체험';
   var source = (hasOwnKey_(body, 'source') && str_(body.source)) ? careEnum_('유입', body.source, CARE_SOURCES) : '기타';
   var status = (hasOwnKey_(body, 'status') && str_(body.status)) ? careEnum_('상태', body.status, CARE_STATUSES) : '예정';
-  var outcome = (hasOwnKey_(body, 'outcome') && str_(body.outcome)) ? careEnum_('결과', body.outcome, CARE_OUTCOMES) : '미정';
+  var outcome = (hasOwnKey_(body, 'outcome') && str_(body.outcome)) ? careEnum_('결과', careNormalizeOutcome_(body.outcome), CARE_OUTCOMES) : '미정';
   var refId = clean_optional_(body.refId, CARE_REF_MAX);
   var leadKey = clean_optional_(body.leadKey, CARE_REF_MAX);
   var memo = clean_optional_(body.memo, CARE_MEMO_MAX);
+  // callAt(전화 확인함)은 v18에서 제거 — 구 클라이언트가 보내도 저장하지 않고 무시한다.
   var sms1At = clean_optional_(body.sms1At, CARE_TS_MAX);
-  var callAt = clean_optional_(body.callAt, CARE_TS_MAX);
   var sms2At = clean_optional_(body.sms2At, CARE_TS_MAX);
   var followUpAt = str_(body.followUpAt) ? validDateOrThrow_(body.followUpAt) : '';
   var updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
@@ -1311,15 +1362,17 @@ function careCreate_(sh, rows, body) {
     id: newCareId_(rows, now),
     visitDate: visitDate, visitTime: visitTime, name: name, phone: phone,
     kind: kind, source: source, refId: refId, leadKey: leadKey, status: status, outcome: outcome,
-    sms1At: sms1At, callAt: callAt, sms2At: sms2At, followUpAt: followUpAt, memo: memo,
+    sms1At: sms1At, sms2At: sms2At, followUpAt: followUpAt, memo: memo,
     createdAt: nowIso, updatedAt: nowIso, updatedBy: updatedBy, deletedAt: '', version: 1
   };
+  var info = careHeaderInfo_(sh);
   var rowNo = Math.max(sh.getLastRow(), 1) + 1;
-  ensureCareCapacity_(sh, rowNo);
+  ensureCareCapacity_(sh, rowNo, info);
   rec.rowNumber = rowNo;
-  var range = sh.getRange(rowNo, 1, 1, CARE_HEADER.length);
+  var range = sh.getRange(rowNo, 1, 1, info.width);
   range.setNumberFormat('@');
-  range.setValues([careCellsFromRow_(rec)]);
+  var newCells = careRowArrayForWrite_(info, rec, null);
+  range.setValues([newCells]);
   return { ok: true, mode: 'care', created: true, row: carePublicRow_(rec) };
 }
 
@@ -1327,12 +1380,14 @@ function careCreate_(sh, rows, body) {
  * Low: 기본 1,000행을 다 써서 새 행 번호가 현재 maxRows 를 넘으면 행을 늘린다.
  * 늘어난 행의 phone 열은 텍스트 서식(@)으로 맞춰 앞자리 0 이 보존되게 한다 (셀 단위 @ 서식은 쓰기 범위에도 따로 적용).
  */
-function ensureCareCapacity_(sh, rowNo) {
+function ensureCareCapacity_(sh, rowNo, info) {
   var maxRows = sh.getMaxRows();
   if (rowNo <= maxRows) return false;
   var need = Math.max(rowNo - maxRows, 100);
   sh.insertRowsAfter(maxRows, need);
-  try { sh.getRange(maxRows + 1, CARE_COL.phone, need, 1).setNumberFormat('@'); } catch (e) {}
+  if (info && info.col && info.col.phone) {
+    try { sh.getRange(maxRows + 1, info.col.phone, need, 1).setNumberFormat('@'); } catch (e) {}
+  }
   return true;
 }
 
@@ -1350,12 +1405,13 @@ function careUpdate_(sh, rows, id, body) {
   if (hasDel && !restore) throw apiErr_('bad_request', 'deletedAt 은 삭제 해제("")에만 쓸 수 있습니다.');
   if (hit.deletedAt && !restore) throw apiErr_('not_found', '삭제된 기록입니다. 새로고침해 주세요.');
 
-  var patchKeys = ['name', 'phone', 'visitDate', 'visitTime', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'callAt', 'sms2At', 'followUpAt', 'memo', 'deletedAt'];
+  var info = careHeaderInfo_(sh);
+  var patchKeys = ['name', 'phone', 'visitDate', 'visitTime', 'kind', 'source', 'refId', 'leadKey', 'status', 'outcome', 'sms1At', 'sms2At', 'followUpAt', 'memo', 'deletedAt'];
   var changed = 0;
   var out = {
     rowNumber: hit.rowNumber, id: hit.id, visitDate: hit.visitDate, visitTime: hit.visitTime, name: hit.name, phone: hit.phone,
     kind: hit.kind, source: hit.source, refId: hit.refId, leadKey: hit.leadKey, status: hit.status, outcome: hit.outcome,
-    sms1At: hit.sms1At, callAt: hit.callAt, sms2At: hit.sms2At, followUpAt: hit.followUpAt, memo: hit.memo,
+    sms1At: hit.sms1At, sms2At: hit.sms2At, followUpAt: hit.followUpAt, memo: hit.memo,
     createdAt: hit.createdAt, updatedAt: hit.updatedAt, updatedBy: hit.updatedBy, deletedAt: hit.deletedAt, version: hit.version
   };
   for (var k = 0; k < patchKeys.length; k++) {
@@ -1372,11 +1428,10 @@ function careUpdate_(sh, rows, id, body) {
     else if (key === 'kind') out.kind = careEnum_('구분', body.kind, CARE_KINDS);
     else if (key === 'source') out.source = careEnum_('유입', body.source, CARE_SOURCES);
     else if (key === 'status') out.status = careEnum_('상태', body.status, CARE_STATUSES);
-    else if (key === 'outcome') out.outcome = careEnum_('결과', body.outcome, CARE_OUTCOMES);
+    else if (key === 'outcome') out.outcome = careEnum_('결과', careNormalizeOutcome_(body.outcome), CARE_OUTCOMES);
     else if (key === 'refId') out.refId = clean_optional_(body.refId, CARE_REF_MAX);
     else if (key === 'leadKey') out.leadKey = clean_optional_(body.leadKey, CARE_REF_MAX);
     else if (key === 'sms1At') out.sms1At = clean_optional_(body.sms1At, CARE_TS_MAX);
-    else if (key === 'callAt') out.callAt = clean_optional_(body.callAt, CARE_TS_MAX);
     else if (key === 'sms2At') out.sms2At = clean_optional_(body.sms2At, CARE_TS_MAX);
     else if (key === 'followUpAt') out.followUpAt = str_(body.followUpAt) ? validDateOrThrow_(body.followUpAt) : '';
     else if (key === 'memo') out.memo = clean_optional_(body.memo, CARE_MEMO_MAX);
@@ -1386,11 +1441,12 @@ function careUpdate_(sh, rows, id, body) {
   out.updatedAt = new Date().toISOString();
   out.updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
   out.version = hit.version + 1;
-  var cells = careCellsFromRow_(out);
-  var range = sh.getRange(hit.rowNumber, 1, 1, CARE_HEADER.length);
+  var existing = sh.getRange(hit.rowNumber, 1, 1, info.width).getValues()[0];
+  var cells = careRowArrayForWrite_(info, out, existing);
+  var range = sh.getRange(hit.rowNumber, 1, 1, info.width);
   range.setNumberFormat('@');
   range.setValues([cells]);
-  var saved = careRowFromValues_(cells, hit.rowNumber);
+  var saved = careRowFromValues_(cells, hit.rowNumber, info.col);
   return { ok: true, mode: 'care', created: false, row: carePublicRow_(saved) };
 }
 
@@ -1593,11 +1649,13 @@ function deleteCare_(body) {
     hit.updatedAt = nowIso;
     hit.updatedBy = clean_optional_(body.updatedBy, CARE_UPDATED_BY_MAX) || 'care';
     hit.version = hit.version + 1;
-    var cells = careCellsFromRow_(hit);
-    var range = sh.getRange(hit.rowNumber, 1, 1, CARE_HEADER.length);
+    var info = careHeaderInfo_(sh);
+    var existing = sh.getRange(hit.rowNumber, 1, 1, info.width).getValues()[0];
+    var cells = careRowArrayForWrite_(info, hit, existing);
+    var range = sh.getRange(hit.rowNumber, 1, 1, info.width);
     range.setNumberFormat('@');
     range.setValues([cells]);
-    var saved = careRowFromValues_(cells, hit.rowNumber);
+    var saved = careRowFromValues_(cells, hit.rowNumber, info.col);
     return { ok: true, mode: 'care', deleted: id, row: carePublicRow_(saved) };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
