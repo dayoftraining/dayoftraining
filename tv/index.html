@@ -1098,6 +1098,7 @@
     display: flex; flex-direction: column; gap: calc(10px * var(--k, 1));
     min-width: 0; min-height: 0; overflow: hidden;
   }
+  #screen.is-team #teamPanel, #screen.is-team #content { cursor: pointer; }
   #screen.is-landscape #teamPanel[hidden] { display: none; }
   .team-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: calc(12px * var(--k, 1)); min-width: 0; }
   .team-head-left { display: flex; align-items: center; gap: calc(10px * var(--k, 1)); min-width: 0; flex: 1 1 auto; }
@@ -3962,6 +3963,20 @@
   teamBtn.addEventListener('click', function () {
     if (teamOpen) closeTeamView();
     else setTeamOpen(true);
+  });
+
+  // 팀 화면에서 아무 곳이나 누르면 원래 WOD 로 바로 돌아간다 (Esc·g 와 같은 closeTeamView).
+  // 버튼·링크·입력칸·푸터·게이트·타이머 띠와 텍스트를 드래그 선택한 클릭은 닫지 않는다.
+  document.addEventListener('click', function (ev) {
+    if (!teamOpen || infoMode) return;
+    if (document.documentElement.getAttribute('data-tv-lock') === '1') return;
+    var sel = '';
+    try { sel = window.getSelection ? String(window.getSelection() || '') : ''; } catch (e) { sel = ''; }
+    if (sel.length > 0) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#brandFooter, #brandLogo, button, a, input, textarea, select, [role="button"], #tvGate, #teamGate, #timerBar')) return;
+    closeTeamView();
   });
 
   /* ───── 시작 ───── */
