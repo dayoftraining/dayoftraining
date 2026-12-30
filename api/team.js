@@ -5,7 +5,10 @@
  *
  * 저장소는 구글 시트가 아니라 Apps Script PropertiesService 의 단일 레코드 `today_team`(JSON) 이다.
  *   - 필드: date, classTime, teamSize(2|3|4), teams([[이름,...],...]), updatedAt, updatedBy, version
- *   - 저장 후 90분이 지나면 expired:true — /tv 는 "아직 팀이 없어요" 를 표시한다 (지난 수업 팀 노출 방지).
+ *   - 만료: 수업 시작 시각(classTime, KST HH:MM) + 50분 — 예) 18:30 → 19:20, 10:00 → 10:50, 11:30 → 12:20,
+ *     19:30 → 20:20, 20:30 → 21:20. 저장 시각(updatedAt)과 무관하게 수업이 끝난 시각에 expired:true —
+ *     /tv 는 "아직 팀이 없어요" 를 표시한다 (지난 수업 팀 노출 방지).
+ *     classTime(=slot) 이 없거나 HH:MM 이 아닌 레거시 레코드만 updatedAt + 90분 으로 폴백한다.
  *   - LockService 8초 + version 낙관적 동시 편집(불일치 → HTTP 409 conflict).
  *   - /api/wod 응답에는 팀 데이터를 절대 섞지 않는다.
  *
@@ -36,11 +39,12 @@
  *   POST /api/team?action=logout                             → 두 쿠키 삭제 (POST 만 · GET ?action=logout → 405)
  *   POST /api/team?action=save        { teamSize, teams, classTime?, date?, version?, updatedBy? }
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden). version 불일치 → 409 conflict.
- *        → { ok:true, team, duplicates:[…], expired:false }
+ *        → { ok:true, team, duplicates:[…], expired:boolean, expiresAt:ISO|null }
  *        → 이름에 숫자가 7자리 이상(전화번호 010-1234-5678 · 01012345678 등)이면 400 bad_request.
  *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
- *        → { ok:true, expired:boolean, team:{…}|null }
- *        → 만료(90분)된 팀은 TV 읽기 전용 요청에는 team:null (이름을 돌려주지 않는다).
+ *        → { ok:true, expired:boolean, expiresAt:ISO|null, team:{…}|null }
+ *        → 만료 기준은 expiresAt <= now (수업 시작 + 50분 · 레거시는 updatedAt + 90분).
+ *        → 만료된 팀은 TV 읽기 전용 요청에는 team:null (이름을 돌려주지 않는다).
  *          코치 요청에는 version·시각 안내를 위해 expired:true + team 을 그대로 돌려준다.
  *        → GET 에 action 쿼리(?action=logout 등)가 붙으면 405 — 상태 변경은 POST 로만.
  *   POST 요청은 Origin 헤더가 있으면 Host 와 같은 출처만 허용(다르면 403 bad_origin · Sec-Fetch-Site cross-site 도 거절).
@@ -59,7 +63,10 @@ const SESSION_TTL_DAYS = 400;
 const SESSION_TTL_S = SESSION_TTL_DAYS * 86400; // 34560000
 const SESSION_TTL_MS = SESSION_TTL_S * 1000;
 
-const TEAM_EXPIRY_MS = 90 * 60 * 1000; // 저장 후 90분
+const TEAM_EXPIRY_MS = 90 * 60 * 1000; // 레거시(classTime 없음) 폴백: updatedAt + 90분
+const TEAM_SLOT_DURATION_MS = 50 * 60 * 1000; // 수업 시작 시각 + 50분
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const SLOT_RE = /^([01]\d|2[0-3]):([0-5]\d)$/; // classTime(HH:MM) — normTime 이 0 채움
 const TEAM_SIZES = [2, 3, 4];
 const MAX_TEAMS = 32;
 const MAX_TEAM_MEMBERS = 8;
@@ -98,6 +105,18 @@ class ApiError extends Error {
 
 function kstToday(now) {
   return new Date((now ? now.getTime() : Date.now()) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** epoch ms → KST 날짜 YYYY-MM-DD */
+function kstDateStr(ms) {
+  return new Date((typeof ms === 'number' ? ms : Date.now()) + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** KST YYYY-MM-DD 의 00:00 을 UTC epoch ms 로. 날짜 형식이 틀리면 NaN. */
+function kstDateStartMs(dateStr) {
+  if (typeof dateStr !== 'string' || !isValidDate(dateStr)) return NaN;
+  const p = dateStr.split('-').map(Number);
+  return Date.UTC(p[0], p[1] - 1, p[2]) - KST_OFFSET_MS;
 }
 
 function isValidDate(s) {
@@ -498,13 +517,44 @@ function pickTeamRecord(raw) {
   };
 }
 
-/** updatedAt 이 90분보다 오래됐으면 만료. 레코드가 없거나 날짜를 읽을 수 없어도 만료로 본다. */
+/**
+ * 팀 레코드의 만료 시각(UTC epoch ms).
+ *   · 수업 슬롯(classTime, KST HH:MM)이 있으면: 그 날짜(date, 없으면 updatedAt 의 KST 날짜) 시작 시각 + 50분
+ *   · 슬롯이 없거나 형식이 잘못된 레거시 레코드: updatedAt + 90분
+ *   · 판단할 수 없으면 NaN
+ * classTime 이 이 레코드의 slot 이다(구 호출처가 slot 이라는 이름으로 보낸 경우도 같은 값으로 본다).
+ */
+function computeTeamExpiryMs(record) {
+  if (!record || typeof record !== 'object') return NaN;
+  const rawSlot = record.classTime != null && record.classTime !== '' ? record.classTime : record.slot;
+  const slot = typeof rawSlot === 'string' ? rawSlot.trim() : '';
+  const m = SLOT_RE.exec(slot);
+  const updatedMs = Date.parse(String(record.updatedAt || ''));
+  if (m) {
+    const rawDate = String(record.date == null ? '' : record.date).trim();
+    const baseDate = isValidDate(rawDate) ? rawDate : isFinite(updatedMs) ? kstDateStr(updatedMs) : '';
+    const dayStart = kstDateStartMs(baseDate);
+    if (isFinite(dayStart)) {
+      return dayStart + (Number(m[1]) * 60 + Number(m[2])) * 60000 + TEAM_SLOT_DURATION_MS;
+    }
+  }
+  if (isFinite(updatedMs)) return updatedMs + TEAM_EXPIRY_MS;
+  return NaN;
+}
+
+/** 만료 시각 ISO 문자열. 계산할 수 없으면 null. */
+function teamExpiresAtIso(record) {
+  const ms = computeTeamExpiryMs(record);
+  return isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/** expiresAt <= now 이면 만료. 레코드가 없거나 시각을 읽을 수 없어도 만료로 본다. */
 function computeExpired(team, nowMs) {
   if (!team || typeof team !== 'object') return true;
-  const ts = Date.parse(String(team.updatedAt || ''));
-  if (!isFinite(ts)) return true;
+  const exp = computeTeamExpiryMs(team);
+  if (!isFinite(exp)) return true;
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  return now - ts > TEAM_EXPIRY_MS;
+  return now >= exp;
 }
 
 /** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
@@ -799,10 +849,11 @@ module.exports = async function handler(req, res) {
 
       const up = await callUpstream(env, { method: 'GET', params: { mode: 'team' } });
       const team = pickTeamRecord(up.team);
+      const expiresAt = teamExpiresAtIso(team);
       const expired = computeExpired(team, Date.now());
       // 만료된 팀 이름은 TV(읽기 전용 쿠키)에 돌려주지 않는다 — 코치 화면(/team)은 version·안내를 위해 그대로 받는다.
       const visibleTeam = expired && !coach.ok ? null : team;
-      return send(res, 200, { ok: true, expired: expired, team: visibleTeam });
+      return send(res, 200, { ok: true, expired: expired, expiresAt: expiresAt, team: visibleTeam });
     }
 
     /* ── POST ── */
@@ -908,10 +959,12 @@ module.exports = async function handler(req, res) {
       const team = pickTeamRecord(up.team);
       if (!team) throw new ApiError(502, 'upstream_bad_response', '팀 저장소 응답 형식이 올바르지 않습니다.');
       const duplicates = Array.isArray(up.duplicates) ? up.duplicates.map((x) => strField(x, NAME_MAX)).filter(Boolean) : v.duplicates;
+      const expiresAt = teamExpiresAtIso(team);
       return send(res, 200, {
         ok: true,
         created: up.created === true,
-        expired: false,
+        expired: computeExpired(team, Date.now()),
+        expiresAt: expiresAt,
         team: team,
         duplicates: duplicates,
       });
@@ -938,6 +991,9 @@ module.exports._internals = {
   SESSION_TTL_MS,
   SESSION_SECRET_MIN_LEN,
   TEAM_EXPIRY_MS,
+  TEAM_SLOT_DURATION_MS,
+  KST_OFFSET_MS,
+  SLOT_RE,
   TEAM_SIZES,
   MAX_TEAMS,
   MAX_TEAM_MEMBERS,
@@ -947,6 +1003,8 @@ module.exports._internals = {
   FAIL_LIMIT_MAX,
   FAIL_WINDOW_MS,
   kstToday,
+  kstDateStr,
+  kstDateStartMs,
   isValidDate,
   normTime,
   parseCookies,
@@ -972,6 +1030,8 @@ module.exports._internals = {
   validateTeamSave,
   validateCredentialInput,
   pickTeamRecord,
+  computeTeamExpiryMs,
+  teamExpiresAtIso,
   computeExpired,
   findDuplicateNames,
   cleanNameList,

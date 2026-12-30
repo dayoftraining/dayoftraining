@@ -6,12 +6,16 @@
   · 코치 PIN 로그인(400일 HttpOnly 쿠키) · 잠금(로그아웃) · 틀린 PIN 오류
   · 일괄 붙여넣기(쉼표·줄바꿈·띄어쓰기) + 칩 삭제 · 성 자동 제거 없음 · "이름만 입력" 안내
   · 중복 이름 경고 · 팀 크기 2/3/4인조 전용 · 정확한 나머지 분배(n=1..16 전수) · 랜덤 섞기 · 탭↔탭 교환
-  · 수업 시간 기본값(가장 가까운 정규 슬롯) · TV에 띄우기(버전·시각·90분 안내) · 409 충돌 처리
+  · 요일별 시간표 버튼(월 10:00 없음 · 화~금 4개 · 토 10:00·11:30 · 일 "일요일은 정규 수업이 없어요") · 기본 슬롯 · HH:MM 자동 종료 안내 · 지난 슬롯 경고
+  · 드래그 앤 드롭: 멤버→멤버 swap · 멤버→다른 팀 카드/헤더 move · 빈 팀 제거 · dirty 안내 · 마우스 + 터치(CDP) + 기존 탭-swap 유지
+  · TV에 띄우기(버전·시각·자동 종료 안내) · 409 충돌 처리
   · XSS: 모든 이름은 textContent 로만 렌더 · 390px/320px 가로 넘침 없음 · 추적 코드 없음
-  · 스크린샷: team_login_mobile_390.png / team_builder_mobile_390.png
+  · 스크린샷: team_login_mobile_390.png / team_builder_mobile_390.png / team_timetable_dnd_390.png / team_dnd_dragging_390.png
 """
+import datetime
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -27,6 +31,49 @@ COOKIE_COACH = 'coach-ok'
 
 NAMES_16 = ['민수', '지연', '태호', '서연', '현우', '유진', '도윤', '하은',
             '준서', '수빈', '시우', '다은', '예린', '건우', '채원', '동훈']
+
+KST = datetime.timezone(datetime.timedelta(hours=9))
+SLOT_RE = re.compile(r'^([01]\d|2[0-3]):([0-5]\d)$')
+
+
+def kst_date_str(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc).astimezone(KST).strftime('%Y-%m-%d')
+
+
+def kst_epoch_ms(y, mo, d, hh, mm):
+    return int(datetime.datetime(y, mo, d, hh, mm, tzinfo=KST).timestamp() * 1000)
+
+
+def iso_z(dt):
+    return dt.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def compute_expiry(team, now_ms):
+    """api/team.js 와 같은 규칙: classTime(KST) + 50분, 슬롯이 없거나 잘못됐으면 updatedAt + 90분."""
+    if not team:
+        return None, True
+    slot = str(team.get('classTime') or '')
+    m = SLOT_RE.match(slot)
+    if m:
+        base = None
+        date_str = str(team.get('date') or '')
+        try:
+            base = datetime.datetime.strptime(date_str, '%Y-%m-%d').replace(tzinfo=KST)
+        except Exception:
+            try:
+                up = datetime.datetime.strptime(team.get('updatedAt', '')[:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).astimezone(KST)
+                base = up.replace(hour=0, minute=0, second=0, microsecond=0)
+            except Exception:
+                base = None
+        if base is not None:
+            exp = base + datetime.timedelta(hours=int(m.group(1)), minutes=int(m.group(2)) + 50)
+            return iso_z(exp), (now_ms >= exp.timestamp() * 1000)
+    try:
+        up = datetime.datetime.strptime(team.get('updatedAt', '')[:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc)
+        exp = up + datetime.timedelta(minutes=90)
+        return iso_z(exp), (now_ms >= exp.timestamp() * 1000)
+    except Exception:
+        return None, True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -68,15 +115,14 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/team':
             if not self._coach():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
+            now_ms = self.server.now_ms if self.server.now_ms is not None else time.time() * 1000
             team = self.server.team
-            expired = True
+            expires_at, expired = (None, True)
             if team:
-                try:
-                    ts = time.mktime(time.strptime(team['updatedAt'][:19], '%Y-%m-%dT%H:%M:%S'))
-                    expired = self.server.force_expired or (time.time() - ts > 90 * 60)
-                except Exception:
-                    expired = True
-            return self._json(200, {'ok': True, 'expired': expired, 'team': team})
+                expires_at, expired = compute_expiry(team, now_ms)
+            if self.server.force_expired:
+                expired = True
+            return self._json(200, {'ok': True, 'expired': expired, 'expiresAt': expires_at, 'team': team})
         return self.static(u.path)
 
     def do_POST(self):
@@ -129,17 +175,20 @@ class Handler(BaseHTTPRequestHandler):
             for n in names:
                 if names.count(n) >= 2 and n not in dups:
                     dups.append(n)
+            now_ms = self.server.now_ms if self.server.now_ms is not None else time.time() * 1000
+            now_dt = datetime.datetime.fromtimestamp(now_ms / 1000.0, datetime.timezone.utc)
             team = {
-                'date': p.get('date') or '2026-12-29',
+                'date': p.get('date') or kst_date_str(now_ms),
                 'classTime': p.get('classTime') or '',
                 'teamSize': ts,
                 'teams': teams,
-                'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()),
+                'updatedAt': now_dt.strftime('%Y-%m-%dT%H:%M:%S.000Z'),
                 'updatedBy': p.get('updatedBy') or 'coach',
                 'version': cur_ver + 1,
             }
             self.server.team = team
-            return self._json(200, {'ok': True, 'created': cur_ver == 0, 'expired': False, 'team': team, 'duplicates': dups})
+            expires_at, expired = compute_expiry(team, now_ms)
+            return self._json(200, {'ok': True, 'created': cur_ver == 0, 'expired': expired, 'expiresAt': expires_at, 'team': team, 'duplicates': dups})
 
         return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'action', 'message': '알 수 없는 action 입니다.'})
 
@@ -183,6 +232,7 @@ def main():
     srv.saves = []
     srv.reject_next_conflict = False
     srv.force_expired = False
+    srv.now_ms = None  # 테스트가 가짜 '지금'을 넣으면 서버도 같은 시각으로 계산한다
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -339,66 +389,249 @@ def main():
         t_after = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
         check('second tap swaps members across teams', t_after[0][0] == e0 and t_after[4][0] == a0 and sorted(page.evaluate("() => window.__DOT_TEAM.snapshot().members")) == sorted(NAMES_16), (t_after[0], t_after[4]))
         check('selection cleared after swap', page.locator('.member.is-sel').count() == 0)
+        page.wait_for_timeout(2300)  # 직전 토스트가 사라진 뒤 드래그로 넘어간다 (드래그 중 스크린샷이 깔끔하도록)
 
-        # ── 8) 수업 시간 기본값 (가장 가까운 슬롯) ──
-        slots = page.evaluate("""() => ({
-            t1249: window.__DOT_TEAM.nearestSlot(Date.UTC(2026, 11, 29, 3, 49)),   // 화 12:49 KST → 10:00 (169 vs 341)
-            t1700: window.__DOT_TEAM.nearestSlot(Date.UTC(2026, 11, 29, 8, 0)),    // 화 17:00 KST → 18:30
-            t2100: window.__DOT_TEAM.nearestSlot(Date.UTC(2026, 11, 29, 12, 0)),   // 화 21:00 KST → 20:30
-            tSat: window.__DOT_TEAM.nearestSlot(Date.UTC(2027, 0, 2, 1, 40)),      // 토 10:40 KST → 10:00
-            tMon: window.__DOT_TEAM.nearestSlot(Date.UTC(2026, 11, 28, 9, 30)),    // 월 18:30 KST → 18:30
-            input: document.getElementById('classTimeInput').value
+        # ── 7b) 드래그 앤 드롭 (마우스) — swap · move · 빈 팀 제거 · dirty · 탭 swap 유지 ──
+        t7 = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        src = page.locator('.team-card').nth(0).locator('.member').nth(0)
+        dst = page.locator('.team-card').nth(1).locator('.member').nth(0)
+        src.scroll_into_view_if_needed()
+        sb = src.bounding_box(); db = dst.bounding_box()
+        page.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(sb['x'] + sb['width'] / 2 + 16, sb['y'] + sb['height'] / 2 + 4, steps=3)
+        page.mouse.move(db['x'] + db['width'] / 2, db['y'] + db['height'] / 2, steps=8)
+        page.wait_for_timeout(140)
+        mid = page.evaluate("""() => ({
+            ghost: !!document.getElementById('dragGhost'),
+            ghostText: (document.getElementById('dragGhost') || {}).textContent || '',
+            ghostPos: (() => { const g = document.getElementById('dragGhost'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, pointerEvents: getComputedStyle(g).pointerEvents }; })(),
+            dropMember: document.querySelectorAll('.member.is-drop').length,
+            dropTeam: document.querySelectorAll('.team-card.is-drop').length,
+            srcDim: document.querySelectorAll('.member.is-dragging-src').length,
+            bodyDragging: document.body.classList.contains('is-dragging'),
+            touchAction: getComputedStyle(document.body).touchAction,
+            dragging: window.__DOT_TEAM.snapshot().dragging
         })""")
-        check('nearestSlot: Tue 12:49→10:00 · Tue 17:00→18:30 · Tue 21:00→20:30 · Sat 10:40→10:00 · Mon 18:30→18:30',
-              slots['t1249'] == '10:00' and slots['t1700'] == '18:30' and slots['t2100'] == '20:30' and slots['tSat'] == '10:00' and slots['tMon'] == '18:30', slots)
-        import datetime
-        kst = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)
-        # Python weekday: 월=0 … 일=6
-        wd_slots = {0: ['18:30', '19:30', '20:30'], 1: ['10:00', '18:30', '19:30', '20:30'],
-                    2: ['10:00', '18:30', '19:30', '20:30'], 3: ['10:00', '18:30', '19:30', '20:30'],
-                    4: ['10:00', '18:30', '19:30', '20:30'], 5: ['10:00', '11:30'],
-                    6: ['10:00', '18:30', '19:30', '20:30']}[kst.weekday()]
-        check('classTime input default filled with a valid slot', slots['input'] in wd_slots, (slots['input'], kst.isoformat()))
+        check('mouse drag: floating ghost + target member ivory outline + source dimmed + touch-action none only while dragging',
+              mid['ghost'] and mid['ghostText'] == t7[0][0] and mid['ghostPos'] and mid['ghostPos']['pointerEvents'] == 'none'
+              and mid['dropMember'] == 1 and mid['dropTeam'] == 0 and mid['srcDim'] == 1 and mid['bodyDragging']
+              and mid['touchAction'] == 'none' and mid['dragging'], mid)
+        # 드래그 중 스크린샷 (플로팅 칩 + 타깃 아이보리 아웃라인)
+        page.screenshot(path=os.path.join(SHOT_DIR, 'team_dnd_dragging_390.png'))
+        check('drag-in-progress screenshot saved (team_dnd_dragging_390.png)', os.path.isfile(os.path.join(SHOT_DIR, 'team_dnd_dragging_390.png')))
+        page.mouse.up()
+        page.wait_for_timeout(220)
+        t7a = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('mouse drag drop on another member → swaps the two (A[0]↔B[0])',
+              t7a['teams'][0][0] == t7[1][0] and t7a['teams'][1][0] == t7[0][0], (t7a['teams'][0], t7a['teams'][1]))
+        after = page.evaluate("() => ({ g: document.querySelectorAll('#dragGhost').length, d: document.querySelectorAll('.is-drop').length, b: document.body.classList.contains('is-dragging'), ta: getComputedStyle(document.body).touchAction })")
+        check('after drag: ghost removed, highlight cleared, no tap-selection left, dirty note visible (저장 눌러야 반영)',
+              after == {'g': 0, 'd': 0, 'b': False, 'ta': 'auto'} and t7a['swap'] is None and t7a['dirty'] and not t7a['dirtyHidden']
+              and page.is_visible('#dirtyNote') and '저장' in page.inner_text('#dirtyNote'), (after, t7a['dirty'], t7a['swap']))
 
-        # Low: 수업 시간 기본값은 현재 시각 기준으로 주기 재계산 — 코치가 직접 바꾸면(touched) 덮지 않는다
-        refresh = page.evaluate("""() => {
-            const realNow = Date.now;
-            const input = document.getElementById('classTimeInput');
-            const start = input.value;
-            Date.now = () => realNow() + 6 * 3600 * 1000;
-            const expected = window.__DOT_TEAM.nearestSlot(Date.now());
-            window.__DOT_TEAM.refreshDefaultClassTime();
-            const afterIdle = input.value;
-            Date.now = realNow;
-            input.value = '19:30';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            Date.now = () => realNow() + 6 * 3600 * 1000;
-            window.__DOT_TEAM.refreshDefaultClassTime();
-            const afterTouched = input.value;
-            Date.now = realNow;
-            return { start, expected, afterIdle, afterTouched };
-        }""")
-        check('Low: class time default recalculates with current time until coach edits it (touched value kept)',
-              refresh['afterIdle'] == refresh['expected'] and refresh['afterTouched'] == '19:30', refresh)
-        page.fill('#classTimeInput', slots['input'])  # 되돌림(다음 테스트가 18:30 을 직접 채운다)
+        # C[0] → D 헤더로 move
+        t7b = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        moved_name = t7b[2][0]
+        src = page.locator('.team-card').nth(2).locator('.member').nth(0)
+        dstteam = page.locator('.team-card').nth(3)
+        src.scroll_into_view_if_needed()
+        sb = src.bounding_box(); hb = dstteam.locator('.tc-head').bounding_box()
+        page.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(sb['x'] + sb['width'] / 2 + 14, sb['y'] + sb['height'] / 2, steps=3)
+        page.mouse.move(hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2, steps=8)
+        page.wait_for_timeout(100)
+        hov = page.evaluate("() => ({ teamDrop: document.querySelectorAll('.team-card.is-drop').length, memberDrop: document.querySelectorAll('.member.is-drop').length })")
+        check('drag over another team card header → team card gets ivory outline highlight', hov['teamDrop'] == 1 and hov['memberDrop'] == 0, hov)
+        page.mouse.up()
+        page.wait_for_timeout(220)
+        t7c = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('drop on another team header → move: source team loses it, target team appends at end',
+              moved_name not in t7c['teams'][2] and len(t7c['teams'][2]) == len(t7b[2]) - 1
+              and t7c['teams'][3][-1] == moved_name and len(t7c['teams'][3]) == len(t7b[3]) + 1,
+              (t7c['teams'][2], t7c['teams'][3]))
 
-        # ── 9) TV에 띄우기 저장 + 시각/90분 안내 ──
-        page.fill('#classTimeInput', '18:30')
+        # E[0] → F 카드 빈 영역(맨 아래 패딩)으로 move — 카드를 화면 가운데로 올려(가장자리 자동 스크롤 간섭 방지)
+        t7d = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        moved2 = t7d[4][0]
+        src = page.locator('.team-card').nth(4).locator('.member').nth(0)
+        cardF = page.locator('.team-card').nth(5)
+        cardF.evaluate("el => el.scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(150)
+        sb = src.bounding_box(); cb = cardF.bounding_box()
+        page.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(sb['x'] + sb['width'] / 2 + 14, sb['y'] + sb['height'] / 2, steps=3)
+        page.mouse.move(cb['x'] + cb['width'] / 2, cb['y'] + cb['height'] - 4, steps=8)
+        page.wait_for_timeout(100)
+        page.mouse.up()
+        page.wait_for_timeout(220)
+        t7e = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('drop on team card empty area (bottom padding) → move onto that team (E loses 1, F ends with moved name)',
+              len(t7e['teams'][4]) == len(t7d[4]) - 1 and t7e['teams'][5][-1] == moved2
+              and len(t7e['teams'][5]) == len(t7d[5]) + 1, (t7e['teams'][4], t7e['teams'][5]))
+
+        # E 의 마지막 1명을 F 헤더로 → E 가 빈 팀이 되면 제거 (6→5팀, 빈 팀 없음)
+        lastE = page.evaluate("() => window.__DOT_TEAM.snapshot().teams[4][0]")
+        src = page.locator('.team-card').nth(4).locator('.member').nth(0)
+        dstteam = page.locator('.team-card').nth(5)
+        dstteam.evaluate("el => el.scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(150)
+        sb = src.bounding_box(); hb = dstteam.locator('.tc-head').bounding_box()
+        page.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(sb['x'] + sb['width'] / 2 + 14, sb['y'] + sb['height'] / 2, steps=3)
+        page.mouse.move(hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2, steps=8)
+        page.wait_for_timeout(100)
+        page.mouse.up()
+        page.wait_for_timeout(220)
+        t7f = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('moving the last member out of a team removes that empty team (6→5 teams, no empty, all 16 names kept)',
+              len(t7f['teams']) == 5 and all(len(t) > 0 for t in t7f['teams']) and sorted(t7f['members']) == sorted(NAMES_16)
+              and t7f['teams'][4][-1] == lastE, [len(t) for t in t7f['teams']])
+
+        # 기존 탭-맞바꾸기 유지: 드래그 뒤 click 억제 시간이 지나면 두 번 눌러 맞바꾸기가 그대로 동작
+        page.wait_for_timeout(700)
+        tb = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        x0 = tb[0][0]; x1 = tb[1][1]
+        page.locator('.team-card').nth(0).locator('.member').nth(0).click()
+        page.wait_for_timeout(120)
+        page.locator('.team-card').nth(1).locator('.member').nth(1).click()
+        page.wait_for_timeout(150)
+        ta2 = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        check('tap-swap still works right after drag tests (two taps swap, selection cleared)',
+              ta2[0][0] == x1 and ta2[1][1] == x0 and page.locator('.member.is-sel').count() == 0, (ta2[0], ta2[1]))
+
+        # 다음 단계용으로 16명 6팀 [3,3,3,3,2,2] 로 되돌림
+        page.click('#shuffleBtn')
+        page.wait_for_timeout(200)
+        check('shuffle restores 16 names · 6 teams after drag tests', sorted(len(t) for t in page.evaluate("() => window.__DOT_TEAM.snapshot().teams")) == [2, 2, 3, 3, 3, 3])
+
+        # ── 8) 요일별 시간표 버튼 (KST 요일 · 월/화~금/토/일) ──
+        days = page.evaluate("""() => { const o = {}; for (let d = 0; d <= 6; d++) o[d] = window.__DOT_TEAM.slotsForDay(d); return o; }""")
+        check('timetable: Mon = 18:30·19:30·20:30 (no 10:00)', days['1'] == ['18:30', '19:30', '20:30'] and '10:00' not in days['1'], days['1'])
+        check('timetable: Tue–Fri = 10:00·18:30·19:30·20:30 (Fri 20:30 special included)', all(days[str(d)] == ['10:00', '18:30', '19:30', '20:30'] for d in (2, 3, 4, 5)), days)
+        check('timetable: Sat = 10:00·11:30 only', days['6'] == ['10:00', '11:30'], days['6'])
+        check('timetable: Sun = no regular classes ([])', days['0'] == [], days['0'])
+
+        def set_now(ms):
+            page.evaluate("(ms) => { if (!window.__realNow) window.__realNow = Date.now; Date.now = () => ms; window.__DOT_TEAM.refreshTimetable(); }", ms)
+
+        def reset_now():
+            page.evaluate("() => { if (window.__realNow) { Date.now = window.__realNow; window.__realNow = null; } window.__DOT_TEAM.refreshTimetable(); }")
+
+        def tt_state():
+            return page.evaluate("""() => ({
+                chips: [...document.querySelectorAll('#slotChips .slot-chip')].map(b => b.getAttribute('data-slot')),
+                labels: [...document.querySelectorAll('#slotChips .slot-chip')].map(b => b.innerText.replace(/\\n/g, ' ')),
+                pressed: [...document.querySelectorAll('#slotChips .slot-chip[aria-pressed="true"]')].map(b => b.getAttribute('data-slot')),
+                day: document.getElementById('ttDay').textContent,
+                closed: !document.getElementById('slotClosed').hidden,
+                closedText: document.getElementById('slotClosed').textContent,
+                note: document.getElementById('slotNote').textContent,
+                warn: !document.getElementById('slotWarn').hidden,
+                warnText: document.getElementById('slotWarn').textContent,
+                classTime: window.__DOT_TEAM.snapshot().classTime,
+                touched: window.__DOT_TEAM.snapshot().classTimeTouched
+            })""")
+
+        # 월요일 17:00 KST — 오전 10:00 없음, 기본 18:30, '18:30 수업 · 19:20 자동 종료'
+        set_now(kst_epoch_ms(2026, 12, 28, 17, 0))
+        m = tt_state()
+        check('Mon 17:00: chips = 18:30/19:30/20:30 (no 10:00) + day label 월요일', m['chips'] == ['18:30', '19:30', '20:30'] and m['day'] == '월요일' and not m['closed'], m)
+        check('Mon 17:00: default = 18:30 + note "18:30 수업 · 19:20 자동 종료" + chip sub-label "19:20 종료"',
+              m['pressed'] == ['18:30'] and m['classTime'] == '18:30' and m['note'] == '18:30 수업 · 19:20 자동 종료'
+              and m['labels'][0] == '18:30 19:20 종료' and not m['warn'], m)
+
+        # 월 19:25 — 18:30 은 19:20 에 끝났으니 다음 슬롯 19:30
+        set_now(kst_epoch_ms(2026, 12, 28, 19, 25))
+        m2 = tt_state()
+        check('Mon 19:25: 18:30 ended at 19:20 → default moves to 19:30 · 20:20 자동 종료', m2['pressed'] == ['19:30'] and m2['note'] == '19:30 수업 · 20:20 자동 종료', m2)
+
+        # 화 12:49 — 4개 칩, 10:00 은 10:50 에 끝나서 기본 18:30
+        set_now(kst_epoch_ms(2026, 12, 29, 12, 49))
+        t = tt_state()
+        check('Tue 12:49: chips = 10:00/18:30/19:30/20:30, default = 18:30 (10:00 ended 10:50)', t['chips'] == ['10:00', '18:30', '19:30', '20:30'] and t['pressed'] == ['18:30'] and t['day'] == '화요일', t)
+        # 화 09:00 → 10:00
+        set_now(kst_epoch_ms(2026, 12, 29, 9, 0))
+        t2 = tt_state()
+        check('Tue 09:00: default = 10:00 · 10:50 자동 종료', t2['pressed'] == ['10:00'] and t2['note'] == '10:00 수업 · 10:50 자동 종료', t2)
+        # 화 19:20 정각 — 18:30 은 이미 끝남 (시작+50분 = 19:20) → 19:30
+        set_now(kst_epoch_ms(2026, 12, 29, 19, 20))
+        check('Tue 19:20:00 exactly → 18:30 expired, default = 19:30', tt_state()['pressed'] == ['19:30'], tt_state()['pressed'])
+        # 화 21:30 — 다 끝남 → 오늘 마지막 슬롯 20:30 + 이미 끝난 수업 경고
+        set_now(kst_epoch_ms(2026, 12, 29, 21, 30))
+        t3 = tt_state()
+        check('Tue 21:30: all slots ended → default = last slot 20:30 with "이미 끝난 수업이에요 — TV에 바로 안 떠요" warning',
+              t3['pressed'] == ['20:30'] and t3['warn'] and '이미 끝난 수업이에요' in t3['warnText'] and 'TV에 바로 안 떠요' in t3['warnText'], t3)
+
+        # 토요일 10:40 → 10:00 (10:50 종료 전) / 11:00 → 11:30
+        set_now(kst_epoch_ms(2027, 1, 2, 10, 40))
+        s1 = tt_state()
+        check('Sat 10:40: chips = 10:00/11:30 only, default = 10:00 · 10:50 자동 종료', s1['chips'] == ['10:00', '11:30'] and s1['pressed'] == ['10:00'] and s1['note'] == '10:00 수업 · 10:50 자동 종료' and s1['day'] == '토요일', s1)
+        set_now(kst_epoch_ms(2027, 1, 2, 11, 0))
+        s2 = tt_state()
+        check('Sat 11:00: 10:00 ended 10:50 → default = 11:30 · 12:20 자동 종료', s2['pressed'] == ['11:30'] and s2['note'] == '11:30 수업 · 12:20 자동 종료', s2)
+
+        # 일요일 — 버튼 없이 "일요일은 정규 수업이 없어요"
+        set_now(kst_epoch_ms(2027, 1, 3, 10, 0))
+        su = tt_state()
+        check('Sun: no slot buttons + "일요일은 정규 수업이 없어요" notice + classTime empty',
+              su['chips'] == [] and su['closed'] and su['closedText'].strip() == '일요일은 정규 수업이 없어요' and su['classTime'] == '' and not su['warn'], su)
+
+        # 30초 자동 재계산 vs 코치가 직접 고른 선택 유지(touched) + 지난 슬롯 경고
+        set_now(kst_epoch_ms(2026, 12, 29, 12, 0))
+        page.click('#slotChips .slot-chip[data-slot="10:00"]')  # 10:50 에 이미 끝난 슬롯
+        page.wait_for_timeout(80)
+        p1 = tt_state()
+        check('clicking a past slot is allowed and shows the warning (이미 끝난 수업이에요 — TV에 바로 안 떠요)',
+              p1['classTime'] == '10:00' and p1['touched'] and p1['pressed'] == ['10:00'] and p1['warn'] and p1['note'] == '10:00 수업 · 10:50 자동 종료', p1)
+        set_now(kst_epoch_ms(2026, 12, 29, 20, 30))  # 시간이 흘러도(기본값은 20:30 이 될 상황) 코치 선택 유지
+        p2 = tt_state()
+        check('coach-selected slot is kept on recalculation (touched) even as time passes', p2['pressed'] == ['10:00'] and p2['classTime'] == '10:00' and p2['touched'], p2)
+        # 날짜가 바뀌면 그 날 시간표로 갈아 끼우고 기본값으로 돌아온다
+        set_now(kst_epoch_ms(2027, 1, 3, 10, 0))
+        set_now(kst_epoch_ms(2026, 12, 29, 17, 0))
+        p3 = tt_state()
+        check('day change resets to the new day default (Tue 17:00 → 18:30, untouched)', p3['pressed'] == ['18:30'] and not p3['touched'], p3)
+
+        # 수업 시간이 바뀌면 안내도 따라 바뀐다: 19:30 선택 → 20:20 자동 종료
+        page.click('#slotChips .slot-chip[data-slot="19:30"]')
+        page.wait_for_timeout(80)
+        p4 = tt_state()
+        check('selecting 19:30 → pressed moves, note "19:30 수업 · 20:20 자동 종료", warning hidden (future slot)',
+              p4['pressed'] == ['19:30'] and p4['note'] == '19:30 수업 · 20:20 자동 종료' and not p4['warn'], p4)
+
+        # ── 9) TV에 띄우기 저장 + 자동 종료 안내 ──
+        fake_ms = kst_epoch_ms(2026, 12, 29, 17, 0)  # 가짜 시각 화 2026-12-29 17:00 KST (서버 mock 도 같은 시각)
+        srv.now_ms = fake_ms
+        set_now(fake_ms)
+        page.click('#slotChips .slot-chip[data-slot="18:30"]')
+        page.wait_for_timeout(80)
         page.click('#saveBtn')
         page.wait_for_timeout(500)
-        check('save → savedBox visible with TV에 띄웠어요 + 18:30 + 90분 안내',
-              page.is_visible('#savedBox') and 'TV에 띄웠어요' in page.inner_text('#savedBox') and '18:30' in page.inner_text('#savedBox') and '90분' in page.inner_text('#savedBox'),
+        check('save → savedBox visible with TV에 띄웠어요 + 18:30 + 19:20 자동 종료 (no 90분)',
+              page.is_visible('#savedBox') and 'TV에 띄웠어요' in page.inner_text('#savedBox') and '18:30' in page.inner_text('#savedBox')
+              and '19:20 자동 종료' in page.inner_text('#savedBox') and '90분' not in page.inner_text('#savedBox'),
               page.inner_text('#savedBox'))
         sent = srv.saves[-1] if srv.saves else {}
         check('save POST body: action=save · teamSize=3 · 6 teams · 16 names · classTime=18:30 · version=0',
               sent.get('action') == 'save' and sent.get('teamSize') == 3 and len(sent.get('teams') or []) == 6 and sum(len(t) for t in sent.get('teams') or []) == 16
               and sent.get('classTime') == '18:30' and sent.get('version') == 0, sent)
         check('server stored version 1 and UI reflects it', (srv.team or {}).get('version') == 1 and page.evaluate("() => window.__DOT_TEAM.snapshot().version") == 1)
+        check('server stored date=2026-12-29 · classTime=18:30 → expiresAt 19:20 KST; dirty cleared after save',
+              (srv.team or {}).get('classTime') == '18:30' and (srv.team or {}).get('date') == '2026-12-29'
+              and compute_expiry(srv.team, fake_ms)[0] == '2026-12-29T10:20:00.000Z'
+              and page.evaluate("() => ({ dirty: window.__DOT_TEAM.snapshot().dirty, hidden: document.getElementById('dirtyNote').hidden })") == {'dirty': False, 'hidden': True}, srv.team)
 
         # 스크린샷: 편성 화면 (16명 · 6팀) — 토스트가 사라진 뒤 깔끔하게
         page.evaluate("() => window.scrollTo(0, 0)")
         page.wait_for_timeout(2400)
         page.screenshot(path=os.path.join(SHOT_DIR, 'team_builder_mobile_390.png'), full_page=True)
+        # 스크린샷: 요일별 시간표 칩 + HH:MM 자동 종료 안내 + 드래그 힌트
+        page.screenshot(path=os.path.join(SHOT_DIR, 'team_timetable_dnd_390.png'), full_page=True)
+        check('timetable+dnd screenshot saved (team_timetable_dnd_390.png)', os.path.isfile(os.path.join(SHOT_DIR, 'team_timetable_dnd_390.png')))
         box = page.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })""")
         check('390px: no horizontal overflow', box['sw'] <= 390 and box['iw'] == 390, box)
 
@@ -414,6 +647,10 @@ def main():
         page.click('#saveBtn')
         page.wait_for_timeout(400)
         check('save again after reload → succeeds with version 6', (srv.team or {}).get('version') == 6 and page.is_visible('#savedBox') and page.is_visible('#conflictBox') is False)
+
+        # 가짜 시각 해제 — 이후 단계는 실제 시각
+        reset_now()
+        srv.now_ms = None
 
         # ── 11) XSS — 이름은 textContent 로만 ──
         xss = '<img/src=x/onerror=window.__xss=1>'
@@ -477,6 +714,60 @@ def main():
         p3.wait_for_timeout(200)
         check('logo click → white theme + remembered in dot_team_theme', p3.evaluate("() => document.documentElement.getAttribute('data-theme')") == 'white' and p3.evaluate("() => localStorage.getItem('dot_team_theme')") == 'white')
         ctx3.close()
+
+        # ── 15) 터치 드래그 (CDP touch events · has_touch) — 120ms 홀드 후 swap, 빠른 스와이프는 드래그 아님 ──
+        ctxT = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, device_scale_factor=1, locale='ko-KR')
+        ctxT.add_cookies([{'name': 'dot_coach_session', 'value': COOKIE_COACH, 'url': base}])
+        pT = ctxT.new_page()
+        pT.on('pageerror', lambda e: errors.append('touch: ' + str(e)))
+        pT.route('**/*', route)
+        pT.goto(base + '/team', wait_until='domcontentloaded')
+        pT.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pT.fill('#namesInput', '\n'.join(NAMES_16))
+        pT.click('#addNamesBtn')
+        pT.wait_for_timeout(300)
+        cdp = ctxT.new_cdp_session(pT)
+
+        def touch_ev(t, pts):
+            cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': pts})
+
+        pT.evaluate("() => document.querySelector('.team-card').scrollIntoView({block: 'center'})")
+        pT.wait_for_timeout(150)
+        tt0 = pT.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        sbox = pT.locator('.team-card').nth(0).locator('.member').nth(0).bounding_box()
+        dbox = pT.locator('.team-card').nth(1).locator('.member').nth(0).bounding_box()
+        sx, sy = sbox['x'] + sbox['width'] / 2, sbox['y'] + sbox['height'] / 2
+        dx2, dy2 = dbox['x'] + dbox['width'] / 2, dbox['y'] + dbox['height'] / 2
+        touch_ev('touchStart', [{'x': sx, 'y': sy, 'id': 1}])
+        pT.wait_for_timeout(200)  # 120ms 홀드 통과 → 드래그 시작
+        mid_t = pT.evaluate("() => ({ ghost: !!document.getElementById('dragGhost'), dragging: window.__DOT_TEAM.snapshot().dragging })")
+        check('touch: 120ms hold starts drag (floating ghost appears before any move)', mid_t['ghost'] and mid_t['dragging'], mid_t)
+        for i in range(1, 7):
+            touch_ev('touchMove', [{'x': sx + (dx2 - sx) * i / 6, 'y': sy + (dy2 - sy) * i / 6, 'id': 1}])
+            pT.wait_for_timeout(25)
+        hot = pT.evaluate("() => document.querySelectorAll('.member.is-drop').length")
+        check('touch drag: target member highlighted while hovering', hot == 1, hot)
+        touch_ev('touchEnd', [])
+        pT.wait_for_timeout(240)
+        tt1 = pT.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('touch drop on another member → swaps (pointerType touch + 120ms hold)',
+              tt1['teams'][0][0] == tt0[1][0] and tt1['teams'][1][0] == tt0[0][0] and tt1['swap'] is None, (tt1['teams'][0], tt1['teams'][1]))
+
+        # 빠른 스와이프(홀드 없이 바로 이동)는 드래그가 아니라 스크롤 — 편성 변화 없음
+        pT.wait_for_timeout(700)
+        tt2 = pT.evaluate("() => window.__DOT_TEAM.snapshot().teams")
+        sb2 = pT.locator('.team-card').nth(0).locator('.member').nth(0).bounding_box()
+        x2, y2 = sb2['x'] + sb2['width'] / 2, sb2['y'] + sb2['height'] / 2
+        touch_ev('touchStart', [{'x': x2, 'y': y2, 'id': 2}])
+        touch_ev('touchMove', [{'x': x2, 'y': y2 - 30, 'id': 2}])
+        mid_sw = pT.evaluate("() => ({ ghost: !!document.getElementById('dragGhost'), dragging: window.__DOT_TEAM.snapshot().dragging })")
+        touch_ev('touchMove', [{'x': x2, 'y': y2 - 70, 'id': 2}])
+        touch_ev('touchEnd', [])
+        pT.wait_for_timeout(240)
+        tt3 = pT.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('quick touch swipe without hold does NOT start a drag (no ghost) and leaves teams unchanged (scroll stays natural)',
+              not mid_sw['ghost'] and not mid_sw['dragging'] and tt3['teams'] == tt2 and tt3['swap'] is None, (mid_sw, tt3['teams'][0]))
+        ctxT.close()
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()

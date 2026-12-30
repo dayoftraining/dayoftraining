@@ -3382,23 +3382,67 @@
    * 기억하고 localStorage 에는 코드 원문을 남기지 않는다. */
   var teamOpen = false;
   var TEAM_POLL_MS = 30000;
-  var TEAM_EXPIRY_MS = 90 * 60 * 1000; // 저장 후 90분 — 서버 만료와 같은 기준을 화면에서도 검사한다
+  var TEAM_SLOT_DURATION_MS = 50 * 60 * 1000; // 수업 시작 시각 + 50분 — 서버(expiresAt)와 같은 기준
+  var TEAM_LEGACY_EXPIRY_MS = 90 * 60 * 1000; // 슬롯(classTime) 없는 레거시 레코드만 updatedAt + 90분
+  var KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   var TEAM_FETCH_TIMEOUT_MS = 12000;
   var teamPollId = null;
-  var teamData = null;          // { team:{...}|null, expired:boolean }
+  var teamData = null;          // { team:{...}|null, expired:boolean, expiresAt:string|null }
   var teamFetchBusy = false;
   var teamCodePending = false;
   var teamLastOkAt = 0;         // 마지막으로 팀을 정상 수신한 시각 (ms)
   var teamStale = false;        // 직전 자동 확인이 실패해 화면이 오래되었을 수 있음
 
-  /** 팀 레코드가 90분을 넘겼거나 updatedAt 을 읽을 수 없으면 만료 (서버 응답과 별개로 화면에서도 검사). */
+  /** 수업 슬롯(date + classTime HH:MM, KST) 기준 만료 시각(ms). 슬롯이 없거나 잘못됐으면 NaN. */
+  function teamSlotExpiryMs(team) {
+    if (!team || typeof team !== 'object') return NaN;
+    var slot = typeof team.classTime === 'string' ? team.classTime.trim() : '';
+    var m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(slot);
+    if (!m) return NaN;
+    var baseMs = NaN;
+    var dateStr = typeof team.date === 'string' ? team.date.trim() : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      var p = dateStr.split('-').map(Number);
+      var day = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+      if (day.getUTCFullYear() === p[0] && day.getUTCMonth() === p[1] - 1 && day.getUTCDate() === p[2]) {
+        baseMs = day.getTime() - KST_OFFSET_MS;
+      }
+    }
+    if (!isFinite(baseMs)) {
+      var up = Date.parse(String(team.updatedAt || ''));
+      if (isFinite(up)) {
+        var k = new Date(up + KST_OFFSET_MS);
+        baseMs = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - KST_OFFSET_MS;
+      }
+    }
+    if (!isFinite(baseMs)) return NaN;
+    return baseMs + (Number(m[1]) * 60 + Number(m[2])) * 60000 + TEAM_SLOT_DURATION_MS;
+  }
+
+  /** 만료 시각(ms) — ① 서버 expiresAt ② date + classTime(KST) + 50분 ③ updatedAt + 90분(레거시) */
+  function teamRecordExpiryMs(tv) {
+    if (!tv) return NaN;
+    if (typeof tv.expiresAt === 'string' && tv.expiresAt) {
+      var e = Date.parse(tv.expiresAt);
+      if (isFinite(e)) return e;
+    }
+    var team = tv.team;
+    if (!team) return NaN;
+    var slotExp = teamSlotExpiryMs(team);
+    if (isFinite(slotExp)) return slotExp;
+    var ts = Date.parse(String(team.updatedAt || ''));
+    if (isFinite(ts)) return ts + TEAM_LEGACY_EXPIRY_MS;
+    return NaN;
+  }
+
+  /** 팀 레코드가 만료 시각을 지났거나 시각을 읽을 수 없으면 만료 (서버 응답과 별개로 화면에서도 검사). */
   function teamRecordExpired(tv, nowMs) {
     if (!tv || !tv.team) return true;
     if (tv.expired === true) return true;
-    var ts = Date.parse(String(tv.team.updatedAt || ''));
-    if (!isFinite(ts)) return true;
+    var exp = teamRecordExpiryMs(tv);
+    if (!isFinite(exp)) return true;
     var now = typeof nowMs === 'number' ? nowMs : Date.now();
-    return (now - ts) > TEAM_EXPIRY_MS;
+    return now >= exp;
   }
 
   /** 지금 팀 화면에 실제 팀을 보여 주고 있는 상태인가 (열림 + 안내 아님 + 만료 아님). */
@@ -3517,8 +3561,11 @@
       teamUpdatedEl.textContent = '';
       var staleSub = teamStale && teamLastOkAt
         ? '마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ' · 연결이 지연되고 있어요. 잠시 후 다시 확인할게요.'
+        : '';
+      var endedSub = tv && tv.team
+        ? '수업 시작 50분이 지나 팀 편성이 내려갔어요. 코치가 /team 에서 다시 띄우면 여기에 보여요.'
         : '코치가 /team 에서 팀을 짜고 TV에 띄우면 여기에 보여요.';
-      showTeamEmpty('아직 팀이 없어요', staleSub);
+      showTeamEmpty('아직 팀이 없어요', staleSub || endedSub);
       updateLandDate();
       return;
     }
@@ -3560,7 +3607,7 @@
     updateLandDate();
   }
 
-  /** 자동 확인 실패 — 화면에 남은 팀을 90분 기준으로 다시 검사하고, 오래된 문구를 연결 지연 안내로 바꾼다. */
+  /** 자동 확인 실패 — 화면에 남은 팀을 만료 시각(수업 시작 + 50분) 기준으로 다시 검사하고, 오래된 문구를 연결 지연 안내로 바꾼다. */
   function markTeamStale() {
     if (!teamOpen) return;
     teamStale = true;
@@ -3575,7 +3622,7 @@
     teamMetaEl.hidden = true;
     teamUpdatedEl.textContent = '';
     if (teamData && teamData.team) {
-      // 통신 오류가 이어지는 동안 90분이 지나 만료됨 → 팀 이름을 내린다
+      // 통신 오류가 이어지는 동안 만료 시각(수업 시작 + 50분)이 지나 만료됨 → 팀 이름을 내린다
       showTeamEmpty('아직 팀이 없어요', teamLastOkAt
         ? '마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ' · 연결이 지연되고 있어요. 잠시 후 다시 확인할게요.'
         : '연결이 지연되고 있어요. 잠시 후 다시 확인할게요.');
@@ -3619,7 +3666,11 @@
       if (out.status === 200 && out.body && out.body.ok === true) {
         teamLastOkAt = Date.now();
         teamStale = false;
-        teamData = { team: out.body.team || null, expired: out.body.expired !== false };
+        teamData = {
+          team: out.body.team || null,
+          expired: out.body.expired !== false,
+          expiresAt: (typeof out.body.expiresAt === 'string' && out.body.expiresAt) ? out.body.expiresAt : null
+        };
         renderTeam();
         return;
       }
@@ -3633,7 +3684,7 @@
         updateLandDate();
         return;
       }
-      // 일시적 오류: 직전 팀 화면은 그대로 두되 90분 만료·연결 지연 안내를 다시 계산한다
+      // 일시적 오류: 직전 팀 화면은 그대로 두되 만료·연결 지연 안내를 다시 계산한다
       markTeamStale();
     }).catch(function () {
       teamFetchBusy = false;
