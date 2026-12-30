@@ -3,7 +3,7 @@
 
     python3 tests/care-page.test.py [스크린샷_폴더]
 
-  · 로그인(PIN) 화면 · 오늘/예정/후속 추적 탭 · 3초 브리핑 카드(시간·이름·배지·한 줄 메모·전화번호 tel: 링크)
+  · 로그인(PIN) 화면 · 오늘/예정/후속 추적 탭 · 3초 브리핑 카드(시간·이름·배지·메모·전화번호 tel: 링크)
   · 카드 안에 버튼 뭉치 없음 — 카드 탭 → 편집/상태 시트(빠른 선택: 등록 완료·고민 중·미등록·노쇼·취소·예정)
   · 편집 시트(이름·번호·방문 날짜·시간 + 전화 확인·상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
   · 409 시트 유지·최신값 배너(M6) · 이력 배지 재계산(Low) · 삭제 직후 탭 배지 카운트 즉시 갱신
@@ -12,11 +12,12 @@
   · Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내(탭하면 후속 추적 탭 · 0건이면 숨김)
   · Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 · 당일 취소·노쇼는 하단 접기 섹션으로 구분
   · Low 3: 320px 편집 시트 전화번호·날짜 입력칸 잘림·가로 넘칩 없음
+  · 긴 메모 잘림 없음(80자+ 한글 문장이 카드 안에서 여러 줄로 끝까지) · 짧은 메모(28자 이하)는 ' · '가 있어도 1줄 그대로 · 긴 메모만 ' · ' 항목/줄바꿈 분리(공백 없는 '·'는 유지, 불릿·여백 없는 컴팩트) · 편집 시트 textarea 원문 유지 · 390/320 가로 넘침 없음
   · 자동 재조회(M2) · 잠금 실패/응답 경쟁(M1) · 멱등키 재시도(M5)
   · 390×844 · 320×568 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음 · 전문용어 없음
   · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_week_mobile.png /
               care_edit_sheet_mobile.png / care_add_dup_warning_mobile.png / care_undo_toast_mobile.png /
-              care_edit_conflict_mobile.png / care_edit_conflict_reload_mobile.png / care_today_320.png
+              care_edit_conflict_mobile.png / care_edit_conflict_reload_mobile.png / care_today_320.png / care_long_memo_390.png
 
   데이터는 전부 가짜다 (김민수 같은 더미 이름, 010-0000-000X 번호). 실제 회원 정보 없음.
 """
@@ -297,6 +298,8 @@ def main():
     if 'no_show' in html.lower():
         badjargon.append('no_show')
     check(not badjargon, 'care/index.html contains no internal jargon (Stage 1/2, LMS, no_show)', badjargon)
+    unsafe_dom = [t for t in ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write'] if t in html]
+    check(not unsafe_dom, 'care/index.html builds DOM without innerHTML (textContent only)', unsafe_dom)
 
     backend = MockBackend()
     console_errors = []
@@ -389,7 +392,7 @@ def main():
               '예정/미정 has no status/outcome badge clutter')
         check(first.locator('.tag.is-repeat').count() == 1 and '이력 2' in first.locator('.tag.is-repeat').inner_text(),
               'repeat tag shown when same phone has multiple rows', first.locator('.tag.is-repeat').inner_text())
-        check('점프 주의' in first.locator('.memo').inner_text(), 'card shows 1-line memo preview')
+        check('점프 주의' in first.locator('.memo').inner_text(), 'card shows memo text')
         check(first.locator('a.phone-link').get_attribute('href') == 'tel:01000000001', 'phone number is a tel: link')
         check(first.locator('a.phone-link').inner_text() == '010-0000-0001', 'phone link shows formatted number', first.locator('a.phone-link').inner_text())
         check(first.locator('.quick, .act, .sms-note').count() == 0, 'card has NO inline button stacks (no quick/act/sms note)')
@@ -544,7 +547,10 @@ def main():
               'edit save sends partial patch with version + callAt timestamp', sb)
         check('name' not in sb and 'phone' not in sb, 'edit save does not send unchanged identity fields')
         first = page.locator('.care-card[data-id="C20261229-AAAAAA"]')
-        check('어깨 부담 · 점프 주의' in first.locator('.memo').inner_text(), 'card memo preview updated after edit')
+        check('어깨 부담 · 점프 주의' in first.locator('.memo').inner_text()
+              and first.locator('.memo .card-memo-line').count() == 1,
+              'card memo updated after edit — short memo stays on one line as-is',
+              [first.locator('.memo .card-memo-line').count(), first.locator('.memo').inner_text()])
         check(first.locator('.tag.is-follow').count() == 1 and fmt_short(FUP) in first.locator('.tag.is-follow').inner_text(), 'follow-up tag shown on card')
         check(first.locator('.tag.is-called').count() == 1, 'called tag shown on card')
         check(first.locator('.badge.oc-보류').count() == 1 and first.locator('.badge.oc-보류').inner_text() == '고민 중',
@@ -1299,6 +1305,212 @@ def main():
 
         discard_guard_scenario(390, 844, '390px')
         discard_guard_scenario(320, 568, '320px')
+
+        # ── 12-g. 긴 메모 잘림 없음 · 컴팩트 줄나눔(짧은 메모 1줄 유지 · 긴 메모만 ' · ' 분리 · '\n' 존중) · 편집 시트 원문 유지 ──
+        SHORT_MEMO = '전현태 지인 · 3.9만 결제'
+        SHORT_MEMO2 = '점프 주의 · 무릎 부담'
+        MULTI_MEMO = '웨이트·수영 병행 · 무제한 2개월 399,000원 제안함 · 후속+리뷰 안내 완료'
+        LONG_MEMO = ('무릎 수술 이력 있어서 점프 동작은 빼고 진행하기로 했고 담당 코치와 상의 후 '
+                     '스쿼트 자세도 무릎에 부담 안 가게 낮은 무게로 조절해서 알려드리기로 했음. 수업 전 꼭 확인할 것')
+        NEWLINE_SHORT_MEMO = '첫 방문\n어깨 부담'
+        NEWLINE_MEMO = '첫 방문 안내 완료\n어깨 부담 있어서 오버헤드 프레스는 낮은 무게로\n후속 연락 예정'
+        TOKEN_MEMO = 'https://booking.naver.com/booking/12/bizes/1641073/items/7618015?startDateTime=2026-12-30T10:00:00'
+
+        MEMO_META_JS = """(root) => {
+          const out = {};
+          const meta = el => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            const fs = parseFloat(cs.fontSize) || 13.5;
+            const lh = parseFloat(cs.lineHeight) || (fs * 1.4);
+            return {
+              fontSize: fs, lineHeight: lh, lhRatio: lh / fs,
+              textOverflow: cs.textOverflow, overflowX: cs.overflowX, overflowY: cs.overflowY,
+              lineClamp: (cs.getPropertyValue('-webkit-line-clamp') || cs.lineClamp || 'none'),
+              whiteSpace: cs.whiteSpace, wordBreak: cs.wordBreak, overflowWrap: cs.overflowWrap,
+              rectH: r.height, scrollH: el.scrollHeight, clientH: el.clientHeight,
+              scrollW: el.scrollWidth, clientW: el.clientWidth, visualLines: Math.round(r.height / lh),
+            };
+          };
+          document.querySelectorAll('.care-card').forEach(card => {
+            const id = card.getAttribute('data-id');
+            const memo = card.querySelector('.memo');
+            const mr = memo.getBoundingClientRect();
+            const cr = card.getBoundingClientRect();
+            const lineEls = Array.from(memo.querySelectorAll('.card-memo-line'));
+            const lineStyles = lineEls.map(l => {
+              const cs = getComputedStyle(l);
+              const before = getComputedStyle(l, '::before');
+              return { padLeft: cs.paddingLeft, beforeContent: before.content };
+            });
+            out[id] = Object.assign(meta(memo), {
+              isMulti: memo.classList.contains('is-multi'),
+              lines: lineEls.map(l => l.textContent),
+              lineEls: lineEls.length,
+              multiGap: memo.classList.contains('is-multi') ? getComputedStyle(memo).rowGap : '0px',
+              lineStyles,
+              memoText: memo.textContent,
+              memoRight: mr.right, memoBottom: mr.bottom, cardRight: cr.right, cardBottom: cr.bottom,
+            });
+          });
+          return { cards: out, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth,
+                   docScrollH: document.documentElement.scrollHeight, innerH: window.innerHeight };
+        }"""
+
+        def long_memo_scenario(width, height, tag, shot_name=None):
+            check(len(LONG_MEMO) >= 80 and len(SHORT_MEMO) <= 28 and len(SHORT_MEMO2) <= 28 and len(MULTI_MEMO) > 28,
+                  'long memo fixtures: short <= 28 chars, long memo 80+ chars',
+                  [len(SHORT_MEMO), len(SHORT_MEMO2), len(MULTI_MEMO), len(LONG_MEMO)])
+            fixture = [
+                row(id='C20261230-LM0001', visitDate=TODAY, visitTime='09:00', name='박서준', phone='01000000051',
+                    kind='체험', source='네이버', memo=SHORT_MEMO, status='예정', outcome='미정', version=1),
+                row(id='C20261230-LM0002', visitDate=TODAY, visitTime='10:00', name='최민지', phone='01000000052',
+                    kind='체험', source='당근', memo=SHORT_MEMO2, status='예정', outcome='미정', version=1),
+                row(id='C20261230-LM0003', visitDate=TODAY, visitTime='11:00', name='정다은', phone='01000000053',
+                    kind='체험', source='랜딩', memo=MULTI_MEMO, status='예정', outcome='미정', version=1),
+                row(id='C20261230-LM0004', visitDate=TODAY, visitTime='12:00', name='한유진', phone='01000000054',
+                    kind='드랍인', source='인스타', memo=LONG_MEMO, status='예정', outcome='미정', version=1),
+            ]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                p2.wait_for_timeout(120)
+                info = p2.evaluate(MEMO_META_JS)
+                cards = info['cards']
+                check(len(cards) == 4, 'long memo [%s]: today shows all 4 cards' % tag, len(cards))
+                check(info['scrollW'] <= info['innerW'], 'long memo [%s]: no horizontal overflow' % tag, [info['scrollW'], info['innerW']])
+
+                # 1) 짧은 메모(28자 이하) — ' · '가 있어도 쪼개지 않고 한 줄 그대로 (컴팩트)
+                s1 = cards['C20261230-LM0001']
+                check(s1['lines'] == [SHORT_MEMO] and s1['lineEls'] == 1 and s1['isMulti'] is False,
+                      'long memo [%s]: short memo (<=28 chars) with " · " stays one line as-is' % tag,
+                      [s1['lines'], s1['lineEls'], s1['isMulti']])
+                check(s1['visualLines'] == 1, 'long memo [%s]: short memo fits on a single visual line' % tag, s1['visualLines'])
+                s2 = cards['C20261230-LM0002']
+                check(s2['lines'] == [SHORT_MEMO2] and s2['lineEls'] == 1 and s2['isMulti'] is False and s2['visualLines'] == 1,
+                      'long memo [%s]: short coaching memo (점프 주의 · 무릎 부담) stays one line' % tag,
+                      [s2['lines'], s2['visualLines']])
+
+                # 2) 긴 메모(29자+) — ' · ' 항목 분리, '웨이트·수영'의 공백 없는 '·'는 유지, 불릿·패딩·큰 간격 없음
+                mm = cards['C20261230-LM0003']
+                check(mm['lines'] == ['웨이트·수영 병행', '무제한 2개월 399,000원 제안함', '후속+리뷰 안내 완료'],
+                      'long memo [%s]: long " · " memo splits into 3 lines and keeps 웨이트·수영 intact' % tag, mm['lines'])
+                check(mm['isMulti'] is True and mm['lineEls'] == 3,
+                      'long memo [%s]: 3-line memo gets the multi-line styling' % tag, [mm['isMulti'], mm['lineEls']])
+                check(abs(mm['scrollH'] - mm['clientH']) <= 1 and abs(mm['scrollW'] - mm['clientW']) <= 1,
+                      'long memo [%s]: split memo lines are not clipped' % tag,
+                      {k: mm[k] for k in ('scrollH', 'clientH', 'scrollW', 'clientW')})
+                check(all(ls['padLeft'] == '0px' and ls['beforeContent'] in ('none', 'normal') for ls in mm['lineStyles']),
+                      'long memo [%s]: no bullet/padding added to split memo lines' % tag, mm['lineStyles'])
+                gap_px = float(mm['multiGap'].replace('px', '') or 0)
+                check(1 <= gap_px <= 2, 'long memo [%s]: multi-line memo gap is 1~2px (compact)' % tag, mm['multiGap'])
+                check(abs(mm['lhRatio'] - 1.4) <= 0.011, 'long memo [%s]: memo line-height is compact 1.38~1.40' % tag, mm['lhRatio'])
+                check(mm['rectH'] <= 3 * mm['lineHeight'] + 4 + 0.5,
+                      'long memo [%s]: 3-line memo takes only 3 lines + 2px gaps (no extra height)' % tag, mm['rectH'])
+
+                # 3) 80자+ 한글 문장 메모 — 잘리지 않고 카드 안에서 여러 줄로 끝까지 표시
+                lm = cards['C20261230-LM0004']
+                check(lm['lines'] == [LONG_MEMO] and lm['lineEls'] == 1 and lm['isMulti'] is False,
+                      'long memo [%s]: 80+ char memo keeps the full sentence' % tag, lm['lines'])
+                check(lm['whiteSpace'] in ('pre-wrap', 'normal', 'pre-line') and lm['textOverflow'] != 'ellipsis'
+                      and lm['overflowX'] == 'visible' and lm['overflowY'] == 'visible' and lm['lineClamp'] in ('none', ''),
+                      'long memo [%s]: memo CSS has no nowrap/ellipsis/line-clamp/overflow hidden' % tag,
+                      {k: lm[k] for k in ('whiteSpace', 'textOverflow', 'overflowX', 'overflowY', 'lineClamp')})
+                check(abs(lm['scrollH'] - lm['clientH']) <= 1 and abs(lm['scrollW'] - lm['clientW']) <= 1,
+                      'long memo [%s]: 80+ char memo is not clipped inside its box' % tag,
+                      {k: lm[k] for k in ('scrollH', 'clientH', 'scrollW', 'clientW')})
+                check(lm['visualLines'] >= 3, 'long memo [%s]: 80+ char memo wraps onto 3+ visual lines (fully shown)' % tag, lm['visualLines'])
+                check(lm['wordBreak'] == 'keep-all' and lm['overflowWrap'] == 'anywhere',
+                      'long memo [%s]: memo uses keep-all + overflow-wrap anywhere' % tag, [lm['wordBreak'], lm['overflowWrap']])
+                check(lm['memoBottom'] <= lm['cardBottom'] + 0.5 and lm['memoRight'] <= lm['cardRight'] + 0.5,
+                      'long memo [%s]: 80+ char memo stays inside the card' % tag,
+                      [lm['memoBottom'], lm['cardBottom'], lm['memoRight'], lm['cardRight']])
+
+                # 4) 390px 한 화면에 짧은 메모 2개 + 긴 메모 2개가 다 들어옴 (스크롤 없이)
+                if width == 390:
+                    check(info['docScrollH'] <= info['innerH'],
+                          'long memo [%s]: 2 short + 2 long memo cards fit on one screen' % tag,
+                          [info['docScrollH'], info['innerH']])
+
+                if shot_name:
+                    p2.wait_for_timeout(120)
+                    shot_path = os.path.join(SHOT_DIR, shot_name)
+                    p2.screenshot(path=shot_path, full_page=False)
+                    print('       saved ' + shot_path)
+
+                # 5) 편집 시트 textarea 에는 원문 그대로 — 저장해도 원문 손상 없음
+                p2.locator('.care-card[data-id="C20261230-LM0003"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editMemo') == MULTI_MEMO,
+                      'long memo [%s]: edit sheet textarea keeps the raw memo (with " · ") untouched' % tag,
+                      p2.input_value('#editMemo'))
+                p2.click('#editQuick .sq[data-sq="보류"]')
+                before = len(be.calls)
+                p2.click('#editSaveBtn')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                sb = saves[0]['body'] if saves else {}
+                saved_row = next(r for r in be.rows if r['id'] == 'C20261230-LM0003')
+                check(len(saves) == 1 and 'memo' not in sb and saved_row['memo'] == MULTI_MEMO,
+                      'long memo [%s]: saving from the sheet leaves the raw memo string unchanged' % tag,
+                      [sb, saved_row['memo']])
+                check(p2.locator('.care-card[data-id="C20261230-LM0003"] .card-memo-line').count() == 3,
+                      'long memo [%s]: re-rendered card still shows 3 lines after save' % tag)
+                check(p2.locator('.care-card[data-id="C20261230-LM0004"] .memo').inner_text().replace('\n', '') == LONG_MEMO,
+                      'long memo [%s]: 80+ char memo full text is rendered' % tag,
+                      p2.locator('.care-card[data-id="C20261230-LM0004"] .memo').inner_text())
+                p2.locator('.care-card[data-id="C20261230-LM0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editMemo') == SHORT_MEMO,
+                      'long memo [%s]: short memo opens in the edit sheet with its raw " · " intact' % tag,
+                      p2.input_value('#editMemo'))
+                check(not errs, 'long memo [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        long_memo_scenario(390, 844, '390px', shot_name='care_long_memo_390.png')
+        long_memo_scenario(320, 568, '320px')
+
+        # ── 12-h. '\n' 직접 줄바꿈은 길이와 관계없이 존중 · 공백 없는 긴 토큰도 가로 넘침 없음 (390px · 320px) ──
+        def newline_token_scenario(width, height, tag):
+            fixture = [
+                row(id='C20261230-NL0001', visitDate=TODAY, visitTime='09:00', name='윤하늘', phone='01000000061',
+                    kind='체험', source='네이버', memo=NEWLINE_SHORT_MEMO, status='예정', outcome='미정', version=1),
+                row(id='C20261230-NL0002', visitDate=TODAY, visitTime='10:00', name='서지우', phone='01000000062',
+                    kind='체험', source='당근', memo=NEWLINE_MEMO, status='예정', outcome='미정', version=1),
+                row(id='C20261230-NL0003', visitDate=TODAY, visitTime='11:00', name='오세준', phone='01000000063',
+                    kind='드랍인', source='인스타', memo=TOKEN_MEMO, status='예정', outcome='미정', version=1),
+            ]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                p2.wait_for_timeout(120)
+                info = p2.evaluate(MEMO_META_JS)
+                cards = info['cards']
+                check(info['scrollW'] <= info['innerW'], 'newline/token memo [%s]: no horizontal overflow' % tag, [info['scrollW'], info['innerW']])
+                ns = cards['C20261230-NL0001']
+                check(ns['lines'] == ['첫 방문', '어깨 부담'] and ns['lineEls'] == 2 and ns['isMulti'] is True,
+                      'newline/token memo [%s]: short memo with "\n" keeps its 2 lines regardless of length' % tag,
+                      [ns['lines'], ns['lineEls'], ns['isMulti']])
+                nl = cards['C20261230-NL0002']
+                check(nl['lines'] == ['첫 방문 안내 완료', '어깨 부담 있어서 오버헤드 프레스는 낮은 무게로', '후속 연락 예정'],
+                      'newline/token memo [%s]: newline memo splits into 3 lines' % tag, nl['lines'])
+                tk = cards['C20261230-NL0003']
+                check(tk['lines'] == [TOKEN_MEMO] and tk['lineEls'] == 1,
+                      'newline/token memo [%s]: unbroken token memo stays as one item' % tag, tk['lines'])
+                check(abs(tk['scrollW'] - tk['clientW']) <= 1 and tk['memoRight'] <= tk['cardRight'] + 0.5,
+                      'newline/token memo [%s]: long unbroken token wraps inside the card without horizontal overflow' % tag,
+                      {k: tk[k] for k in ('scrollW', 'clientW', 'memoRight', 'cardRight', 'visualLines', 'overflowWrap')})
+                check(tk['visualLines'] >= 2, 'newline/token memo [%s]: long unbroken token wraps onto 2+ lines' % tag, tk['visualLines'])
+                p2.locator('.care-card[data-id="C20261230-NL0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                check(p2.input_value('#editMemo') == NEWLINE_SHORT_MEMO,
+                      'newline/token memo [%s]: edit sheet keeps the original newline in the textarea' % tag,
+                      p2.input_value('#editMemo'))
+                check(not errs, 'newline/token memo [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        newline_token_scenario(390, 844, '390px')
+        newline_token_scenario(320, 568, '320px')
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         js_console = [e for e in console_errors
