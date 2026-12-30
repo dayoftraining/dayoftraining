@@ -5,19 +5,20 @@
 
   · 로그인(PIN) 화면 · 오늘/예정/후속 탭 · 3초 브리핑 카드(시간·이름·배지·메모·전화번호 tel: 링크)
   · 카드 안에 버튼 뭉치 없음 — 카드 탭 → 편집/상태 시트(빠른 선택 4개: 등록 완료·고민 중·등록 거절·노쇼, 1줄 · 전화 확인함 없음)
-  · 편집 시트(이름·번호·방문 날짜·시간 + 상태/결과/후속일/메모 저장) · 삭제 확인 + 되돌리기 토스트
-  · 409 시트 유지·최신값 배너(M6) · 이력 배지 재계산(Low) · 삭제 직후 탭 배지 카운트 즉시 갱신
+  · 편집 시트 = 저장 버튼 없는 자동 저장 시트(제목 옆 저장 중…/저장됨 ✓/저장 실패 · 다시 시도 배지)
+  · 구분 수정 칸(체험·드랍인·잠재고객 — 저장값은 리드 유지) · 화면 전체 '리드'→'잠재고객' · + 추가/삭제 버튼 제거
+  · 고정 영역은 얇은 손잡이 막대(~24px) 하나뿐 — 본문(제목 포함)이 스크롤, 하단 버튼·우상단 × 없음
+  · 닫기 경로: 스와이프 다운(손잡이·제목, 70px+) · 바깥 탭 · Esc — 대기 중 변경은 flush 저장, 실패하면 시트 유지+재시도
+  · 409 시트 유지·최신값 배너(M6) · 이력 배지 · 탭 배지 카운트 즉시 갱신
   · 오늘 탭은 오직 오늘(visitDate === today)만 · 예정 탭은 내일~+7일 · 후속은 등록이 아닌 건(취소 포함) 14일/도래 후속 + 접힌 '등록 거절 n건'
-  · M1: 저장하지 않은 변경(빠른 선택 칩·체크·입력·메모)이 있으면 바깥/X/Esc 닫기를 한 번 확인(계속 편집 · 저장 안 하고 닫기)
   · Low 1: 오늘 탭 상단 '오늘 후속 n건' 안내(탭하면 후속 탭 · 0건이면 숨김)
   · Low 2: 오늘 탭 배지는 활성(예정·방문) 건수만 · 당일 취소·노쇼는 하단 접기 섹션으로 구분
-  · Low 3: 320px 편집 시트 전화번호·날짜 입력칸 잘림·가로 넘칩 없음
+  · Low 3: 320px 편집 시트 전화번호·날짜 입력칸 잘림·가로 넘침 없음
   · 긴 메모 잘림 없음(80자+ 한글 문장이 카드 안에서 여러 줄로 끝까지) · 짧은 메모(28자 이하)는 ' · '가 있어도 1줄 그대로 · 긴 메모만 ' · ' 항목/줄바꿈 분리(공백 없는 '·'는 유지, 불릿·여백 없는 컴팩트) · 편집 시트 textarea 원문 유지 · 390/320 가로 넘침 없음
-  · 자동 재조회(M2) · 잠금 실패/응답 경쟁(M1) · 멱등키 재시도(M5)
-  · 390×844 · 320×568 뷰포트에서 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음 · 전문용어 없음
-  · 스크린샷: care_login_mobile.png / care_today_mobile.png / care_week_mobile.png /
-              care_edit_sheet_mobile.png / care_add_dup_warning_mobile.png / care_undo_toast_mobile.png /
-              care_edit_conflict_mobile.png / care_edit_conflict_reload_mobile.png / care_today_320.png / care_long_memo_390.png /
+  · 자동 재조회(M2) · 잠금 실패/응답 경쟁 · 390×844 · 320×568 터치 타깃 40px+ · 가로 넘침 없음 · 추적 코드 없음 · 전문용어 없음
+  · 스크린샷: care_login_mobile.png / care_clean_header_390.png / care_today_mobile.png / care_week_mobile.png /
+              care_edit_sheet_mobile.png / care_edit_kind_390.png / care_edit_conflict_mobile.png /
+              care_edit_conflict_reload_mobile.png / care_today_320.png / care_long_memo_390.png /
               care_followup_declined_390.png / care_edit_clean_390.png
 
   데이터는 전부 가짜다 (김민수 같은 더미 이름, 010-0000-000X 번호). 실제 회원 정보 없음.
@@ -82,6 +83,11 @@ def initial_rows():
         row(id='C20261226-FFFFFF', visitDate=add_days(TODAY, -3), visitTime='11:00', name='정하늘', phone='01000000006',
             kind='체험', source='지인', status='방문', outcome='보류', memo='허리 조심'),
     ]
+
+
+def wait_edit_idle(p, timeout=5000):
+    """자동 저장이 끝나고 대기 중인 디바운스 타이머도 없을 때까지 기다린다."""
+    p.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer; }", timeout=timeout)
 
 
 def add_days(iso, n):
@@ -168,6 +174,7 @@ class MockBackend:
         self.fail_next_get = False
         self.logout_fail_next = False
         self.lose_next_api_response = False
+        self.fail_next_save = False
         self.hold_next_get = False
         self.seq = 0
 
@@ -218,6 +225,9 @@ class MockBackend:
             return 409, {'ok': False, 'error': 'conflict', 'message': '다른 기기에서 먼저 수정됐어요. 새로고침 후 다시 시도해 주세요.'}
 
         if action == 'save_care':
+            if self.fail_next_save:
+                self.fail_next_save = False
+                return 500, {'ok': False, 'error': 'internal_error', 'message': '처리하지 못했습니다.'}
             rid = body.get('id')
             if rid:
                 hit = next((r for r in self.rows if r['id'] == rid), None)
@@ -303,6 +313,15 @@ def main():
     check(not badjargon, 'care/index.html contains no internal jargon (Stage 1/2, LMS, no_show)', badjargon)
     unsafe_dom = [t for t in ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write'] if t in html]
     check(not unsafe_dom, 'care/index.html builds DOM without innerHTML (textContent only)', unsafe_dom)
+    check('id="addBtn"' not in html and 'id="addSheet"' not in html and 'id="addKind"' not in html,
+          'care/index.html has no + 추가 button / manual add sheet')
+    check('id="editDeleteBtn"' not in html and 'editConfirm' not in html and 'delete_care' not in html and 'toastAction' not in html,
+          'care/index.html has no 삭제 button / delete confirm / undo toast')
+    check('id="editSaveBtn"' not in html and 'id="editCloseBtn"' not in html and 'id="editActions"' not in html
+          and 'id="editDiscardBar"' not in html,
+          'care/index.html has no 저장/닫기 footer and no discard bar (auto-save sheet)')
+    check('id="editKind"' in html and '잠재고객' in html and 'id="editAutoStatus"' in html,
+          'care/index.html has editKind select, auto-save status badge and 잠재고객 label')
 
     backend = MockBackend()
     console_errors = []
@@ -365,6 +384,9 @@ def main():
         page.wait_for_selector('#loginScreen:not([hidden])')
         check(page.is_visible('#loginScreen'), 'unauthenticated → login screen shown')
         check(page.inner_text('#loginTitle') == '체험 관리', 'login title reads 체험 관리', page.inner_text('#loginTitle'))
+        login_sub = page.inner_text('#loginScreen .sub')
+        check('체험·드랍인·잠재고객' in login_sub and '리드' not in login_sub,
+              'login subtitle reads 체험·드랍인·잠재고객 (no 리드)', login_sub)
         check(page.get_attribute('#pinInput', 'type') == 'password', 'PIN input is type=password')
         page.wait_for_timeout(120)
         shot('care_login_mobile.png')
@@ -382,6 +404,26 @@ def main():
         page.wait_for_timeout(150)
         cards = page.locator('.care-card')
         check(cards.count() == 2, 'today tab shows ONLY today (2 cards; tomorrow 12/30 excluded)', cards.count())
+        # 헤더 정리: + 추가 제거 — 로고 + CARE + 잠금만
+        check(page.locator('#addBtn').count() == 0 and page.locator('#addSheet').count() == 0,
+              'header has no + 추가 button and no manual add sheet in DOM')
+        check('+ 추가' not in page.inner_text('body') and '수동 추가' not in page.inner_text('body'),
+              'page text contains no + 추가 / 수동 추가')
+        check(page.inner_text('.top-tag') == 'CARE' and page.is_visible('#lockBtn'),
+              'header keeps CARE tag + 잠금 button')
+        hdr = page.evaluate("""() => {
+          const tb = document.querySelector('.topbar').getBoundingClientRect();
+          const brand = document.querySelector('.topbar .brand').getBoundingClientRect();
+          const right = document.querySelector('.top-right').getBoundingClientRect();
+          return { scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth,
+                   tbRight: tb.right, brandLeft: brand.left, brandRight: brand.right, rightLeft: right.left, rightRight: right.right,
+                   lockH: document.getElementById('lockBtn').getBoundingClientRect().height };
+        }""")
+        check(hdr['scrollW'] <= hdr['innerW'] and hdr['brandRight'] <= hdr['rightLeft'] + 0.5 and hdr['rightRight'] <= hdr['tbRight'] + 0.5,
+              'clean header fits on one line without overlap/overflow at 390px', hdr)
+        check(hdr['lockH'] >= 40, '잠금 button stays 40px+ touch target', hdr['lockH'])
+        page.wait_for_timeout(120)
+        shot('care_clean_header_390.png')
         check(page.locator('.care-card[data-id="C20261230-CCCCCC"]').count() == 0, 'today tab excludes tomorrow row (12/30)')
         check(page.get_attribute('#tabToday', 'aria-selected') == 'true', '오늘 tab is default selected')
         check('오늘 수업만' in page.inner_text('#viewHint'), 'today tab hint is briefing-style', page.inner_text('#viewHint'))
@@ -469,7 +511,7 @@ def main():
         page.evaluate("() => { window.__DOT_CARE.setLastRefreshAt(Date.now() - 31000); document.dispatchEvent(new Event('visibilitychange')); }")
         page.wait_for_timeout(220)
         check(get_count() == before_ar2, 'M2: auto refresh is held while the edit sheet is open', get_count() - before_ar2)
-        page.click('#editCloseBtn')
+        page.keyboard.press('Escape')
         page.wait_for_selector('#editSheet', state='hidden')
 
         # ── 2-c. Low 1: 자동 재조회 실패 시 이미 떠 있는 목록은 그대로 두고 오류 토스트만 ──
@@ -491,7 +533,7 @@ def main():
         check(page.locator('.care-card').count() == cards_before and page.is_hidden('#errorCard'),
               'Low 1: a later successful auto refresh still refreshes the list')
 
-        # ── 3. 카드 탭 → 편집 시트의 빠른 선택 (등록 완료) ──
+        # ── 3. 카드 탭 → 편집 시트 빠른 선택 = 즉시 자동 저장 (등록 완료) ──
         page.locator('.care-card[data-id="C20261229-BBBBBB"] .card-open').click()
         page.wait_for_selector('#editSheet:not([hidden])')
         check(page.inner_text('#editSheetTitle') == '이서연', 'tapping card opens edit sheet with member name title')
@@ -503,26 +545,68 @@ def main():
               'outcome select uses value/label 등록 거절 (미등록 gone)', oc_opts)
         check(page.locator('#editCallDone, #editCallAtText').count() == 0 and '전화 확인함' not in page.inner_text('#editSheet'),
               'v18: edit sheet has no 전화 확인함 checkbox / callAt UI')
+        # 편집 시트 구분 수정 칸 · 삭제/저장/닫기 버튼/상단 × 없음 · 손잡이만 고정
+        kind_opts = page.evaluate("() => Array.from(document.querySelectorAll('#editKind option')).map(o => [o.value, o.textContent])")
+        check(kind_opts == [['체험', '체험'], ['드랍인', '드랍인'], ['리드', '잠재고객']],
+              'edit sheet kind select: 체험 / 드랍인 / 잠재고객(value=리드)', kind_opts)
+        check(page.input_value('#editKind') == '체험', 'editKind prefilled from row.kind (체험)', page.input_value('#editKind'))
+        check(page.locator('#editSheet .sheet-close').count() == 0 and page.locator('#editSheet .sheet-head button').count() == 1
+              and page.locator('#editAutoStatus').count() == 1,
+              'top-right × close button removed; title row has only the tiny auto-save status badge')
+        check(page.locator('#editDeleteBtn').count() == 0 and page.locator('#editConfirm').count() == 0
+              and page.locator('#editConfirmDelete').count() == 0 and '삭제' not in page.inner_text('#editSheet'),
+              'edit sheet has no 삭제 button / delete confirm')
+        check(page.locator('#editActions, #editSaveBtn, #editCloseBtn, #editDiscardBar').count() == 0,
+              'edit sheet has no 저장/닫기 footer buttons and no discard bar')
+        check('저장' not in page.inner_text('#editSheet') and '닫기' not in page.inner_text('#editSheet'),
+              'edit sheet text has no 저장/닫기 button labels')
+        grip = page.evaluate("""() => {
+          const sheet = document.getElementById('editSheet');
+          const g = sheet.querySelector('.sheet-grip');
+          const gr = g.getBoundingClientRect();
+          const first = sheet.firstElementChild;
+          const bar = getComputedStyle(g, '::before');
+          return { first: first.className, gripH: gr.height, barH: parseFloat(bar.height), barW: parseFloat(bar.width),
+                   bodyOverflow: getComputedStyle(sheet.querySelector('.sheet-body')).overflowY,
+                   sheetOverflow: getComputedStyle(sheet).overflowY };
+        }""")
+        check(grip['first'] == 'sheet-grip' and 16 <= grip['gripH'] <= 32 and grip['barH'] <= 6 and grip['barW'] >= 30,
+              'fixed top area is only the thin drag grip (~24px tall, slim bar)', grip)
+        check(grip['bodyOverflow'] == 'auto' and grip['sheetOverflow'] == 'hidden',
+              'sheet body scrolls inside while the sheet frame clips (grip stays fixed)', grip)
+        check(page.evaluate("() => { const h = document.querySelector('.sheet-head'); return !!h && document.querySelector('.sheet-body').contains(h); }") is True,
+              'sheet title lives inside the scrollable sheet body')
         check('미등록' not in page.inner_text('body'), 'v18: visible page text contains no 미등록 (등록 거절로 통일)')
+        check(page.locator('#editAutoStatus').is_hidden(), 'auto-save status badge hidden until something changes')
+
+        # 빠른 선택 칩 → 즉시 자동 저장 (저장 버튼 없음) + 저장됨 배지 + 카드 배지 즉시 갱신
+        before = len(backend.calls)
         page.click('#editQuick .sq[data-sq="등록"]')
         check(page.input_value('#editStatus') == '방문' and page.input_value('#editOutcome') == '등록',
               'quick chip 등록 완료 sets status=방문 / outcome=등록',
               [page.input_value('#editStatus'), page.input_value('#editOutcome')])
         check(page.get_attribute('#editQuick .sq[data-sq="등록"]', 'aria-pressed') == 'true', 'quick chip is pressed')
-        before = len(backend.calls)
-        page.click('#editSaveBtn')
-        page.wait_for_selector('#editSheet', state='hidden')
+        page.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
         saves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
         sb = saves[0]['body'] if saves else {}
         check(len(saves) == 1 and sb.get('outcome') == '등록' and sb.get('status') == '방문' and sb.get('version') == 1,
-              'quick 등록 저장 sends outcome=등록 + status=방문 + version', sb)
-        check(page.is_visible('#toast') and '저장했어요' in page.inner_text('#toast'), 'save shows toast', page.inner_text('#toast'))
+              'quick chip change auto-saves outcome=등록 + status=방문 + version immediately', sb)
+        snap = page.evaluate("() => window.__DOT_CARE.snapshot()")
+        check(snap['editStatus'] == '저장됨 ✓' and 'is-saved' in snap['editStatusClass'] and snap['editSaving'] is False,
+              'auto-save badge shows 저장됨 ✓ after saving', snap)
+        check(page.is_visible('#editSheet'), 'sheet stays open after auto-save (no save button to press)')
         card_b = page.locator('.care-card[data-id="C20261229-BBBBBB"]')
         check(card_b.locator('.badge.oc-등록').count() == 1 and card_b.locator('.badge.oc-등록').inner_text() == '등록 완료',
-              'card shows 등록 완료 badge after save')
-        check(card_b.locator('.badge.st-방문').count() == 1, 'card shows 방문 badge after save')
+              'card shows 등록 완료 badge immediately after auto-save')
+        check(card_b.locator('.badge.st-방문').count() == 1, 'card shows 방문 badge after auto-save')
+        # 저장됨 배지는 2초 뒤 은은해진다
+        page.wait_for_function("() => window.__DOT_CARE.snapshot().editStatusClass.indexOf('is-faded') >= 0", timeout=4000)
+        check('is-faded' in page.evaluate("() => window.__DOT_CARE.snapshot().editStatusClass"),
+              '저장됨 ✓ badge fades gently after ~2s')
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#editSheet', state='hidden')
 
-        # ── 4. 편집 시트 상세 편집 ──
+        # ── 4. 편집 시트 상세 편집 — 선택/날짜는 즉시, 메모는 600ms 디바운스 자동 저장 ──
         page.locator('.care-card[data-id="C20261229-AAAAAA"] .card-open').click()
         page.wait_for_selector('#editSheet:not([hidden])')
         check(page.inner_text('#editSheetTitle') == '김민수', 'edit sheet shows name title')
@@ -543,35 +627,54 @@ def main():
         toast_text = page.inner_text('#toastText') if page.is_visible('#toast') else ''
         check('복사' in toast_text, 'copy phone shows toast', toast_text)
 
-        # 편집 저장 (상태·결과·후속일·메모)
+        s4_start = len(backend.calls)
         page.select_option('#editStatus', '방문')
+        page.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
         page.select_option('#editOutcome', '보류')
+        page.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
         check(page.get_attribute('#editQuick .sq[data-sq="보류"]', 'aria-pressed') == 'true',
               'manual status/outcome select syncs the quick chip (고민 중 pressed)')
         FUP = add_days(TODAY, 5)
         page.fill('#editFollowUp', FUP)
-        page.fill('#editMemo', '어깨 부담 · 점프 주의')
+        page.dispatch_event('#editFollowUp', 'change')
+        page.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+
+        # 메모 입력 → 600ms 디바운스 (바로 보내지 않는다) → blur 로 즉시 flush
         before = len(backend.calls)
-        page.click('#editSaveBtn')
-        page.wait_for_selector('#editSheet', state='hidden')
+        page.fill('#editMemo', '어깨 부담 · 점프 주의')
+        page.wait_for_timeout(200)
+        check(len([c for c in backend.calls[before:] if c['action'] == 'save_care']) == 0 and
+              page.evaluate("() => window.__DOT_CARE.snapshot().editTimer") is True,
+              'memo input waits for the 600ms debounce (no request yet, timer armed)')
+        page.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editTimer && !s.editSaving && s.editStatus === '저장됨 ✓'; }", timeout=4000)
         saves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        sb = saves[0]['body'] if saves else {}
-        check(len(saves) == 1 and sb.get('status') == '방문' and sb.get('outcome') == '보류' and sb.get('followUpAt') == FUP
-              and sb.get('memo') == '어깨 부담 · 점프 주의' and sb.get('version') == 1 and 'callAt' not in sb,
-              'edit save sends partial patch with version (no callAt)', sb)
-        check('name' not in sb and 'phone' not in sb, 'edit save does not send unchanged identity fields')
+        sb = saves[-1]['body'] if saves else {}
+        check(len(saves) == 1 and sb.get('memo') == '어깨 부담 · 점프 주의' and sb.get('version') == 4 and 'callAt' not in sb,
+              'debounced memo save sends memo with the latest version (4) and no callAt', sb)
+        s4 = [c['body'] for c in backend.calls[s4_start:] if c['action'] == 'save_care']
+        check([b.get('version') for b in s4] == [1, 2, 3, 4],
+              'serial auto-save queue sends one request at a time and bumps version 1→2→3→4 (zero 409)', [b.get('version') for b in s4])
+        check(all('callAt' not in b for b in s4), 'auto-save payloads never carry callAt')
+        check(all(('name' not in b and 'phone' not in b) for b in s4), 'auto-save sends partial patches (no unchanged identity fields)')
+        check(any(b.get('status') == '방문' for b in s4) and any(b.get('outcome') == '보류' for b in s4)
+              and any(b.get('followUpAt') == FUP for b in s4),
+              'select/date changes auto-saved status·outcome·followUpAt immediately', s4)
+        check(not any(c.get('status') == 409 for c in []) and len([c for c in backend.calls[s4_start:] if c['action'] == 'save_care']) == 4,
+              'exactly 4 auto-saves in section 4 (no retries/duplicates)', len([c for c in backend.calls[s4_start:] if c['action'] == 'save_care']))
         first = page.locator('.care-card[data-id="C20261229-AAAAAA"]')
         check('어깨 부담 · 점프 주의' in first.locator('.memo').inner_text()
               and first.locator('.memo .card-memo-line').count() == 1,
-              'card memo updated after edit — short memo stays on one line as-is',
+              'card memo updated after auto-save — short memo stays on one line as-is',
               [first.locator('.memo .card-memo-line').count(), first.locator('.memo').inner_text()])
         check(first.locator('.tag.is-follow').count() == 1 and fmt_short(FUP) in first.locator('.tag.is-follow').inner_text(), 'follow-up tag shown on card')
         check(first.locator('.tag.is-called').count() == 0, 'v18: no 전화 확인(called) tag on card')
         check(first.locator('.badge.oc-보류').count() == 1 and first.locator('.badge.oc-보류').inner_text() == '고민 중',
               'outcome 보류 badge reads 고민 중')
         check(first.locator('.badge.st-방문').count() == 1, 'status 방문 badge shown')
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#editSheet', state='hidden')
 
-        # ── 5. 예정 탭: 내일~+7일 + 삭제·되돌리기 + 탭 배지 즉시 갱신(stale 버그) ──
+        # ── 5. 예정 탭: 내일~+7일 + 삭제 버튼 없음(실수 삭제 원천 차단) ──
         before = len(backend.calls)
         page.click('#tabWeek')
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2 && !!document.querySelector('.care-card[data-id=\"C20261230-CCCCCC\"]')")
@@ -585,37 +688,28 @@ def main():
         check(cc.locator('.card-date').inner_text() == fmt_ko(add_days(TODAY, 1)) and cc.locator('.card-clock').inner_text() == '18:30',
               '예정 card shows date + time', [cc.locator('.card-date').inner_text(), cc.locator('.card-clock').inner_text()])
         check(cc.locator('.badge.kind-드랍인').count() == 1, '예정 card shows 드랍인 badge')
-        check(page.inner_text('#countWeek') == '2', '예정 badge shows 2 before delete', page.inner_text('#countWeek'))
+        check(page.inner_text('#countWeek') == '2', '예정 badge shows 2', page.inner_text('#countWeek'))
         shot('care_week_mobile.png')
 
+        # 드랍인 / 잠재고객 카드 배지 — 저장값 '리드'는 화면에 '잠재고객'으로 표시
+        dd = page.locator('.care-card[data-id="C20270102-DDDDDD"]')
+        check(dd.locator('.badge.kind-리드').count() == 1 and dd.locator('.badge.kind-리드').inner_text() == '잠재고객',
+              '리드 row badge shows 잠재고객 with kind-리드 class (color kept)',
+              dd.locator('.name-row').inner_text())
+        check('리드' not in page.inner_text('#cardList'), 'card list visible text contains no 리드 (잠재고객 only)')
+
+        before5 = len(backend.calls)
         page.locator('.care-card[data-id="C20261230-CCCCCC"] .card-open').click()
         page.wait_for_selector('#editSheet:not([hidden])')
-        page.click('#editDeleteBtn')
-        page.wait_for_selector('#editConfirm:not([hidden])')
-        check('삭제할까요' in page.inner_text('#editConfirm'), 'delete asks for confirmation before deleting')
-        before = len(backend.calls)
-        page.click('#editConfirmDelete')
+        check(page.input_value('#editKind') == '드랍인', 'editKind prefilled 드랍인 for a 드랍인 row', page.input_value('#editKind'))
+        check(page.locator('#editDeleteBtn, #editConfirm').count() == 0 and '삭제' not in page.inner_text('#editSheet'),
+              'delete button is gone from the edit sheet')
+        # 바깥 어두운 배경 탭 → 대기 변경 없으면 즉시 닫힘
+        page.mouse.click(5, 5)
         page.wait_for_selector('#editSheet', state='hidden')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 1")
-        dels = [c for c in backend.calls[before:] if c['action'] == 'delete_care']
-        check(len(dels) == 1 and dels[0]['body'].get('id') == 'C20261230-CCCCCC' and dels[0]['body'].get('version') == 1,
-              'confirm delete sends delete_care with version', dels)
-        check(page.is_visible('#toast') and '삭제했어요' in page.inner_text('#toast') and page.is_visible('#toastAction')
-              and page.inner_text('#toastAction') == '되돌리기', 'soft delete shows undo toast')
-        # ★ stale 배지 버그: 삭제 직후 예정 배지가 바로 1로 내려간다 (새로고침 없이)
-        check(page.inner_text('#countWeek') == '1', 'stale badge fix: 예정 count immediately drops to 1 after delete (no reload)', page.inner_text('#countWeek'))
-        check(page.inner_text('#countToday') == '2', 'stale badge fix: 오늘 count unaffected after deleting a 예정 row', page.inner_text('#countToday'))
-        page.wait_for_timeout(100)
-        shot('care_undo_toast_mobile.png')
-        before = len(backend.calls)
-        page.click('#toastAction')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
-        undos = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        check(len(undos) == 1 and undos[0]['body'].get('deletedAt') == '' and undos[0]['body'].get('version') == 2
-              and undos[0]['body'].get('id') == 'C20261230-CCCCCC', 'undo calls save_care with deletedAt:"" and post-delete version', undos)
-        check('되돌렸어요' in page.inner_text('#toast'), 'undo shows toast')
-        check(page.locator('.care-card[data-id="C20261230-CCCCCC"]').count() == 1, 'restored card reappears')
-        check(page.inner_text('#countWeek') == '2', 'stale badge fix: 예정 count returns to 2 after undo', page.inner_text('#countWeek'))
+        check(len([c for c in backend.calls[before5:] if c['action'] == 'save_care']) == 0 and
+              len([c for c in backend.calls[before5:] if c['action'] == 'delete_care']) == 0,
+              'backdrop tap closes a clean sheet without saving or deleting anything')
 
         # ── 6. 409 충돌 — 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ──
         page.click('#tabToday')
@@ -624,11 +718,11 @@ def main():
         page.wait_for_selector('#editSheet:not([hidden])')
         page.fill('#editMemo', '충돌 유발 메모')
         other = next(r for r in backend.rows if r['id'] == 'C20261229-AAAAAA')
-        other['version'] = 4
+        other['version'] = 6
         other['memo'] = '다른 기기에서 쓴 메모'
         other['updatedAt'] = '2026-12-29T02:45:00.000Z'
         backend.conflict_next = True
-        page.click('#editSaveBtn')
+        page.locator('#editMemo').blur()  # 디바운스 대기분을 즉시 flush → 409
         page.wait_for_selector('#editConflictBox:not([hidden])')
         check(page.is_visible('#editSheet'), 'M6: 409 keeps the edit sheet open (does not close)')
         check(page.input_value('#editMemo') == '충돌 유발 메모', 'M6: draft memo preserved after 409', page.input_value('#editMemo'))
@@ -640,25 +734,28 @@ def main():
               'M6: conflict box shows the latest server values in plain Korean', detail)
         check(page.inner_text('#editConflictReloadBtn') == '새로고침해서 최신값 불러오기', 'M6: reload button label inside sheet')
         check(page.is_visible('#editDraftCopyBtn'), 'M6: draft memo copy button present inside sheet')
-        page.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = s.scrollHeight; }")
+        check(page.inner_text('#editAutoStatus') == '저장 실패 · 다시 시도' and 'is-error' in page.get_attribute('#editAutoStatus', 'class'),
+              'M6: auto-save status badge shows 저장 실패 · 다시 시도 on 409', page.inner_text('#editAutoStatus'))
+        page.evaluate("() => { const s = document.querySelector('.sheet-body'); s.scrollTop = s.scrollHeight; }")
         page.wait_for_timeout(120)
         shot('care_edit_conflict_mobile.png')
+        before = len(backend.calls)
         page.click('#editConflictReloadBtn')
         page.wait_for_selector('#editConflictBox', state='hidden')
         check(page.is_visible('#editSheet'), 'M6: sheet stays open after loading latest values')
         check(page.input_value('#editMemo') == '충돌 유발 메모', 'M6: draft memo kept after applying latest server values')
         check(page.input_value('#editStatus') == '방문' and page.input_value('#editOutcome') == '보류', 'M6: form fields refreshed from latest server row')
-        check('최신값을 불러왔어요' in page.inner_text('#editMsg'), 'M6: inline notice says latest values loaded', page.inner_text('#editMsg'))
-        before = len(backend.calls)
-        page.click('#editSaveBtn')
-        page.wait_for_selector('#editSheet', state='hidden')
+        # 최신 version(6)으로 내가 바꾼 메모를 자동 저장
+        page.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
         resaves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
         rsb = resaves[0]['body'] if resaves else {}
-        check(len(resaves) == 1 and rsb.get('version') == 4 and rsb.get('memo') == '충돌 유발 메모',
-              'M6: save after reload uses the latest version (4) and the draft memo', rsb)
+        check(len(resaves) == 1 and rsb.get('version') == 6 and rsb.get('memo') == '충돌 유발 메모',
+              'M6: reload auto-saves the draft memo against the latest version (6)', rsb)
         check('충돌 유발 메모' in page.locator('.care-card[data-id="C20261229-AAAAAA"] .memo').inner_text(),
               'M6: draft memo saved to the row after conflict resolution')
         check(page.is_hidden('#conflictBanner'), 'M6: conflict banner cleared after resolving conflict')
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#editSheet', state='hidden')
 
         # ── 7. 후속 탭 ──
         check(page.inner_text('#tabFollowup').startswith('후속'), '후속 tab label is short (후속)', page.inner_text('#tabFollowup'))
@@ -672,147 +769,27 @@ def main():
         check(page.inner_text('#countFollowup') == '3', 'followup badge shows 3', page.inner_text('#countFollowup'))
         check(page.locator('#followupDeclinedFold').count() == 0, 'followup tab has no 등록 거절 fold when there are no folded rows')
 
-        # ── 7-b. Low: 삭제·되돌리기 후 이력 N 배지 즉시 재계산 + 후속 배지 즉시 갱신 ──
+        # ── 7-b. 삭제 버튼·되돌리기 토스트 없음 (실수 삭제 원천 차단) ──
+        check(page.locator('#editDeleteBtn, #editConfirm, #toastAction, #editSaveBtn, #editCloseBtn, #editDiscardBar').count() == 0,
+              'no delete button / delete confirm / undo toast / save button exist in the page DOM')
         check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .tag.is-repeat').count() == 1,
-              'Low: history tag shown for repeat phone before delete')
+              'history tag still shown for repeat phone (이력 2)')
         page.locator('.care-card[data-id="C20261228-EEEEEE"] .card-open').click()
         page.wait_for_selector('#editSheet:not([hidden])')
-        page.click('#editDeleteBtn')
-        page.wait_for_selector('#editConfirm:not([hidden])')
-        page.click('#editConfirmDelete')
+        check('삭제' not in page.inner_text('#editSheet') and page.locator('#editDeleteBtn').count() == 0,
+              'followup card edit sheet also has no 삭제 button')
+        page.keyboard.press('Escape')
         page.wait_for_selector('#editSheet', state='hidden')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
-        check(page.locator('.care-card[data-id="C20261228-EEEEEE"]').count() == 0, 'Low: deleted row removed from followup list')
-        check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .tag.is-repeat').count() == 0,
-              'Low: history tag recalculated immediately after delete (이력 2 → gone)')
-        check(page.inner_text('#countFollowup') == '2', 'Low: followup badge immediately drops to 2 after delete', page.inner_text('#countFollowup'))
-        page.click('#toastAction')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
-        check(page.locator('.care-card[data-id="C20261229-AAAAAA"] .tag.is-repeat').count() == 1 and
-              '이력 2' in page.locator('.care-card[data-id="C20261229-AAAAAA"] .tag.is-repeat').inner_text(),
-              'Low: history tag recomputed after undo (이력 2 returns)')
-        check(page.inner_text('#countFollowup') == '3', 'Low: followup badge returns to 3 after undo', page.inner_text('#countFollowup'))
         page.click('#tabToday')
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
 
-        # ── 8. + 추가 중복 경고 ──
-        page.click('#addBtn')
-        page.wait_for_selector('#addSheet:not([hidden])')
-        page.fill('#addName', '김민수')
-        page.fill('#addPhone', '010-0000-0001')
-        page.fill('#addDate', TODAY)
-        page.fill('#addTime', '10:00')
-        page.wait_for_selector('#addDupWarn:not([hidden])')
-        dup_text = page.inner_text('#addDupWarn')
-        check('같은 번호·날짜·시간의 기록이 이미 있어요' in dup_text and '김민수' in dup_text, 'add sheet warns on duplicate phone+date+time', dup_text)
-        check(page.inner_text('#addSaveBtn') == '그래도 추가', 'add submit label changes to 그래도 추가 on duplicate')
-        page.wait_for_timeout(100)
-        shot('care_add_dup_warning_mobile.png')
-
-        # 중복 아닌 값으로 바꾸면 경고 사라짐 → 새 기록 추가
-        page.fill('#addPhone', '010-0000-0099')
-        page.wait_for_selector('#addDupWarn', state='hidden')
-        check(page.inner_text('#addSaveBtn') == '추가', 'duplicate warning clears when phone changes')
-        page.fill('#addName', '홍길동')
-        page.fill('#addTime', '14:00')
-        page.select_option('#addKind', '드랍인')
-        page.select_option('#addSource', '당근')
-        before = len(backend.calls)
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addSheet', state='hidden')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
-        creates = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        cb = creates[0]['body'] if creates else {}
-        check(len(creates) == 1 and cb.get('name') == '홍길동' and cb.get('phone') == '01000000099' and cb.get('visitDate') == TODAY
-              and cb.get('visitTime') == '14:00' and cb.get('kind') == '드랍인' and cb.get('source') == '당근' and 'id' not in cb,
-              'add submits save_care create without id', cb)
-        check(str(cb.get('clientKey', '')).startswith('care_'), 'M5: add create sends a one-time care_ clientKey', cb.get('clientKey'))
-        check(page.locator('.care-card .name', has_text='홍길동').count() == 1, 'new manual row appears in list')
-        check('추가했어요' in page.inner_text('#toast'), 'add shows toast')
-
-        # ── 8-b. M5 멱등키: 응답 유실(타임아웃) 후 재시도해도 중복 생성 없음 ──
-        page.click('#addBtn')
-        page.wait_for_selector('#addSheet:not([hidden])')
-        page.fill('#addName', '박영희')
-        page.fill('#addPhone', '010-0000-0098')
-        page.fill('#addDate', add_days(TODAY, 8))
-        page.fill('#addTime', '15:00')
-        k1 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        check(k1.startswith('care_'), 'M5: add sheet generates a one-time care_ clientKey', k1)
-        before = len(backend.calls)
-        backend.lose_next_api_response = True
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addMsg:not([hidden])')
-        first_call = [c for c in backend.calls[before:] if c['action'] == 'save_care'][0]
-        check(first_call['body'].get('clientKey') == k1, 'M5: first create attempt sends the clientKey', first_call['body'].get('clientKey'))
-        check('추가하지 못했어요' in page.inner_text('#addMsg'), 'M5: lost response shows retryable error inside sheet', page.inner_text('#addMsg'))
-        check(page.is_visible('#addSheet'), 'M5: add sheet stays open after lost response')
-        before = len(backend.calls)
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addSheet', state='hidden')
-        page.wait_for_timeout(150)
-        retries = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        check(len(retries) == 1 and retries[0]['body'].get('clientKey') == k1, 'M5: retry reuses the same clientKey', retries)
-        check('이미 추가된 기록이에요' in page.inner_text('#toast'), 'M5: deduped retry tells the user the row already exists', page.inner_text('#toast'))
-        py_hits = [r for r in backend.rows if r['name'] == '박영희' and not r.get('deletedAt')]
-        check(len(py_hits) == 1 and py_hits[0].get('refId') == k1, 'M5: exactly one row exists after lost-response retry (idempotent)', [(r['id'], r.get('refId')) for r in py_hits])
-
-        # ── 8-c. Low 2: 응답 유실 후 내용을 고쳐 재시도 → clientKey 회전(새 내용 저장), 그대로면 재사용(멱등) ──
-        page.click('#addBtn')
-        page.wait_for_selector('#addSheet:not([hidden])')
-        page.fill('#addName', '최수민')
-        page.fill('#addPhone', '010-0000-0096')
-        page.fill('#addDate', add_days(TODAY, 9))
-        page.fill('#addTime', '16:00')
-        k1 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        before = len(backend.calls)
-        backend.lose_next_api_response = True
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addMsg:not([hidden])')
-        lost_call = [c for c in backend.calls[before:] if c['action'] == 'save_care'][0]
-        check(lost_call['body'].get('clientKey') == k1, 'Low 2: first attempt (lost response) sends clientKey k1', lost_call['body'].get('clientKey'))
-        page.fill('#addName', '최수민2')
-        k2 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        check(k2.startswith('care_') and k2 != k1, 'Low 2: editing an add-form input after a failed submit rotates clientKey', [k1, k2])
-        before = len(backend.calls)
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addSheet', state='hidden')
-        page.wait_for_timeout(150)
-        retry_calls = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        check(len(retry_calls) == 1 and retry_calls[0]['body'].get('clientKey') == k2 and retry_calls[0]['body'].get('name') == '최수민2',
-              'Low 2: edited retry sends the rotated clientKey and the edited name', retry_calls)
-        check('추가했어요' in page.inner_text('#toast'), 'Low 2: edited retry creates a new row with the edited values (not stale dedup)', page.inner_text('#toast'))
-        cm_hits = [r for r in backend.rows if r['name'].startswith('최수민') and not r.get('deletedAt')]
-        edited_hits = [r for r in cm_hits if r['name'] == '최수민2']
-        check(len(edited_hits) == 1 and edited_hits[0].get('refId') == k2 and edited_hits[0].get('phone') == '01000000096',
-              'Low 2: edited row exists with the edited name and the rotated key', [(r['name'], r.get('refId')) for r in cm_hits])
-        page.click('#addBtn')
-        page.wait_for_selector('#addSheet:not([hidden])')
-        page.fill('#addName', '최수민')
-        page.fill('#addPhone', '010-0000-0096')
-        page.fill('#addDate', add_days(TODAY, 9))
-        page.fill('#addTime', '16:00')
-        k3 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        backend.lose_next_api_response = True
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addMsg:not([hidden])')
-        page.fill('#addName', '최수민임시')
-        k4 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        check(k4 != k3, 'Low 2: changing an input rotates away from the failed key', [k3, k4])
-        page.fill('#addName', '최수민')
-        k5 = page.evaluate("() => window.__DOT_CARE.snapshot().addClientKey")
-        check(k5 == k3, 'Low 2: reverting to the exact submitted payload reuses that payload key (idempotent)', [k3, k4, k5])
-        cm_before = len([r for r in backend.rows if r['name'] == '최수민' and not r.get('deletedAt')])
-        before = len(backend.calls)
-        page.click('#addSaveBtn')
-        page.wait_for_selector('#addSheet', state='hidden')
-        page.wait_for_timeout(150)
-        revert_calls = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        check(len(revert_calls) == 1 and revert_calls[0]['body'].get('clientKey') == k3 and '이미 추가된 기록이에요' in page.inner_text('#toast'),
-              'Low 2: reverted retry reuses the original key → dedup toast, no duplicate row', revert_calls)
-        cm2_hits = [r for r in backend.rows if r['name'] == '최수민' and not r.get('deletedAt')]
-        check(len(cm2_hits) == cm_before and len([r for r in cm2_hits if r.get('refId') == k3]) == 1,
-              'Low 2: reverted retry adds no row (exactly one row holds the k3 refId)', [(r['id'], r.get('refId')) for r in cm2_hits])
+        # ── 8. + 추가 버튼·시트 제거 확인 ──
+        check(page.locator('#addBtn, #addSheet, #addSaveBtn, #addKind').count() == 0,
+              '+ 추가 button and manual add sheet are gone from the DOM')
+        check('+ 추가' not in page.inner_text('body') and '수동 추가' not in page.inner_text('body'),
+              'page has no + 추가 / 수동 추가 text')
+        check(page.locator('.topbar button').count() == 1 and page.inner_text('#lockBtn') == '잠금',
+              'header has only the 잠금 button (plus CARE tag)')
 
         # ── 9. 오류 상태 + 다시 시도 ──
         backend.fail_next_get = True
@@ -823,48 +800,72 @@ def main():
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
         check(page.is_hidden('#errorCard'), 'retry loads list after error')
 
-        # ── 10. M4 편집 시트 이름·번호·날짜·시간 수정 ──
+        # ── 10. M4 편집 시트 이름·번호·날짜·시간 수정 — 자동 저장 + 유효성 조용한 인라인 안내 ──
         page.click('#tabToday')
-        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
-        hong = page.locator('.care-card', has_text='홍길동').first
-        hong.locator('.card-open').click()
-        page.wait_for_selector('#editSheet:not([hidden])')
-        check(page.input_value('#editName') == '홍길동' and page.input_value('#editPhoneInput') == '010-0000-0099'
-              and page.input_value('#editVisitDate') == TODAY and page.input_value('#editVisitTime') == '14:00',
-              'M4: edit sheet prefills name/phone/visitDate/visitTime', [page.input_value('#editName'), page.input_value('#editPhoneInput'), page.input_value('#editVisitDate'), page.input_value('#editVisitTime')])
-        page.fill('#editPhoneInput', '123')
-        page.click('#editSaveBtn')
-        page.wait_for_selector('#editMsg:not([hidden])')
-        check('휴대폰 번호를 확인해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses phone validation', page.inner_text('#editMsg'))
-        page.fill('#editPhoneInput', '010-0000-0097')
-        page.fill('#editName', '')
-        page.click('#editSaveBtn')
-        check('이름을 입력해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses name validation', page.inner_text('#editMsg'))
-        page.fill('#editName', '홍길순')
-        page.fill('#editVisitDate', '')
-        page.click('#editSaveBtn')
-        check('방문 날짜를 선택해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet requires visitDate', page.inner_text('#editMsg'))
-        page.fill('#editVisitDate', add_days(TODAY, 1))
-        page.fill('#editVisitTime', '15:30')
-        check(page.inner_text('#editPhone') == '010-0000-0097', 'M4: phone display/copy follows edited phone input', page.inner_text('#editPhone'))
-        before = len(backend.calls)
-        page.click('#editSaveBtn')
-        page.wait_for_selector('#editSheet', state='hidden')
-        ident_saves = [c for c in backend.calls[before:] if c['action'] == 'save_care']
-        ib = ident_saves[0]['body'] if ident_saves else {}
-        check(len(ident_saves) == 1 and ib.get('name') == '홍길순' and ib.get('phone') == '01000000097'
-              and ib.get('visitDate') == add_days(TODAY, 1) and ib.get('visitTime') == '15:30' and ib.get('version') == 1,
-              'M4: save sends name/phone/visitDate/visitTime patch with version', ib)
-        # 오늘 탭에서 12/30으로 옮겼으니 오늘 목록에서는 빠지고(2), 예정 배지가 3으로 바로 늘어난다
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 2")
-        check(page.inner_text('#countToday') == '2', 'M4: moved-to-tomorrow row leaves 오늘 list (count 2)', page.inner_text('#countToday'))
+        seo = page.locator('.care-card[data-id="C20261229-BBBBBB"]')
+        seo.locator('.card-open').click()
+        page.wait_for_selector('#editSheet:not([hidden])')
+        check(page.input_value('#editName') == '이서연' and page.input_value('#editPhoneInput') == '010-0000-0002'
+              and page.input_value('#editVisitDate') == TODAY and page.input_value('#editVisitTime') == '19:30',
+              'M4: edit sheet prefills name/phone/visitDate/visitTime', [page.input_value('#editName'), page.input_value('#editPhoneInput'), page.input_value('#editVisitDate'), page.input_value('#editVisitTime')])
+        bad_start = len(backend.calls)
+        page.fill('#editPhoneInput', '123')
+        page.locator('#editPhoneInput').blur()
+        page.wait_for_selector('#editMsg:not([hidden])')
+        check('휴대폰 번호를 확인해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses phone validation (inline)', page.inner_text('#editMsg'))
+        check(page.inner_text('#editAutoStatus') == '휴대폰 번호를 확인해 주세요.' and 'is-warn' in page.get_attribute('#editAutoStatus', 'class'),
+              'invalid phone shows quiet inline warning in the status badge', page.inner_text('#editAutoStatus'))
+        page.fill('#editPhoneInput', '010-0000-0002')  # 원래 값으로 되돌림
+        page.fill('#editName', '')
+        page.locator('#editName').blur()
+        page.wait_for_timeout(60)
+        check('이름을 입력해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet reuses name validation', page.inner_text('#editMsg'))
+        page.fill('#editName', '이서연')
+        page.fill('#editVisitDate', '')
+        page.locator('#editVisitDate').blur()
+        page.wait_for_timeout(60)
+        check('방문 날짜를 선택해 주세요' in page.inner_text('#editMsg'), 'M4: edit sheet requires visitDate', page.inner_text('#editMsg'))
+        page.fill('#editVisitDate', TODAY)
+        page.wait_for_timeout(700)  # 대기 중 디바운스 타이머가 있어도 원래 값으로 돌아왔으면 전송 없음
+        check(len([c for c in backend.calls[bad_start:] if c['action'] == 'save_care']) == 0,
+              'invalid form never sends a save request (no server call while invalid / unchanged)')
+        check(page.inner_text('#editPhone') == '010-0000-0002', 'M4: phone display follows input', page.inner_text('#editPhone'))
+
+        # 이제 유효한 변경 — 이름·번호·날짜·시간이 자동 저장되어 행에 반영된다
+        valid_start = len(backend.calls)
+        page.fill('#editPhoneInput', '010-0000-0097')
+        check(page.inner_text('#editPhone') == '010-0000-0097', 'M4: phone display/copy follows edited phone input', page.inner_text('#editPhone'))
+        page.fill('#editName', '이서연수')  # 이전 칸 blur → 번호 변경부터 flush 저장
+        page.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
+        page.fill('#editVisitDate', add_days(TODAY, 1))
+        page.dispatch_event('#editVisitDate', 'change')
+        page.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
+        page.fill('#editVisitTime', '15:30')
+        page.dispatch_event('#editVisitTime', 'change')
+        page.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer; }", timeout=4000)
+        ident_saves = [c['body'] for c in backend.calls[valid_start:] if c['action'] == 'save_care']
+        check(len(ident_saves) >= 1 and [b.get('version') for b in ident_saves] == list(range(2, 2 + len(ident_saves))),
+              'M4: identity edits auto-save serially against bumped versions starting at 2', [b.get('version') for b in ident_saves])
+        check(all('name' in b or 'phone' in b or 'visitDate' in b or 'visitTime' in b for b in ident_saves),
+              'M4: identity auto-save sends only changed identity fields', ident_saves)
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#editSheet', state='hidden')
+        cur_row = next(r for r in backend.rows if r['id'] == 'C20261229-BBBBBB')
+        check(cur_row['name'] == '이서연수' and cur_row['phone'] == '01000000097'
+              and cur_row['visitDate'] == add_days(TODAY, 1) and cur_row['visitTime'] == '15:30',
+              'M4: row ends with edited name/phone/visitDate/visitTime',
+              {k: cur_row[k] for k in ('name', 'phone', 'visitDate', 'visitTime', 'version')})
+        # 오늘 탭에서 12/30으로 옮겼으니 오늘 목록에서는 빠지고(1), 예정 배지가 3으로 바로 늘어난다
+        page.wait_for_function("() => document.querySelectorAll('.care-card').length === 1")
+        check(page.inner_text('#countToday') == '1', 'M4: moved-to-tomorrow row leaves 오늘 list (count 1)', page.inner_text('#countToday'))
         check(page.inner_text('#countWeek') == '3', 'stale badge fix: 예정 count increments immediately when date moves into 예정 window', page.inner_text('#countWeek'))
         page.click('#tabWeek')
         page.wait_for_function("() => document.querySelectorAll('.care-card').length === 3")
-        hong2 = page.locator('.care-card', has_text='홍길순')
-        check(hong2.count() == 1 and fmt_ko(add_days(TODAY, 1)) in hong2.first.inner_text() and '15:30' in hong2.first.inner_text(),
-              'M4: 예정 card shows updated name/date/time after identity edit', hong2.first.inner_text() if hong2.count() else '')
-        check(hong2.first.locator('a.phone-link').get_attribute('href') == 'tel:01000000097', 'M4: call link uses updated phone')
+        seo2 = page.locator('.care-card', has_text='이서연수')
+        check(seo2.count() == 1 and fmt_ko(add_days(TODAY, 1)) in seo2.first.inner_text() and '15:30' in seo2.first.inner_text(),
+              'M4: 예정 card shows updated name/date/time after identity edit', seo2.first.inner_text() if seo2.count() else '')
+        check(seo2.first.locator('a.phone-link').get_attribute('href') == 'tel:01000000097', 'M4: call link uses updated phone')
 
         # ── 11. M1 잠금(로그아웃) — 실패 표시 · 비행 중 요청 취소 · 뒤늦은 응답 무시 ──
         backend.logout_fail_next = True
@@ -952,9 +953,8 @@ def main():
                 other['memo'] = '무릎 주의'
                 other['version'] = 2
                 other['updatedAt'] = '2026-12-29T02:50:00.000Z'
-                p2.select_option('#editOutcome', '보류')
                 before = len(be.calls)
-                p2.click('#editSaveBtn')
+                p2.select_option('#editOutcome', '보류')  # 즉시 자동 저장 → stale version 1 → 409
                 p2.wait_for_selector('#editConflictBox:not([hidden])')
                 conflict_calls = [c for c in be.calls[before:] if c['action'] == 'save_care']
                 check(len(conflict_calls) == 1 and conflict_calls[0]['body'].get('version') == 1 and conflict_calls[0]['body'].get('outcome') == '보류'
@@ -963,6 +963,7 @@ def main():
                 p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
                 check('무릎 주의' in p2.inner_text('#editConflictDetail'),
                       'R1 [%s]: conflict box announces the server memo (무릎 주의)' % tag, p2.inner_text('#editConflictDetail'))
+                before = len(be.calls)
                 p2.click('#editConflictReloadBtn')
                 p2.wait_for_selector('#editConflictBox', state='hidden')
                 check(p2.input_value('#editMemo') == '무릎 주의',
@@ -971,29 +972,27 @@ def main():
                       'R1 [%s]: after reload, A changed outcome (보류) is preserved' % tag, p2.input_value('#editOutcome'))
                 check(p2.input_value('#editStatus') == '예정',
                       'R1 [%s]: untouched status refreshed from server (예정)' % tag, p2.input_value('#editStatus'))
-                msg = p2.inner_text('#editMsg')
-                check('내가 바꾼 항목은 그대로 두었어요' in msg,
-                      'R1 [%s]: message says 내가 바꾼 항목은 그대로 두었어요' % tag, msg)
                 check(p2.is_visible('#editSheet'), 'R1 [%s]: sheet stays open after conflict reload' % tag)
-                if shot_name:
-                    p2.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = s.scrollHeight; }")
-                    p2.wait_for_timeout(120)
-                    shot_path = os.path.join(SHOT_DIR, shot_name)
-                    p2.screenshot(path=shot_path)
-                    print('       saved ' + shot_path)
-                before = len(be.calls)
-                p2.click('#editSaveBtn')
-                p2.wait_for_selector('#editSheet', state='hidden')
+                # reload 뒤 내가 바꾼 항목(outcome)을 최신 version(2)으로 자동 재저장
+                p2.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
                 resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
                 sb2 = resaves[0]['body'] if resaves else {}
                 check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('outcome') == '보류'
                       and sb2.get('memo') in (None, '무릎 주의') and sb2.get('memo') != '첫 방문',
-                      'R1 [%s]: save after reload carries latest version 2 + outcome=보류 and leaves memo=무릎 주의' % tag, sb2)
+                      'R1 [%s]: auto-save after reload carries latest version 2 + outcome=보류 and leaves memo=무릎 주의' % tag, sb2)
                 final = next(r for r in be.rows if r['id'] == 'C20261229-R1A001')
                 check(final['version'] == 3 and final['outcome'] == '보류' and final['memo'] == '무릎 주의',
                       'R1 [%s]: final row keeps the server memo (무릎 주의) and A outcome (보류)' % tag,
                       {k: final[k] for k in ('version', 'outcome', 'memo')})
                 check(p2.is_hidden('#conflictBanner'), 'R1 [%s]: conflict banner cleared after resolution' % tag)
+                if shot_name:
+                    p2.evaluate("() => { const s = document.querySelector('.sheet-body'); s.scrollTop = s.scrollHeight; }")
+                    p2.wait_for_timeout(120)
+                    shot_path = os.path.join(SHOT_DIR, shot_name)
+                    p2.screenshot(path=shot_path)
+                    print('       saved ' + shot_path)
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
                 check(not errs, 'R1 [%s]: no uncaught page errors' % tag, errs)
             finally:
                 c2.close()
@@ -1014,9 +1013,10 @@ def main():
                 other['status'] = '방문'
                 other['version'] = 2
                 p2.fill('#editMemo', '어깨 조심')
-                p2.click('#editSaveBtn')
+                p2.locator('#editMemo').blur()  # 디바운스 flush → version 1 → 409
                 p2.wait_for_selector('#editConflictBox:not([hidden])')
                 p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+                before = len(be.calls)
                 p2.click('#editConflictReloadBtn')
                 p2.wait_for_selector('#editConflictBox', state='hidden')
                 check(p2.input_value('#editMemo') == '어깨 조심',
@@ -1024,16 +1024,14 @@ def main():
                 check(p2.input_value('#editOutcome') == '등록' and p2.input_value('#editStatus') == '방문',
                       'R1 reverse: server outcome/status (등록/방문) come from the server after reload',
                       [p2.input_value('#editOutcome'), p2.input_value('#editStatus')])
-                check('내가 바꾼 항목은 그대로 두었어요' in p2.inner_text('#editMsg'),
-                      'R1 reverse: message mentions the preserved changed fields', p2.inner_text('#editMsg'))
-                before = len(be.calls)
-                p2.click('#editSaveBtn')
-                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
                 resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
                 sb2 = resaves[0]['body'] if resaves else {}
                 check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('memo') == '어깨 조심'
                       and sb2.get('outcome') in (None, '등록') and sb2.get('status') in (None, '방문'),
-                      'R1 reverse: save after reload sends version 2 + memo=어깨 조심 and keeps server outcome=등록', sb2)
+                      'R1 reverse: auto-save after reload sends version 2 + memo=어깨 조심 and keeps server outcome=등록', sb2)
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
                 final = next(r for r in be.rows if r['id'] == 'C20261229-R1B001')
                 check(final['outcome'] == '등록' and final['status'] == '방문' and final['memo'] == '어깨 조심' and final['version'] == 3,
                       'R1 reverse: final row has server outcome=등록 + A memo=어깨 조심',
@@ -1059,9 +1057,10 @@ def main():
                 other['version'] = 2
                 A_FUP = add_days(TODAY, 2)
                 p2.fill('#editFollowUp', A_FUP)
-                p2.click('#editSaveBtn')
+                p2.dispatch_event('#editFollowUp', 'change')  # 즉시 자동 저장 → version 1 → 409
                 p2.wait_for_selector('#editConflictBox:not([hidden])')
                 p2.wait_for_function("() => document.getElementById('editConflictDetail').textContent.indexOf('최신 서버 값') === 0")
+                before = len(be.calls)
                 p2.click('#editConflictReloadBtn')
                 p2.wait_for_selector('#editConflictBox', state='hidden')
                 check(p2.input_value('#editPhoneInput') == '010-0000-0077',
@@ -1070,14 +1069,14 @@ def main():
                 check(p2.input_value('#editFollowUp') == A_FUP, 'R1 phone: A changed followUpAt is preserved after reload', p2.input_value('#editFollowUp'))
                 check(p2.input_value('#editMemo') == '무릎 주의', 'R1 phone: untouched memo takes the server value', p2.input_value('#editMemo'))
                 check(p2.inner_text('#editPhone') == '010-0000-0077', 'R1 phone: phone display follows server phone after reload', p2.inner_text('#editPhone'))
-                before = len(be.calls)
-                p2.click('#editSaveBtn')
-                p2.wait_for_selector('#editSheet', state='hidden')
+                p2.wait_for_function("() => { const s = window.__DOT_CARE.snapshot(); return !s.editSaving && !s.editTimer && s.editStatus === '저장됨 ✓'; }", timeout=4000)
                 resaves = [c for c in be.calls[before:] if c['action'] == 'save_care']
                 sb2 = resaves[0]['body'] if resaves else {}
                 check(len(resaves) == 1 and sb2.get('version') == 2 and sb2.get('followUpAt') == A_FUP and 'phone' not in sb2 and 'memo' not in sb2
                       and 'callAt' not in sb2,
-                      'R1 phone: save after reload sends version 2 + followUpAt only (no phone/memo overwrite, no callAt)', sb2)
+                      'R1 phone: auto-save after reload sends version 2 + followUpAt only (no phone/memo overwrite, no callAt)', sb2)
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
                 final = next(r for r in be.rows if r['id'] == 'C20261229-R1C001')
                 check(final['phone'] == '01000000077' and final['memo'] == '무릎 주의' and final['followUpAt'] == A_FUP and 'callAt' not in final,
                       'R1 phone: final row keeps server phone/memo and A followUpAt',
@@ -1106,9 +1105,26 @@ def main():
                 check(all(i['h'] >= 40 for i in info['items']), '320px: touch targets 40px+ tall', [i for i in info['items'] if i['h'] < 40])
                 p2.screenshot(path=os.path.join(SHOT_DIR, 'care_today_320.png'))
                 print('       saved ' + os.path.join(SHOT_DIR, 'care_today_320.png'))
+                hdr = p2.evaluate("""() => {
+                  const tb = document.querySelector('.topbar').getBoundingClientRect();
+                  const brand = document.querySelector('.topbar .brand').getBoundingClientRect();
+                  const right = document.querySelector('.top-right').getBoundingClientRect();
+                  const lock = document.getElementById('lockBtn').getBoundingClientRect();
+                  return { addBtns: document.querySelectorAll('#addBtn, .add-btn').length,
+                           scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth,
+                           tbLeft: tb.left, tbRight: tb.right, brandLeft: brand.left, brandRight: brand.right,
+                           rightLeft: right.left, rightRight: right.right, lockH: lock.height,
+                           topText: document.querySelector('.topbar').innerText.trim() };
+                }""")
+                check(hdr['addBtns'] == 0 and '+ 추가' not in hdr['topText'],
+                      '320px: clean header has no + 추가 button', hdr['topText'])
+                check(hdr['scrollW'] <= hdr['innerW'] and hdr['brandRight'] <= hdr['rightLeft'] + 0.5
+                      and hdr['rightRight'] <= hdr['tbRight'] + 0.5 and hdr['brandLeft'] >= hdr['tbLeft'] - 0.5,
+                      '320px: clean header fits on one line without overlap/overflow', hdr)
+                check(hdr['lockH'] >= 40, '320px: 잠금 button stays 40px+ tall', hdr['lockH'])
                 p2.locator('.care-card[data-id="C20261229-AAAAAA"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
-                p2.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = 0; }")
+                p2.evaluate("() => { const s = document.querySelector('.sheet-body'); s.scrollTop = 0; }")
                 p2.wait_for_timeout(120)
                 p2.screenshot(path=os.path.join(SHOT_DIR, 'care_edit_320.png'))
                 print('       saved ' + os.path.join(SHOT_DIR, 'care_edit_320.png'))
@@ -1137,21 +1153,28 @@ def main():
                   const cs = getComputedStyle(sheet);
                   const contentLeft = sr.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
                   const contentRight = sr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
-                  const ids = ['editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo', 'editStatus', 'editOutcome'];
+                  const ids = ['editKind', 'editName', 'editPhoneInput', 'editVisitDate', 'editVisitTime', 'editFollowUp', 'editMemo', 'editStatus', 'editOutcome'];
                   const items = ids.map(id => {
                     const el = document.getElementById(id);
                     const r = el.getBoundingClientRect();
                     return { id, left: r.left, right: r.right, width: r.width, scrollW: el.scrollWidth, clientW: el.clientWidth };
                   });
+                  const body = sheet.querySelector('.sheet-body');
                   return { contentLeft, contentRight, sheetScrollW: sheet.scrollWidth, sheetClientW: sheet.clientWidth,
+                           bodyScrollW: body.scrollWidth, bodyClientW: body.clientWidth,
                            items, docW: document.documentElement.scrollWidth, innerW: window.innerWidth };
                 }""")
-                check(fit['sheetScrollW'] <= fit['sheetClientW'] and fit['docW'] <= fit['innerW'],
+                check(fit['sheetScrollW'] <= fit['sheetClientW'] and fit['bodyScrollW'] <= fit['bodyClientW'] and fit['docW'] <= fit['innerW'],
                       'Low 3 [320px]: edit sheet has no horizontal overflow', fit)
                 clipped = [i for i in fit['items']
                            if i['left'] < fit['contentLeft'] - 0.5 or i['right'] > fit['contentRight'] + 0.5
                            or i['scrollW'] > i['clientW'] + 1]
                 check(not clipped, 'Low 3 [320px]: every edit field fits inside the sheet content box (no clipped phone/date inputs)', clipped)
+                check(p2.locator('#editSheet #editActions, #editSheet #editSaveBtn, #editSheet #editCloseBtn').count() == 0,
+                      '320px: edit sheet has no footer buttons (single grip + scrolling body only)')
+                kind_fit = p2.evaluate("""() => { const el = document.getElementById('editKind'); const r = el.getBoundingClientRect(); return { sw: el.scrollWidth, cw: el.clientWidth, h: r.height, val: el.value }; }""")
+                check(kind_fit['sw'] <= kind_fit['cw'] + 1 and kind_fit['h'] >= 44,
+                      '320px: 구분(editKind) select fits without clipping and is 44px+ tall', kind_fit)
                 p2.fill('#editVisitDate', '2027-12-31')
                 p2.wait_for_timeout(80)
                 datefit = p2.evaluate("""() => {
@@ -1212,7 +1235,9 @@ def main():
                 p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.fill('#editFollowUp', TODAY)
-                p2.click('#editSaveBtn')
+                p2.dispatch_event('#editFollowUp', 'change')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('todayFollowNotice').textContent.indexOf('오늘 후속 2건') >= 0")
                 check('오늘 후속 2건' in p2.inner_text('#todayFollowNotice'),
@@ -1242,7 +1267,8 @@ def main():
                 p2.locator('.care-card[data-id="C20261229-T10001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.click('#editQuick .sq[data-sq="등록"]')
-                p2.click('#editSaveBtn')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('todayFollowNotice').textContent.indexOf('오늘 후속 1건') >= 0")
                 check('오늘 후속 1건' in p2.inner_text('#todayFollowNotice'),
@@ -1253,7 +1279,8 @@ def main():
                 p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.select_option('#editStatus', '취소')
-                p2.click('#editSaveBtn')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('countToday').textContent === '1'")
                 check(p2.inner_text('#countToday') == '1',
@@ -1271,7 +1298,8 @@ def main():
                 p2.locator('.care-card[data-id="C20261229-T40004"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.click('#editFollowUpClear')
-                p2.click('#editSaveBtn')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_selector('#todayFollowNotice', state='hidden')
                 check(p2.is_hidden('#todayFollowNotice'), 'Low 1: notice hides when due follow-ups reach 0 (followUpAt cleared)', 'still visible')
@@ -1281,83 +1309,212 @@ def main():
 
         today_fold_notice_scenario()
 
-        # ── 12-f. M1: 저장하지 않은 변경이 있으면 닫기 전에 확인 (390px · 320px) ──
-        def discard_guard_scenario(width, height, tag):
+        # ── 12-f. 자동 저장 편집 시트: 즉시 저장·600ms 디바운스·닫기 flush·저장 실패 재시도 (390px · 320px) ──
+        def autosave_edit_scenario(width, height, tag):
             fixture = [row(id='C20261229-DG0001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
                            kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
             c2, p2, be, errs = new_care_page(width, height, fixture)
             try:
-                p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
-                p2.wait_for_selector('#editSheet:not([hidden])')
-                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: discard bar hidden while editing' % tag)
-                p2.click('#editQuick .sq[data-sq="등록"]')
-                p2.click('#editCloseBtn')
-                p2.wait_for_selector('#editDiscardBar:not([hidden])')
-                check(p2.is_visible('#editSheet'), 'M1 [%s]: X on a dirty sheet does not close — asks first' % tag)
-                check('저장하지 않은 변경이 있어요. 닫을까요?' in p2.inner_text('#editDiscardBar'),
-                      'M1 [%s]: discard bar asks 저장하지 않은 변경이 있어요. 닫을까요?' % tag, p2.inner_text('#editDiscardBar'))
-                # 바깥(배경) 클릭 차단
-                p2.mouse.click(5, 5)
-                p2.wait_for_timeout(120)
-                check(p2.is_visible('#editSheet') and p2.is_visible('#editDiscardBar'),
-                      'M1 [%s]: backdrop tap on a dirty sheet is blocked by the confirm bar' % tag)
-                # Esc 차단
-                p2.keyboard.press('Escape')
-                p2.wait_for_timeout(120)
-                check(p2.is_visible('#editSheet'), 'M1 [%s]: Esc on a dirty sheet is blocked by the confirm bar' % tag)
-                if width <= 320:
-                    ov = p2.evaluate("""() => {
-                      const s = document.getElementById('editSheet');
-                      const b = document.getElementById('editDiscardBar');
-                      const sr = s.getBoundingClientRect();
-                      const br = b.getBoundingClientRect();
-                      const btns = Array.from(b.querySelectorAll('button')).map(x => { const r = x.getBoundingClientRect(); return { t: x.textContent, w: r.width, h: r.height, right: r.right }; });
-                      return { scrollW: s.scrollWidth, clientW: s.clientWidth, barRight: br.right, sheetRight: sr.right,
-                               docW: document.documentElement.scrollWidth, innerW: window.innerWidth, btns };
-                    }""")
-                    check(ov['scrollW'] <= ov['clientW'] and ov['docW'] <= ov['innerW'],
-                          'M1 [320px]: discard bar causes no horizontal overflow', ov)
-                    check(ov['barRight'] <= ov['sheetRight'] + 0.5, 'M1 [320px]: discard bar stays inside the sheet', ov)
-                    check(all(b['h'] >= 40 and b['right'] <= ov['sheetRight'] + 0.5 for b in ov['btns']),
-                          'M1 [320px]: discard bar buttons fit inside the sheet and are 40px+ tall', ov['btns'])
-                # 계속 편집 → 바 닫히고 값 유지
-                p2.click('#editDiscardKeep')
-                p2.wait_for_selector('#editDiscardBar', state='hidden')
-                check(p2.is_visible('#editSheet') and p2.input_value('#editOutcome') == '등록',
-                      'M1 [%s]: 계속 편집 closes the bar and keeps the unsaved value' % tag)
-                # X → 저장 안 하고 닫기 → 저장 없이 닫힘
-                before = len(be.calls)
-                p2.click('#editCloseBtn')
-                p2.wait_for_selector('#editDiscardBar:not([hidden])')
-                p2.click('#editDiscardClose')
-                p2.wait_for_selector('#editSheet', state='hidden')
-                check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
-                      'M1 [%s]: 저장 안 하고 닫기 closes without calling save_care' % tag)
-                check(p2.locator('.care-card[data-id="C20261229-DG0001"] .badge.oc-등록').count() == 0,
-                      'M1 [%s]: discarded quick-chip change is not saved on the card' % tag)
-                # 다시 열어 메모 입력 → Esc 확인 → 저장 성공 시 닫힘
+                dom = p2.evaluate("""() => ({
+                  save: document.querySelectorAll('#editSaveBtn').length,
+                  close: document.querySelectorAll('#editCloseBtn').length,
+                  actions: document.querySelectorAll('#editActions').length,
+                  discard: document.querySelectorAll('#editDiscardBar').length,
+                  deleteBtn: document.querySelectorAll('#editDeleteBtn, #editConfirm').length
+                })""")
+                check(all(v == 0 for v in dom.values()),
+                      'automation [%s]: no 저장/닫기/삭제/discard-bar controls anywhere' % tag, dom)
+
+                # 1) 메모 입력 직후(100ms) 닫기(Esc) → 600ms 디바운스를 기다리지 않고 즉시 flush 저장 후 닫힘
                 p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
                 p2.fill('#editMemo', '어깨 조심')
-                p2.keyboard.press('Escape')
-                p2.wait_for_selector('#editDiscardBar:not([hidden])')
-                check(p2.is_visible('#editSheet'), 'M1 [%s]: Esc after editing memo asks before closing' % tag)
-                p2.click('#editQuick .sq[data-sq="보류"]')
-                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: resuming an edit hides the confirm bar' % tag)
+                p2.wait_for_timeout(100)
                 before = len(be.calls)
-                p2.click('#editSaveBtn')
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
+                flushes = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                fb = flushes[0]['body'] if flushes else {}
+                check(len(flushes) == 1 and fb.get('memo') == '어깨 조심' and fb.get('version') == 1,
+                      'auto-save [%s]: closing 100ms after memo input flushes the pending debounce immediately' % tag, fb)
+                cur = next(r for r in be.rows if r['id'] == 'C20261229-DG0001')
+                check(cur['memo'] == '어깨 조심' and cur['version'] == 2,
+                      'auto-save [%s]: flushed memo is saved on the row before the sheet closes' % tag, cur)
+
+                # 2) 빠른 선택 칩 → 즉시 저장 + 저장됨 ✓, 바깥 어두운 배경 탭 → 닫힘
+                p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                before = len(be.calls)
+                p2.click('#editQuick .sq[data-sq="등록"]')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
                 saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
                 sb = saves[0]['body'] if saves else {}
-                check(len(saves) == 1 and sb.get('outcome') == '보류' and sb.get('status') == '방문' and sb.get('memo') == '어깨 조심',
-                      'M1 [%s]: save from a dirty sheet succeeds and closes the sheet' % tag, sb)
-                check(p2.is_hidden('#editDiscardBar'), 'M1 [%s]: discard bar cleared after save' % tag)
-                check(not errs, 'M1 [%s]: no uncaught page errors' % tag, errs)
+                check(len(saves) == 1 and sb.get('outcome') == '등록' and sb.get('status') == '방문' and sb.get('version') == 2,
+                      'auto-save [%s]: quick chip change saves immediately with latest version 2' % tag, sb)
+                check(p2.inner_text('#editAutoStatus') == '저장됨 ✓', 'auto-save [%s]: badge reads 저장됨 ✓' % tag, p2.inner_text('#editAutoStatus'))
+                check(p2.is_visible('#editSheet'), 'auto-save [%s]: sheet stays open after auto-save' % tag)
+                p2.mouse.click(5, 5)  # 바깥 어두운 배경
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet'), 'auto-save [%s]: backdrop tap closes the sheet' % tag)
+
+                # 3) 구분 변경(체험 → 잠재고객) 즉시 저장 + 카드 배지 즉시 '잠재고객'
+                p2.locator('.care-card[data-id="C20261229-DG0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                before = len(be.calls)
+                p2.select_option('#editKind', '리드')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                ksaves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                kb = ksaves[0]['body'] if ksaves else {}
+                check(len(ksaves) == 1 and kb.get('kind') == '리드' and kb.get('version') == 3,
+                      'auto-save [%s]: kind change to 잠재고객 sends stored value 리드 immediately' % tag, kb)
+                card = p2.locator('.care-card[data-id="C20261229-DG0001"]')
+                check(card.locator('.badge.kind-리드').count() == 1 and card.locator('.badge.kind-리드').inner_text() == '잠재고객',
+                      'auto-save [%s]: card badge immediately shows 잠재고객 (class kind-리드 kept)' % tag,
+                      card.locator('.name-row').inner_text())
+                check('리드' not in card.inner_text(), 'auto-save [%s]: card text shows 잠재고객, not 리드' % tag, card.inner_text())
+                sub = p2.inner_text('#editSheetSub')
+                check('잠재고객' in sub and '리드' not in sub, 'auto-save [%s]: edit sheet subtitle shows 잠재고객' % tag, sub)
+                if width == 390:
+                    p2.evaluate("() => { document.querySelector('.sheet-body').scrollTop = 0; }")
+                    p2.wait_for_timeout(120)
+                    shot_path = os.path.join(SHOT_DIR, 'care_edit_kind_390.png')
+                    p2.screenshot(path=shot_path, full_page=False)
+                    print('       saved ' + shot_path)
+                # 다음 변경(드랍인)도 최신 version(4)으로 이어짐 — 연속 수정 409 없음
+                p2.select_option('#editKind', '드랍인')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓' && !window.__DOT_CARE.snapshot().editSaving")
+                ksaves2 = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                check(len(ksaves2) == 2 and ksaves2[1]['body'].get('kind') == '드랍인' and ksaves2[1]['body'].get('version') == 4,
+                      'auto-save [%s]: second kind change queues serially against version 4 (no 409)' % tag,
+                      [c['body'] for c in ksaves2])
+                check(card.locator('.badge.kind-드랍인').count() == 1 and card.locator('.badge.kind-드랍인').inner_text() == '드랍인',
+                      'auto-save [%s]: card badge switches to 드랍인 immediately' % tag)
+
+                # 4) 저장 실패(500) → 시트 유지 + 재시도 안내, 배지 클릭으로 재전송 성공
+                be.fail_next_save = True
+                before = len(be.calls)
+                p2.select_option('#editOutcome', '보류')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장 실패 · 다시 시도'")
+                check(p2.is_visible('#editSheet'), 'auto-save [%s]: sheet stays open when save fails (500)' % tag)
+                check('is-error' in (p2.get_attribute('#editAutoStatus', 'class') or ''),
+                      'auto-save [%s]: retryable badge shows 저장 실패 · 다시 시도' % tag, p2.inner_text('#editAutoStatus'))
+                row_mid = next(r for r in be.rows if r['id'] == 'C20261229-DG0001')
+                check(row_mid['outcome'] == '등록', 'auto-save [%s]: failed save leaves the row unchanged on the server' % tag, row_mid['outcome'])
+                before_retry = len([c for c in be.calls if c.get('action') == 'save_care'])
+                p2.click('#editAutoStatus')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                retries = [c for c in be.calls if c.get('action') == 'save_care'][before_retry:]
+                rb = retries[0]['body'] if retries else {}
+                check(len(retries) == 1 and rb.get('outcome') == '보류' and rb.get('version') == 5,
+                      'auto-save [%s]: tapping the retry badge resends the failed change with the same version' % tag, rb)
+                row_after = next(r for r in be.rows if r['id'] == 'C20261229-DG0001')
+                check(row_after['outcome'] == '보류' and row_after['kind'] == '드랍인', 'auto-save [%s]: retry saves outcome=보류 on the row' % tag, row_after)
+
+                # 5) 이름을 비우면 서버 요청 없이 조용히 인라인 안내
+                cnt_before = len([c for c in be.calls if c.get('action') == 'save_care'])
+                p2.fill('#editName', '')
+                p2.locator('#editName').blur()
+                p2.wait_for_selector('#editMsg:not([hidden])')
+                check('이름을 입력해 주세요' in p2.inner_text('#editMsg'), 'auto-save [%s]: empty name shows quiet inline notice' % tag, p2.inner_text('#editMsg'))
+                check(len([c for c in be.calls if c.get('action') == 'save_care']) == cnt_before,
+                      'auto-save [%s]: invalid name sends no request to the server' % tag)
+                check(p2.is_visible('#editSheet'), 'auto-save [%s]: sheet stays open while invalid' % tag)
+                p2.fill('#editName', '윤도현')
+                p2.locator('#editName').blur()
+                page_errs = errs
+                check(not page_errs, 'auto-save [%s]: no uncaught page errors' % tag, page_errs)
+
+                # 6) 저장 실패 중 닫기 시도 → 닫히지 않고 재시도 안내 유지
+                p2.fill('#editMemo', '닫기 실패 테스트')
+                be.fail_next_save = True
+                p2.keyboard.press('Escape')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장 실패 · 다시 시도'")
+                check(p2.is_visible('#editSheet'), 'auto-save [%s]: close is blocked when the flush save fails' % tag)
+                p2.click('#editAutoStatus')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                check(next(r for r in be.rows if r['id'] == 'C20261229-DG0001')['memo'] == '닫기 실패 테스트',
+                      'auto-save [%s]: retry after failed close saves the memo' % tag)
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet'), 'auto-save [%s]: Esc closes once everything is saved' % tag)
             finally:
                 c2.close()
 
-        discard_guard_scenario(390, 844, '390px')
-        discard_guard_scenario(320, 568, '320px')
+        autosave_edit_scenario(390, 844, '390px')
+        autosave_edit_scenario(320, 568, '320px')
+
+        # ── 12-f2. 스와이프 다운 닫기 (손잡이·제목 위쪽 70px+) — 대기분 flush 저장 · 실패 시 유지 ──
+        def swipe_close_scenario(width, height, tag):
+            fixture = [row(id='C20261229-SW0001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
+                           kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)]
+            c2, p2, be, errs = new_care_page(width, height, fixture)
+            try:
+                def swipe_down(sel, dist):
+                    box = p2.locator(sel).bounding_box()
+                    x = box['x'] + box['width'] / 2
+                    y = box['y'] + box['height'] / 2
+                    p2.mouse.move(x, y)
+                    p2.mouse.down()
+                    for i in range(1, 7):
+                        p2.mouse.move(x, y + dist * i / 6.0)
+                        p2.wait_for_timeout(12)
+                    p2.mouse.up()
+
+                p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                # 30px 는 닫힘 임계(70px) 미만 → 시트 유지
+                swipe_down('.sheet-grip', 30)
+                p2.wait_for_timeout(220)
+                check(p2.is_visible('#editSheet'), 'swipe [%s]: small drag (30px) does not close the sheet' % tag)
+                # 90px 아래로 → 닫힘 (변경 없음 → 저장 요청 없음)
+                before = len(be.calls)
+                swipe_down('.sheet-grip', 90)
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(not p2.is_visible('#editSheet'), 'swipe [%s]: dragging the grip down 90px closes the sheet' % tag)
+                check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
+                      'swipe [%s]: clean sheet closes by swipe with no save request' % tag)
+
+                # 메모 입력 직후(디바운스 대기 중) 제목 위쪽에서 스와이프 다운 → 즉시 flush 저장 후 닫힘
+                p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.fill('#editMemo', '스와이프 저장')
+                p2.wait_for_timeout(80)
+                # 제목 줄은 스크롤 본문 안에 있다 — 맨 위로 올린 뒤 제목 위쪽에서 스와이프 다운
+                p2.evaluate("() => { document.querySelector('.sheet-body').scrollTop = 0; }")
+                before = len(be.calls)
+                swipe_down('.sheet-head', 90)
+                p2.wait_for_selector('#editSheet', state='hidden')
+                sw_saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
+                swb = sw_saves[0]['body'] if sw_saves else {}
+                check(len(sw_saves) == 1 and swb.get('memo') == '스와이프 저장' and swb.get('version') == 1,
+                      'swipe [%s]: swiping down from the title flushes the pending memo save before closing' % tag, swb)
+                check(next(r for r in be.rows if r['id'] == 'C20261229-SW0001')['memo'] == '스와이프 저장',
+                      'swipe [%s]: flushed memo is stored on the row' % tag)
+
+                # flush 저장이 실패하면 시트를 닫지 않고 재시도 안내
+                p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
+                p2.wait_for_selector('#editSheet:not([hidden])')
+                be.fail_next_save = True
+                p2.select_option('#editStatus', '방문')  # 즉시 자동 저장 → 500
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장 실패 · 다시 시도'")
+                be.fail_next_save = True
+                swipe_down('.sheet-grip', 90)  # 닫기 flush 재시도도 실패
+                p2.wait_for_timeout(250)
+                check(p2.is_visible('#editSheet'), 'swipe [%s]: sheet stays open when the swipe flush save fails' % tag)
+                check(p2.inner_text('#editAutoStatus') == '저장 실패 · 다시 시도',
+                      'swipe [%s]: retryable badge stays visible after a failed swipe flush' % tag, p2.inner_text('#editAutoStatus'))
+                p2.click('#editAutoStatus')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
+                p2.wait_for_selector('#editSheet', state='hidden')
+                check(next(r for r in be.rows if r['id'] == 'C20261229-SW0001')['status'] == '방문',
+                      'swipe [%s]: retry badge saves the pending status change' % tag)
+                check(not errs, 'swipe [%s]: no uncaught page errors' % tag, errs)
+            finally:
+                c2.close()
+
+        swipe_close_scenario(390, 844, '390px')
+        swipe_close_scenario(320, 568, '320px')
 
         # ── 12-g. 긴 메모 잘림 없음 · 컴팩트 줄나눔(짧은 메모 1줄 유지 · 긴 메모만 ' · ' 분리 · '\n' 존중) · 편집 시트 원문 유지 ──
         SHORT_MEMO = '전현태 지인 · 3.9만 결제'
@@ -1496,9 +1653,10 @@ def main():
                 check(p2.input_value('#editMemo') == MULTI_MEMO,
                       'long memo [%s]: edit sheet textarea keeps the raw memo (with " · ") untouched' % tag,
                       p2.input_value('#editMemo'))
-                p2.click('#editQuick .sq[data-sq="보류"]')
                 before = len(be.calls)
-                p2.click('#editSaveBtn')
+                p2.click('#editQuick .sq[data-sq="보류"]')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 saves = [c for c in be.calls[before:] if c.get('action') == 'save_care']
                 sb = saves[0]['body'] if saves else {}
@@ -1621,16 +1779,18 @@ def main():
                       'v18 [390px]: quick chips fit inside the row without clipping', chips['chips'])
                 check(p2.locator('#editCallDone, #editCallAtText').count() == 0 and '전화 확인함' not in p2.inner_text('#editSheet'),
                       'v18 edit sheet clean: no 전화 확인함 UI')
-                p2.evaluate("() => { const s = document.getElementById('editSheet'); s.scrollTop = 0; }")
+                p2.evaluate("() => { const s = document.querySelector('.sheet-body'); s.scrollTop = 0; }")
                 p2.wait_for_timeout(120)
                 shot_path2 = os.path.join(SHOT_DIR, 'care_edit_clean_390.png')
                 p2.screenshot(path=shot_path2, full_page=False)
                 print('       saved ' + shot_path2)
 
                 # 등록 거절 + 후속 연락일 오늘 저장 → 접힘에서 빠져 위쪽 메인으로 (도래 후속일 있는 등록 거절은 접지 않는다)
-                p2.fill('#editFollowUp', TODAY)
                 before = len(be.calls)
-                p2.click('#editSaveBtn')
+                p2.fill('#editFollowUp', TODAY)
+                p2.dispatch_event('#editFollowUp', 'change')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('countFollowup').textContent === '4'")
                 saves = [c for c in be.calls[before:] if c['action'] == 'save_care']
@@ -1645,11 +1805,12 @@ def main():
                 # 빠른 선택 '등록 거절' 로 저장 → payload outcome === '등록 거절' (미등록 아님) → 접힘으로 이동
                 p2.locator('#cardList > .care-card[data-id="C20261226-DC0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
+                before = len(be.calls)
                 p2.click('#editQuick .sq[data-sq="등록 거절"]')
                 check(p2.input_value('#editOutcome') == '등록 거절' and p2.input_value('#editStatus') == '방문',
                       'v18 quick chip 등록 거절 sets status=방문 / outcome=등록 거절', [p2.input_value('#editStatus'), p2.input_value('#editOutcome')])
-                before = len(be.calls)
-                p2.click('#editSaveBtn')
+                p2.wait_for_function("() => window.__DOT_CARE.snapshot().editStatus === '저장됨 ✓'")
+                p2.keyboard.press('Escape')
                 p2.wait_for_selector('#editSheet', state='hidden')
                 p2.wait_for_function("() => document.getElementById('followupDeclinedFold') !== null")
                 saves2 = [c for c in be.calls[before:] if c['action'] == 'save_care']

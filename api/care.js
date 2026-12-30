@@ -103,6 +103,13 @@ function normalizeOutcome(v) {
   const s = v.trim();
   return Object.prototype.hasOwnProperty.call(CARE_OUTCOME_LEGACY, s) ? CARE_OUTCOME_LEGACY[s] : v;
 }
+// 화면 표기 호환 — 2026-12-30 이후 클라이언트는 '리드'를 '잠재고객'으로 보여 주고, '잠재고객'을 보내도 저장값 '리드'로 정규화한다.
+const CARE_KIND_ALIAS = { '잠재고객': '리드' };
+function normalizeKind(v) {
+  if (typeof v !== 'string') return v;
+  const s = v.trim();
+  return Object.prototype.hasOwnProperty.call(CARE_KIND_ALIAS, s) ? CARE_KIND_ALIAS[s] : v;
+}
 
 class ApiError extends Error {
   constructor(status, code, message, extra) {
@@ -725,7 +732,7 @@ function validateCareSave(input) {
       ['outcome', CARE_OUTCOMES, '결과'],
     ]) {
       if (!has(field)) continue;
-      const r = checkEnum(field, field === 'outcome' ? normalizeOutcome(input[field]) : input[field], allowed, label);
+      const r = checkEnum(field, field === 'outcome' ? normalizeOutcome(input[field]) : field === 'kind' ? normalizeKind(input[field]) : input[field], allowed, label);
       if (!r.ok) return r;
       put(field, r.value);
     }
@@ -789,7 +796,7 @@ function validateCareSave(input) {
 
   data.kind = '체험';
   if (has('kind') && input.kind !== null && input.kind !== '') {
-    const r = checkEnum('kind', input.kind, CARE_KINDS, '구분');
+    const r = checkEnum('kind', normalizeKind(input.kind), CARE_KINDS, '구분');
     if (!r.ok) return r;
     data.kind = r.value;
   }
@@ -1160,6 +1167,7 @@ module.exports._internals = {
   followupEligible,
   isFollowupDeclinedFolded,
   normalizeOutcome,
+  normalizeKind,
   followUpInRange,
   filterCareRows,
   isTodayActive,
