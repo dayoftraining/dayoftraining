@@ -163,6 +163,11 @@
     ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, classTime: '25:00' })); }, 'bad_request'), 'invalid classTime → bad_request');
     ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, date: '2026-02-30' })); }, 'bad_request'), 'invalid date → bad_request');
     ok(throwsCode(function () { saveTeam_(saveBody({ version: -1 })); }, 'bad_request'), 'negative version → bad_request');
+    // M4: 전화번호(숫자 7자리 이상)는 이름으로 저장 거절
+    ok(typeof teamLooksLikePhone_ === 'function' && teamLooksLikePhone_('010-1234-5678') === true && teamLooksLikePhone_('01012345678') === true &&
+      teamLooksLikePhone_('민수') === false && teamLooksLikePhone_('010-123') === false, 'teamLooksLikePhone_: phone digits >=7 → true, plain names → false');
+    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['민수', '010-1234-5678']] })); }, 'bad_request'), 'saveTeam_ with 010-1234-5678 → bad_request (phone rejected)');
+    ok(throwsCode(function () { saveTeam_(saveBody({ version: 2, teams: [['01012345678']] })); }, 'bad_request'), 'saveTeam_ with 01012345678 → bad_request (phone rejected)');
     ok(JSON.parse(window.__GS_PROPS.today_team).version === 2, 'validation failures never change the stored record');
 
     /* 7) 중복 이름 플래그(차단하지 않음) */

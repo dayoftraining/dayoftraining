@@ -1193,6 +1193,8 @@
   .team-empty-sub { margin: 0; font-size: calc(17px * var(--k, 1)); font-weight: 700; color: var(--muted); word-break: keep-all; }
   /* 팀 화면에서는 안내 화면처럼 타이머 패널을 숨기되, 타이머 자체는 계속 돈다 (상단 배지로 남은 시간 표시) */
   #screen.is-landscape.is-team #timerBar { display: none; }
+  /* 팀 화면에서는 날짜 이동 버튼(‹ ›)을 숨긴다 — 팀 화면의 날짜는 오늘 와드 기준이고 ‹ › 로 날짜를 바꾸지 않는다 */
+  #screen.is-team .tv-nav { visibility: hidden; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -2653,7 +2655,7 @@
     if (!landDateEl) return;
     var today = kstTodayStr();
     var txt = fmtDate(viewDate);
-    if (teamOpen && !infoMode && teamData && teamData.team && teamData.expired !== true) {
+    if (teamIsActive()) {
       var tm = teamData.team;
       var total = 0;
       (tm.teams || []).forEach(function (t) { total += (t && t.length) || 0; });
@@ -2714,10 +2716,12 @@
   }
 
   function navigate(delta) {
+    if (teamOpen || infoMode) return; // 팀·안내 화면에서는 날짜를 바꾸지 않는다
     jumpTo(shiftDateStr(viewDate, delta), false);
   }
 
   function goToday() {
+    if (teamOpen || infoMode) return;
     jumpTo(kstTodayStr(), true);
   }
 
@@ -3379,10 +3383,29 @@
    * 기억하고 localStorage 에는 코드 원문을 남기지 않는다. */
   var teamOpen = false;
   var TEAM_POLL_MS = 30000;
+  var TEAM_EXPIRY_MS = 90 * 60 * 1000; // 저장 후 90분 — 서버 만료와 같은 기준을 화면에서도 검사한다
+  var TEAM_FETCH_TIMEOUT_MS = 12000;
   var teamPollId = null;
   var teamData = null;          // { team:{...}|null, expired:boolean }
   var teamFetchBusy = false;
   var teamCodePending = false;
+  var teamLastOkAt = 0;         // 마지막으로 팀을 정상 수신한 시각 (ms)
+  var teamStale = false;        // 직전 자동 확인이 실패해 화면이 오래되었을 수 있음
+
+  /** 팀 레코드가 90분을 넘겼거나 updatedAt 을 읽을 수 없으면 만료 (서버 응답과 별개로 화면에서도 검사). */
+  function teamRecordExpired(tv, nowMs) {
+    if (!tv || !tv.team) return true;
+    if (tv.expired === true) return true;
+    var ts = Date.parse(String(tv.team.updatedAt || ''));
+    if (!isFinite(ts)) return true;
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    return (now - ts) > TEAM_EXPIRY_MS;
+  }
+
+  /** 지금 팀 화면에 실제 팀을 보여 주고 있는 상태인가 (열림 + 안내 아님 + 만료 아님). */
+  function teamIsActive() {
+    return !!(teamOpen && !infoMode && teamData && teamData.team && !teamRecordExpired(teamData));
+  }
 
   function syncPanels() {
     timerBarEl.hidden = !(timerOpen && !teamOpen);
@@ -3412,6 +3435,7 @@
     if (teamOpen === want) { syncPanels(); return; }
     teamOpen = want;
     if (want) {
+      teamStale = false;
       syncUrl();
       syncPanels();
       layout();
@@ -3471,16 +3495,31 @@
     teamEmptyEl.hidden = false;
   }
 
+  function teamUpdatedLabel() {
+    if (!teamData || !teamData.team || teamRecordExpired(teamData)) return '';
+    var mins = teamMinutesSince(teamData.team.updatedAt);
+    if (mins === null) return '';
+    var txt = mins < 1 ? '방금 업데이트' : mins + '분 전 업데이트';
+    if (teamStale) {
+      txt += ' · 연결 지연' + (teamLastOkAt ? ' (마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ')' : '');
+    }
+    return txt;
+  }
+
   function renderTeam() {
     if (!teamOpen) return;
     var tv = teamData;
-    if (!tv || !tv.team || tv.expired === true) {
+    if (!tv || !tv.team || teamRecordExpired(tv)) {
       teamGateEl.hidden = true;
       teamGridEl.hidden = true;
+      teamGridEl.textContent = '';
       teamMetaEl.hidden = true;
       teamMetaEl.textContent = '';
       teamUpdatedEl.textContent = '';
-      showTeamEmpty('아직 팀이 없어요', '코치가 /team 에서 팀을 짜고 TV에 띄우면 여기에 보여요.');
+      var staleSub = teamStale && teamLastOkAt
+        ? '마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ' · 연결이 지연되고 있어요. 잠시 후 다시 확인할게요.'
+        : '코치가 /team 에서 팀을 짜고 TV에 띄우면 여기에 보여요.';
+      showTeamEmpty('아직 팀이 없어요', staleSub);
       updateLandDate();
       return;
     }
@@ -3490,8 +3529,7 @@
     teams.forEach(function (t) { total += t.length; if (t.length > maxMembers) maxMembers = t.length; });
     teamMetaEl.textContent = team.teamSize + '인조 · ' + total + '명 · ' + teams.length + '팀';
     teamMetaEl.hidden = false;
-    var mins = teamMinutesSince(team.updatedAt);
-    teamUpdatedEl.textContent = mins === null ? '' : (mins < 1 ? '방금 업데이트' : mins + '분 전 업데이트');
+    teamUpdatedEl.textContent = teamUpdatedLabel();
     teamGateEl.hidden = true;
     teamEmptyEl.hidden = true;
     teamGridEl.hidden = false;
@@ -3523,13 +3561,46 @@
     updateLandDate();
   }
 
+  /** 자동 확인 실패 — 화면에 남은 팀을 90분 기준으로 다시 검사하고, 오래된 문구를 연결 지연 안내로 바꾼다. */
+  function markTeamStale() {
+    if (!teamOpen) return;
+    teamStale = true;
+    if (teamData && teamData.team && !teamRecordExpired(teamData)) {
+      teamUpdatedEl.textContent = teamUpdatedLabel();
+      updateLandDate();
+      return;
+    }
+    teamGateEl.hidden = true;
+    teamGridEl.hidden = true;
+    teamGridEl.textContent = '';
+    teamMetaEl.hidden = true;
+    teamUpdatedEl.textContent = '';
+    if (teamData && teamData.team) {
+      // 통신 오류가 이어지는 동안 90분이 지나 만료됨 → 팀 이름을 내린다
+      showTeamEmpty('아직 팀이 없어요', teamLastOkAt
+        ? '마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ' · 연결이 지연되고 있어요. 잠시 후 다시 확인할게요.'
+        : '연결이 지연되고 있어요. 잠시 후 다시 확인할게요.');
+    } else {
+      showTeamEmpty('팀을 불러오지 못했어요', teamLastOkAt
+        ? '마지막 확인 ' + fmtClock(new Date(teamLastOkAt)) + ' · 연결이 지연되고 있어요.'
+        : '잠시 후 다시 확인할게요.');
+    }
+    updateLandDate();
+  }
+
   function fetchTeam() {
     if (teamFetchBusy) return;
     teamFetchBusy = true;
-    fetch('/api/team', {
-      method: 'GET', credentials: 'same-origin', cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    }).then(function (res) {
+    var ctrl = null, abortTimer = null;
+    try {
+      if (typeof AbortController === 'function') {
+        ctrl = new AbortController();
+        abortTimer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TEAM_FETCH_TIMEOUT_MS);
+      }
+    } catch (e) { ctrl = null; }
+    var init = { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
+    if (ctrl) init.signal = ctrl.signal;
+    fetch('/api/team', init).then(function (res) {
       return res.text().then(function (txt) {
         var body = null;
         try { body = JSON.parse(txt); } catch (e) { body = null; }
@@ -3537,19 +3608,24 @@
       });
     }).then(function (out) {
       teamFetchBusy = false;
+      if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
       if (!teamOpen) return;
       if (out.status === 401) {
         teamData = null;
+        teamStale = false;
         showTeamGate('');
         updateLandDate();
         return;
       }
       if (out.status === 200 && out.body && out.body.ok === true) {
+        teamLastOkAt = Date.now();
+        teamStale = false;
         teamData = { team: out.body.team || null, expired: out.body.expired !== false };
         renderTeam();
         return;
       }
       if (out.status === 503) {
+        teamStale = false;
         teamGateEl.hidden = true;
         teamGridEl.hidden = true;
         teamMetaEl.hidden = true;
@@ -3558,14 +3634,13 @@
         updateLandDate();
         return;
       }
-      // 일시적 오류: 직전 팀 화면은 그대로 두고 다음 자동 확인을 기다린다
-      if (!teamData) {
-        teamGateEl.hidden = true;
-        teamGridEl.hidden = true;
-        showTeamEmpty('팀을 불러오지 못했어요', '잠시 후 다시 확인할게요.');
-      }
+      // 일시적 오류: 직전 팀 화면은 그대로 두되 90분 만료·연결 지연 안내를 다시 계산한다
+      markTeamStale();
     }).catch(function () {
       teamFetchBusy = false;
+      if (abortTimer) { clearTimeout(abortTimer); abortTimer = null; }
+      if (!teamOpen) return;
+      markTeamStale();
     });
   }
 
@@ -3657,9 +3732,25 @@
   //   i : 안내(수업 시간표·프로그램) ↔ 와드 · ↑ : 안내 열기 · ↓ : 안내에서 와드로 · 팀 열기 (와드 화면)
   //   ↓ 또는 g : 팀 화면 열기/닫기 (g 는 보조) · 팀 화면에서 g·Esc : 닫기
   //   c : 타이머 띠 열기/닫기 (팀 화면에서는 타이머 패널로 전환) · Space : 시작/일시정지 · r : 리셋
+  function isEditableTarget(t) {
+    if (!t) return false;
+    if (t.isContentEditable) return true;
+    var tag = t.tagName ? String(t.tagName).toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return !!(t.closest && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
     var key = ev.key;
+    // H1: 입력칸(팀 코드 입력 등)에 포커스가 있으면 i/I 를 포함한 모든 단축키를 가로채지 않는다.
+    //     입력칸 예외는 반드시 'i' 단축키보다 먼저 검사한다 — 팀 코드에 I 가 들어가도 그대로 입력된다.
+    if (isEditableTarget(ev.target)) {
+      if (key === 'Escape') {
+        if (teamOpen) { ev.preventDefault(); closeTeamView(); }
+        else if (infoMode) { ev.preventDefault(); setInfoMode(false); }
+      }
+      return;
+    }
     if (key === 'i' || key === 'I') { ev.preventDefault(); setInfoMode(!infoMode); return; }
     if (infoMode) {
       if (key === 'Escape' || key === 'Home' || key === 'ArrowDown' || key === 'ArrowUp' || key === 't' || key === 'T') {
@@ -3669,13 +3760,6 @@
       return;
     }
     if (teamOpen) {
-      // 읽기 코드 입력 중에는 글자·←→ 가 입력을 방해받지 않게 Esc 만 닫기로 쓴다
-      var ttgt0 = ev.target;
-      var tinInput = !!(ttgt0 && ttgt0.closest && ttgt0.closest('input, textarea, select, [contenteditable="true"]'));
-      if (tinInput) {
-        if (key === 'Escape') { ev.preventDefault(); closeTeamView(); }
-        return;
-      }
       if (key === 'Escape') { ev.preventDefault(); closeTeamView(); return; }
       if (key === 'g' || key === 'G') { ev.preventDefault(); closeTeamView(); return; }
       if (key === 'c' || key === 'C') { ev.preventDefault(); closeTeamView(); setTimerOpen(true); return; }
