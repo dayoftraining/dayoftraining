@@ -31,6 +31,8 @@
  *                            (없거나 비면 503 missing_env, 32자 미만이면 503 weak_env)
  *   RECORDS_SCRIPT_URL (필수) 통합 Apps Script 웹 앱 URL (…/exec)
  *   RECORDS_API_SECRET (필수) Apps Script 스크립트 속성 API_SECRET 과 같은 값 (비면 Apps Script 가 fail closed)
+ *   GEMINI_API_KEY     (선택) 📷 캡처로 이름 채우기(extract_names) 전용 Gemini API 키 — Vercel sensitive.
+ *                            없으면 extract_names 만 503 not_configured (다른 동작은 정상).
  *
  * 요청
  *   POST /api/team?action=login       { pin }                → dot_coach_session (코치 PIN)
@@ -41,6 +43,13 @@
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden). version 불일치 → 409 conflict.
  *        → { ok:true, team, duplicates:[…], expired:boolean, expiresAt:ISO|null }
  *        → 이름에 숫자가 7자리 이상(전화번호 010-1234-5678 · 01012345678 등)이면 400 bad_request.
+ *   POST /api/team { action:"extract_names", imageBase64, mimeType }
+ *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden · 미인증 401). Origin 403 bad_origin.
+ *        → mimeType ∈ image/jpeg·image/png·image/webp (아니면 400) · 디코딩 이미지 4MB 상한(초과 413 payload_too_large)
+ *        → GEMINI_API_KEY 없으면 503 not_configured("캡처 인식 설정이 아직 안 돼 있어요")
+ *        → Gemini(gemini-3.5-flash-lite → 429/503/404 시 gemini-3.1-flash-lite 1회 폴백 · 20초 타임아웃 · 헤더 x-goog-api-key)
+ *        → 출석 화면 캡처/칠판 사진에서 회원 이름만 추출 → { ok:true, names:[…] } (최대 30명 · 전화번호/숫자/UI 금지어 제거 · 중복 제거)
+ *        → 이미지는 로그·DB·시트에 저장하지 않는다. API 원문 오류 바디는 클라이언트에 돌려주지 않는다.
  *   GET  /api/team                                           → 코치 쿠키 또는 TV 읽기 쿠키 필요(없으면 401)
  *        → { ok:true, expired:boolean, expiresAt:ISO|null, team:{…}|null }
  *        → 만료 기준은 expiresAt <= now (수업 시작 + 50분 · 레거시는 updatedAt + 90분).
@@ -85,6 +94,34 @@ const PIN_MAX_LEN = 200;
 const CODE_MAX_LEN = 32;
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 12000;
+
+// 📷 캡처로 이름 채우기 (extract_names · Gemini 비전) — 이미지는 저장하지 않는다.
+const OCR_MAX_BODY_BYTES = 6 * 1024 * 1024; // JSON 본문 상한 (디코딩 4MB + base64 여유)
+const OCR_MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 디코딩 이미지 상한 4MB
+const OCR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const OCR_MAX_NAMES = 30;
+const GEMINI_MODEL_PRIMARY = 'gemini-3.5-flash-lite';
+const GEMINI_MODEL_FALLBACK = 'gemini-3.1-flash-lite';
+const GEMINI_TIMEOUT_MS = 20000;
+const GEMINI_FALLBACK_STATUSES = [429, 503, 404];
+const GEMINI_PROMPT = [
+  '이미지에서 수강 회원의 이름만 추출한다.',
+  '규칙:',
+  '- 출석 화면 캡처·칠판 사진에서 보이는 회원 이름만, 화면 위에서 아래·왼쪽에서 오른쪽 순서로 모두 나열한다.',
+  '- 전화번호·날짜·시간·수업명·금액·숫자만 있는 값은 절대 넣지 않는다.',
+  '- 배지와 상태 표시(출석, 결석, 예약, 취소, 대기, 무제한, 체험, 드랍인, 남, 여, 코치, 대표 등)와 UI 라벨(명단, 수업 시간, 인원, 이름, 버튼 문구 등)은 모두 무시한다.',
+  '- 이름은 화면에 보이는 그대로 적는다. 바꾸거나 성을 떼지 않는다.',
+  '- 같은 이름이 여러 번 나오면 한 번만 넣는다. 확실하지 않은 단어는 넣지 않는다.',
+  '- 설명 없이 {"names":["민수","지연"]} 형식의 JSON 객체만 응답한다.'
+].join('\n');
+const OCR_STOPWORDS = [
+  '출석', '결석', '예약', '취소', '대기', '무제한', '체험', '드랍인', '남', '여', '코치', '대표',
+  '출석완료', '예약완료', '결석완료', '대기중', '확정', '노쇼', '완료', '마감', '취소가능',
+  '수업', '수업명', '명단', '이름', '시간', '인원', '정규', '스페셜', '현재',
+  '오전', '오후', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일',
+  '월', '화', '수', '목', '금', '토', '일', 'am', 'pm', 'ok', 'no', 'total', 'name', 'names', 'list'
+];
+const OCR_STOPWORD_SUBSTRINGS = ['출석', '결석', '예약', '취소', '무제한', '드랍인', '체험', '코치', '대표', '수업', '명단', '대기'];
 
 // 로그인 실패 속도 제한 — IP당 10분에 8회
 const FAIL_LIMIT_MAX = 8;
@@ -478,6 +515,124 @@ function looksLikePhone(value) {
   return digits.length >= PHONE_DIGITS_MIN;
 }
 
+/* ───────────────────────── 📷 캡처로 이름 채우기 (Gemini 비전 · 저장 없음) ───────────────────────── */
+
+/** base64 문자열이 담고 있는 원래 바이트 수 (Buffer 없이도 동작). */
+function base64DecodedByteLength(b64) {
+  var s = String(b64 == null ? '' : b64);
+  var pad = 0;
+  if (s.slice(-2) === '==') pad = 2;
+  else if (s.slice(-1) === '=') pad = 1;
+  return Math.floor((s.length * 3) / 4) - pad;
+}
+
+/** extract_names 입력 검증: mimeType 허용 목록 · imageBase64 비어 있지 않고 · 디코딩 4MB 이하. */
+function validateExtractNamesInput(input) {
+  if (!isPlainObject(input)) return { ok: false, status: 400, field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' };
+  const mimeType = String(input.mimeType == null ? '' : input.mimeType).trim().toLowerCase();
+  if (OCR_MIME_TYPES.indexOf(mimeType) < 0) {
+    return { ok: false, status: 400, field: 'mimeType', message: '지원하지 않는 이미지 형식입니다. (JPEG · PNG · WebP)' };
+  }
+  let b64 = typeof input.imageBase64 === 'string' ? input.imageBase64.trim() : '';
+  if (!b64) return { ok: false, status: 400, field: 'imageBase64', message: '이미지가 비어 있습니다.' };
+  const dataUrl = /^data:[^;,]+;base64,(.*)$/i.exec(b64);
+  if (dataUrl) b64 = dataUrl[1];
+  b64 = b64.replace(/\s+/g, '');
+  if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(b64)) {
+    return { ok: false, status: 400, field: 'imageBase64', message: '이미지 데이터가 올바르지 않습니다.' };
+  }
+  const bytes = base64DecodedByteLength(b64);
+  if (bytes <= 0) return { ok: false, status: 400, field: 'imageBase64', message: '이미지가 비어 있습니다.' };
+  if (bytes > OCR_MAX_IMAGE_BYTES) {
+    return { ok: false, status: 413, error: 'payload_too_large', field: 'imageBase64', message: '이미지가 너무 큽니다. (최대 4MB)' };
+  }
+  return { ok: true, mimeType: mimeType, imageBase64: b64, byteLength: bytes };
+}
+
+/** Gemini 응답의 이름 목록을 방어적으로 정리: trim · 빈 값/숫자/전화번호/UI 금지어 제거 · 중복 제거 · 최대 30명. */
+function sanitizeExtractedNames(raw) {
+  var list = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (isPlainObject(raw) && Array.isArray(raw.names)) list = raw.names;
+  else return [];
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < list.length && out.length < OCR_MAX_NAMES; i++) {
+    const v = list[i];
+    if (typeof v !== 'string') continue;
+    let s = cleanText(v).replace(/^[\s•·\-*‧]+/, '').replace(/^\d+[.)]\s*/, '').replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
+    if (!s) continue;
+    if (charLen(s) > NAME_MAX) continue;
+    if (looksLikePhone(s)) continue; // 숫자 7자리 이상 (전화번호) — M4 저장 거절과 같은 함수
+    if (/\d/.test(s)) continue; // 숫자가 섞인 값 (시각 18:30 · 날짜 · 금액 3,000원 · 번호)
+    if (/^[\s.,:/()+\-]+$/.test(s)) continue; // 기호만 있는 값
+    const key = s.replace(/\s+/g, '').toLowerCase();
+    if (OCR_STOPWORDS.indexOf(key) >= 0) continue;
+    let blocked = false;
+    for (let k = 0; k < OCR_STOPWORD_SUBSTRINGS.length; k++) {
+      if (key.indexOf(OCR_STOPWORD_SUBSTRINGS[k]) >= 0) { blocked = true; break; }
+    }
+    if (blocked) continue;
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(s);
+  }
+  return out;
+}
+
+/** Gemini generateContent 1회 호출 (헤더 x-goog-api-key — 키를 URL 쿼리에 넣지 않는다). 원문 바디는 밖으로 내보내지 않는다. */
+async function callGeminiGenerate(apiKey, model, mimeType, imageBase64) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
+  const payload = {
+    contents: [{
+      role: 'user',
+      parts: [
+        { text: GEMINI_PROMPT },
+        { inlineData: { mimeType: mimeType, data: imageBase64 } }
+      ]
+    }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 1024 }
+  };
+  let res;
+  try {
+    res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(payload)
+    }, GEMINI_TIMEOUT_MS);
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    if (aborted) throw new ApiError(504, 'gemini_timeout', '이미지 인식이 오래 걸려요. 잠시 후 다시 시도해 주세요.');
+    throw new ApiError(502, 'gemini_unreachable', '이미지 인식을 사용할 수 없어요. 잠시 후 다시 시도해 주세요.');
+  }
+  let text = '';
+  try { text = await res.text(); } catch (e) { text = ''; }
+  return { status: Number(res.status) || 0, ok: !!res.ok, text: text };
+}
+
+/** 1순위 gemini-3.5-flash-lite → 429/503/404 면 gemini-3.1-flash-lite 1회 폴백. */
+async function extractNamesFromImage(apiKey, mimeType, imageBase64) {
+  const models = [GEMINI_MODEL_PRIMARY, GEMINI_MODEL_FALLBACK];
+  for (let i = 0; i < models.length; i++) {
+    const r = await callGeminiGenerate(apiKey, models[i], mimeType, imageBase64);
+    if (r.ok) {
+      let json = null;
+      try { json = JSON.parse(r.text); } catch (e) { json = null; }
+      let outText = '';
+      const cand = json && Array.isArray(json.candidates) ? json.candidates[0] : null;
+      const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+      for (let p = 0; p < parts.length; p++) {
+        if (parts[p] && typeof parts[p].text === 'string') outText += parts[p].text;
+      }
+      let parsed = null;
+      try { parsed = JSON.parse(outText); } catch (e) { parsed = null; }
+      return sanitizeExtractedNames(parsed);
+    }
+    if (GEMINI_FALLBACK_STATUSES.indexOf(r.status) < 0 || i === models.length - 1) break;
+  }
+  throw new ApiError(502, 'gemini_error', '이미지에서 이름을 읽지 못했어요. 잠시 후 다시 시도해 주세요.');
+}
+
 function cleanNameList(rawTeams) {
   if (!Array.isArray(rawTeams)) return [];
   const out = [];
@@ -700,17 +855,19 @@ function isSameOriginPost(req) {
 
 /* ───────────────────────── 요청 본문 ───────────────────────── */
 
-function readBody(req) {
+function readBody(req, maxBytes) {
+  const limit = typeof maxBytes === 'number' && maxBytes > 0 ? maxBytes : MAX_BODY_BYTES;
   return new Promise((resolve, reject) => {
     if (req && req.body !== undefined && req.body !== null) {
       if (typeof req.body === 'string') {
-        if (typeof Buffer !== 'undefined' && Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        const len = typeof Buffer !== 'undefined' && Buffer.byteLength ? Buffer.byteLength(req.body, 'utf8') : req.body.length;
+        if (len > limit) {
           return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
         }
         return resolve(req.body);
       }
-      if (typeof Buffer !== 'undefined' && Buffer.isBuffer(req.body)) {
-        if (req.body.length > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+      if (typeof Buffer !== 'undefined' && Buffer.isBuffer && Buffer.isBuffer(req.body)) {
+        if (req.body.length > limit) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
         return resolve(req.body.toString('utf8'));
       }
       let s;
@@ -719,7 +876,7 @@ function readBody(req) {
       } catch (e) {
         return reject(new ApiError(400, 'bad_request', '요청 본문을 읽을 수 없습니다.'));
       }
-      if (s.length > MAX_BODY_BYTES) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+      if (s.length > limit) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
       return resolve(s);
     }
     if (!req || typeof req.on !== 'function') return resolve('');
@@ -729,7 +886,7 @@ function readBody(req) {
     req.on('data', (c) => {
       if (done) return;
       size += c.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         done = true;
         reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
         return;
@@ -860,7 +1017,7 @@ module.exports = async function handler(req, res) {
     if (!isSameOriginPost(req)) {
       return send(res, 403, { ok: false, error: 'bad_origin', message: '다른 출처에서 보낸 요청은 처리할 수 없습니다.' });
     }
-    const raw = await readBody(req);
+    const raw = await readBody(req, OCR_MAX_BODY_BYTES);
     let input;
     try {
       input = raw ? JSON.parse(raw) : {};
@@ -871,6 +1028,11 @@ module.exports = async function handler(req, res) {
       return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
     }
     const action = String(url.searchParams.get('action') || input.action || '').trim().toLowerCase();
+
+    // extract_names 외의 action 은 기존과 같이 16KB 상한을 적용한다.
+    if (action !== 'extract_names' && raw.length > MAX_BODY_BYTES) {
+      return send(res, 413, { ok: false, error: 'too_large', message: '요청 본문이 너무 큽니다.' });
+    }
 
     /* ── 세션 확인 ── */
     if (action === 'session') {
@@ -938,6 +1100,30 @@ module.exports = async function handler(req, res) {
         { ok: true, authenticated: true, read: true, exp: s.exp },
         { 'Set-Cookie': buildCookie(READ_COOKIE, s.token, SESSION_TTL_S, secure) }
       );
+    }
+
+    /* ── 📷 캡처로 이름 채우기: 코치 쿠키 필요 · Origin 검사 통과 · 이미지는 저장하지 않는다 ── */
+    if (action === 'extract_names') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      if (!coach.ok) {
+        const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+        if (read.ok) {
+          return send(res, 403, { ok: false, error: 'forbidden', message: '읽기 전용 쿠키로는 캡처 인식을 쓸 수 없습니다. 코치 PIN 으로 로그인해 주세요.' });
+        }
+        return send(res, 401, { ok: false, error: 'unauthorized', message: '코치 PIN 으로 로그인해 주세요.' });
+      }
+      appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+
+      const v = validateExtractNamesInput(input);
+      if (!v.ok) {
+        return send(res, v.status || 400, { ok: false, error: v.error || 'bad_request', field: v.field, message: v.message });
+      }
+      const geminiKey = String(env.GEMINI_API_KEY || '').trim();
+      if (!geminiKey) {
+        return send(res, 503, { ok: false, error: 'not_configured', message: '캡처 인식 설정이 아직 안 돼 있어요' });
+      }
+      const names = await extractNamesFromImage(geminiKey, v.mimeType, v.imageBase64);
+      return send(res, 200, { ok: true, names: names });
     }
 
     /* ── 저장: 코치(쓰기) 쿠키가 있어야 한다. 읽기 전용 쿠키만 있으면 403 ── */
@@ -1040,4 +1226,17 @@ module.exports._internals = {
   PHONE_DIGITS_MIN,
   cleanText,
   strField,
+  OCR_MAX_BODY_BYTES,
+  OCR_MAX_IMAGE_BYTES,
+  OCR_MIME_TYPES,
+  OCR_MAX_NAMES,
+  GEMINI_MODEL_PRIMARY,
+  GEMINI_MODEL_FALLBACK,
+  GEMINI_TIMEOUT_MS,
+  GEMINI_FALLBACK_STATUSES,
+  GEMINI_PROMPT,
+  base64DecodedByteLength,
+  validateExtractNamesInput,
+  sanitizeExtractedNames,
+  extractNamesFromImage,
 };

@@ -12,14 +12,19 @@
   · XSS: 모든 이름은 textContent 로만 렌더 · 390px/320px 가로 넘침 없음 · 추적 코드 없음
   · 스크린샷: team_login_mobile_390.png / team_builder_mobile_390.png / team_timetable_dnd_390.png / team_dnd_dragging_390.png
 """
+import base64
 import datetime
 import json
 import os
 import re
+import shutil
+import struct
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import sync_playwright
@@ -46,6 +51,41 @@ def kst_epoch_ms(y, mo, d, hh, mm):
 
 def iso_z(dt):
     return dt.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def make_test_png(path, width, height, color=(245, 242, 236)):
+    """테스트용 단색 PNG (stdlib 만으로 생성)."""
+    row = b'\x00' + bytes(color) * width
+    raw = row * height
+
+    def chunk(tag, data):
+        c = struct.pack('>I', len(data)) + tag + data
+        return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+
+    ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def jpeg_dimensions(data):
+    """JPEG SOF 마커에서 (width, height) 를 읽는다. 찾지 못하면 None."""
+    i = 2
+    if len(data) < 4 or data[:2] != b'\xff\xd8':
+        return None
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        m = data[i + 1]
+        if m in (0xD8, 0xD9) or 0xD0 <= m <= 0xD7 or m == 0xFF:
+            i += 1 if m == 0xFF else 2
+            continue
+        seglen = struct.unpack('>H', data[i + 2:i + 4])[0]
+        if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            h, w = struct.unpack('>HH', data[i + 5:i + 9])
+            return w, h
+        i += 2 + seglen
+    return None
 
 
 def compute_expiry(team, now_ms):
@@ -156,6 +196,25 @@ class Handler(BaseHTTPRequestHandler):
                 ('Set-Cookie', 'dot_team_read=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'),
             ])
 
+        if action == 'extract_names':
+            if not self._coach():
+                return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
+            if self.server.ocr_delay:
+                time.sleep(self.server.ocr_delay)
+            self.server.ocr_calls.append(p)
+            st = self.server.ocr_status
+            if st == 503:
+                return self._json(503, {'ok': False, 'error': 'not_configured', 'message': '캡처 인식 설정이 아직 안 돼 있어요'})
+            if st == 413:
+                return self._json(413, {'ok': False, 'error': 'payload_too_large', 'field': 'imageBase64', 'message': '이미지가 너무 큽니다. (최대 4MB)'})
+            if st != 200:
+                return self._json(st, {'ok': False, 'error': 'bad_request', 'message': self.server.ocr_message or '이미지를 읽지 못했어요.'})
+            mt = str(p.get('mimeType') or '')
+            b64 = str(p.get('imageBase64') or '')
+            if mt not in ('image/jpeg', 'image/png', 'image/webp') or not b64:
+                return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'mimeType', 'message': '지원하지 않는 이미지 형식입니다. (JPEG · PNG · WebP)'})
+            return self._json(200, {'ok': True, 'names': self.server.ocr_names})
+
         if action == 'save':
             if not self._coach():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
@@ -233,6 +292,11 @@ def main():
     srv.reject_next_conflict = False
     srv.force_expired = False
     srv.now_ms = None  # 테스트가 가짜 '지금'을 넣으면 서버도 같은 시각으로 계산한다
+    srv.ocr_calls = []
+    srv.ocr_names = ['김민수', '이지연', '박태호']
+    srv.ocr_status = 200
+    srv.ocr_message = ''
+    srv.ocr_delay = 0
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -670,6 +734,137 @@ def main():
               xr['cardsImgs'] == 0 and xr['chipsImgs'] == 0 and xr['xssFlag'] is None and xr['hasRaw'], xr)
         check('saved payload keeps XSS-like name as plain string', xss in [n for t in (srv.saves[-1].get('teams') or []) for n in t])
 
+        # ── 11b) 📷 캡처로 이름 채우기 (extract_names · mock /api/team · Gemini 비전) ──
+        tmpdir = tempfile.mkdtemp(prefix='team-ocr-test-')
+        try:
+            img_big = os.path.join(tmpdir, 'attend_2000x1200.png')
+            img_small = os.path.join(tmpdir, 'attend_64x64.png')
+            make_test_png(img_big, 2000, 1200)
+            make_test_png(img_small, 64, 64)
+            page.evaluate("() => window.scrollTo(0, 0)")
+            check('ocr button "📷 캡처로 이름 채우기" visible inside 명단 card (next to 명단에 추가)',
+                  page.is_visible('#ocrBtn') and page.inner_text('#ocrBtn').strip() == '📷 캡처로 이름 채우기'
+                  and page.evaluate("() => document.getElementById('namesCard').contains(document.getElementById('ocrBtn')) && document.getElementById('namesCard').contains(document.getElementById('addNamesBtn'))"))
+            check('ocr file input: type=file · accept="image/*" · hidden',
+                  page.evaluate("() => { const i = document.getElementById('ocrFileInput'); return !!i && i.type === 'file' && i.getAttribute('accept') === 'image/*' && i.hidden; }"))
+            check('ocr tiny note: "전화번호가 안 보이는 화면으로 올려 주세요 · 무료 API 사용"',
+                  page.evaluate("() => document.querySelector('.ocr-note').textContent.trim()") == '전화번호가 안 보이는 화면으로 올려 주세요 · 무료 API 사용')
+            check('ocr brand tone: ivory accent on dark surface (not blue) + status line hidden before use',
+                  page.evaluate("""() => {
+                    const b = document.getElementById('ocrBtn'); const cs = getComputedStyle(b);
+                    const h = document.documentElement.innerHTML;
+                    return document.getElementById('ocrStatus').hidden && cs.color !== 'rgb(0, 0, 255)' && !/169, 199, 255|0, 119, 255/.test(cs.backgroundColor);
+                  }"""))
+            with page.expect_file_chooser(timeout=4000) as fc:
+                page.click('#ocrBtn')
+            check('clicking 📷 button opens the file chooser (accept image/*)', fc.value is not None)
+
+            # 성공: 2000x1200 PNG → 캔버스 압축(1400x840 JPEG) → 3명 추가 + 버튼 비활성/로딩 문구
+            ocr_before = page.evaluate("() => window.__DOT_TEAM.snapshot().members")
+            srv.ocr_calls.clear()
+            srv.ocr_status = 200
+            srv.ocr_names = ['김민수', '이지연', '박태호']
+            srv.ocr_delay = 0.9
+            page.set_input_files('#ocrFileInput', img_big)
+            page.wait_for_function("() => document.getElementById('ocrBtn').textContent.indexOf('캡처에서 이름 찾는 중') >= 0", timeout=6000)
+            busy = page.evaluate("""() => ({
+                disabled: document.getElementById('ocrBtn').disabled,
+                text: document.getElementById('ocrBtn').textContent,
+                status: document.getElementById('ocrStatus').textContent,
+                statusHidden: document.getElementById('ocrStatus').hidden,
+                pending: window.__DOT_TEAM.snapshot().ocrPending
+            })""")
+            check('uploading: button disabled + "캡처에서 이름 찾는 중…" + status line',
+                  busy['disabled'] and busy['text'] == '캡처에서 이름 찾는 중…' and busy['status'] == '캡처에서 이름 찾는 중…'
+                  and not busy['statusHidden'] and busy['pending'], busy)
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().ocrPending === false", timeout=10000)
+            page.wait_for_timeout(120)
+            ocr_after = page.evaluate("""() => ({
+                snap: window.__DOT_TEAM.snapshot(),
+                btnText: document.getElementById('ocrBtn').textContent,
+                btnDisabled: document.getElementById('ocrBtn').disabled,
+                status: document.getElementById('ocrStatus').textContent,
+                statusHidden: document.getElementById('ocrStatus').hidden,
+                statusErr: document.getElementById('ocrStatus').classList.contains('is-err'),
+                toast: document.getElementById('toast').hidden ? '' : document.getElementById('toastText').textContent,
+                chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+                count: document.getElementById('namesCount').textContent
+            })""")
+            check('extract_names success → 3 names appended to 명단 chips (기존 명단 유지) + count updated',
+                  ocr_after['snap']['members'] == ocr_before + ['김민수', '이지연', '박태호']
+                  and ocr_after['chips'][-3:] == ['김민수', '이지연', '박태호']
+                  and ocr_after['count'] == str(len(ocr_before) + 3) + '명', (ocr_after['snap']['members'][-4:], ocr_after['chips'][-3:], ocr_after['count']))
+            check('status line "3명 찾았어요 — 명단에 추가했어요" + toast "3명 찾았어요" + button restored',
+                  ocr_after['status'] == '3명 찾았어요 — 명단에 추가했어요' and not ocr_after['statusHidden'] and not ocr_after['statusErr']
+                  and ocr_after['toast'] == '3명 찾았어요' and ocr_after['btnText'] == '📷 캡처로 이름 채우기' and not ocr_after['btnDisabled'], ocr_after)
+            check('names added via OCR rebuild teams + mark dirty (저장 전 변경 안내)',
+                  ocr_after['snap']['dirty'] and sum(len(t) for t in ocr_after['snap']['teams']) == len(ocr_after['snap']['members']))
+            sent = srv.ocr_calls[-1] if srv.ocr_calls else {}
+            raw_img = base64.b64decode(sent.get('imageBase64') or '')
+            dims = jpeg_dimensions(raw_img)
+            check('client compressed 2000x1200 PNG → JPEG q=0.82 base64 (magic FF D8 · 1400x840 · mimeType image/jpeg)',
+                  sent.get('action') == 'extract_names' and sent.get('mimeType') == 'image/jpeg' and raw_img[:2] == b'\xff\xd8'
+                  and dims == (1400, 840), (sent.get('action'), sent.get('mimeType'), dims, len(raw_img)))
+            check('base64 sent has no data: prefix and no phone/PIN data attached', 'data:' not in str(sent.get('imageBase64') or '')
+                  and set(sent.keys()) == {'action', 'imageBase64', 'mimeType'}, sorted(sent.keys()))
+            # 스크린샷: 390px /team — 새 📷 버튼 + 안내 + 요일별 시간표 + 브랜드 컬러
+            page.screenshot(path=os.path.join(SHOT_DIR, 'team_ocr_button_390.png'), full_page=True)
+            check('screenshot team_ocr_button_390.png saved (📷 캡처로 이름 채우기 + note + timetable)',
+                  os.path.isfile(os.path.join(SHOT_DIR, 'team_ocr_button_390.png')))
+            bx = page.evaluate("""() => {
+                const b = document.getElementById('ocrBtn').getBoundingClientRect();
+                const c = document.getElementById('namesCard').getBoundingClientRect();
+                return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, btnH: b.height, btnW: b.width, cardW: c.width };
+            }""")
+            check('390px: ocr button fits inside 명단 card · height ≥ 40 · no horizontal overflow',
+                  bx['sw'] <= 390 and bx['iw'] == 390 and bx['btnH'] >= 40 and bx['btnW'] <= bx['cardW'], bx)
+
+            # 0명: 안내 문구, 명단 변화 없음
+            srv.ocr_delay = 0
+            members_after_ok = len(ocr_after['snap']['members'])
+            srv.ocr_status = 200
+            srv.ocr_names = []
+            page.set_input_files('#ocrFileInput', img_small)
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().ocrPending === false && document.getElementById('ocrStatus').textContent.indexOf('이름을 못 찾았어요') >= 0", timeout=8000)
+            z = page.evaluate("""() => ({ n: window.__DOT_TEAM.snapshot().members.length, status: document.getElementById('ocrStatus').textContent,
+                toast: document.getElementById('toastText').textContent, btn: document.getElementById('ocrBtn').textContent, err: document.getElementById('ocrStatus').classList.contains('is-err') })""")
+            check('0 names → "이름을 못 찾았어요 — 다른 각도나 밝은 사진으로 올려 주세요" · no names added · button restored',
+                  z['n'] == members_after_ok and z['status'] == '이름을 못 찾았어요 — 다른 각도나 밝은 사진으로 올려 주세요'
+                  and not z['err'] and z['btn'] == '📷 캡처로 이름 채우기', z)
+
+            # 503 not_configured
+            srv.ocr_status = 503
+            page.set_input_files('#ocrFileInput', img_small)
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().ocrPending === false && document.getElementById('ocrStatus').textContent.indexOf('캡처 인식 설정이 아직 안 돼 있어요') >= 0", timeout=8000)
+            e5 = page.evaluate("""() => ({ status: document.getElementById('ocrStatus').textContent, err: document.getElementById('ocrStatus').classList.contains('is-err'),
+                hidden: document.getElementById('ocrStatus').hidden, btn: document.getElementById('ocrBtn').textContent, disabled: document.getElementById('ocrBtn').disabled,
+                n: window.__DOT_TEAM.snapshot().members.length })""")
+            check('503 not_configured → status "캡처 인식 설정이 아직 안 돼 있어요" (error tone) · members unchanged · button restored',
+                  e5['status'] == '캡처 인식 설정이 아직 안 돼 있어요' and e5['err'] and not e5['hidden']
+                  and e5['btn'] == '📷 캡처로 이름 채우기' and not e5['disabled'] and e5['n'] == members_after_ok, e5)
+            srv.ocr_status = 200
+
+            # 중복: OCR 로 같은 이름이 다시 오면 기존 규칙대로 추가 + 중복 경고
+            srv.ocr_names = ['김민수']
+            page.set_input_files('#ocrFileInput', img_small)
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().ocrPending === false && document.getElementById('ocrStatus').textContent.indexOf('1명 찾았어요') >= 0", timeout=8000)
+            dup = page.evaluate("""() => ({ dupVisible: !document.getElementById('dupWarn').hidden, dupText: document.getElementById('dupWarn').textContent,
+                dupFlag: window.__DOT_TEAM.snapshot().duplicates.some(d => d.name === '김민수' && d.count === 2),
+                n: window.__DOT_TEAM.snapshot().members.length, chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+                status: document.getElementById('ocrStatus').textContent })""")
+            check('OCR duplicate follows existing rule: added again (김민수 2명) + dupWarn shown + status "1명 찾았어요 — 명단에 추가했어요"',
+                  dup['dupVisible'] and '김민수' in dup['dupText'] and '2명' in dup['dupText'] and dup['dupFlag']
+                  and dup['n'] == members_after_ok + 1 and dup['chips'].count('김민수') == 2
+                  and dup['status'] == '1명 찾았어요 — 명단에 추가했어요', dup)
+            # 잘못 잡힌 이름은 기존 × 로 바로 지울 수 있다
+            page.locator('#nameChips .chip-x[aria-label="김민수 삭제"]').last.click()
+            page.wait_for_timeout(150)
+            after_rm = page.evaluate("() => ({ n: window.__DOT_TEAM.snapshot().members.length, dupHidden: document.getElementById('dupWarn').hidden })")
+            check('chip × removes an OCR-added name right away (duplicate warning disappears)',
+                  after_rm['n'] == members_after_ok and after_rm['dupHidden'], after_rm)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
         # ── 12) 잠금(로그아웃) → 로그인 화면 + 쿠키 삭제 ──
         page.click('#lockBtn')
         page.wait_for_timeout(400)
@@ -699,6 +894,19 @@ def main():
         check('320px: no horizontal overflow (document/body scrollWidth ≤ 320, no element past right edge)', o2['sw'] <= 320 and o2['bw'] <= 320 and not o2['overflowEls'], o2)
         check('320px: key buttons ≥ 40px tall', p2.evaluate("""() => ['addNamesBtn', 'shuffleBtn', 'saveBtn'].concat([...document.querySelectorAll('.size-btn')].map(b => b.id)).map(id => id).length >= 3
               && ['addNamesBtn', 'shuffleBtn', 'saveBtn'].every(id => document.getElementById(id).getBoundingClientRect().height >= 40)"""))
+        check('320px: 📷 캡처로 이름 채우기 button ≥ 40px · fits inside 명단 card · note + accept=image/* intact', p2.evaluate("""() => {
+              const b = document.getElementById('ocrBtn').getBoundingClientRect();
+              const c = document.getElementById('namesCard').getBoundingClientRect();
+              return b.height >= 40 && b.right <= c.right + 1 && b.width > 0
+                && document.getElementById('ocrFileInput').getAttribute('accept') === 'image/*'
+                && document.querySelector('.ocr-note').textContent.indexOf('전화번호가 안 보이는 화면') >= 0;
+            }"""))
+        o3 = p2.evaluate("""() => ({
+            ocrRight: document.getElementById('ocrBtn').getBoundingClientRect().right,
+            noteRight: document.querySelector('.ocr-note').getBoundingClientRect().right,
+            status: (() => { const s = document.getElementById('ocrStatus'); s.hidden = false; s.textContent = '이름을 못 찾았어요 — 다른 각도나 밝은 사진으로 올려 주세요'; const r = s.getBoundingClientRect().right; s.hidden = true; s.textContent = ''; return r; })()
+        })""")
+        check('320px: ocr button / note / long status line do not overflow the viewport', o3['ocrRight'] <= 320 and o3['noteRight'] <= 320 and o3['status'] <= 320, o3)
         ctx2.close()
 
         # ── 14) 화이트 테마 (로고 클릭 토글) ──

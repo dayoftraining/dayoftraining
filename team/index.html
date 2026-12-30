@@ -174,6 +174,22 @@
   textarea#namesInput::placeholder { color: var(--placeholder); font-weight: 600; }
   .add-row { display: flex; gap: 8px; align-items: stretch; }
   .add-row .btn-secondary { flex: 0 0 auto; }
+
+  /* 📷 캡처로 이름 채우기 */
+  .ocr-row { display: flex; }
+  .ocr-btn {
+    flex: 1 1 auto; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-color: var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+  }
+  .ocr-btn:disabled { opacity: 0.6; cursor: default; }
+  .ocr-btn:active:not(:disabled) { transform: scale(0.98); }
+  .ocr-note { margin: -2px 0 0; font-size: 11px; font-weight: 600; color: var(--muted); line-height: 1.45; word-break: keep-all; }
+  .ocr-status {
+    margin: 0; padding: 9px 11px; border-radius: 11px;
+    border: 1px solid var(--accent-30); background: var(--accent-10);
+    color: var(--accent-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
+  }
+  .ocr-status.is-err { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); }
   .name-chips { display: flex; flex-wrap: wrap; gap: 7px; }
   .chip {
     display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
@@ -359,6 +375,12 @@
       <div class="add-row">
         <button type="button" id="addNamesBtn" class="btn-secondary" style="flex:1 1 auto">명단에 추가</button>
       </div>
+      <div class="ocr-row">
+        <button type="button" id="ocrBtn" class="btn-secondary ocr-btn">📷 캡처로 이름 채우기</button>
+        <input type="file" id="ocrFileInput" accept="image/*" hidden aria-label="출석 화면 캡처 사진 선택">
+      </div>
+      <p class="ocr-note">전화번호가 안 보이는 화면으로 올려 주세요 · 무료 API 사용</p>
+      <p id="ocrStatus" class="ocr-status" role="status" hidden></p>
       <p id="namesError" class="form-msg" role="alert" hidden></p>
       <div id="nameChips" class="name-chips"></div>
       <p id="emptyNames" class="empty-names">아직 이름이 없어요. 위에 이름을 입력해 주세요.</p>
@@ -445,6 +467,7 @@
     builderScreen: $('builderScreen'),
     namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'), namesError: $('namesError'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
+    ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
     ttDay: $('ttDay'), slotChips: $('slotChips'), slotClosed: $('slotClosed'), slotNote: $('slotNote'), slotWarn: $('slotWarn'),
     shuffleBtn: $('shuffleBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
@@ -472,7 +495,8 @@
     daySig: null,
     dirty: false,
     drag: null,
-    dragJustEndedAt: 0
+    dragJustEndedAt: 0,
+    ocrPending: false
   };
   var toastTimer = null;
 
@@ -743,6 +767,9 @@
     cancelDrag();
     el.namesInput.value = '';
     namesErrorShow('');
+    setOcrBusy(false);
+    ocrStatusShow('');
+    try { if (el.ocrFileInput) el.ocrFileInput.value = ''; } catch (e) {}
     refreshTimetable();
     renderDirty();
     el.saveMsg.hidden = true;
@@ -870,6 +897,105 @@
     state.swap = null;
     renderAll();
     markDirty();
+  }
+
+  /* ───── 📷 캡처로 이름 채우기 (canvas 압축 → /api/team extract_names → 명단에 추가) ─────
+   * 선택한 사진은 브라우저 안에서 긴 변 1400px · JPEG q=0.82 로 줄여 보낸다.
+   * 서버는 이미지를 저장하지 않고 Gemini로 회원 이름만 추출해 돌려준다. */
+  var OCR_MAX_SIDE = 1400;
+  var OCR_JPEG_QUALITY = 0.82;
+  var OCR_BTN_LABEL = '📷 캡처로 이름 채우기';
+  var OCR_BTN_BUSY = '캡처에서 이름 찾는 중…';
+
+  function ocrStatusShow(msg, isErr) {
+    if (!el.ocrStatus) return;
+    el.ocrStatus.textContent = msg || '';
+    el.ocrStatus.hidden = !msg;
+    el.ocrStatus.classList.toggle('is-err', !!isErr);
+  }
+  function setOcrBusy(busy) {
+    state.ocrPending = !!busy;
+    if (!el.ocrBtn) return;
+    el.ocrBtn.disabled = !!busy;
+    el.ocrBtn.textContent = busy ? OCR_BTN_BUSY : OCR_BTN_LABEL;
+  }
+  function compressImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      var url;
+      try { url = URL.createObjectURL(file); } catch (e) { reject(new Error('decode')); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (!w || !h) { URL.revokeObjectURL(url); reject(new Error('decode')); return; }
+          var scale = Math.min(1, OCR_MAX_SIDE / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * scale));
+          var ch = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          var ctx = canvas.getContext('2d');
+          if (!ctx) { URL.revokeObjectURL(url); reject(new Error('canvas')); return; }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          var dataUrl = canvas.toDataURL('image/jpeg', OCR_JPEG_QUALITY);
+          URL.revokeObjectURL(url);
+          var comma = dataUrl.indexOf(',');
+          resolve(comma >= 0 ? dataUrl.slice(comma + 1) : '');
+        } catch (e) {
+          try { URL.revokeObjectURL(url); } catch (e2) {}
+          reject(e);
+        }
+      };
+      img.onerror = function () { try { URL.revokeObjectURL(url); } catch (e) {} reject(new Error('decode')); };
+      img.src = url;
+    });
+  }
+  function fillNamesFromCapture(file) {
+    if (!file || state.ocrPending) return;
+    setOcrBusy(true);
+    ocrStatusShow(OCR_BTN_BUSY, false);
+    compressImageFile(file).then(function (imageBase64) {
+      if (!imageBase64) return { status: 0, ok: false, body: {} };
+      return apiPost({ action: 'extract_names', imageBase64: imageBase64, mimeType: 'image/jpeg' });
+    }).then(function (res) {
+      setOcrBusy(false);
+      if (res.status === 200 && res.ok) {
+        var raw = Array.isArray(res.body.names) ? res.body.names : [];
+        var names = [];
+        raw.forEach(function (v) {
+          if (typeof v !== 'string') return;
+          var s = v.trim();
+          if (!s || looksLikePhoneToken(s)) return;
+          if (names.indexOf(s) < 0) names.push(s);
+        });
+        if (!names.length) {
+          ocrStatusShow('이름을 못 찾았어요 — 다른 각도나 밝은 사진으로 올려 주세요', false);
+          showToast('이름을 못 찾았어요');
+          return;
+        }
+        state.members = state.members.concat(names);
+        rebuildTeams();
+        ocrStatusShow(names.length + '명 찾았어요 — 명단에 추가했어요', false);
+        showToast(names.length + '명 찾았어요');
+        return;
+      }
+      if (res.status === 401) {
+        state.authed = false;
+        showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.');
+        return;
+      }
+      if (res.status === 403) { ocrStatusShow('캡처 인식 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.', true); return; }
+      if (res.status === 503) { ocrStatusShow('캡처 인식 설정이 아직 안 돼 있어요', true); return; }
+      if (res.status === 413) { ocrStatusShow('사진이 너무 커요 — 조금 작은 사진으로 올려 주세요', true); return; }
+      if (res.status === 400) { ocrStatusShow((res.body && res.body.message) || '이미지를 읽을 수 없어요 — 다른 사진으로 올려 주세요', true); return; }
+      ocrStatusShow('이미지를 읽지 못했어요. 잠시 후 다시 시도해 주세요.', true);
+    }).catch(function () {
+      setOcrBusy(false);
+      ocrStatusShow('이 사진은 읽지 못했어요 — 다른 사진으로 올려 주세요', true);
+    });
   }
 
   /* ───── 명단 조작 ───── */
@@ -1236,6 +1362,18 @@
 
   el.addNamesBtn.addEventListener('click', addFromInput);
   el.namesInput.addEventListener('input', function () { if (!el.namesInput.value) namesErrorShow(''); });
+  if (el.ocrBtn && el.ocrFileInput) {
+    el.ocrBtn.addEventListener('click', function () {
+      if (state.ocrPending) return;
+      try { el.ocrFileInput.value = ''; } catch (e) {}
+      try { el.ocrFileInput.click(); } catch (e) {}
+    });
+    el.ocrFileInput.addEventListener('change', function () {
+      var f = el.ocrFileInput.files && el.ocrFileInput.files[0];
+      if (f) fillNamesFromCapture(f);
+      try { el.ocrFileInput.value = ''; } catch (e) {}
+    });
+  }
   el.slotChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.slot-chip') : null;
     if (!btn) return;
@@ -1374,12 +1512,16 @@
     slotEndLabel: slotEndLabel,
     slotEndMs: slotEndMs,
     refreshTimetable: refreshTimetable,
+    compressImageFile: compressImageFile,
+    OCR_MAX_SIDE: OCR_MAX_SIDE,
+    OCR_JPEG_QUALITY: OCR_JPEG_QUALITY,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
         swap: state.swap, version: state.version, saving: state.saving,
         duplicates: currentDuplicates(), classTime: state.classTime, classTimeTouched: state.classTimeTouched,
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
+        ocrPending: state.ocrPending, ocrStatus: el.ocrStatus ? el.ocrStatus.textContent : '',
         savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden
       };
     }
