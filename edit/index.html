@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/edit/styles.css?v=1.8.2">
+<link rel="stylesheet" href="/edit/styles.css?v=1.8.3">
 </head>
 <body>
 <div class="shell">
@@ -266,6 +266,8 @@
 </div>
 <div id="cyPopup" class="popup-backdrop" hidden>
   <div id="cyPopupSheet" class="popup-sheet" role="dialog" aria-modal="true" aria-labelledby="cyPopupTitle" tabindex="-1">
+    <!-- 스와이프 다운 닫기 손잡이 — 이 막대(또는 헤더)를 아래로 70px 넘게 끌면 팝업이 닫힌다 -->
+    <div id="cyPopupHandle" class="popup-handle" aria-hidden="true"><span class="popup-handle-bar"></span></div>
     <div class="popup-head">
       <h2 id="cyPopupTitle" class="popup-title"></h2>
       <button type="button" id="cyPopupClose" class="popup-close" aria-label="닫기">×</button>
@@ -276,6 +278,6 @@
 <div id="themeToast" role="status" aria-live="polite"></div>
 
 <script src="/edit/movements.js?v=1.8.2"></script>
-<script src="/edit/app.js?v=1.8.2"></script>
+<script src="/edit/app.js?v=1.8.3"></script>
 </body>
 </html>

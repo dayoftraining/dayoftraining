@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.8.2 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
+  /* 코치 WOD 편집 v1.8.3 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
@@ -31,7 +31,7 @@
     cyErgShow: $('cyErgShow'), cyErgHide: $('cyErgHide'), cyEquipLegend: $('cyEquipLegend'),
     cyState: $('cyState'), cyError: $('cyError'), cyErrorText: $('cyErrorText'), cyRetry: $('cyRetry'),
     cyEmpty: $('cyEmpty'), cyGridWrap: $('cyGridWrap'), cyHead: $('cyHead'), cyGrid: $('cyGrid'), cyList: $('cyList'),
-    cyPopup: $('cyPopup'), cyPopupSheet: $('cyPopupSheet'), cyPopupTitle: $('cyPopupTitle'), cyPopupClose: $('cyPopupClose'), cyPopupBody: $('cyPopupBody'),
+    cyPopup: $('cyPopup'), cyPopupSheet: $('cyPopupSheet'), cyPopupHandle: $('cyPopupHandle'), cyPopupTitle: $('cyPopupTitle'), cyPopupClose: $('cyPopupClose'), cyPopupBody: $('cyPopupBody'),
     cellBadge: $('cellBadge'), updated: $('updated'),
     loadMsg: $('loadMsg'), loadingCard: $('loadingCard'),
     formFields: $('formFields'), typeCard: $('typeCard'),
@@ -3217,6 +3217,7 @@
   }
   function closePopup(fromHistory) {
     if (!popupState.kind) return;
+    resetPopupSwipe();
     var wasPushed = popupState.pushed;
     popupState.kind = '';
     popupState.pushed = false;
@@ -3234,6 +3235,7 @@
   /** 팝업의 '전체 편집 열기' / '스페셜 편집' — 팝업이 쌓은 history 항목을 편집 화면 항목으로 바꿔 끼운다 */
   function leavePopupToEdit(kind, date) {
     if (!isValidDate(date)) return;
+    resetPopupSwipe();
     popupState.kind = '';
     popupState.pushed = false;
     if (el.cyPopup) el.cyPopup.hidden = true;
@@ -3241,6 +3243,103 @@
     popupState.lastFocus = null;
     if (kind === 'special') openCycleSpecial(date, true);
     else openCycleDate(date, true);
+  }
+  /* ── 팝업 스와이프 다운 닫기 (v1.8.3) ──
+   * 시트 맨 위 손잡이(.popup-handle)나 헤더, 또는 본문 맨 위(scrollTop 0)에서 아래로 끈다.
+   * 70px 이상 내려가면 아래로 빠지며 closePopup() 으로 닫고, 미만이면 탄력 있게 0px 로 원위치.
+   * 본문이 스크롤된 상태(scrollTop > 0)에서는 스와이프가 스크롤을 방해하지 않는다. */
+  var POPUP_SWIPE_CLOSE_PX = 70;
+  var popupDrag = null;
+  var popupSwipeTimer = null;
+  function resetPopupSwipe() {
+    if (popupSwipeTimer) { clearTimeout(popupSwipeTimer); popupSwipeTimer = null; }
+    if (popupDrag) {
+      if (el.cyPopupSheet) { try { el.cyPopupSheet.releasePointerCapture(popupDrag.id); } catch (e) {} }
+      popupDrag = null;
+    }
+    if (el.cyPopupSheet) {
+      el.cyPopupSheet.classList.remove('is-dragging', 'is-settling', 'is-closing');
+      el.cyPopupSheet.style.transform = '';
+    }
+  }
+  function bindPopupSwipe() {
+    var sheet = el.cyPopupSheet;
+    if (!sheet) return;
+
+    function settle(close) {
+      sheet.classList.remove('is-dragging');
+      if (close) {
+        // 임계값 이상: 시트가 아래로 빠져나간 뒤 닫는다
+        sheet.classList.add('is-closing');
+        sheet.style.transform = 'translateY(' + (sheet.offsetHeight || 400) + 'px)';
+        popupSwipeTimer = setTimeout(function () {
+          popupSwipeTimer = null;
+          closePopup(false);
+        }, 160);
+      } else {
+        // 미만: 0px 로 탄력 있게 원위치
+        sheet.classList.add('is-settling');
+        sheet.style.transform = '';
+        popupSwipeTimer = setTimeout(function () {
+          popupSwipeTimer = null;
+          sheet.classList.remove('is-settling');
+        }, 260);
+      }
+    }
+
+    sheet.addEventListener('pointerdown', function (ev) {
+      if (!popupState.kind || popupDrag) return;
+      if (sheet.classList.contains('is-closing')) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (ev.isPrimary === false) return;
+      if (popupSwipeTimer) { clearTimeout(popupSwipeTimer); popupSwipeTimer = null; }
+      sheet.classList.remove('is-settling');
+      var t = ev.target;
+      var onHandle = !!(t && t.closest && t.closest('#cyPopupHandle, .popup-head'));
+      if (onHandle) {
+        // × 닫기 버튼 등 조작 요소에서 시작한 제스처는 끌지 않는다
+        if (t.closest('button, a, input, select, textarea')) return;
+      } else {
+        // 본문이 스크롤된 상태에서는 스와이프가 스크롤을 방해하지 않는다
+        if (!el.cyPopupBody || el.cyPopupBody.scrollTop > 0) return;
+        // 버튼·입력 등 조작 요소에서 시작한 제스처도 끌지 않는다
+        if (t && t.closest && t.closest('button, a, input, select, textarea, label, [contenteditable="true"]')) return;
+      }
+      popupDrag = { id: ev.pointerId, startY: ev.clientY, dy: 0, moved: false, onHandle: onHandle };
+    });
+
+    sheet.addEventListener('pointermove', function (ev) {
+      if (!popupDrag || ev.pointerId !== popupDrag.id) return;
+      var dy = ev.clientY - popupDrag.startY;
+      if (!popupDrag.moved) {
+        if (dy > 4) {
+          popupDrag.moved = true;
+          try { sheet.setPointerCapture(ev.pointerId); } catch (e) {}
+          sheet.classList.remove('is-settling', 'is-closing');
+          sheet.classList.add('is-dragging');
+        } else if (dy < -4 && !popupDrag.onHandle) {
+          popupDrag = null; // 위로 미는 제스처는 스크롤에 맡긴다
+          return;
+        } else {
+          return;
+        }
+      }
+      popupDrag.dy = Math.max(0, dy);
+      sheet.style.transform = 'translateY(' + popupDrag.dy + 'px)';
+      if (ev.cancelable) ev.preventDefault();
+    });
+
+    function endDrag(ev, canceled) {
+      if (!popupDrag || ev.pointerId !== popupDrag.id) return;
+      var d = popupDrag;
+      popupDrag = null;
+      try { sheet.releasePointerCapture(ev.pointerId); } catch (e) {}
+      if (!d.moved) { sheet.classList.remove('is-dragging'); return; }
+      if (!canceled && d.dy >= POPUP_SWIPE_CLOSE_PX) settle(true);
+      else settle(false);
+    }
+    document.addEventListener('pointerup', function (ev) { endDrag(ev, false); });
+    document.addEventListener('pointercancel', function (ev) { endDrag(ev, true); });
   }
   function renderPopup() {
     if (!popupState.kind || !el.cyPopupBody) return;
@@ -3886,6 +3985,7 @@
     if (el.cyPopup) el.cyPopup.addEventListener('click', function (ev) {
       if (ev.target === el.cyPopup) closePopup(false); // 바깥(어두운 배경) 터치로 닫기
     });
+    bindPopupSwipe();
     document.addEventListener('keydown', function (ev) {
       if (!popupState.kind) return;
       // M6: 한글 조합 중(e.isComposing / keyCode 229) Esc 는 팝업을 닫지 않는다
