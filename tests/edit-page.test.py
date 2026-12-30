@@ -206,6 +206,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, 'not found', 'text/plain; charset=utf-8')
         ext = os.path.splitext(fp)[1].lower()
         ctype = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+                 '.css': 'text/css; charset=utf-8',
                  '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon'}.get(ext, 'application/octet-stream')
         return self._send(200, open(fp, 'rb').read(), ctype)
 
