@@ -7,10 +7,11 @@
   · 일괄 붙여넣기(쉼표·줄바꿈·띄어쓰기) + 칩 삭제 · 성 자동 제거 없음 · "이름만 입력" 안내
   · 중복 이름 경고 · 팀 크기 2/3/4인조 전용 · 정확한 나머지 분배(n=1..16 전수) · 랜덤 섞기 · 탭↔탭 교환
   · 요일별 시간표 버튼(월 10:00 없음 · 화~금 4개 · 토 10:00·11:30 · 일 "일요일은 정규 수업이 없어요") · 기본 슬롯 · HH:MM 자동 종료 안내 · 지난 슬롯 경고
-  · 드래그 앤 드롭: 멤버→멤버 swap · 멤버→다른 팀 카드/헤더 move · 빈 팀 제거 · dirty 안내 · 마우스 + 터치(CDP) + 기존 탭-swap 유지
+  · 드래그 앤 드롭: 멤버→멤버 swap · 멤버→다른 팀 카드/헤더 move · 빈 팀 카드 유지("비어 있음 · 여기로 드래그") · dirty 안내 · 마우스 + 터치(CDP) + 기존 탭-swap 유지
+  · 동명이인 자동 구분(민수 A·민수 B·민수 C) · 팀 카드 멤버 × 바로 삭제 · + 팀 추가 · 팀 헤더 ×(빈 팀만 삭제 · 멤버 있는 팀 거절) · 빈 팀 제외 저장
   · TV에 띄우기(버전·시각·자동 종료 안내) · 409 충돌 처리
   · XSS: 모든 이름은 textContent 로만 렌더 · 390px/320px 가로 넘침 없음 · 추적 코드 없음
-  · 스크린샷: team_login_mobile_390.png / team_builder_mobile_390.png / team_timetable_dnd_390.png / team_dnd_dragging_390.png
+  · 스크린샷: team_login_mobile_390.png / team_builder_mobile_390.png / team_timetable_dnd_390.png / team_dnd_dragging_390.png / team_dupes_empty_controls_390.png
 """
 import base64
 import datetime
@@ -394,17 +395,25 @@ def main():
         page.wait_for_timeout(80)
         check('M4: clearing the input hides the phone error message', page.is_hidden('#namesError'))
 
-        # ── 4) 중복 이름 경고 ──
+        # ── 4) 중복 이름 경고 + 동명이인 자동 구분 표시 ──
         page.fill('#namesInput', '민수')
         page.click('#addNamesBtn')
         page.wait_for_timeout(150)
         check('duplicate name → visible warning before saving (민수 2명)', page.is_visible('#dupWarn') and '민수' in page.inner_text('#dupWarn') and '2명' in page.inner_text('#dupWarn'), page.inner_text('#dupWarn'))
         snap = page.evaluate("() => window.__DOT_TEAM.snapshot()")
         check('snapshot duplicates flags 민수', any(d['name'] == '민수' and d['count'] == 2 for d in snap['duplicates']), snap['duplicates'])
-        # 중복 하나 제거 → 경고 사라짐
-        page.locator('#nameChips .chip-x[aria-label="민수 삭제"]').last.click()
+        d4 = page.evaluate("""() => ({ chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+            dupText: document.getElementById('dupWarn').textContent, toast: document.getElementById('toastText').textContent,
+            labels: window.__DOT_TEAM.snapshot().labels }) """)
+        check('duplicate name → auto labels 민수 A / 민수 B in chips, cards and warning (동명이인 안내)',
+              d4['chips'].count('민수 A') == 1 and d4['chips'].count('민수 B') == 1 and '민수' not in [c for c in d4['chips'] if c in ('민수',)]
+              and '민수 A' in d4['dupText'] and '민수 B' in d4['dupText'] and '동명이인(민수 B)으로 추가했어요' in d4['toast'], d4)
+        # 중복 하나 제거 → 경고 사라짐 (남은 한 명은 접미사 없이 '민수'로 돌아온다)
+        page.locator('#nameChips .chip-x[aria-label="민수 B 삭제"]').click()
         page.wait_for_timeout(120)
-        check('removing duplicate hides warning', page.is_hidden('#dupWarn'))
+        after_chip_rm = page.evaluate("() => [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent)")
+        check('removing duplicate hides warning and remaining 민수 is plain again',
+              page.is_hidden('#dupWarn') and '민수' in after_chip_rm and '민수 A' not in after_chip_rm, after_chip_rm)
 
         # 초기화: 새로고침 (쿠키 세션 유지) 후 16명으로 시작
         page.reload(wait_until='domcontentloaded')
@@ -536,7 +545,7 @@ def main():
               len(t7e['teams'][4]) == len(t7d[4]) - 1 and t7e['teams'][5][-1] == moved2
               and len(t7e['teams'][5]) == len(t7d[5]) + 1, (t7e['teams'][4], t7e['teams'][5]))
 
-        # E 의 마지막 1명을 F 헤더로 → E 가 빈 팀이 되면 제거 (6→5팀, 빈 팀 없음)
+        # E 의 마지막 1명을 F 헤더로 → E 는 빈 팀이 되어도 카드가 그대로 남는다 (빈 팀 자동 삭제 없음)
         lastE = page.evaluate("() => window.__DOT_TEAM.snapshot().teams[4][0]")
         src = page.locator('.team-card').nth(4).locator('.member').nth(0)
         dstteam = page.locator('.team-card').nth(5)
@@ -550,10 +559,13 @@ def main():
         page.wait_for_timeout(100)
         page.mouse.up()
         page.wait_for_timeout(220)
-        t7f = page.evaluate("() => window.__DOT_TEAM.snapshot()")
-        check('moving the last member out of a team removes that empty team (6→5 teams, no empty, all 16 names kept)',
-              len(t7f['teams']) == 5 and all(len(t) > 0 for t in t7f['teams']) and sorted(t7f['members']) == sorted(NAMES_16)
-              and t7f['teams'][4][-1] == lastE, [len(t) for t in t7f['teams']])
+        t7f = page.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), cards: document.querySelectorAll('.team-card').length,
+            emptyTexts: [...document.querySelectorAll('.tc-empty')].map(e => e.textContent),
+            card4Empty: document.querySelectorAll('.team-card')[4] ? document.querySelectorAll('.team-card')[4].querySelector('.tc-empty') !== null : false }) """)
+        check('moving the last member out of a team keeps the team card as "비어 있음 · 여기로 드래그" (6 teams, all 16 names kept)',
+              len(t7f['snap']['teams']) == 6 and t7f['snap']['teams'][4] == [] and all(len(t) > 0 for i, t in enumerate(t7f['snap']['teams']) if i != 4)
+              and sorted(t7f['snap']['members']) == sorted(NAMES_16) and t7f['snap']['teams'][5][-1] == lastE
+              and t7f['cards'] == 6 and t7f['card4Empty'] and t7f['emptyTexts'] == ['비어 있음 · 여기로 드래그'], [len(t) for t in t7f['snap']['teams']])
 
         # 기존 탭-맞바꾸기 유지: 드래그 뒤 click 억제 시간이 지나면 두 번 눌러 맞바꾸기가 그대로 동작
         page.wait_for_timeout(700)
@@ -571,6 +583,93 @@ def main():
         page.click('#shuffleBtn')
         page.wait_for_timeout(200)
         check('shuffle restores 16 names · 6 teams after drag tests', sorted(len(t) for t in page.evaluate("() => window.__DOT_TEAM.snapshot().teams")) == [2, 2, 3, 3, 3, 3])
+
+        # ── 7c) 팀 편성 내 바로 삭제 × · + 팀 추가 · 빈 팀 삭제/거절 ──
+        t7g = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        lab0 = t7g['labels'][0][0]
+        first_x = page.locator('.team-card').nth(0).locator('.member-x').nth(0)
+        check('team member row has a small × button with aria-label "<이름> 삭제" (touch height ≥ 36)',
+              first_x.is_visible() and first_x.get_attribute('aria-label') == lab0 + ' 삭제'
+              and first_x.bounding_box()['height'] >= 36 and first_x.bounding_box()['width'] <= 44, (lab0, first_x.get_attribute('aria-label')))
+        removed_x = t7g['teams'][0][0]
+        first_x.click()
+        page.wait_for_timeout(200)
+        t7h = page.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: document.querySelectorAll('#nameChips .chip').length,
+            noteVisible: !document.getElementById('dirtyNote').hidden, toast: document.getElementById('toastText').textContent }) """)
+        check('× in team removes that member from its team and the top roster at once, marks dirty',
+              t7h['snap']['teams'][0] == t7g['teams'][0][1:] and removed_x not in t7h['snap']['members']
+              and len(t7h['snap']['members']) == 15 and t7h['chips'] == 15 and len(t7h['snap']['teams']) == 6
+              and t7h['snap']['dirty'] and t7h['noteVisible'] and '삭제했어요' in t7h['toast'], (t7h['snap']['teams'][0], t7h['toast']))
+
+        check('"+ 팀 추가" button visible in 3. 팀 편성 header', page.is_visible('#addTeamBtn') and page.inner_text('#addTeamBtn').strip() == '+ 팀 추가')
+        page.click('#addTeamBtn')
+        page.wait_for_timeout(180)
+        t7i = page.evaluate("""() => { const cards = document.querySelectorAll('.team-card'); const c = cards[6];
+            return { snap: window.__DOT_TEAM.snapshot(), cardCount: cards.length,
+              emptyText: c && c.querySelector('.tc-empty') ? c.querySelector('.tc-empty').textContent : null,
+              delAria: c ? c.querySelector('.team-del').getAttribute('aria-label') : null,
+              summary: document.getElementById('teamSummary').textContent,
+              addH: document.getElementById('addTeamBtn').getBoundingClientRect().height }; }""")
+        check('+ 팀 추가 → new empty TEAM G card with "비어 있음 · 여기로 드래그" + team × aria-label + dirty + summary 7팀',
+              len(t7i['snap']['teams']) == 7 and t7i['snap']['teams'][6] == [] and t7i['cardCount'] == 7
+              and t7i['emptyText'] == '비어 있음 · 여기로 드래그' and t7i['delAria'] == 'TEAM G 삭제'
+              and t7i['summary'] == '3인조 · 15명 · 7팀' and t7i['snap']['dirty'] and t7i['addH'] >= 36, t7i)
+
+        # 빈 팀 카드(TEAM G)로 드래그 → 그 팀에 들어간다 (카드 유지)
+        moved_g = t7i['snap']['teams'][5][0]
+        src = page.locator('.team-card').nth(5).locator('.member').nth(0)
+        cardG = page.locator('.team-card').nth(6)
+        cardG.evaluate("el => el.scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(150)
+        sb = src.bounding_box(); hb = cardG.locator('.tc-head').bounding_box()
+        page.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(sb['x'] + sb['width'] / 2 + 14, sb['y'] + sb['height'] / 2, steps=3)
+        page.mouse.move(hb['x'] + hb['width'] / 2, hb['y'] + hb['height'] / 2, steps=8)
+        page.wait_for_timeout(120)
+        dropg = page.evaluate("() => document.querySelectorAll('.team-card.is-drop').length")
+        page.mouse.up()
+        page.wait_for_timeout(220)
+        t7j = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('drag onto the empty team card → highlighted and member lands in TEAM G (no team added/removed)',
+              dropg == 1 and t7j['teams'][6] == [moved_g] and moved_g not in t7j['teams'][5] and len(t7j['teams']) == 7,
+              (dropg, t7j['teams'][6], t7j['teams'][5]))
+
+        # + 팀 추가 한 번 더 → TEAM H → 빈 팀 × 로 바로 삭제
+        page.click('#addTeamBtn')
+        page.wait_for_timeout(180)
+        t7k = page.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('+ 팀 추가 again → TEAM H empty card (8 teams)', len(t7k['teams']) == 8 and t7k['teams'][7] == [], [len(t) for t in t7k['teams']])
+        cardH = page.locator('.team-card').nth(7)
+        cardH.evaluate("el => el.scrollIntoView({block: 'center'})")
+        del_h = cardH.locator('.team-del')
+        check('team header × has aria-label "TEAM H 삭제"', del_h.get_attribute('aria-label') == 'TEAM H 삭제')
+        del_h.click()
+        page.wait_for_timeout(200)
+        t7l = page.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent,
+            cardCount: document.querySelectorAll('.team-card').length }) """)
+        check('empty team × deletes it right away (8→7 teams, toast "빈 팀을 삭제했어요")',
+              len(t7l['snap']['teams']) == 7 and t7l['cardCount'] == 7 and t7l['toast'] == '빈 팀을 삭제했어요', t7l['toast'])
+
+        # 멤버가 있는 팀의 × → 안전 거절
+        cardA = page.locator('.team-card').nth(0)
+        cardA.evaluate("el => el.scrollIntoView({block: 'center'})")
+        cardA.locator('.team-del').click()
+        page.wait_for_timeout(200)
+        t7m = page.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent }) """)
+        check('team × on a team with members is safely refused (team kept, toast "멤버를 먼저 옮기거나 ×로 빼 주세요")',
+              len(t7m['snap']['teams']) == 7 and t7m['snap']['teams'][0] == t7j['teams'][0]
+              and t7m['toast'] == '멤버를 먼저 옮기거나 ×로 빼 주세요', t7m['toast'])
+
+        # 다음 단계(시간표·저장)용: 새로고침 후 16명 6팀 [3,3,3,3,2,2] 로 되돌림
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        page.wait_for_timeout(300)
+        page.fill('#namesInput', '\n'.join(NAMES_16))
+        page.click('#addNamesBtn')
+        page.wait_for_timeout(200)
+        check('reload + paste 16 names → 3인조 · 16명 · 6팀 [3,3,3,3,2,2] restored for next steps',
+              page.inner_text('#teamSummary') == '3인조 · 16명 · 6팀' and page.evaluate("() => window.__DOT_TEAM.snapshot().teams.map(t => t.length)") == [3, 3, 3, 3, 2, 2])
 
         # ── 8) 요일별 시간표 버튼 (KST 요일 · 월/화~금/토/일) ──
         days = page.evaluate("""() => { const o = {}; for (let d = 0; d <= 6; d++) o[d] = window.__DOT_TEAM.slotsForDay(d); return o; }""")
@@ -852,16 +951,18 @@ def main():
                 dupFlag: window.__DOT_TEAM.snapshot().duplicates.some(d => d.name === '김민수' && d.count === 2),
                 n: window.__DOT_TEAM.snapshot().members.length, chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
                 status: document.getElementById('ocrStatus').textContent })""")
-            check('OCR duplicate follows existing rule: added again (김민수 2명) + dupWarn shown + status "1명 찾았어요 — 명단에 추가했어요"',
-                  dup['dupVisible'] and '김민수' in dup['dupText'] and '2명' in dup['dupText'] and dup['dupFlag']
-                  and dup['n'] == members_after_ok + 1 and dup['chips'].count('김민수') == 2
+            check('OCR duplicate follows existing rule: added again (김민수 → 김민수 A·김민수 B) + dupWarn + status "1명 찾았어요 — 명단에 추가했어요"',
+                  dup['dupVisible'] and '김민수' in dup['dupText'] and '2명' in dup['dupText'] and '김민수 A' in dup['dupText'] and '김민수 B' in dup['dupText']
+                  and dup['dupFlag'] and dup['n'] == members_after_ok + 1
+                  and dup['chips'].count('김민수 A') == 1 and dup['chips'].count('김민수 B') == 1 and dup['chips'].count('김민수') == 0
                   and dup['status'] == '1명 찾았어요 — 명단에 추가했어요', dup)
-            # 잘못 잡힌 이름은 기존 × 로 바로 지울 수 있다
-            page.locator('#nameChips .chip-x[aria-label="김민수 삭제"]').last.click()
+            # 잘못 잡힌 이름은 기존 × 로 바로 지울 수 있다 (추가된 쪽 = 김민수 B)
+            page.locator('#nameChips .chip-x[aria-label="김민수 B 삭제"]').click()
             page.wait_for_timeout(150)
-            after_rm = page.evaluate("() => ({ n: window.__DOT_TEAM.snapshot().members.length, dupHidden: document.getElementById('dupWarn').hidden })")
-            check('chip × removes an OCR-added name right away (duplicate warning disappears)',
-                  after_rm['n'] == members_after_ok and after_rm['dupHidden'], after_rm)
+            after_rm = page.evaluate("""() => ({ n: window.__DOT_TEAM.snapshot().members.length, dupHidden: document.getElementById('dupWarn').hidden,
+                chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent) })""")
+            check('chip × removes an OCR-added name right away (duplicate warning disappears, remaining 김민수 is plain again)',
+                  after_rm['n'] == members_after_ok and after_rm['dupHidden'] and after_rm['chips'].count('김민수') == 1, after_rm)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -907,6 +1008,8 @@ def main():
             status: (() => { const s = document.getElementById('ocrStatus'); s.hidden = false; s.textContent = '이름을 못 찾았어요 — 다른 각도나 밝은 사진으로 올려 주세요'; const r = s.getBoundingClientRect().right; s.hidden = true; s.textContent = ''; return r; })()
         })""")
         check('320px: ocr button / note / long status line do not overflow the viewport', o3['ocrRight'] <= 320 and o3['noteRight'] <= 320 and o3['status'] <= 320, o3)
+        o4 = p2.evaluate("""() => { const mx = document.querySelector('.member-x').getBoundingClientRect(); const td = document.querySelector('.team-del').getBoundingClientRect(); const ab = document.getElementById('addTeamBtn').getBoundingClientRect(); return { mxW: mx.width, mxH: mx.height, tdW: td.width, tdH: td.height, abH: ab.height }; }""")
+        check('320px: member × / team × / + 팀 추가 touch targets visible and ≥ 28px', o4['mxW'] >= 28 and o4['mxH'] >= 36 and o4['tdW'] >= 28 and o4['tdH'] >= 28 and o4['abH'] >= 36, o4)
         ctx2.close()
 
         # ── 14) 화이트 테마 (로고 클릭 토글) ──
@@ -976,6 +1079,219 @@ def main():
         check('quick touch swipe without hold does NOT start a drag (no ghost) and leaves teams unchanged (scroll stays natural)',
               not mid_sw['ghost'] and not mid_sw['dragging'] and tt3['teams'] == tt2 and tt3['swap'] is None, (mid_sw, tt3['teams'][0]))
         ctxT.close()
+
+        # ── 16) 동명이인 자동 구분 · 멤버/팀 바로 삭제 · + 팀 추가 · 빈 팀 유지 · 빈 팀 제외 저장 (390px) ──
+        ctxD = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, locale='ko-KR')
+        ctxD.add_cookies([{'name': 'dot_coach_session', 'value': COOKIE_COACH, 'url': base}])
+        pd = ctxD.new_page()
+        pd.on('pageerror', lambda e: errors.append('dupes: ' + str(e)))
+        pd.route('**/*', route)
+        pd.goto(base + '/team', wait_until='domcontentloaded')
+        pd.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pd.wait_for_timeout(300)
+        fake_d_ms = kst_epoch_ms(2026, 12, 30, 13, 0)  # 수 13:00 KST — 18:30 수업 선택, 만료 전
+        srv.now_ms = fake_d_ms
+        pd.evaluate("(ms) => { Date.now = () => ms; window.__DOT_TEAM.refreshTimetable(); }", fake_d_ms)
+
+        def drag_to_card(pg, src, target):
+            target.evaluate("el => el.scrollIntoView({block: 'center'})")
+            pg.wait_for_timeout(150)
+            sb = src.bounding_box(); tb = target.bounding_box()
+            pg.mouse.move(sb['x'] + sb['width'] / 2, sb['y'] + sb['height'] / 2)
+            pg.mouse.down()
+            pg.mouse.move(sb['x'] + sb['width'] / 2 + 14, sb['y'] + sb['height'] / 2, steps=3)
+            pg.mouse.move(tb['x'] + tb['width'] / 2, tb['y'] + tb['height'] / 2, steps=8)
+            pg.wait_for_timeout(120)
+            pg.mouse.up()
+            pg.wait_for_timeout(220)
+
+        # A) 같은 이름 2명 (배치 붙여넣기) → 민수 A · 민수 B
+        pd.fill('#namesInput', '민수, 지연, 민수, 태호, 서연, 현우')
+        pd.click('#addNamesBtn')
+        pd.wait_for_timeout(250)
+        d0 = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(),
+            chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+            members: [...document.querySelectorAll('.member-name')].map(e => e.textContent),
+            toast: document.getElementById('toastText').textContent, dupHidden: document.getElementById('dupWarn').hidden,
+            dupText: document.getElementById('dupWarn').textContent }) """)
+        check('same name twice → auto labels 민수 A / 민수 B in chips, team cards and labels (no suffix for unique names)',
+              d0['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우']
+              and d0['members'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우']
+              and d0['snap']['labels'] == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
+              and not d0['dupHidden'] and '민수 A' in d0['dupText'] and '민수 B' in d0['dupText']
+              and '동명이인(민수 B)으로 추가했어요' in d0['toast'], (d0['chips'], d0['toast']))
+
+        # B) 이미 있는 이름을 텍스트로 한 번 더 추가 → 민수 C 안내
+        pd.fill('#namesInput', '민수')
+        pd.click('#addNamesBtn')
+        pd.wait_for_timeout(200)
+        d1 = pd.evaluate("""() => ({ chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+            toast: document.getElementById('toastText').textContent, n: window.__DOT_TEAM.snapshot().members.length }) """)
+        check('adding an existing name again → allowed with toast "동명이인(민수 C)으로 추가했어요" (3rd occurrence gets C)',
+              d1['n'] == 7 and d1['chips'].count('민수 A') == 1 and d1['chips'].count('민수 B') == 1 and d1['chips'].count('민수 C') == 1
+              and d1['toast'] == '동명이인(민수 C)으로 추가했어요', (d1['chips'], d1['toast']))
+        pd.locator('#nameChips .chip-x[aria-label="민수 C 삭제"]').click()
+        pd.wait_for_timeout(180)
+        d2 = pd.evaluate("() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent) })")
+        check('removing 민수 C by its own chip returns to 6 names with 민수 A / 민수 B',
+              d2['snap']['members'] == ['민수', '지연', '민수', '태호', '서연', '현우'] and d2['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'], d2)
+        # 초기화: 6명을 한 번에 다시 넣어 2팀(3+3)으로 돌린다
+        pd.reload(wait_until='domcontentloaded')
+        pd.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pd.wait_for_timeout(300)
+        pd.evaluate("(ms) => { Date.now = () => ms; window.__DOT_TEAM.refreshTimetable(); }", fake_d_ms)
+        pd.fill('#namesInput', '민수, 지연, 민수, 태호, 서연, 현우')
+        pd.click('#addNamesBtn')
+        pd.wait_for_timeout(220)
+        d2b = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('re-paste 6 names (민수 twice) → 2 teams of 3 with 민수 A / 민수 B',
+              d2b['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']]
+              and d2b['labels'] == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']], d2b['labels'])
+
+        # C) 동명이인 개별 탭-맞바꾸기: 민수 A ↔ 태호
+        pd.locator('.team-card').nth(0).locator('.member').nth(0).click()
+        pd.wait_for_timeout(120)
+        pd.locator('.team-card').nth(1).locator('.member').nth(0).click()
+        pd.wait_for_timeout(180)
+        d3 = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('tap-swap with a duplicate moves only that person (민수 A↔태호): labels stay consistent (민수 A / 민수 B)',
+              d3['teams'] == [['태호', '지연', '민수'], ['민수', '서연', '현우']]
+              and d3['labels'] == [['태호', '지연', '민수 A'], ['민수 B', '서연', '현우']], d3['labels'])
+        pd.locator('.team-card').nth(0).locator('.member').nth(0).click()
+        pd.wait_for_timeout(120)
+        pd.locator('.team-card').nth(1).locator('.member').nth(0).click()
+        pd.wait_for_timeout(180)
+        d3b = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('swap back restores 민수 A·지연·민수 B / 태호·서연·현우',
+              d3b['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']], d3b['teams'])
+
+        # D) 동명이인 개별 드래그: 민수 B(A[2]) → TEAM B 헤더 → 그 한 명만 이동, 다시 A 로
+        drag_to_card(pd, pd.locator('.team-card').nth(0).locator('.member').nth(2), pd.locator('.team-card').nth(1).locator('.tc-head'))
+        d4b = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('dragging 민수 B moves exactly one 민수 to TEAM B (A keeps 민수 A, B gains one 민수)',
+              d4b['teams'] == [['민수', '지연'], ['태호', '서연', '현우', '민수']]
+              and d4b['labels'][0] == ['민수 A', '지연'] and d4b['labels'][1][-1] == '민수 B'
+              and d4b['members'].count('민수') == 2, d4b['labels'])
+        drag_to_card(pd, pd.locator('.team-card').nth(1).locator('.member').nth(3), pd.locator('.team-card').nth(0).locator('.tc-head'))
+        d4c = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('dragging that 민수 back to TEAM A restores 3+3 with 민수 A / 민수 B',
+              d4c['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']]
+              and d4c['labels'] == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']], d4c['labels'])
+
+        # E) 저장 → 동명이인은 표시 이름(민수 A·민수 B)으로 TV 에 보낸다
+        pd.click('#saveBtn')
+        pd.wait_for_timeout(450)
+        de = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), savedVisible: !document.getElementById('savedBox').hidden,
+            savedText: document.getElementById('savedBox').textContent }) """)
+        sent_e = srv.saves[-1] if srv.saves else {}
+        check('save sends display labels (민수 A / 민수 B) to TV so duplicates are distinguishable on the TV',
+              sent_e.get('teams') == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
+              and de['savedVisible'] and 'TV에 띄웠어요' in de['savedText'] and not de['snap']['dirty'], (sent_e.get('teams'), de['savedText']))
+
+        # F) 저장 직후(clean)에서 팀 카드 멤버 × → 명단과 팀에서 즉시 삭제 + dirty
+        pd.locator('.team-card').nth(0).locator('.member-x').nth(2).click()
+        pd.wait_for_timeout(220)
+        df = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+            noteVisible: !document.getElementById('dirtyNote').hidden, dupHidden: document.getElementById('dupWarn').hidden,
+            toast: document.getElementById('toastText').textContent }) """)
+        check('× on 민수 B removes that member from team+roster, marks dirty after a clean save, remaining 민수 is plain',
+              df['snap']['teams'] == [['민수', '지연'], ['태호', '서연', '현우']] and df['chips'] == ['민수', '지연', '태호', '서연', '현우']
+              and df['snap']['members'] == ['민수', '지연', '태호', '서연', '현우'] and df['snap']['dirty'] and df['noteVisible']
+              and df['dupHidden'] and not df['snap']['dirtyHidden'] and '삭제했어요' in df['toast'], (df['snap']['teams'], df['chips'], df['toast']))
+
+        # G) + 팀 추가 → TEAM C 빈 카드
+        pd.click('#addTeamBtn')
+        pd.wait_for_timeout(200)
+        dg = pd.evaluate("""() => { const cards = document.querySelectorAll('.team-card'); const c = cards[2];
+            return { snap: window.__DOT_TEAM.snapshot(), emptyText: c && c.querySelector('.tc-empty') ? c.querySelector('.tc-empty').textContent : null,
+              summary: document.getElementById('teamSummary').textContent } }""")
+        check('+ 팀 추가 → empty TEAM C with "비어 있음 · 여기로 드래그" + summary "3인조 · 5명 · 3팀" + dirty',
+              len(dg['snap']['teams']) == 3 and dg['snap']['teams'][2] == [] and dg['emptyText'] == '비어 있음 · 여기로 드래그'
+              and dg['summary'] == '3인조 · 5명 · 3팀' and dg['snap']['dirty'], dg)
+
+        # H) TEAM B 멤버를 빈 TEAM C 카드로 드래그 → 이동 (카드/팀 수 유지)
+        drag_to_card(pd, pd.locator('.team-card').nth(1).locator('.member').nth(0), pd.locator('.team-card').nth(2).locator('.tc-head'))
+        dh = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('drag onto the empty TEAM C card → member moves there (TEAM B loses it, 3 teams kept)',
+              dh['teams'] == [['민수', '지연'], ['서연', '현우'], ['태호']] and len(dh['teams']) == 3, dh['teams'])
+
+        # I) + 팀 추가(TEAM D) → 빈 팀 × 로 바로 삭제
+        pd.click('#addTeamBtn')
+        pd.wait_for_timeout(200)
+        di0 = pd.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('+ 팀 추가 again → TEAM D empty card (4 teams)', len(di0['teams']) == 4 and di0['teams'][3] == [], [len(t) for t in di0['teams']])
+        cardD = pd.locator('.team-card').nth(3)
+        cardD.evaluate("el => el.scrollIntoView({block: 'center'})")
+        check('team header × aria-label "TEAM D 삭제"', cardD.locator('.team-del').get_attribute('aria-label') == 'TEAM D 삭제')
+        cardD.locator('.team-del').click()
+        pd.wait_for_timeout(220)
+        di = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent,
+            cardCount: document.querySelectorAll('.team-card').length }) """)
+        check('empty team × deletes it immediately (4→3 teams, toast "빈 팀을 삭제했어요")',
+              len(di['snap']['teams']) == 3 and di['cardCount'] == 3 and di['toast'] == '빈 팀을 삭제했어요', di['toast'])
+
+        # J) 멤버가 있는 팀 × → 안전 거절
+        cardA = pd.locator('.team-card').nth(0)
+        cardA.evaluate("el => el.scrollIntoView({block: 'center'})")
+        cardA.locator('.team-del').click()
+        pd.wait_for_timeout(220)
+        dj = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent })""")
+        check('team × on a team with members is safely refused (kept, toast "멤버를 먼저 옮기거나 ×로 빼 주세요")',
+              dj['snap']['teams'] == dh['teams'] and dj['toast'] == '멤버를 먼저 옮기거나 ×로 빼 주세요', dj['toast'])
+
+        # K) 한 팀으로 다 몰기 — 남은 팀 B·C 멤버 3명을 TEAM A 헤더로 → 빈 팀 카드 2장이 그대로 남는다
+        for _ in range(2):
+            drag_to_card(pd, pd.locator('.team-card').nth(1).locator('.member').nth(0), pd.locator('.team-card').nth(0).locator('.tc-head'))
+        drag_to_card(pd, pd.locator('.team-card').nth(2).locator('.member').nth(0), pd.locator('.team-card').nth(0).locator('.tc-head'))
+        dk = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), cards: document.querySelectorAll('.team-card').length,
+            emptyTexts: [...document.querySelectorAll('.tc-empty')].map(e => e.textContent),
+            card5: document.querySelectorAll('.team-card')[0].querySelectorAll('.member').length,
+            summary: document.getElementById('teamSummary').textContent }) """)
+        check('all members into one team → the 2 emptied team cards stay as "비어 있음 · 여기로 드래그" (no auto-removal, 5 names kept)',
+              len(dk['snap']['teams']) == 3 and dk['snap']['teams'][0] == ['민수', '지연', '서연', '현우', '태호']
+              and dk['snap']['teams'][1] == [] and dk['snap']['teams'][2] == [] and dk['cards'] == 3
+              and dk['emptyTexts'] == ['비어 있음 · 여기로 드래그', '비어 있음 · 여기로 드래그']
+              and dk['card5'] == 5 and sorted(dk['snap']['members']) == sorted(['민수', '지연', '태호', '서연', '현우'])
+              and dk['summary'] == '3인조 · 5명 · 3팀', (dk['snap']['teams'], dk['summary']))
+
+        # L) TV에 띄우기 → 빈 팀은 payload 에서 빠지고 멤버가 있는 팀만 저장
+        pd.click('#saveBtn')
+        pd.wait_for_timeout(450)
+        dl = pd.evaluate("""() => ({ savedVisible: !document.getElementById('savedBox').hidden, savedText: document.getElementById('savedBox').textContent,
+            sweep: window.__DOT_TEAM.snapshot().dirty }) """)
+        sent_l = srv.saves[-1] if srv.saves else {}
+        check('save to TV excludes empty teams: payload has only the non-empty team (1 team · 5 names), box shows TV에 띄웠어요',
+              sent_l.get('teams') == [['민수', '지연', '서연', '현우', '태호']] and len(srv.saves[-1].get('teams')) == 1
+              and dl['savedVisible'] and 'TV에 띄웠어요' in dl['savedText'] and not dl['sweep'], (sent_l.get('teams'), dl['savedText']))
+
+        # M) 스크린샷용 상태: 동명이인 2명 + 빈 팀 카드 + + 팀 추가 + 멤버 × / 팀 ×
+        pd.reload(wait_until='domcontentloaded')
+        pd.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pd.wait_for_timeout(300)
+        pd.fill('#namesInput', '민수, 지연, 태호, 서연, 민수, 현우, 유진, 도윤')
+        pd.click('#addNamesBtn')
+        pd.wait_for_timeout(220)
+        pd.click('#addTeamBtn')
+        pd.wait_for_timeout(220)
+        dm = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(),
+            chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
+            memberTexts: [...document.querySelectorAll('.member-name')].map(e => e.textContent),
+            memberX: document.querySelectorAll('.member-x').length, teamDel: document.querySelectorAll('.team-del').length,
+            emptyTexts: [...document.querySelectorAll('.tc-empty')].map(e => e.textContent),
+            addBtn: !document.getElementById('addTeamBtn').hidden, addText: document.getElementById('addTeamBtn').textContent,
+            sw: document.documentElement.scrollWidth, iw: window.innerWidth }) """)
+        check('screenshot state: 8명(민수 A·민수 B) · 3 teams + empty TEAM D · member × 8 · team × 4 · + 팀 추가 · 390px no overflow',
+              dm['chips'] == ['민수 A', '지연', '태호', '서연', '민수 B', '현우', '유진', '도윤']
+              and dm['memberTexts'].count('민수 A') == 1 and dm['memberTexts'].count('민수 B') == 1
+              and dm['memberX'] == 8 and dm['teamDel'] == 4 and len(dm['snap']['teams']) == 4
+              and dm['emptyTexts'] == ['비어 있음 · 여기로 드래그'] and dm['addBtn'] and dm['addText'].strip() == '+ 팀 추가'
+              and dm['sw'] <= 390 and dm['iw'] == 390, (dm['chips'], dm['memberX'], dm['teamDel'], dm['emptyTexts']))
+        pd.wait_for_timeout(2400)  # 토스트가 사라진 뒤 깔끔하게
+        pd.screenshot(path=os.path.join(SHOT_DIR, 'team_dupes_empty_controls_390.png'), full_page=True)
+        check('screenshot team_dupes_empty_controls_390.png saved (동명이인 민수 A/민수 B · 멤버 × · 빈 팀 "비어 있음" · + 팀 추가 · 팀 헤더 ×)',
+              os.path.isfile(os.path.join(SHOT_DIR, 'team_dupes_empty_controls_390.png')))
+        ctxD.close()
+        srv.now_ms = None
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()

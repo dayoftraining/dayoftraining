@@ -275,6 +275,12 @@
 
   /* 팀 카드 */
   .teams-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .team-add-btn {
+    flex: 0 0 auto; min-height: 40px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+    font-size: 13px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .team-add-btn:active { transform: scale(0.97); }
   .teams-summary {
     display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px;
     border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2);
@@ -284,12 +290,24 @@
   .team-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .team-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 11px 10px; border-radius: 15px; border: 1px solid var(--border); background: var(--surface); }
   .tc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 7px; border-bottom: 1px solid var(--border); white-space: nowrap; min-width: 0; }
-  .tc-name { font-size: 13px; font-weight: 900; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tc-name { flex: 1 1 auto; font-size: 13px; font-weight: 900; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .tc-count { flex: 0 0 auto; font-size: 11px; font-weight: 900; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; white-space: nowrap; }
+  .team-del {
+    flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    font-size: 15px; font-weight: 900; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .team-del:active { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
   .tc-members { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .member-row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+  .tc-empty {
+    margin: 0; padding: 12px 6px; border: 1px dashed var(--border-strong); border-radius: 10px;
+    color: var(--muted); font-size: 12px; font-weight: 800; text-align: center; line-height: 1.45; word-break: keep-all;
+  }
   .member {
     display: flex; align-items: center; justify-content: flex-start; text-align: left;
-    width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 10px;
+    flex: 1 1 auto; width: auto; min-height: 40px; padding: 6px 8px; border-radius: 10px;
     border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
     font-size: 15px; font-weight: 900; line-height: 1.25; cursor: pointer;
     overflow-wrap: anywhere; min-width: 0;
@@ -298,6 +316,14 @@
   }
   .member:active { transform: scale(0.985); }
   .member.is-sel { border-color: var(--accent); background: var(--accent-10); color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent-30); }
+  .member-x {
+    flex: 0 0 auto; width: 32px; min-height: 40px; padding: 0; border-radius: 10px;
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    font-size: 16px; font-weight: 900; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  }
+  .member-x:active { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
   /* 드래그 중에만 적용: 떠 있는 원본은 흐리게, 떨어뜨릴 대상은 브랜드 아이보리 아웃라인 */
   .member.is-dragging-src { opacity: 0.32; border-style: dashed; border-color: var(--accent-30); }
   .member.is-drop { border-color: var(--accent); background: var(--accent-10); color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent); }
@@ -423,8 +449,9 @@
     <div class="sec">
       <div class="teams-head">
         <h2 class="sec-title">3. 팀 편성</h2>
-        <span id="teamsHint" class="hint">이름 두 개를 눌러 자리를 바꾸거나, 길게 눌러 드래그로 옮겨요.</span>
+        <button type="button" id="addTeamBtn" class="team-add-btn" hidden>+ 팀 추가</button>
       </div>
+      <p id="teamsHint" class="hint">이름 두 개를 눌러 자리를 바꾸거나, 길게 눌러 드래그로 옮겨요.</p>
       <div id="teamCards" class="team-cards"></div>
       <p id="emptyTeams" class="empty-teams">명단을 입력하면 팀이 자동으로 나뉘어요.</p>
     </div>
@@ -443,6 +470,7 @@
   var THEME_LABELS = { dark: '다크', white: '화이트' };
   var TEAM_SIZES = [2, 3, 4];
   var MAX_TEAM_MEMBERS = 8; // API 와 같은 한 팀 최대 인원
+  var MAX_TEAMS = 32; // API 와 같은 최대 팀 수
   /* 요일별 실제 수업 시간표 (KST · getDay(): 0=일요일 … 6=토요일)
    * 월요일은 오전 10:00 없음 · 화~금요일은 금 20:30 스페셜 포함 4개 · 토요일은 10:00·11:30 · 일요일은 정규 수업 없음 */
   var SLOTS_BY_DAY = {
@@ -473,7 +501,7 @@
     shuffleBtn: $('shuffleBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
     dirtyNote: $('dirtyNote'),
     conflictBox: $('conflictBox'), conflictReloadBtn: $('conflictReloadBtn'),
-    teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'),
+    teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'), addTeamBtn: $('addTeamBtn'),
     toast: $('toast'), toastText: $('toastText')
   };
 
@@ -628,11 +656,53 @@
     (teams || []).forEach(function (t) { (t || []).forEach(function (n) { out.push(n); }); });
     return out;
   }
-  function teamLabel(i) {
+  function letterSuffix(i) {
     var s = '';
     var n = i;
     do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
-    return 'TEAM ' + s;
+    return s;
+  }
+  function teamLabel(i) {
+    return 'TEAM ' + letterSuffix(i);
+  }
+  /**
+   * 표시 이름 목록: 같은 이름이 2명 이상일 때만 '민수 A' · '민수 B' · '민수 C' … 로 구분한다.
+   * 1명뿐인 이름은 그대로. 동명이인에 붙일 접미사가 이미 있는 다른 이름과 겹치면 다음 글자로 건너뛴다.
+   */
+  function labelList(flat) {
+    var arr = flat || [];
+    var counts = {};
+    arr.forEach(function (raw) {
+      var s = String(raw == null ? '' : raw).trim();
+      if (s) counts[s] = (counts[s] || 0) + 1;
+    });
+    var reserved = {};
+    Object.keys(counts).forEach(function (n) { if (counts[n] === 1) reserved[n] = true; });
+    var used = {};
+    var occ = {};
+    return arr.map(function (raw) {
+      var name = String(raw == null ? '' : raw).trim();
+      if (!name) return '';
+      if ((counts[name] || 0) < 2) { used[name] = true; return name; }
+      var k = occ[name] || 0;
+      var cand;
+      do { cand = name + ' ' + letterSuffix(k); k += 1; } while (used[cand] || reserved[cand]);
+      occ[name] = k;
+      used[cand] = true;
+      return cand;
+    });
+  }
+  /** 팀별 표시 이름 (teams 와 같은 모양 · 같은 순서) */
+  function displayLabels(teams) {
+    var labels = labelList(flatten(teams));
+    var out = [];
+    var idx = 0;
+    (teams || []).forEach(function (t) {
+      var len = (t || []).length;
+      out.push(labels.slice(idx, idx + len));
+      idx += len;
+    });
+    return out;
   }
 
   /* ───── 요일별 수업 시간표 선택기 ─────
@@ -784,17 +854,19 @@
   }
   function renderNames() {
     el.nameChips.textContent = '';
+    var labels = labelList(state.members);
     state.members.forEach(function (name, i) {
+      var shown = labels[i] || name;
       var chip = document.createElement('span');
       chip.className = 'chip';
       var span = document.createElement('span');
       span.className = 'chip-name';
-      span.textContent = name;
+      span.textContent = shown;
       chip.appendChild(span);
       var x = document.createElement('button');
       x.type = 'button';
       x.className = 'chip-x';
-      x.setAttribute('aria-label', name + ' 삭제');
+      x.setAttribute('aria-label', shown + ' 삭제');
       x.setAttribute('data-chip-index', String(i));
       x.textContent = '×';
       chip.appendChild(x);
@@ -805,8 +877,11 @@
 
     var dups = findDuplicates(state.members);
     if (dups.length) {
-      el.dupWarn.textContent = '중복된 이름이 있어요: ' + dups.map(function (d) { return d.name + ' (' + d.count + '명)'; }).join(', ') +
-        ' — 이름을 구분해서 적으면 TV에서 헷갈리지 않아요.';
+      var dupSet = {};
+      dups.forEach(function (d) { dupSet[d.name] = true; });
+      var dupLabels = labels.filter(function (lb, i) { return !!dupSet[state.members[i]]; });
+      el.dupWarn.textContent = '같은 이름이 있어요: ' + dups.map(function (d) { return d.name + ' (' + d.count + '명)'; }).join(', ') +
+        ' — ' + dupLabels.join(' · ') + ' 로 자동으로 구분해요.';
       el.dupWarn.hidden = false;
     } else {
       el.dupWarn.textContent = '';
@@ -828,6 +903,7 @@
   }
   function renderTeams() {
     el.teamCards.textContent = '';
+    if (el.addTeamBtn) el.addTeamBtn.hidden = !state.teams.length;
     if (!state.teams.length) {
       el.emptyTeams.hidden = false;
       el.teamsHint.hidden = true;
@@ -835,6 +911,7 @@
     }
     el.emptyTeams.hidden = true;
     el.teamsHint.hidden = false;
+    var labels = displayLabels(state.teams);
     state.teams.forEach(function (team, ti) {
       var card = document.createElement('div');
       card.className = 'team-card';
@@ -847,28 +924,54 @@
       var count = document.createElement('span');
       count.className = 'tc-count';
       count.textContent = team.length + '명';
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'team-del';
+      del.setAttribute('data-team', String(ti));
+      del.setAttribute('aria-label', teamLabel(ti) + ' 삭제');
+      del.textContent = '×';
       head.appendChild(label);
       head.appendChild(count);
+      head.appendChild(del);
       card.appendChild(head);
       var list = document.createElement('div');
       list.className = 'tc-members';
-      team.forEach(function (name, mi) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'member' + (state.swap && state.swap.t === ti && state.swap.m === mi ? ' is-sel' : '');
-        btn.setAttribute('data-team', String(ti));
-        btn.setAttribute('data-member', String(mi));
-        btn.setAttribute('aria-pressed', state.swap && state.swap.t === ti && state.swap.m === mi ? 'true' : 'false');
-        var idx = document.createElement('span');
-        idx.className = 'member-idx';
-        idx.textContent = String(mi + 1);
-        btn.appendChild(idx);
-        var nm = document.createElement('span');
-        nm.className = 'member-name';
-        nm.textContent = name; // 이름은 textContent 로만 그린다 (XSS 차단)
-        btn.appendChild(nm);
-        list.appendChild(btn);
-      });
+      if (!team.length) {
+        var empty = document.createElement('p');
+        empty.className = 'tc-empty';
+        empty.textContent = '비어 있음 · 여기로 드래그';
+        list.appendChild(empty);
+      } else {
+        team.forEach(function (name, mi) {
+          var shown = (labels[ti] && labels[ti][mi]) || name;
+          var row = document.createElement('div');
+          row.className = 'member-row';
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'member' + (state.swap && state.swap.t === ti && state.swap.m === mi ? ' is-sel' : '');
+          btn.setAttribute('data-team', String(ti));
+          btn.setAttribute('data-member', String(mi));
+          btn.setAttribute('aria-pressed', state.swap && state.swap.t === ti && state.swap.m === mi ? 'true' : 'false');
+          var idx = document.createElement('span');
+          idx.className = 'member-idx';
+          idx.textContent = String(mi + 1);
+          btn.appendChild(idx);
+          var nm = document.createElement('span');
+          nm.className = 'member-name';
+          nm.textContent = shown; // 이름은 textContent 로만 그린다 (XSS 차단)
+          btn.appendChild(nm);
+          var x = document.createElement('button');
+          x.type = 'button';
+          x.className = 'member-x';
+          x.setAttribute('data-team', String(ti));
+          x.setAttribute('data-member', String(mi));
+          x.setAttribute('aria-label', shown + ' 삭제');
+          x.textContent = '×';
+          row.appendChild(btn);
+          row.appendChild(x);
+          list.appendChild(row);
+        });
+      }
       card.appendChild(list);
       el.teamCards.appendChild(card);
     });
@@ -976,10 +1079,14 @@
           showToast('이름을 못 찾았어요');
           return;
         }
+        var ocrBefore = state.members.length;
+        var ocrPrev = rosterCounts();
         state.members = state.members.concat(names);
         rebuildTeams();
+        var ocrDupes = dupeAddedLabels(names, ocrBefore, ocrPrev);
+        // 같은 이름이 이미 명단에 있으면 새 사람이 '이름 B' 로 들어간다 (동명이인 자동 구분)
         ocrStatusShow(names.length + '명 찾았어요 — 명단에 추가했어요', false);
-        showToast(names.length + '명 찾았어요');
+        showToast(ocrDupes.length ? '동명이인(' + ocrDupes.join(', ') + ')으로 추가했어요' : names.length + '명 찾았어요');
         return;
       }
       if (res.status === 401) {
@@ -1004,6 +1111,23 @@
     el.namesError.textContent = msg || '';
     el.namesError.hidden = !msg;
   }
+  function rosterCounts() {
+    var c = {};
+    state.members.forEach(function (n) { c[n] = (c[n] || 0) + 1; });
+    return c;
+  }
+  /** 방금 추가한 이름들 중 '동명이인'이 된 것의 표시 이름(예: 민수 B) 목록 */
+  function dupeAddedLabels(newNames, beforeCount, prevCounts) {
+    var labels = labelList(state.members);
+    var batchSeen = {};
+    var out = [];
+    (newNames || []).forEach(function (name, k) {
+      var isDupe = (prevCounts[name] || 0) >= 1 || (batchSeen[name] || 0) >= 1;
+      batchSeen[name] = (batchSeen[name] || 0) + 1;
+      if (isDupe && labels[beforeCount + k]) out.push(labels[beforeCount + k]);
+    });
+    return out;
+  }
   function addFromInput() {
     var tokens = parseNames(el.namesInput.value);
     if (!tokens.length) {
@@ -1019,15 +1143,77 @@
       return;
     }
     namesErrorShow('');
+    var before = state.members.length;
+    var prevCounts = rosterCounts();
     state.members = state.members.concat(tokens);
     el.namesInput.value = '';
     rebuildTeams();
-    showToast(tokens.length + '명 추가');
+    var dupes = dupeAddedLabels(tokens, before, prevCounts);
+    if (dupes.length) {
+      var dupeMsg = '동명이인(' + dupes.join(', ') + ')으로 추가했어요';
+      showToast(tokens.length > dupes.length ? tokens.length + '명 추가 · ' + dupeMsg : dupeMsg);
+    } else {
+      showToast(tokens.length + '명 추가');
+    }
   }
   function removeMember(index) {
     if (index < 0 || index >= state.members.length) return;
+    var shown = labelList(state.members)[index] || state.members[index];
+    var acc = 0;
+    for (var ti = 0; ti < state.teams.length; ti++) {
+      var len = state.teams[ti].length;
+      if (index < acc + len) {
+        state.teams[ti].splice(index - acc, 1);
+        finishTeamsChange(shown + ' 삭제했어요');
+        return;
+      }
+      acc += len;
+    }
+    // 팀 구조와 어긋난 경우(방어): 명단에서만 지우고 다시 나눈다
     state.members.splice(index, 1);
     rebuildTeams();
+    showToast(shown + ' 삭제했어요');
+  }
+  /** 팀 카드 안의 × — 그 자리 멤버만 팀과 명단에서 바로 뺀다 (빈 팀 카드는 유지) */
+  function removeFromTeam(ti, mi) {
+    var team = state.teams[ti];
+    if (!team || team[mi] == null) return;
+    var shown = (displayLabels(state.teams)[ti] || [])[mi] || team[mi];
+    team.splice(mi, 1);
+    finishTeamsChange(shown + ' 삭제했어요');
+  }
+  /** "+ 팀 추가" — 비어 있는 다음 팀 카드를 만든다 */
+  function addEmptyTeam() {
+    if (!state.teams.length) return;
+    if (state.teams.length >= MAX_TEAMS) {
+      showToast('팀은 ' + MAX_TEAMS + '개까지예요');
+      return;
+    }
+    state.teams.push([]);
+    state.swap = null;
+    renderSummary();
+    renderTeams();
+    markDirty();
+    showToast(teamLabel(state.teams.length - 1) + ' 추가했어요');
+  }
+  /** 팀 카드 헤더의 × — 빈 팀만 바로 삭제. 멤버가 있으면 안전하게 거절한다 */
+  function deleteTeamAt(ti) {
+    var team = state.teams[ti];
+    if (!team) return;
+    if (team.length) {
+      showToast('멤버를 먼저 옮기거나 ×로 빼 주세요');
+      return;
+    }
+    if (state.teams.length <= 1) {
+      showToast('팀은 최소 1개는 있어야 해요');
+      return;
+    }
+    state.teams.splice(ti, 1);
+    state.swap = null;
+    renderSummary();
+    renderTeams();
+    markDirty();
+    showToast('빈 팀을 삭제했어요');
   }
   function shuffle() {
     // Fisher-Yates
@@ -1092,7 +1278,7 @@
   function activateDrag(d, x, y) {
     if (state.drag !== d || d.active) return;
     var tm = state.teams[d.fromT];
-    var name = tm && tm[d.fromM] != null ? tm[d.fromM] : null;
+    var name = tm && tm[d.fromM] != null ? (displayLabels(state.teams)[d.fromT] || [])[d.fromM] || tm[d.fromM] : null;
     if (name == null) { cleanupDrag(d, false); return; }
     if (d.timer) { clearTimeout(d.timer); d.timer = null; }
     d.active = true;
@@ -1162,6 +1348,7 @@
   }
   function finishTeamsChange(msg) {
     state.members = flatten(state.teams);
+    if (!state.members.length) state.teams = []; // 명단이 비면 팀 카드도 정리 (그 전까지 빈 팀 카드는 유지)
     state.swap = null;
     renderNames();
     renderSummary();
@@ -1198,9 +1385,8 @@
     var src = state.teams[fromT];
     var moved = src.splice(fromM, 1)[0];
     state.teams[tt].push(moved);
-    if (!src.length) state.teams.splice(fromT, 1); // 빈 팀은 남기지 않는다 (저장 검증도 빈 팀을 거절)
-    var msg = (src.length ? teamLabel(tt) : teamLabel(tt > fromT ? tt - 1 : tt)) + '로 옮겼어요';
-    finishTeamsChange(msg);
+    // 다 옮겨 빈 팀이 되어도 카드는 그대로 둔다 (비어 있음 · 여기로 드래그)
+    finishTeamsChange(teamLabel(tt) + '로 옮겼어요');
   }
 
   /* ───── 서버 팀 불러오기 · 저장 ───── */
@@ -1260,6 +1446,16 @@
     el.saveMsg.textContent = text || '';
     el.saveMsg.hidden = !text;
   }
+  /** TV에 보낼 팀 목록: 빈 팀은 빼고(저장 검증도 빈 팀을 거절), 동명이인은 표시 이름(민수 A·민수 B)으로 보낸다 */
+  function savePayloadTeams() {
+    var labels = displayLabels(state.teams);
+    var out = [];
+    state.teams.forEach(function (t, i) {
+      if (!t || !t.length) return;
+      out.push(labels[i].slice());
+    });
+    return out;
+  }
   function saveToTv() {
     if (state.saving || !state.members.length) return;
     state.saving = true;
@@ -1271,7 +1467,7 @@
     var payload = {
       action: 'save',
       teamSize: state.size,
-      teams: state.teams,
+      teams: savePayloadTeams(),
       classTime: state.classTime || '',
       version: state.version
     };
@@ -1411,12 +1607,30 @@
   el.saveBtn.addEventListener('click', saveToTv);
 
   el.teamCards.addEventListener('click', function (ev) {
+    var target = ev.target;
+    // 멤버 옆 × — 그 자리 멤버 바로 삭제 (탭-맞바꾸기·드래그로 넘기지 않는다)
+    var mdel = target && target.closest ? target.closest('.member-x') : null;
+    if (mdel) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      removeFromTeam(Number(mdel.getAttribute('data-team')), Number(mdel.getAttribute('data-member')));
+      return;
+    }
+    // 팀 헤더 × — 빈 팀만 삭제
+    var tdel = target && target.closest ? target.closest('.team-del') : null;
+    if (tdel) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      deleteTeamAt(Number(tdel.getAttribute('data-team')));
+      return;
+    }
     // 방금 드래그가 끝났다면 그 뒤에 따라오는 click 은 무시 (탭-맞바꾸기로 오인하지 않도록)
     if (Date.now() - state.dragJustEndedAt < CLICK_SUPPRESS_MS) { ev.preventDefault(); return; }
-    var btn = ev.target && ev.target.closest ? ev.target.closest('.member') : null;
+    var btn = target && target.closest ? target.closest('.member') : null;
     if (!btn) return;
     tapMember(Number(btn.getAttribute('data-team')), Number(btn.getAttribute('data-member')));
   });
+  if (el.addTeamBtn) el.addTeamBtn.addEventListener('click', addEmptyTeam);
 
   /* 드래그 앤 드롭 — Pointer Events (마우스 + 터치) */
   el.teamCards.addEventListener('pointerdown', function (ev) {
@@ -1506,6 +1720,8 @@
     parseNames: parseNames,
     findDuplicates: findDuplicates,
     teamLabel: teamLabel,
+    labelList: labelList,
+    displayLabels: displayLabels,
     looksLikePhoneToken: looksLikePhoneToken,
     slotsForDay: slotsForDay,
     defaultSlot: defaultSlot,
@@ -1518,6 +1734,7 @@
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
+        labels: displayLabels(state.teams), saveTeams: savePayloadTeams(),
         swap: state.swap, version: state.version, saving: state.saving,
         duplicates: currentDuplicates(), classTime: state.classTime, classTimeTouched: state.classTimeTouched,
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
