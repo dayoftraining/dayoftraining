@@ -3,15 +3,18 @@
 
     python3 tests/tv-team.test.py [스크린샷_폴더]
 
+  · 전체 TV 전용 읽기 코드 게이트(v1.12.0): 미인증 /tv → WOD·팀 미노출 + 전체 게이트, 정답 코드(AB12CI34) → WOD
+  · 게이트 포커스 중 단축키(i·g·t·r·ArrowDown 등) 차단 · 오답 → 에러·WOD 숨김 유지 · 재로드(쿠키) → 게이트 없이 바로 WOD
+  · 통과 후 팀 버튼/↓ → 두 번째 코드 입력창 없이 바로 팀 화면 · 팀 조회 중 401 → 전체 게이트 복귀 + 팀 이름·WOD 숨김
+  · 5xx 세션 오류는 401 과 구분해 재시도 안내 · 화이트 테마 게이트 가독성
   · 푸터 '팀' 버튼 · ↓/g 열기 · Esc 닫기 · 팀 화면에서 ←/→ 날짜 이동 차단
-  · GET /api/team 401 → TV 읽기 코드 입력 → read_login 쿠키 → 200 → 팀 카드 3×2
   · 16명 · 6팀 헤더 nowrap·무잘림 · 왼쪽 WOD 40% : 오른쪽 TEAM 60% · 카드 3열 2행
   · 타이머는 팀 보는 동안 계속 돌고 상단 배지에 남은 시간 표시 · 30초 자동 확인은 팀 화면일 때만
   · 수업 시작+50분 만료(expiresAt ≤ now) → "아직 팀이 없어요" · XSS textContent · 추적 코드 없음
-  · H1: 팀 코드 입력칸에 I/i 입력이 안내 화면 단축키에 가로채이지 않음 (코드 AB12CI34 로 실제 로그인)
+  · H1: 게이트 코드 입력칸에 I/i 입력이 안내 화면 단축키에 가로채이지 않음 (코드 AB12CI34 로 실제 로그인)
   · M1: 클라이언트 만료 검사(① expiresAt ② date+classTime KST+50분 ③ 레거시 updatedAt+90분) · 통신 오류 지속 시 "방금 업데이트" 대신 연결 지연·마지막 확인 안내
   · Low: 팀 화면에서 ‹ › 날짜 이동 버튼 숨김·차단
-  · 스크린샷: tv_team_code_gate_1280x720.png / tv_team_live_dark_1280x720.png / tv_team_live_white_1280x720.png
+  · 스크린샷: tv_full_gate_dark_1280.png / tv_full_gate_after_login_1280.png / tv_team_live_dark_1280x720.png / tv_team_live_white_1280x720.png
 """
 import json
 import os
@@ -96,7 +99,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/team':
             self.server.team_gets += 1
             c = self._cookies()
-            if c.get('dot_team_read') != 'read-ok' and c.get('dot_coach_session') != 'coach-ok':
+            authed = (c.get('dot_team_read') == 'read-ok' or c.get('dot_coach_session') == 'coach-ok')
+            if not authed or self.server.expire_cookie:
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'TV 읽기 코드를 입력해 주세요.'})
             if self.server.fail_team:
                 return self._json(500, {'ok': False, 'error': 'upstream_error', 'message': '팀 저장소 오류'})
@@ -130,8 +134,11 @@ class Handler(BaseHTTPRequestHandler):
                                   [('Set-Cookie', 'dot_team_read=read-ok; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000')])
             return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '읽기 코드가 올바르지 않습니다.'})
         if action == 'session':
+            if self.server.fail_session:
+                return self._json(500, {'ok': False, 'error': 'internal_error', 'message': '세션 확인 오류'})
             c = self._cookies()
-            return self._json(200, {'ok': True, 'authenticated': c.get('dot_team_read') == 'read-ok' or c.get('dot_coach_session') == 'coach-ok'})
+            authed = (c.get('dot_team_read') == 'read-ok' or c.get('dot_coach_session') == 'coach-ok') and not self.server.expire_cookie
+            return self._json(200, {'ok': True, 'authenticated': authed, 'coach': c.get('dot_coach_session') == 'coach-ok' and not self.server.expire_cookie, 'read': c.get('dot_team_read') == 'read-ok' and not self.server.expire_cookie})
         if action == 'logout':
             return self._json(200, {'ok': True}, [('Set-Cookie', 'dot_team_read=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')])
         return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'action'})
@@ -203,6 +210,8 @@ def main():
     srv.expired = False
     srv.expires_at = iso_utc(time.time() + 60 * 60)  # 지금부터 1시간 뒤 만료(테스트용) — 테스트를 돌리는 시각과 무관하게 살아 있음
     srv.fail_team = False
+    srv.expire_cookie = False
+    srv.fail_session = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -217,15 +226,154 @@ def main():
             else:
                 r.continue_()
 
-        # ── 1) 다크 1280×720 ──
+        # ── 1) 미인증 /tv — 전체 TV 전용 읽기 코드 게이트 (다크 1280×720) ──
         ctx = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
         ctx.add_init_script(INTERVAL_INIT)
         page = ctx.new_page()
         page.on('pageerror', lambda e: errors.append('dark: ' + str(e)))
         page.route('**/*', route)
+        wod_calls0 = len(srv.wod_dates)
+        team_gets0 = srv.team_gets
         page.goto(base + '/tv?date=%s&theme=dark&xmas=0&refresh=120' % TODAY, wait_until='domcontentloaded')
+        page.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
+        page.wait_for_timeout(400)
+        g0 = page.evaluate("""() => ({
+            gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenDisplay: getComputedStyle(document.getElementById('screen')).display,
+            content: document.getElementById('content').textContent,
+            teamPanelHidden: document.getElementById('teamPanel').hidden,
+            legacyGate: document.querySelectorAll('#teamGate, #teamCodeInput, #teamCodeBtn, #teamGateMsg').length,
+            title: document.getElementById('tvGateTitle').textContent,
+            sub: document.querySelector('.tv-gate-sub').textContent,
+            inputLen: document.getElementById('tvGateInput').maxLength,
+            btn: document.getElementById('tvGateBtn').textContent,
+            logoOk: (() => { const i = document.getElementById('tvGateLogo'); return !!i && i.complete && i.naturalWidth > 0 && getComputedStyle(i).display !== 'none'; })(),
+            box: (() => { const r = document.getElementById('tvGate').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })(),
+            focus: document.activeElement && document.activeElement.id
+        })""")
+        check('unauthenticated /tv → full TV read-code gate shown, #screen hidden, no WOD/team DOM',
+              g0['gate'] and g0['lock'] == '1' and g0['screenDisplay'] == 'none' and g0['content'].strip() == '' and g0['teamPanelHidden'] and g0['legacyGate'] == 0, g0)
+        check('gate content: "TV 전용 읽기 코드" + 1회 입력 안내(400일) + 8자리 입력칸 + 확인 + 정식 로고',
+              g0['title'] == 'TV 전용 읽기 코드' and '최초 1회만 입력하면 WOD와 팀 편성이 함께 열려요' in g0['sub'] and '400일' in g0['sub']
+              and g0['inputLen'] == 8 and g0['btn'] == '확인' and g0['logoOk'] and g0['focus'] == 'tvGateInput', g0)
+        check('gate covers the full 1280×720 viewport', g0['box']['w'] >= 1280 and g0['box']['h'] >= 720, g0['box'])
+        check('unauthenticated /tv does NOT fetch /api/wod or /api/team data before the code passes',
+              len(srv.wod_dates) == wod_calls0 and srv.team_gets == team_gets0, (len(srv.wod_dates), wod_calls0, srv.team_gets, team_gets0))
+        gate_colors = page.evaluate("""() => {
+            const g = document.getElementById('tvGate'), t = document.getElementById('tvGateTitle'), b = document.getElementById('tvGateBtn'), c = document.querySelector('.tv-gate-card');
+            return {
+                bg: getComputedStyle(g).backgroundColor, title: getComputedStyle(t).color,
+                btnBg: getComputedStyle(b).backgroundColor, btnColor: getComputedStyle(b).color,
+                card: getComputedStyle(c).backgroundColor, border: getComputedStyle(c).borderColor
+            };
+        }""")
+        check('dark gate uses brand charcoal #111111 + ivory #e6d5b8 (no champagne #D8C9AE / gold)',
+              gate_colors['bg'] == 'rgb(17, 17, 17)' and gate_colors['btnBg'] == 'rgb(230, 213, 184)' and gate_colors['title'] == 'rgb(245, 242, 236)'
+              and '216, 201, 174' not in str(gate_colors) and '230, 213, 184' not in gate_colors['bg'], gate_colors)
+        page.screenshot(path=os.path.join(SHOT_DIR, 'tv_full_gate_dark_1280.png'))
+        check('dark full-gate screenshot saved (downloads/tv_full_gate_dark_1280.png)', os.path.isfile(os.path.join(SHOT_DIR, 'tv_full_gate_dark_1280.png')))
+
+        # ── 2) 게이트 포커스 중 단축키 차단 (H1 회귀: 코드의 I 가 i 단축키에 가로채이지 않는다) ──
+        page.click('#tvGateInput')
+        page.keyboard.type('AB12CI34', delay=25)
+        typed_upper = page.evaluate("""() => ({
+            val: document.getElementById('tvGateInput').value,
+            info: document.getElementById('screen').classList.contains('mode-info'),
+            infoHidden: document.getElementById('info').hidden,
+            teamPanel: document.getElementById('teamPanel').hidden,
+            locked: document.documentElement.getAttribute('data-tv-lock') === '1' && !document.getElementById('tvGate').hidden
+        })""")
+        check('H1: typing uppercase I (Shift+I) into the TV gate input is kept and does not toggle anything',
+              typed_upper['val'] == 'AB12CI34' and not typed_upper['info'] and typed_upper['infoHidden'] and typed_upper['teamPanel'] and typed_upper['locked'], typed_upper)
+        page.keyboard.press('Control+a')
+        page.keyboard.press('Backspace')
+        page.keyboard.type('ab12ci34', delay=30)
+        typed_lower = page.evaluate("""() => ({
+            val: document.getElementById('tvGateInput').value,
+            info: document.getElementById('screen').classList.contains('mode-info'),
+            infoHidden: document.getElementById('info').hidden,
+            teamPanel: document.getElementById('teamPanel').hidden,
+            locked: document.documentElement.getAttribute('data-tv-lock') === '1' && !document.getElementById('tvGate').hidden
+        })""")
+        check('H1: typing lowercase i into the TV gate input is not hijacked (value keeps i, nothing opens)',
+              typed_lower['val'] == 'ab12ci34' and not typed_lower['info'] and typed_lower['infoHidden'] and typed_lower['teamPanel'] and typed_lower['locked'], typed_lower)
+
+        # 입력칸 포커스 중: 단축키(i·g·t·r·s·c·방향키·Home·Esc)를 눌러도 아무 화면도 열리지 않는다
+        page.keyboard.press('Control+a')
+        page.keyboard.press('Backspace')
+        view_before = page.evaluate("() => location.search")
+        w_before_keys = len(srv.wod_dates)
+        t_before_keys = srv.team_gets
+        for k in ['i', 'g', 't', 'r', 's', 'c', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Home', 'Escape']:
+            page.keyboard.press(k)
+        page.wait_for_timeout(350)
+        f1 = page.evaluate("""() => ({
+            gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none',
+            info: !document.getElementById('info').hidden, team: !document.getElementById('teamPanel').hidden,
+            timer: !document.getElementById('timerBar').hidden, infoMode: document.getElementById('screen').classList.contains('mode-info'),
+            search: location.search
+        })""")
+        check('gate input focused: shortcut keys (i,g,t,r,s,c,arrows,Home,Esc) do nothing',
+              f1['gate'] and f1['lock'] == '1' and f1['screenHidden'] and not f1['info'] and not f1['team'] and not f1['timer'] and not f1['infoMode']
+              and f1['search'] == view_before and len(srv.wod_dates) == w_before_keys and srv.team_gets == t_before_keys, f1)
+
+        # 입력칸 밖(본문) 포커스 중에도 게이트 활성 시 단축키는 모두 막힌다
+        page.evaluate("() => { document.getElementById('tvGateInput').blur(); }")
+        for k in ['i', 'I', 'g', 't', 'r', 's', 'c', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Home', ' ']:
+            page.keyboard.press(k)
+        page.wait_for_timeout(350)
+        f2 = page.evaluate("""() => ({
+            gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none',
+            info: !document.getElementById('info').hidden, team: !document.getElementById('teamPanel').hidden,
+            timer: !document.getElementById('timerBar').hidden, infoMode: document.getElementById('screen').classList.contains('mode-info'),
+            search: location.search
+        })""")
+        check('gate active with focus outside input: all shortcuts still blocked (gate stays, no view/date change)',
+              f2['gate'] and f2['lock'] == '1' and f2['screenHidden'] and not f2['info'] and not f2['team'] and not f2['timer'] and not f2['infoMode']
+              and f2['search'] == view_before and len(srv.wod_dates) == w_before_keys and srv.team_gets == t_before_keys, f2)
+
+        # 틀린 코드 → 오류, 게이트 유지 · WOD 계속 숨김
+        page.fill('#tvGateInput', 'ZZZZ9999')
+        page.click('#tvGateBtn')
+        page.wait_for_selector('#tvGateMsg:not([hidden])', timeout=4000)
+        wrong = page.evaluate("""() => ({
+            msg: document.getElementById('tvGateMsg').textContent,
+            gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none',
+            content: document.getElementById('content').textContent
+        })""")
+        check('wrong code → inline error, full gate stays, WOD still hidden & not fetched',
+              '올바르지 않' in wrong['msg'] and wrong['gate'] and wrong['lock'] == '1' and wrong['screenHidden'] and wrong['content'].strip() == ''
+              and len(srv.wod_dates) == w_before_keys, wrong)
+
+        # 맞는 코드(문자 I 포함: ab12ci34) → read_login 쿠키 → 게이트 닫힘 → WOD 화면
+        page.fill('#tvGateInput', 'ab12ci34')
+        page.click('#tvGateBtn')
         page.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(500)
+        a1 = page.evaluate("""() => ({
+            gateHidden: document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenDisplay: getComputedStyle(document.getElementById('screen')).display,
+            state: document.getElementById('screen').dataset.state,
+            content: document.getElementById('content').innerText,
+            lines: document.querySelectorAll('#content .ln').length,
+            teamOpen: !document.getElementById('teamPanel').hidden,
+            ls: JSON.stringify(localStorage)
+        })""")
+        check('correct 8-char code with I (ab12ci34) → read_login cookie → gate closes and WOD screen renders',
+              a1['gateHidden'] and a1['lock'] == '0' and a1['screenDisplay'] != 'none' and a1['state'] == 'wod'
+              and 'Thruster' in a1['content'] and a1['lines'] >= 3 and not a1['teamOpen'], a1)
+        check('no read code kept in localStorage (AB12CI34)', 'AB12CI34' not in a1['ls'].upper(), a1['ls'])
+        page.screenshot(path=os.path.join(SHOT_DIR, 'tv_full_gate_after_login_1280.png'))
+        check('after-login WOD screenshot saved (downloads/tv_full_gate_after_login_1280.png)', os.path.isfile(os.path.join(SHOT_DIR, 'tv_full_gate_after_login_1280.png')))
+        page.wait_for_timeout(300)
 
         check('footer has 팀 button next to 타이머', page.is_visible('#teamBtn') and page.inner_text('#teamBtn') == '팀' and page.is_visible('#timerBtn'))
         near = page.evaluate("""() => {
@@ -236,52 +384,25 @@ def main():
         check('WOD view initially: not landscape split, team panel hidden', page.evaluate("() => !document.getElementById('screen').classList.contains('is-landscape') && document.getElementById('teamPanel').hidden"))
         check('no analytics scripts on /tv', page.evaluate("""() => { const h = document.documentElement.innerHTML; return !/googletagmanager|gtag\\(|clarity\\.ms|connect\\.facebook\\.net|fbq\\(/i.test(h); }"""))
 
-        # ── 2) ↓ 로 팀 열기 → 401 → 읽기 코드 게이트 ──
+        # ── 2b) ↓ 로 팀 열기 — 게이트 통과 후에는 두 번째 코드 입력 없이 바로 팀 화면 ──
         page.keyboard.press('ArrowDown')
-        page.wait_for_timeout(700)
+        page.wait_for_selector('#teamGrid:not([hidden])', timeout=6000)
+        page.wait_for_timeout(500)
         st = page.evaluate("""() => ({
             land: document.getElementById('screen').classList.contains('is-landscape'),
             team: document.getElementById('screen').classList.contains('is-team'),
             panel: !document.getElementById('teamPanel').hidden,
-            gate: !document.getElementById('teamGate').hidden,
             grid: !document.getElementById('teamGrid').hidden,
-            input: !!document.getElementById('teamCodeInput'),
+            cards: document.querySelectorAll('.team-card').length,
+            legacyGate: document.querySelectorAll('#teamGate, #teamCodeInput, #teamCodeBtn, #teamGateMsg').length,
+            gateHidden: document.getElementById('tvGate').hidden,
             active30: window.__activeIntervals(30000),
             aria: document.getElementById('teamBtn').getAttribute('aria-expanded')
         })""")
         check('ArrowDown opens team view: landscape split + is-team + teamPanel visible', st['land'] and st['team'] and st['panel'] and st['aria'] == 'true', st)
-        check('GET /api/team 401 without cookie → TV read-code gate shown (8-char input)', st['gate'] and st['input'] and not st['grid'], st)
-        check('no read code in localStorage', 'AB12CD34' not in page.evaluate("() => JSON.stringify(localStorage)").upper())
-        page.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_code_gate_1280x720.png'))
-        check('code gate screenshot saved', os.path.isfile(os.path.join(SHOT_DIR, 'tv_team_code_gate_1280x720.png')))
+        check('after TV gate login, 팀 opens directly — no second code prompt (#teamGate gone) and 6 cards shown',
+              st['grid'] and st['cards'] == 6 and st['legacyGate'] == 0 and st['gateHidden'], st)
         check('team polling interval 30000ms started while team panel open', st['active30'] == 1, st['active30'])
-
-        # ── H1: 팀 코드 입력칸에서 i / I 가 안내 화면 단축키에 가로채이지 않는다 ──
-        page.click('#teamCodeInput')
-        page.keyboard.type('AB12CI34', delay=25)
-        typed_upper = page.evaluate("() => ({ val: document.getElementById('teamCodeInput').value, info: document.getElementById('screen').classList.contains('mode-info'), infoHidden: document.getElementById('info').hidden, teamPanel: !document.getElementById('teamPanel').hidden })")
-        check('H1: typing uppercase I (Shift+I) into the TV code input is kept and does not toggle info',
-              typed_upper['val'] == 'AB12CI34' and not typed_upper['info'] and typed_upper['infoHidden'] and typed_upper['teamPanel'], typed_upper)
-        page.keyboard.press('Control+a')
-        page.keyboard.press('Backspace')
-        page.keyboard.type('ab12ci34', delay=30)
-        typed_lower = page.evaluate("() => ({ val: document.getElementById('teamCodeInput').value, info: document.getElementById('screen').classList.contains('mode-info'), infoHidden: document.getElementById('info').hidden, teamPanel: !document.getElementById('teamPanel').hidden })")
-        check('H1: typing lowercase i into the TV code input is not hijacked (value keeps i, info screen stays closed)',
-              typed_lower['val'] == 'ab12ci34' and not typed_lower['info'] and typed_lower['infoHidden'] and typed_lower['teamPanel'], typed_lower)
-
-        # 틀린 코드 → 오류, 게이트 유지
-        page.fill('#teamCodeInput', 'ZZZZ9999')
-        page.click('#teamCodeBtn')
-        page.wait_for_selector('#teamGateMsg:not([hidden])', timeout=4000)
-        check('wrong read code → inline error, still gated', '올바르지 않' in page.inner_text('#teamGateMsg') and page.is_visible('#teamGate'))
-
-        # 맞는 코드 → read_login → 팀 카드 (코드에 I 포함: ab12ci34)
-        page.fill('#teamCodeInput', 'ab12ci34')
-        page.click('#teamCodeBtn')
-        page.wait_for_selector('#teamGrid:not([hidden])', timeout=6000)
-        page.wait_for_timeout(500)
-        check('correct 8-char read code with I (ab12ci34) → read_login cookie → team grid visible (6 cards)',
-              page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6 and page.is_hidden('#teamGate'))
         check('team header: TEAM 편성 + meta "3인조 · 16명 · 6팀" + updated note',
               page.inner_text('.team-title') == 'TEAM 편성' and page.inner_text('#teamMeta') == '3인조 · 16명 · 6팀' and ('업데이트' in page.inner_text('#teamUpdated')),
               (page.inner_text('.team-title'), page.inner_text('#teamMeta'), page.inner_text('#teamUpdated')))
@@ -335,10 +456,11 @@ def main():
         check('team view has rotation 0 (landscape 16:9 board fills 1280×720)', 'rotate(0deg)' in geo['transform'], geo['transform'])
         # 팀 화면은 /edit 브랜드 톤(차콜·아이보리 #e6d5b8 = rgb(230,213,184))만 쓰고, 스카이(#4CC9F0 = rgb(76,201,240)) 없음
         team_colors = page.evaluate("""() => {
-            return ['#teamMeta', '.tc-name', '.tc-num', '.team-empty-big', '.team-gate-btn'].map(sel => {
+            const btn = getComputedStyle(document.getElementById('teamBtn')).borderColor; // is-open 시 --team-accent(#e6d5b8)
+            return [btn, ...['#teamMeta', '.tc-name', '.tc-num', '.team-empty-big'].map(sel => {
                 const e = document.querySelector(sel); if (!e) return '';
                 const cs = getComputedStyle(e); return cs.color + '|' + cs.backgroundColor + '|' + cs.borderColor;
-            }).join(' ; ') + '|' + getComputedStyle(document.querySelector('.team-card')).borderColor;
+            })].join(' ; ') + '|' + getComputedStyle(document.querySelector('.team-card')).borderColor;
         }""")
         check('team view uses /edit ivory brand accent (rgb(230, 213, 184)) and no sky (rgb(76, 201, 240))',
               '230, 213, 184' in team_colors and '76, 201, 240' not in team_colors, team_colors)
@@ -452,7 +574,7 @@ def main():
             empty: !document.getElementById('teamEmpty').hidden,
             text: document.getElementById('teamEmpty').innerText,
             grid: document.getElementById('teamGrid').hidden,
-            gate: document.getElementById('teamGate').hidden
+            gate: document.querySelectorAll('#teamGate, #teamCodeInput').length === 0 && document.getElementById('tvGate').hidden
         })""")
         check('expired (expiresAt ≤ now) → "아직 팀이 없어요" empty state (grid hidden, no gate)', exp['empty'] and '아직 팀이 없어요' in exp['text'] and exp['grid'] and exp['gate'], exp)
         check('expired team empty note explains the class-start+50m expiry (수업 시작 50분)', '수업 시작 50분' in exp['text'], exp['text'])
@@ -559,6 +681,64 @@ def main():
         info_closed = page.evaluate("() => document.getElementById('info').hidden && !document.getElementById('screen').classList.contains('mode-info')")
         check('shortcut i still toggles the info screen when focus is NOT in an input', info_open['info'] and info_open['mode'] and info_closed, info_open)
 
+        # ── 8b) 재로드(쿠키 유지) → 게이트 없이 바로 WOD, 팀도 두 번째 코드 없이 열림 ──
+        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&refresh=120' % TODAY, wait_until='domcontentloaded')
+        page.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        page.wait_for_timeout(500)
+        rl = page.evaluate("""() => ({
+            gateHidden: document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            state: document.getElementById('screen').dataset.state,
+            teamOpen: !document.getElementById('teamPanel').hidden,
+            content: document.getElementById('content').innerText
+        })""")
+        check('reload with cookie → no gate, WOD opens directly',
+              rl['gateHidden'] and rl['lock'] == '0' and rl['state'] == 'wod' and not rl['teamOpen'] and 'Thruster' in rl['content'], rl)
+        page.click('#teamBtn')
+        page.wait_for_selector('#teamGrid:not([hidden])', timeout=6000)
+        page.wait_for_timeout(300)
+        check('reload with cookie → 팀 button opens team grid directly (no second code prompt)',
+              page.is_visible('#teamGrid') and page.locator('.team-card').count() == 6 and page.is_hidden('#tvGate')
+              and page.evaluate("() => document.querySelectorAll('#teamGate, #teamCodeInput, #teamCodeBtn').length") == 0)
+
+        # ── 8c) 팀 조회 중 401(쿠키 만료) → 전체 TV 게이트로 복귀하고 팀 이름·WOD 숨김 ──
+        srv.expire_cookie = True
+        page.evaluate("() => window.__triggerInterval(30000)")
+        page.wait_for_selector('#tvGate:not([hidden])', timeout=5000)
+        page.wait_for_timeout(300)
+        ex = page.evaluate("""() => ({
+            gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none',
+            names: document.querySelectorAll('.tc-member').length,
+            cards: document.querySelectorAll('.team-card').length,
+            gridText: document.getElementById('teamGrid').textContent,
+            content: document.getElementById('content').textContent,
+            teamPanelHidden: document.getElementById('teamPanel').hidden,
+            active30: window.__activeIntervals(30000)
+        })""")
+        check('401 during team fetch → full TV gate returns, team names and WOD hidden, polling stopped',
+              ex['gate'] and ex['lock'] == '1' and ex['screenHidden'] and ex['names'] == 0 and ex['cards'] == 0
+              and ex['gridText'] == '' and ex['content'] == '' and ex['teamPanelHidden'] and ex['active30'] == 0, ex)
+        # 만료 후 다시 코드를 넣으면 게이트가 닫히고 팀 화면(보던 화면)과 WOD 가 다시 열린다
+        srv.expire_cookie = False
+        page.fill('#tvGateInput', 'AB12CI34')
+        page.click('#tvGateBtn')
+        page.wait_for_selector('#teamGrid:not([hidden])', timeout=8000)
+        page.wait_for_timeout(500)
+        re1 = page.evaluate("""() => ({
+            gateHidden: document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            team: !document.getElementById('teamPanel').hidden,
+            grid: !document.getElementById('teamGrid').hidden,
+            cards: document.querySelectorAll('.team-card').length,
+            content: document.getElementById('content').innerText
+        })""")
+        check('re-login after 401 → gate closes, team view resumes with 6 cards + WOD',
+              re1['gateHidden'] and re1['lock'] == '0' and re1['team'] and re1['grid'] and re1['cards'] == 6 and 'Thruster' in re1['content'], re1)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+
         # ── 9) URL 파라미터 ?team=1 로 바로 열기 ──
         page.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
         page.wait_for_selector('#teamGrid:not([hidden])', timeout=7000)
@@ -610,6 +790,66 @@ def main():
         pw_page.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_live_white_1280x720.png'))
         check('white live team screenshot saved', os.path.isfile(os.path.join(SHOT_DIR, 'tv_team_live_white_1280x720.png')))
         ctxw.close()
+
+        # ── 10b) 화이트 테마 전체 게이트 가독성 + 네트워크 오류(5xx) 구분 ──
+        ctxg = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        pg = ctxg.new_page()
+        pg.on('pageerror', lambda e: errors.append('white-gate: ' + str(e)))
+        pg.route('**/*', route)
+        pg.goto(base + '/tv?date=%s&theme=white&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pg.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
+        pg.wait_for_timeout(300)
+        wg = pg.evaluate("""() => {
+            const g = document.getElementById('tvGate'), b = document.getElementById('tvGateBtn'), t = document.getElementById('tvGateTitle');
+            const sub = document.querySelector('.tv-gate-sub');
+            const inp = document.getElementById('tvGateInput');
+            const r = (el) => { const x = el.getBoundingClientRect(); return { left: x.left, right: x.right, top: x.top, bottom: x.bottom }; };
+            const card = document.querySelector('.tv-gate-card');
+            const cb = r(card), ib = r(inp), bb = r(b), tb = r(t), sb = r(sub);
+            return {
+                bg: getComputedStyle(g).backgroundColor, title: getComputedStyle(t).color, sub: getComputedStyle(sub).color,
+                btnBg: getComputedStyle(b).backgroundColor, btnColor: getComputedStyle(b).color, inputColor: getComputedStyle(inp).color,
+                inside: ib.left >= cb.left && bb.right <= cb.right + 0.5 && tb.left >= cb.left - 0.5 && tb.right <= cb.right + 0.5
+                        && sb.left >= cb.left - 0.5 && sb.right <= cb.right + 0.5 && cb.left >= 0 && cb.right <= 1280 && cb.top >= 0 && cb.bottom <= 720,
+                noChampagne: [g, b, t, inp, card].every(el => !/216, 201, 174|230, 213, 184/.test(getComputedStyle(el).backgroundColor + '|' + getComputedStyle(el).borderColor + '|' + getComputedStyle(el).color)),
+                screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none'
+            };
+        }""")
+        check('white theme gate: white bg · black title · neutral #666 button · high contrast, no champagne/ivory',
+              wg['bg'] == 'rgb(255, 255, 255)' and wg['title'] == 'rgb(17, 17, 17)' and wg['btnBg'] == 'rgb(102, 102, 102)'
+              and wg['btnColor'] == 'rgb(255, 255, 255)' and wg['inputColor'] == 'rgb(17, 17, 17)' and wg['noChampagne'] and wg['screenHidden'], wg)
+        check('white theme gate content fits inside the card and the 1280×720 viewport (no clipping)', wg['inside'], wg)
+        pg.screenshot(path=os.path.join(SHOT_DIR, 'tv_full_gate_white_1280.png'))
+        ctxg.close()
+
+        # 세션 확인 5xx → 401(미인증)과 구분해 재시도 안내, 화면은 계속 숨김 · 회복 뒤 빈 확인으로 재시도 → 통과
+        ctxn = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxn.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        srv.fail_session = True
+        pn = ctxn.new_page()
+        pn.on('pageerror', lambda e: errors.append('net: ' + str(e)))
+        pn.route('**/*', route)
+        pn.goto(base + '/tv?date=%s&theme=dark&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pn.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
+        pn.wait_for_timeout(400)
+        ne = pn.evaluate("""() => ({
+            gate: !document.getElementById('tvGate').hidden,
+            msg: document.getElementById('tvGateMsg').textContent,
+            msgHidden: document.getElementById('tvGateMsg').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            screenHidden: getComputedStyle(document.getElementById('screen')).display === 'none'
+        })""")
+        check('session check 5xx → gate shows connection retry message (not wrong-code error), screen stays hidden',
+              ne['gate'] and not ne['msgHidden'] and '연결하지 못했어요' in ne['msg'] and '올바르지 않' not in ne['msg']
+              and ne['lock'] == '1' and ne['screenHidden'], ne)
+        srv.fail_session = False
+        pn.click('#tvGateBtn')  # 빈 입력에서 확인 = 연결 오류 중 다시 확인
+        pn.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pn.wait_for_timeout(400)
+        rc = pn.evaluate("""() => ({ gateHidden: document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'), state: document.getElementById('screen').dataset.state, content: document.getElementById('content').innerText })""")
+        check('after connection recovers, retry (empty 확인) → session OK, WOD opens without entering a code',
+              rc['gateHidden'] and rc['lock'] == '0' and rc['state'] == 'wod' and 'Thruster' in rc['content'], rc)
+        ctxn.close()
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
