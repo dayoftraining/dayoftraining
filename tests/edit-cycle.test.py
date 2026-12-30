@@ -365,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, 'not found', 'text/plain; charset=utf-8')
         ext = os.path.splitext(fp)[1].lower()
         ctype = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+                 '.css': 'text/css; charset=utf-8',
                  '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon'}.get(ext, 'application/octet-stream')
         return self._send(200, open(fp, 'rb').read(), ctype)
 
@@ -1871,16 +1872,20 @@ def main():
         check('Low: unlocking back on 월간 보기 restores cycle-mode width', unlocked['cycleMode'] and unlocked['shell'] >= 1340 and unlocked['cyc'], unlocked)
 
         # 정적 검사: 주기화 CSS 에 샴페인(--accent·e6d5b8)·금색 없음, 주기화 JS 에 innerHTML 없음
+        # (인라인 <style>/<script> 는 edit/styles.css · edit/app.js 로 분리돼 있다)
         html = open(os.path.join(ROOT, 'edit/index.html'), encoding='utf-8').read()
-        cy_css = html[html.index('/edit 월간 보기 주기화 보기'):html.index('</style>')]
-        cy_js = html[html.index('월간 보기 (3번째 탭, 주기화)'):html.index('날짜·탭이 바뀔 때 본문 도우미 상태를 초기화')]
+        css_src = open(os.path.join(ROOT, 'edit/styles.css'), encoding='utf-8').read()
+        js_src = open(os.path.join(ROOT, 'edit/app.js'), encoding='utf-8').read()
+        page_src = html + css_src + js_src
+        cy_css = css_src[css_src.index('/edit 월간 보기 주기화 보기'):]
+        cy_js = js_src[js_src.index('월간 보기 (3번째 탭, 주기화)'):js_src.index('날짜·탭이 바뀔 때 본문 도우미 상태를 초기화')]
         bad = [tok for tok in ('--accent', 'e6d5b8', 'E6D5B8', 'gold', '#d4af37', 'champagne') if tok in cy_css]
         check('new cycle CSS uses no champagne/gold accent tokens', not bad, bad)
         check('new cycle JS builds DOM without innerHTML', 'innerHTML' not in cy_js, 'innerHTML found')
         check('edit page uses WOD wording only (no 와드) and 월간 보기 tab (no 월간·8주)',
-              html.count('와드') == 0 and '와드' not in cy_js and '<title>코치 WOD 편집' in html and 'name="description"' in html
-              and '정규 WOD' in html and '월간 보기' in html and '월간·8주' not in html and '일부만' not in html,
-              (html.count('와드'), html.count('월간·8주')))
+              page_src.count('와드') == 0 and '와드' not in cy_js and '<title>코치 WOD 편집' in html and 'name="description"' in html
+              and '정규 WOD' in page_src and '월간 보기' in page_src and '월간·8주' not in page_src and '일부만' not in page_src,
+              (page_src.count('와드'), page_src.count('월간·8주')))
         mv_src = open(os.path.join(ROOT, 'edit/movements.js'), encoding='utf-8').read()
         mv_ver = (re.search(r"var VERSION = '([^']+)'", mv_src) or [None, ''])[1]
         check('movements.js script tag carries ?v= cache-busting matching VERSION',
@@ -1889,6 +1894,11 @@ def main():
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
         check('v1.8.1: movements.js VERSION is 1.8.1 and script tag is ?v=1.8.1',
               mv_ver == '1.8.1' and '<script src="/edit/movements.js?v=1.8.1"></script>' in html, mv_ver)
+        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust',
+              bool(mv_ver) and ('<link rel="stylesheet" href="/edit/styles.css?v=' + mv_ver + '">') in html
+              and ('<script src="/edit/app.js?v=' + mv_ver + '"></script>') in html
+              and html.count('<style') == 0 and '</style>' not in html,
+              (mv_ver, re.findall(r'(?:href|src)="/edit/(?:styles\.css|app\.js)[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
         ctx.close()
 
