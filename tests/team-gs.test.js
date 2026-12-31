@@ -654,6 +654,19 @@
     ok(zDel.deleted === true && !('2027-01-06 18:30' in stored().slots), 'v1.13.0: deleteSlot cleans the zones slot too');
     var zOff = withNow('2026-12-30T04:08:00.000Z', function () { return saveTeam_(saveBody({ date: '2027-01-05', classTime: '20:30', version: 0, teams: [['가']], zones: { enabled: false, count: 2, labels: { '1': '로잉' }, assign: ['1'] } })); });
     ok(zOff.team.zones && zOff.team.zones.enabled === false && zOff.team.zones.labels['1'] === '로잉', 'v1.13.0: disabled zones with labels/assign still stored (enabled:false)');
+
+    /* 19) v23 과거 슬롯 복원 — 슬롯 저장소에 없어도 팀기록 시트에서 slotDate/slotTime 으로 복원 (forTv 제외) */
+    window.__GS_PROPS.today_team = undefined;
+    withNow('2026-12-30T04:00:00.000Z', function () {
+      saveTeam_(saveBody({ date: '2027-03-05', classTime: '18:30', version: 0, teams: [['기록가', '기록나'], ['기록다']] }));
+    });
+    window.__GS_PROPS.today_team = JSON.stringify({ slots: {} });
+    var hGet = withNow('2027-03-05T10:00:00.000Z', function () { return teamGet_({ slotDate: '2027-03-05', slotTime: '18:30' }); });
+    var hSlot = hGet && hGet.slots && hGet.slots['2027-03-05 18:30'];
+    ok(!!hSlot && hSlot.history === true && hSlot.teams[0].join(',') === '기록가,기록나' && hSlot.teams[1].join(',') === '기록다',
+      'v23: teamGet_ restores a past slot from 팀기록 via slotDate/slotTime (history:true)', hSlot);
+    var hTv = withNow('2027-03-05T10:00:00.000Z', function () { return teamGet_({ slotDate: '2027-03-05', slotTime: '18:30', forTv: '1' }); });
+    ok(!(hTv.slots && hTv.slots['2027-03-05 18:30']), 'v23: forTv=1 does not expose history-restored slots', hTv.slots && Object.keys(hTv.slots));
   } catch (e) {
     record('team-gs suite ran', false, (e && e.stack) || e);
   }
