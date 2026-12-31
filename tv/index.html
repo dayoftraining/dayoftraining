@@ -1148,6 +1148,24 @@
     border: 1px solid var(--team-line); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     color: var(--muted); font-size: calc(12px * var(--k, 1)); font-weight: 900; line-height: 1;
   }
+  /* 팀별 시작 구역 배지 (v1.13.0) — 차콜 카드 위 아이보리 고대비 · 멀리서도 읽히는 큰 글자 */
+  #screen.is-landscape.is-team { --team-zone-bg: #e6d5b8; --team-zone-fg: #141311; }
+  html[data-theme="white"] #screen.is-landscape.is-team { --team-zone-bg: #666666; --team-zone-fg: #FFFFFF; }
+  .tc-zone {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: calc(7px * var(--k, 1));
+    margin-top: calc(8px * var(--k, 1));
+    padding: calc(3px * var(--k, 1)) calc(10px * var(--k, 1));
+    border-radius: calc(10px * var(--k, 1));
+    background: var(--team-zone-bg, #e6d5b8); color: var(--team-zone-fg, #141311);
+    min-width: 0; overflow: hidden; white-space: nowrap;
+  }
+  .tc-zone-k {
+    flex: 0 0 auto; font-size: calc(13px * var(--k, 1)); font-weight: 900; letter-spacing: 0.04em; line-height: 1.1; opacity: 0.72;
+  }
+  .tc-zone-v {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    font-size: calc(30px * var(--k, 1) * var(--tscale, 1)); font-weight: 900; line-height: 1.1; letter-spacing: -0.01em;
+  }
   .tc-list {
     flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden;
     display: flex; flex-direction: column; justify-content: flex-start;
@@ -3845,6 +3863,18 @@
     return txt;
   }
 
+  /** 팀 i 의 시작 구역 표시 이름 — zones.enabled && count 1..8 && assign[i] 가 1..count 일 때만, 아니면 '' */
+  function zoneLabelForTeam(zones, i) {
+    if (!zones || typeof zones !== 'object' || zones.enabled !== true) return '';
+    var count = Number(zones.count);
+    if (!isFinite(count) || count < 1 || count > 8) return '';
+    var zid = Array.isArray(zones.assign) ? String(zones.assign[i] == null ? '' : zones.assign[i]) : '';
+    if (!/^[1-8]$/.test(zid) || Number(zid) > count) return '';
+    var labels = zones.labels && typeof zones.labels === 'object' ? zones.labels : {};
+    var lb = typeof labels[zid] === 'string' ? labels[zid].trim() : '';
+    return lb || zid;
+  }
+
   function renderTeam() {
     if (!teamOpen) return;
     var tv = teamData;
@@ -3892,6 +3922,14 @@
       head.appendChild(label);
       head.appendChild(num);
       card.appendChild(head);
+      // 팀별 시작 구역 배지 (v1.13.0) — zones 가 없거나 끔이면 그리지 않는다 (옛 슬롯 호환)
+      var zid = zoneLabelForTeam(team.zones, i);
+      if (zid) {
+        var zbox = mk('div', 'tc-zone');
+        zbox.appendChild(mk('span', 'tc-zone-k', '시작'));
+        zbox.appendChild(mk('span', 'tc-zone-v', zid)); // 구역 이름은 textContent 로만 (XSS 차단)
+        card.appendChild(zbox);
+      }
       var list = mk('div', 'tc-list');
       names.forEach(function (name) {
         list.appendChild(mk('div', 'tc-member', String(name))); // 이름은 textContent 로만 (XSS 차단)

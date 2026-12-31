@@ -198,7 +198,7 @@
       'Code.gs defines team functions (saveTeam_/teamGet_/deleteTeamSlot_/requireTeamSecret_)');
     ok(typeof doPost === 'function' && typeof doGet === 'function' && typeof VERSION !== 'undefined',
       'lead.gs loaded alongside Code.gs (doPost/doGet/VERSION present)');
-    eq(DOT_API_VERSION, '1.12.0', 'DOT_API_VERSION is 1.12.0');
+    eq(DOT_API_VERSION, '1.13.0', 'DOT_API_VERSION is 1.13.0');
     eq(TEAM_HISTORY_TAB_NAME, '팀기록', 'TEAM_HISTORY_TAB_NAME is 팀기록');
     eq(TEAM_PROP_KEY, 'today_team', 'TEAM_PROP_KEY is today_team');
     ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'lead.gs keeps YOUR_SHEET_ID placeholder');
@@ -613,6 +613,40 @@
       return saveTeam_(saveBody({ date: '2027-03-20', classTime: '18:30', version: 0, teams: [['새팀', '둘']] }));
     });
     ok(roomy.ok === true && teamUtf8Bytes_(window.__GS_PROPS.today_team) < 8500, 'M5: normal saves stay far below the threshold', teamUtf8Bytes_(window.__GS_PROPS.today_team));
+
+    /* 18) v1.13.0 팀별 시작 구역(zones) — 저장·조회·정규화·옛 슬롯 호환·deleteSlot 정리 */
+    window.__GS_PROPS.today_team = undefined;
+    var zSaved = withNow('2026-12-30T04:00:00.000Z', function () {
+      return saveTeam_(saveBody({ date: '2027-01-05', classTime: '18:30', version: 0,
+        teams: [['가', '나'], ['다', '라'], ['마']],
+        zones: { enabled: true, count: 4, labels: { '1': '로잉', '2': '2', '9': 'x' }, assign: ['1', '2', '1', '5'] } }));
+    });
+    eq(zSaved.team.zones, { enabled: true, count: 4, labels: { '1': '로잉' }, assign: ['1', '2', ''] },
+      'v1.13.0: saveTeam_ stores normalized zones (labels drop default/out-of-range, assign trimmed/dedupes)');
+    eq(stored().slots['2027-01-05 18:30'].zones.assign, ['1', '2', ''], 'v1.13.0: stored slot carries zones.assign aligned to teams');
+    var zGet = withNow('2026-12-30T04:01:00.000Z', function () { return teamGet_(); });
+    eq(zGet.team.zones, { enabled: true, count: 4, labels: { '1': '로잉' }, assign: ['1', '2', ''] }, 'v1.13.0: teamGet_ returns zones on active slot');
+    ok(zGet.nextSlot === null || !('zones' in zGet.nextSlot), 'v1.13.0: nextSlot summary carries no zones');
+    window.__GS_PROPS.today_team = JSON.stringify({ slots: { '2027-01-05 18:30': {
+      classDate: '2027-01-05', classTime: '18:30', teamSize: 3, teams: [['옛가', '옛나']],
+      updatedAt: '2026-12-30T04:00:00.000Z', updatedBy: 'old', showFrom: '2027-01-05T09:20:00.000Z', expiresAt: '2027-01-05T10:20:00.000Z', version: 1 } } });
+    var zOld = withNow('2026-12-30T04:02:00.000Z', function () { return teamGet_(); });
+    ok(zOld.team && !('zones' in zOld.team), 'v1.13.0: old slot without zones reads fine (no zones key)', zOld.team && Object.keys(zOld.team));
+    var zDrop = withNow('2026-12-30T04:03:00.000Z', function () { return saveTeam_(saveBody({ date: '2027-01-05', classTime: '18:30', version: 1, teams: [['옛가', '옛나']] })); });
+    ok(zDrop.ok === true && !('zones' in zDrop.team) && !('zones' in stored().slots['2027-01-05 18:30']), 'v1.13.0: saving without zones omits zones (no stale zones key)');
+    ok(throwsCode(function () { withNow('2026-12-30T04:04:00.000Z', function () { saveTeam_(saveBody({ date: '2027-01-05', classTime: '19:30', version: 0, zones: { enabled: true, count: 9 } })); }); }, 'bad_request'),
+      'v1.13.0: zones count 9 → bad_request');
+    ok(throwsCode(function () { withNow('2026-12-30T04:04:00.000Z', function () { saveTeam_(saveBody({ date: '2027-01-05', classTime: '19:30', version: 0, zones: { enabled: true, count: 2, labels: { '1': '010-1234-5678' } } })); }); }, 'bad_request'),
+      'v1.13.0: phone-like zone label → bad_request');
+    ok(throwsCode(function () { withNow('2026-12-30T04:04:00.000Z', function () { saveTeam_(saveBody({ date: '2027-01-05', classTime: '19:30', version: 0, zones: { enabled: true, count: 2, labels: { '1': '가나다라마바사아자차카타파' } } })); }); }, 'bad_request'),
+      'v1.13.0: zone label over 12 chars → bad_request');
+    var zHtml = withNow('2026-12-30T04:05:00.000Z', function () { return saveTeam_(saveBody({ date: '2027-01-05', classTime: '19:30', version: 0, teams: [['가', '나']], zones: { enabled: true, count: 1, labels: { '1': '<b>박스&</b>' }, assign: ['1'] } })); });
+    eq(zHtml.team.zones.labels['1'], 'b박스/b', 'v1.13.0: HTML special characters stripped from zone label');
+    withNow('2026-12-30T04:06:00.000Z', function () { saveTeam_(saveBody({ date: '2027-01-06', classTime: '18:30', version: 0, teams: [['가', '나']], zones: { enabled: true, count: 1, assign: ['1'] } })); });
+    var zDel = withNow('2026-12-30T04:07:00.000Z', function () { return saveTeam_(saveBody({ deleteSlot: true, date: '2027-01-06', classTime: '18:30' })); });
+    ok(zDel.deleted === true && !('2027-01-06 18:30' in stored().slots), 'v1.13.0: deleteSlot cleans the zones slot too');
+    var zOff = withNow('2026-12-30T04:08:00.000Z', function () { return saveTeam_(saveBody({ date: '2027-01-05', classTime: '20:30', version: 0, teams: [['가']], zones: { enabled: false, count: 2, labels: { '1': '로잉' }, assign: ['1'] } })); });
+    ok(zOff.team.zones && zOff.team.zones.enabled === false && zOff.team.zones.labels['1'] === '로잉', 'v1.13.0: disabled zones with labels/assign still stored (enabled:false)');
   } catch (e) {
     record('team-gs suite ran', false, (e && e.stack) || e);
   }

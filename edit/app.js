@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.8.4 — 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
+  /* 코치 WOD 편집 v1.8.5 — 임시 자동 저장(초안 · localStorage · 게시 분리) + 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
@@ -47,6 +47,7 @@
     historyCard: $('historyCard'), histMeta: $('histMeta'), historyBody: $('historyBody'),
     previewToggle: $('previewToggle'), previewBody: $('previewBody'), previewMeta: $('previewMeta'),
     previewLogo: $('previewLogo'), previewClass: $('previewClass'), previewLines: $('previewLines'),
+    draftBar: $('draftBar'), draftDiscardBtn: $('draftDiscardBtn'), draftPublishBtn: $('draftPublishBtn'),
     saveMsg: $('saveMsg'), saveBtn: $('saveBtn'), deleteBtn: $('deleteBtn'), reloadBtn: $('reloadBtn'),
     savedBox: $('savedBox'), savedLabel: $('savedLabel'), savedTime: $('savedTime'), tvLink: $('tvLink')
   };
@@ -61,6 +62,7 @@
     dirty: false,
     loading: false,
     saving: false,
+    draftActive: false,   // 이 날짜·탭에 게시 안 된 초안(임시 저장됨 · 미게시)이 복원 중인가
     // 동작명 자동완성 · 표기 정리 · 번호 매기기 · 전후 등장 이력
     ac: { open: false, items: [], active: -1, context: null, muted: false, composing: false, pointerAt: 0, pointer: null },
     norm: { applied: null, dismissed: '' },
@@ -255,6 +257,11 @@
 
   function lockNow() {
     // PR#67 M2: 세대를 올려 뒤늦게 도착하는 로그인·세션 응답이 로그인 상태나 쿠키를 되살리지 못하게 한다
+    flushDraftBeforeLeave(); // 대기 중인 초안은 로그아웃 전에 localStorage 에 남겨 둔다
+    cancelDraftTimer();
+    draftTarget = null;
+    state.draftActive = false;
+    updateDraftBar();
     authGen += 1;
     state.authed = false;
     state.loaded = null;
@@ -288,6 +295,153 @@
     histReplace();
   }
 
+  /* ── 임시 자동 저장(초안) — localStorage 에만 저장 · 게시(저장) 전에는 서버로 아무것도 보내지 않는다 (v1.8.5) ──
+   *  키: dot_wod_draft_v1:<date> (스페셜 탭은 :<date>:special) · 0.5s 디바운스 · pagehide/hidden 에서 즉시 저장
+   *  서버 WOD 와 같아지면 초안을 지우고, 다를 때만 초안 배지(임시 저장됨 · 미게시)를 보인다. */
+  var DRAFT_PREFIX = 'dot_wod_draft_v1:';
+  var DRAFT_DEBOUNCE_MS = 500;
+  var draftTimer = null;
+  var draftTarget = null;
+
+  function draftKey(date, tab) { return DRAFT_PREFIX + String(date || '') + (tab === 'special' ? ':special' : ''); }
+  function draftStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function draftStorageSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function draftStorageRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  function draftValuesFor(tab) {
+    if (tab === 'wod') return { type: el.typeInput.value, title: el.titleInput.value, body: el.bodyInput.value };
+    return { title: el.titleInput.value, body: el.bodyInput.value };
+  }
+  function draftBaselineFor(tab) {
+    if (tab === 'wod') {
+      var d = state.loaded || {};
+      return { type: d.type || '', title: d.title == null ? '' : d.title, body: d.body == null ? '' : d.body };
+    }
+    var s = state.special || {};
+    return { title: s.title == null ? '' : s.title, body: s.body == null ? '' : s.body };
+  }
+  function draftDiffersFrom(tab, v, base) {
+    if (tab === 'wod') {
+      return String(v.type || '') !== String(base.type || '') || String(v.title || '') !== String(base.title || '') || String(v.body || '') !== String(base.body || '');
+    }
+    return String(v.title || '') !== String(base.title || '') || String(v.body || '') !== String(base.body || '');
+  }
+  function readDraftFor(date, tab) {
+    var raw = draftStorageGet(draftKey(date, tab));
+    if (!raw) return null;
+    try {
+      var d = JSON.parse(raw);
+      if (!d || typeof d !== 'object' || typeof d.title !== 'string' || typeof d.body !== 'string') return null;
+      return { type: typeof d.type === 'string' ? d.type : '', title: d.title, body: d.body, savedAt: Number(d.savedAt) || 0 };
+    } catch (e) { return null; }
+  }
+  function updateDraftBar() {
+    if (!el.draftBar) return;
+    el.draftBar.hidden = !(state.draftActive && (state.tab === 'wod' || state.tab === 'special'));
+  }
+  function cancelDraftTimer() {
+    if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+  }
+  /** 현재 입력을 초안으로 localStorage 에 쓴다 — 서버 요청은 전혀 하지 않는다. 서버 WOD 와 같아지면 초안을 지운다. */
+  function flushDraftNow() {
+    cancelDraftTimer();
+    var tgt = draftTarget;
+    draftTarget = null;
+    if (!tgt) return;
+    if (tgt.tab === 'wod' && (state.tab !== 'wod' || state.date !== tgt.date || !state.loaded)) return;
+    if (tgt.tab === 'special' && (state.tab !== 'special' || state.date !== tgt.date || !state.special)) return;
+    var v = draftValuesFor(tgt.tab);
+    var base = draftBaselineFor(tgt.tab);
+    var key = draftKey(tgt.date, tgt.tab);
+    if (draftDiffersFrom(tgt.tab, v, base)) {
+      var payload = { v: 1, tab: tgt.tab, date: tgt.date, type: tgt.tab === 'wod' ? String(v.type || '') : '', title: String(v.title || ''), body: String(v.body || ''), savedAt: Date.now() };
+      if (draftStorageSet(key, JSON.stringify(payload))) {
+        state.draftActive = true;
+        updateDraftBar();
+      }
+    } else {
+      draftStorageRemove(key);
+      state.draftActive = false;
+      state.dirty = false;
+      updateDraftBar();
+    }
+  }
+  /** 입력이 바뀌면 0.5s 디바운스로 초안 저장을 예약한다 */
+  function scheduleDraftSave() {
+    if (state.tab !== 'wod' && state.tab !== 'special') return;
+    if (state.tab === 'wod' && !state.loaded) return;
+    if (state.tab === 'special' && !state.special) return;
+    draftTarget = { date: state.date, tab: state.tab };
+    cancelDraftTimer();
+    draftTimer = setTimeout(function () { draftTimer = null; flushDraftNow(); }, DRAFT_DEBOUNCE_MS);
+  }
+  /** 날짜·탭을 떠나기 전에 대기 중인 초안을 즉시 저장 */
+  function flushDraftBeforeLeave() {
+    if (draftTimer) { cancelDraftTimer(); flushDraftNow(); }
+  }
+  /** 게시 성공 등으로 그 날짜·탭의 초안을 지운다 */
+  function clearDraftFor(date, tab) {
+    if (draftTarget && draftTarget.date === date && draftTarget.tab === tab) { cancelDraftTimer(); draftTarget = null; }
+    draftStorageRemove(draftKey(date, tab));
+    if (state.date === date && state.tab === tab) { state.draftActive = false; updateDraftBar(); }
+  }
+  /** 서버 응답을 받은 직후, 게시 안 된 초안이 서버 WOD 와 다르면 입력으로 복원한다 */
+  function maybeRestoreDraft(date, tab) {
+    state.draftActive = false;
+    var draft = readDraftFor(date, tab);
+    if (!draft) { updateDraftBar(); return false; }
+    var base = draftBaselineFor(tab);
+    var v = { type: draft.type || '', title: draft.title || '', body: draft.body || '' };
+    if (!draftDiffersFrom(tab, v, base)) {
+      draftStorageRemove(draftKey(date, tab));
+      updateDraftBar();
+      return false;
+    }
+    if (tab === 'wod') {
+      el.typeInput.value = v.type;
+      el.titleInput.value = v.title;
+      el.bodyInput.value = v.body;
+    } else {
+      el.titleInput.value = v.title;
+      el.bodyInput.value = v.body;
+    }
+    state.dirty = true;
+    state.draftActive = true;
+    updateDraftBar();
+    return true;
+  }
+  /** 초안 버리기 — 서버 WOD(기준)로 입력을 되돌리고 초안을 지운다 */
+  function discardDraft() {
+    var tab = state.tab;
+    if (tab !== 'wod' && tab !== 'special') return;
+    if (tab === 'wod' && !state.loaded) return;
+    if (tab === 'special' && !state.special) return;
+    cancelDraftTimer();
+    draftTarget = null;
+    var base = draftBaselineFor(tab);
+    if (tab === 'wod') {
+      el.typeInput.value = base.type;
+      el.titleInput.value = base.title;
+      el.bodyInput.value = base.body;
+      updateTypeChips();
+    } else {
+      el.titleInput.value = base.title;
+      el.bodyInput.value = base.body;
+    }
+    draftStorageRemove(draftKey(state.date, tab));
+    state.draftActive = false;
+    state.dirty = false;
+    el.savedBox.hidden = true;
+    updateDraftBar();
+    updateDeleteBtn();
+    setMsg(el.saveMsg, '');
+    resetBodyHelpers();
+    renderPreview();
+    afterBodyLoaded();
+    closeAutocomplete();
+    el.updated.textContent = '초안을 버렸어요 — 서버 WOD 로 되돌렸어요';
+  }
+
   function markDirty() {
     if (state.tab === 'special' && !state.special) return;
     if (state.tab === 'wod' && !state.loaded) return;
@@ -296,6 +450,7 @@
     setMsg(el.saveMsg, '');
     updateTypeChips();
     updateDeleteBtn();
+    scheduleDraftSave();
   }
 
   function updateDeleteBtn() {
@@ -345,11 +500,13 @@
   function setTab(tab) {
     if (tab !== 'wod' && tab !== 'special' && tab !== 'cycle') tab = 'wod';
     if (state.tab === tab) return;
-    if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) return;
+    flushDraftBeforeLeave(); // 대기 중인 초안을 먼저 저장해 둔다 (확인 창 없이 이동 · 돌아오면 복원)
     if (state.tab === 'cycle') histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = tab;
     state.fromCycle = false; // 상단 탭으로 직접 전환한 화면
     state.dirty = false;
+    state.draftActive = false;
+    updateDraftBar();
     applyTabUI();
     histPush(state.tab, state.date, false);
     loadCurrent();
@@ -415,6 +572,8 @@
     state.date = date;
     state.loaded = null;
     state.dirty = false;
+    state.draftActive = false;
+    updateDraftBar();
     state.loading = true;
     updateDateUI();
     resetBodyHelpers();
@@ -449,6 +608,7 @@
         el.typeInput.value = d.type || '';
         el.titleInput.value = d.title == null ? '' : d.title;
         el.bodyInput.value = d.body == null ? '' : d.body;
+        maybeRestoreDraft(targetDate, 'wod'); // 게시 안 된 초안이 있으면 서버 WOD 위에 복원 (임시 저장됨 · 미게시)
         el.cellBadge.textContent = d.tab + ' · ' + colLetter(d.col) + d.row;
         el.cellBadge.hidden = false;
         el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
@@ -523,6 +683,7 @@
         // 저장한 날짜가 걸린 전후 4주 캐시만 버리고, 주기화 캐시는 '오래됨'으로 표시한다
         invalidateHistoryForDate(targetDate);
         markCycleStale(targetDate);
+        clearDraftFor(targetDate, 'wod'); // 게시 성공 — 그 날짜의 초안을 지운다
         if (seq !== saveWodSeq) return;
         state.saving = false;
         state.autoNote.skip = false;   // 저장 성공 시에만 '이번 저장은 빼기' 해제 (M1)
@@ -576,6 +737,8 @@
     state.date = date;
     state.special = null;
     state.dirty = false;
+    state.draftActive = false;
+    updateDraftBar();
     state.loading = true;
     updateDateUI();
     resetBodyHelpers();
@@ -609,6 +772,7 @@
         state.dirty = false;
         el.titleInput.value = d.title == null ? '' : d.title;
         el.bodyInput.value = d.body == null ? '' : d.body;
+        maybeRestoreDraft(targetDate, 'special'); // 게시 안 된 스페셜 초안 복원
         el.cellBadge.textContent = '스페셜 클래스 탭 · ' + (d.exists && d.row ? '행 ' + d.row : '새 항목');
         el.cellBadge.hidden = false;
         el.updated.textContent = '불러옴 ' + hhmmssKst(new Date().toISOString());
@@ -685,6 +849,7 @@
         // 스페셜 저장분이 월간 보기 집계에도 걸리므로 주기화 메모리 캐시를 비워 다음 진입 때 최신화한다 (Low)
         clearCycleCache();
         invalidateHistoryForDate(targetDate);
+        clearDraftFor(targetDate, 'special'); // 게시 성공 — 스페셜 초안 삭제
         if (seq !== postSpecialSeq) return;
         state.saving = false;
         if (!sameView()) return;
@@ -737,10 +902,7 @@
   function goDate(date) {
     if (!isValidDate(date)) return;
     if (date === state.date && (state.loaded || state.special)) return;
-    if (state.dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 이동할까요?')) {
-      el.dateInput.value = state.date;
-      return;
-    }
+    flushDraftBeforeLeave(); // 대기 중인 초안을 먼저 저장 (게시 전 초안은 그 날짜에 남아 있다가 돌아오면 복원)
     loadCurrent(date);
   }
 
@@ -3906,6 +4068,7 @@
   }
   function openCycleDate(date, replaceHist) {
     if (!isValidDate(date)) return;
+    flushDraftBeforeLeave(); // 대기 중인 초안을 먼저 저장해 둔다
     histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'wod';
     state.fromCycle = true;
@@ -3932,6 +4095,7 @@
   /** 스페셜 배지 클릭 → 스페셜 클래스 탭으로 전환하고 그 날짜의 스페셜을 불러온다 */
   function openCycleSpecial(date, replaceHist) {
     if (!isValidDate(date)) return;
+    flushDraftBeforeLeave(); // 대기 중인 초안을 먼저 저장해 둔다
     histCycleScroll = (window.pageYOffset || window.scrollY || 0);
     state.tab = 'special';
     state.fromCycle = true;
@@ -4076,6 +4240,7 @@
   /** popstate 로 돌아온 history.state 에 맞춰 탭·날짜를 복원한다 (다시 pushState 하지 않는다) */
   function applyHistoryState(st) {
     if (!st || typeof st !== 'object') return;
+    flushDraftBeforeLeave(); // 날짜·탭을 옮기기 전에 대기 중인 초안을 먼저 저장
     var tab = st.tab === 'special' ? 'special' : (st.tab === 'cycle' ? 'cycle' : 'wod');
     var date = isValidDate(st.date) ? st.date : state.date;
     var fromCycle = !!st.fromCycle;
@@ -4352,20 +4517,24 @@
   el.saveBtn.addEventListener('click', function () {
     if (state.tab === 'special') saveSpecial(); else saveWod();
   });
+  // 초안 배지의 게시 — 본문의 게시 버튼과 같은 저장 흐름
+  if (el.draftPublishBtn) el.draftPublishBtn.addEventListener('click', function () {
+    if (state.tab === 'special') saveSpecial(); else saveWod();
+  });
+  if (el.draftDiscardBtn) el.draftDiscardBtn.addEventListener('click', discardDraft);
   el.deleteBtn.addEventListener('click', deleteSpecial);
   el.reloadBtn.addEventListener('click', function () {
-    if (state.dirty && !window.confirm('저장하지 않은 변경을 버리고 다시 불러올까요?')) return;
+    flushDraftBeforeLeave();
     loadCurrent();
   });
   el.tabWodBtn.addEventListener('click', function () { setTab('wod'); });
   el.tabSpecialBtn.addEventListener('click', function () { setTab('special'); });
   bindCycleEvents();
 
-  window.addEventListener('beforeunload', function (ev) {
-    if (state.dirty) {
-      ev.preventDefault();
-      ev.returnValue = '';
-    }
+  // 페이지를 떠나는 순간 대기 중인 초안을 localStorage 에 즉시 저장 (서버 전송 없음)
+  window.addEventListener('pagehide', flushDraftBeforeLeave);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) flushDraftBeforeLeave();
   });
 
   /* ── 시작 ── */

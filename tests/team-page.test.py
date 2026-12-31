@@ -269,6 +269,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._coach():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
             self.server.saves.append(p)
+            self.server.save_times.append(time.time())
+            if self.server.save_delay:
+                time.sleep(self.server.save_delay)
+            if self.server.save_fail_status:
+                st = self.server.save_fail_status
+                self.server.save_fail_status = 0
+                return self._json(st, {'ok': False, 'error': 'internal_error' if st >= 500 else 'bad_request',
+                                       'message': self.server.save_fail_message or '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'})
             if self.server.reject_next_conflict:
                 self.server.reject_next_conflict = False
                 return self._json(409, {'ok': False, 'error': 'conflict', 'message': '다른 기기에서 먼저 바꿨어요.'})
@@ -301,6 +309,9 @@ class Handler(BaseHTTPRequestHandler):
                 'updatedBy': p.get('updatedBy') or 'coach',
                 'showFrom': show_from, 'expiresAt': expires_at, 'version': cur_ver + 1,
             }
+            # v1.13.0: zones(팀별 시작 구역)는 요청에 있을 때만 슬롯에 싣는다 (옛 슬롯 호환)
+            if isinstance(p.get('zones'), dict):
+                rec['zones'] = p.get('zones')
             expired = not (start + 50 * 60000 > now_ms)
             if not expired:
                 live[key] = rec
@@ -365,6 +376,10 @@ def main():
     srv.slots = {}
     srv.pairs = []
     srv.saves = []
+    srv.save_times = []
+    srv.save_delay = 0
+    srv.save_fail_status = 0
+    srv.save_fail_message = ''
     srv.save_warnings = []
     srv.reject_next_conflict = False
     srv.force_expired = False
@@ -387,6 +402,13 @@ def main():
                 r.fulfill(status=200, content_type='text/css', body='')
             else:
                 r.continue_()
+
+        def settle(pg):
+            """대기 중인 자동 저장이 끝날 때까지 기다린다 (pagehide flush 가 서버에 다시 쓰지 않게)."""
+            try:
+                pg.wait_for_function("() => { const s = window.__DOT_TEAM.snapshot(); return !s.autoSaving && !s.autoPending && !s.autoTimer; }", timeout=4000)
+            except Exception:
+                pass
 
         # ── 1) 390×844 로그인 → 편성 화면 ──
         ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, locale='ko-KR')
@@ -491,7 +513,9 @@ def main():
         check('removing duplicate hides warning and remaining 민수 is plain again',
               page.is_hidden('#dupWarn') and '민수' in after_chip_rm and '민수 A' not in after_chip_rm, after_chip_rm)
 
-        # 초기화: 새로고침 (쿠키 세션 유지) 후 16명으로 시작
+        # 초기화: 새로고침 (쿠키 세션 유지) 후 16명으로 시작 — 자동 저장된 슬롯을 비운 뒤 깨끗한 상태로
+        settle(page)
+        srv.slots = {}
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
         page.wait_for_timeout(300)
@@ -574,10 +598,11 @@ def main():
         t7a = page.evaluate("() => window.__DOT_TEAM.snapshot()")
         check('mouse drag drop on another member → swaps the two (A[0]↔B[0])',
               t7a['teams'][0][0] == t7[1][0] and t7a['teams'][1][0] == t7[0][0], (t7a['teams'][0], t7a['teams'][1]))
-        after = page.evaluate("() => ({ g: document.querySelectorAll('#dragGhost').length, d: document.querySelectorAll('.is-drop').length, b: document.body.classList.contains('is-dragging'), ta: getComputedStyle(document.body).touchAction })")
-        check('after drag: ghost removed, highlight cleared, no tap-selection left, dirty note visible (저장 눌러야 반영)',
-              after == {'g': 0, 'd': 0, 'b': False, 'ta': 'auto'} and t7a['swap'] is None and t7a['dirty'] and not t7a['dirtyHidden']
-              and page.is_visible('#dirtyNote') and '저장' in page.inner_text('#dirtyNote'), (after, t7a['dirty'], t7a['swap']))
+        after = page.evaluate("() => ({ g: document.querySelectorAll('#dragGhost').length, d: document.querySelectorAll('.is-drop').length, b: document.body.classList.contains('is-dragging'), ta: getComputedStyle(document.body).touchAction }) ")
+        check('after drag: ghost removed, highlight cleared, no tap-selection left, auto-save status 저장 중… (0.8s debounce)',
+              after == {'g': 0, 'd': 0, 'b': False, 'ta': 'auto'} and t7a['swap'] is None and t7a['dirty']
+              and t7a['saveStatus'] == '저장 중…' and t7a['saveStatusKind'] == 'saving'
+              and page.is_visible('#saveBtn') and page.inner_text('#saveBtn') == '저장 중…', (after, t7a['dirty'], t7a['swap'], t7a['saveStatus']))
 
         # C[0] → D 헤더로 move
         t7b = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
@@ -671,11 +696,11 @@ def main():
         first_x.click()
         page.wait_for_timeout(200)
         t7h = page.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: document.querySelectorAll('#nameChips .chip').length,
-            noteVisible: !document.getElementById('dirtyNote').hidden, toast: document.getElementById('toastText').textContent }) """)
-        check('× in team removes that member from its team and the top roster at once, marks dirty',
+            toast: document.getElementById('toastText').textContent }) """)
+        check('× in team removes that member from its team and the top roster at once, marks dirty (저장 중…)',
               t7h['snap']['teams'][0] == t7g['teams'][0][1:] and removed_x not in t7h['snap']['members']
               and len(t7h['snap']['members']) == 15 and t7h['chips'] == 15 and len(t7h['snap']['teams']) == 6
-              and t7h['snap']['dirty'] and t7h['noteVisible'] and '삭제했어요' in t7h['toast'], (t7h['snap']['teams'][0], t7h['toast']))
+              and t7h['snap']['dirty'] and t7h['snap']['saveStatus'] == '저장 중…' and '삭제했어요' in t7h['toast'], (t7h['snap']['teams'][0], t7h['toast'], t7h['snap']['saveStatus']))
 
         check('"+ 팀 추가" button visible in 3. 팀 편성 header', page.is_visible('#addTeamBtn') and page.inner_text('#addTeamBtn').strip() == '+ 팀 추가')
         page.click('#addTeamBtn')
@@ -737,7 +762,9 @@ def main():
               len(t7m['snap']['teams']) == 7 and t7m['snap']['teams'][0] == t7j['teams'][0]
               and t7m['toast'] == '멤버를 먼저 옮기거나 ×로 빼 주세요', t7m['toast'])
 
-        # 다음 단계(시간표·저장)용: 새로고침 후 16명 6팀 [3,3,3,3,2,2] 로 되돌림
+        # 다음 단계(시간표·자동 저장)용: 자동 저장된 슬롯을 비운 뒤 새로고침 → 16명 6팀 [3,3,3,3,2,2] 로 되돌림
+        settle(page)
+        srv.slots = {}
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
         page.wait_for_timeout(300)
@@ -785,9 +812,6 @@ def main():
         def click_slot(slot):
             page.click('#slotChips .slot-chip[data-slot="%s"]' % slot)
             page.wait_for_timeout(90)
-            if page.is_visible('#slotSwitchConfirm'):
-                page.click('#slotSwitchOkBtn')
-                page.wait_for_timeout(140)
 
         # 월요일 17:00 KST — 오전 10:00 없음, 기본 18:30, '18:30 수업 · 19:20 자동 종료'
         set_now(kst_epoch_ms(2026, 12, 28, 17, 0))
@@ -863,31 +887,31 @@ def main():
         page.fill('#namesInput', '\n'.join(NAMES_16))
         page.click('#addNamesBtn')
         page.wait_for_timeout(200)
-        save_ui = page.evaluate("""() => ({ btn: document.getElementById('saveBtn').textContent, hint: document.getElementById('saveHint').textContent,
+        save_ui = page.evaluate("""() => ({ btn: document.getElementById('saveBtn').textContent, kind: window.__DOT_TEAM.snapshot().saveStatusKind,
+            hint: document.getElementById('saveHint').textContent,
             slot11: document.querySelectorAll('#slotChips .slot-chip .slot-saved:not([hidden])').length }) """)
-        check('save button text "18:30 저장" + guide "19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)" (+ no saved mark before saving)',
-              save_ui['btn'] == '18:30 저장' and save_ui['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)' and save_ui['slot11'] == 0, save_ui)
-        page.click('#saveBtn')
-        page.wait_for_timeout(500)
-        check('save → savedBox shows "지금 TV에 표시 중 · 18:30 수업 · 17:00 업데이트 · 19:20 자동 종료" + chip "18:30 (6팀)" (no 90분)',
+        check('auto-save status badge shows 저장 중… right after a change + guide "19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)" (+ no saved mark yet)',
+              save_ui['btn'] == '저장 중…' and save_ui['kind'] == 'saving' and save_ui['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)' and save_ui['slot11'] == 0, save_ui)
+        page.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved'", timeout=5000)
+        check('autosave (0.8s debounce) fires without clicking — status badge 저장됨 ✓', page.inner_text('#saveBtn') == '저장됨 ✓')
+        check('autosave → savedBox shows "지금 TV에 표시 중 · 18:30 수업 · 17:00 업데이트 · 19:20 자동 종료" + chip "18:30 (6팀)" (no 90분)',
               page.is_visible('#savedBox') and '지금 TV에 표시 중 · 18:30 수업 · 17:00 업데이트 · 19:20 자동 종료' in page.inner_text('#savedStatus')
               and '18:30 (6팀)' in page.inner_text('#savedChips') and '90분' not in page.inner_text('#savedBox'),
               page.inner_text('#savedBox'))
         saved_marks = page.evaluate("""() => ({ marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')),
-            badge: document.querySelector('#slotChips .slot-chip[data-slot="18:30"] .slot-saved').hidden,
-            toast: document.getElementById('toastText').textContent }) """)
-        check('saved slot chip 18:30 gets 저장됨 badge · toast TV에 띄웠어요', saved_marks['marked'] == ['18:30'] and saved_marks['badge'] is False
-              and saved_marks['toast'] == 'TV에 띄웠어요', saved_marks)
+            badge: document.querySelector('#slotChips .slot-chip[data-slot="18:30"] .slot-saved').hidden }) """)
+        check('saved slot chip 18:30 gets 저장됨 badge · status badge is 저장됨 ✓ (no manual click)', saved_marks['marked'] == ['18:30'] and saved_marks['badge'] is False
+              and page.inner_text('#saveBtn') == '저장됨 ✓', saved_marks)
         sent = srv.saves[-1] if srv.saves else {}
-        check('save POST body: action=save · teamSize=3 · 6 teams · 16 names · classTime=18:30 · date=2026-12-29 · version=0',
+        check('save POST body: action=save · teamSize=3 · 6 teams · 16 names · classTime=18:30 · date=2026-12-29 · version=0 · no zones key',
               sent.get('action') == 'save' and sent.get('teamSize') == 3 and len(sent.get('teams') or []) == 6 and sum(len(t) for t in sent.get('teams') or []) == 16
-              and sent.get('classTime') == '18:30' and sent.get('date') == '2026-12-29' and sent.get('version') == 0, sent)
+              and sent.get('classTime') == '18:30' and sent.get('date') == '2026-12-29' and sent.get('version') == 0 and 'zones' not in sent, sent)
         sl_key = '2026-12-29 18:30'
         check('server stored slot version 1 and UI reflects it', (srv.slots.get(sl_key) or {}).get('version') == 1 and page.evaluate("() => window.__DOT_TEAM.snapshot().version") == 1)
-        check('server stored slot classDate=2026-12-29 · classTime=18:30 → showFrom 18:20 / expiresAt 19:20 KST; dirty cleared after save',
+        check('server stored slot classDate=2026-12-29 · classTime=18:30 → showFrom 18:20 / expiresAt 19:20 KST; dirty cleared after autosave',
               (srv.slots.get(sl_key) or {}).get('classTime') == '18:30' and (srv.slots.get(sl_key) or {}).get('classDate') == '2026-12-29'
               and (srv.slots.get(sl_key) or {}).get('showFrom') == '2026-12-29T09:20:00.000Z' and (srv.slots.get(sl_key) or {}).get('expiresAt') == '2026-12-29T10:20:00.000Z'
-              and page.evaluate("() => ({ dirty: window.__DOT_TEAM.snapshot().dirty, hidden: document.getElementById('dirtyNote').hidden })") == {'dirty': False, 'hidden': True}, srv.slots.get(sl_key))
+              and page.evaluate("() => window.__DOT_TEAM.snapshot().dirty") is False, srv.slots.get(sl_key))
 
         # 스크린샷: 편성 화면 (16명 · 6팀) — 토스트가 사라진 뒤 깔끔하게
         page.evaluate("() => window.scrollTo(0, 0)")
@@ -899,21 +923,29 @@ def main():
         box = page.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })""")
         check('390px: no horizontal overflow', box['sw'] <= 390 and box['iw'] == 390, box)
 
-        # ── 10) 409 충돌 처리 ──
+        # ── 10) 409 충돌 처리 (자동 저장) ──
         srv.reject_next_conflict = True
-        page.click('#saveBtn')
-        page.wait_for_timeout(400)
-        check('409 conflict → conflictBox visible with 안내', page.is_visible('#conflictBox') and '먼저 바뀌었어요' in page.inner_text('#conflictBox'))
+        page.fill('#namesInput', '충돌테스트')
+        page.click('#addNamesBtn')
+        page.wait_for_function("() => !document.getElementById('conflictBox').hidden", timeout=5000)
+        cf1 = page.evaluate("""() => ({ cHidden: document.getElementById('conflictBox').hidden, text: document.getElementById('conflictBox').textContent,
+            status: document.getElementById('saveBtn').textContent, kind: window.__DOT_TEAM.snapshot().saveStatusKind,
+            disabled: document.getElementById('saveBtn').disabled }) """)
+        check('409 conflict on autosave → conflictBox visible with 안내 + status badge 저장 실패 — 재시도 (retry button enabled) · UI not locked',
+              cf1['cHidden'] is False and '먼저 바뀌었어요' in cf1['text'] and cf1['status'] == '저장 실패 — 재시도'
+              and cf1['kind'] == 'error' and cf1['disabled'] is False, cf1)
         srv.slots[sl_key] = dict(srv.slots[sl_key], version=5)
         page.click('#conflictReloadBtn')
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(500)
         check('reload latest after 409 → conflictBox hidden + latest server slot restored (version 5 · 16명) + toast 최신 상태를 불러왔어요',
               page.is_hidden('#conflictBox') and page.evaluate("() => window.__DOT_TEAM.snapshot().version") == 5
               and page.evaluate("() => window.__DOT_TEAM.snapshot().members.length") == 16
               and page.inner_text('#toastText') == '최신 상태를 불러왔어요', page.evaluate("() => window.__DOT_TEAM.snapshot()"))
-        page.click('#saveBtn')
-        page.wait_for_timeout(400)
-        check('save again after reload → succeeds with version 6', (srv.slots.get(sl_key) or {}).get('version') == 6 and page.is_visible('#savedBox') and page.is_visible('#conflictBox') is False)
+        # 충돌 해결 후 다시 편집 → 새 version(5)로 저장되어 6이 된다
+        page.locator('.team-card').nth(0).locator('.member-x').nth(0).click()
+        page.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved' && (window.__DOT_TEAM.snapshot().version === 6)", timeout=5000)
+        check('editing again after reload → autosave succeeds with version 6 (conflict recovered)', (srv.slots.get(sl_key) or {}).get('version') == 6
+              and page.is_visible('#savedBox') and page.is_hidden('#conflictBox') and page.inner_text('#saveBtn') == '저장됨 ✓')
 
         # 가짜 시각 해제 — 이후 단계는 실제 시각
         reset_now()
@@ -923,9 +955,7 @@ def main():
         xss = '<img/src=x/onerror=window.__xss=1>'
         page.fill('#namesInput', xss)
         page.click('#addNamesBtn')
-        page.wait_for_timeout(200)
-        page.click('#saveBtn')
-        page.wait_for_timeout(400)
+        page.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved'", timeout=5000)
         xr = page.evaluate("""(xss) => ({
             cardsImgs: document.querySelectorAll('#teamCards img').length,
             chipsImgs: document.querySelectorAll('#nameChips img').length,
@@ -1008,8 +1038,8 @@ def main():
             check('status line "3명 찾았어요 — 명단에 추가했어요" + toast "3명 찾았어요" + button restored',
                   ocr_after['status'] == '3명 찾았어요 — 명단에 추가했어요' and not ocr_after['statusHidden'] and not ocr_after['statusErr']
                   and ocr_after['toast'] == '3명 찾았어요' and ocr_after['btnText'] == '📷 캡처로 이름 채우기' and not ocr_after['btnDisabled'], ocr_after)
-            check('names added via OCR keep existing teams + mark dirty (저장 전 변경 안내)',
-                  ocr_after['snap']['dirty'] and sum(len(t) for t in ocr_after['snap']['teams']) == len(ocr_after['snap']['members']) and ocr_kept)
+            check('names added via OCR keep existing teams + mark dirty (저장 중…)',
+                  ocr_after['snap']['saveStatus'] == '저장 중…' and sum(len(t) for t in ocr_after['snap']['teams']) == len(ocr_after['snap']['members']) and ocr_kept)
             sent = srv.ocr_calls[-1] if srv.ocr_calls else {}
             raw_img = base64.b64decode(sent.get('imageBase64') or '')
             dims = jpeg_dimensions(raw_img)
@@ -1150,6 +1180,7 @@ def main():
         pT.fill('#namesInput', '\n'.join(NAMES_16))
         pT.click('#addNamesBtn')
         pT.wait_for_timeout(300)
+        settle(pT)  # 자동 저장(savedBox 등장)으로 레이아웃이 밀리지 않게 미리 끝낸다
         cdp = ctxT.new_cdp_session(pT)
 
         def touch_ev(t, pts):
@@ -1249,7 +1280,9 @@ def main():
         d2 = pd.evaluate("() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent) })")
         check('removing 민수 C by its own chip returns to 6 names with 민수 A / 민수 B',
               d2['snap']['members'] == ['민수', '지연', '민수', '태호', '서연', '현우'] and d2['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'], d2)
-        # 초기화: 6명을 한 번에 다시 넣어 2팀(3+3)으로 돌린다
+        # 초기화: 6명을 한 번에 다시 넣어 2팀(3+3)으로 돌린다 (자동 저장된 슬롯을 비운 뒤)
+        settle(pd)
+        srv.slots = {}
         pd.reload(wait_until='domcontentloaded')
         pd.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
         pd.wait_for_timeout(300)
@@ -1292,26 +1325,25 @@ def main():
               d4c['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']]
               and d4c['labels'] == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']], d4c['labels'])
 
-        # E) 저장 → 동명이인은 표시 이름(민수 A·민수 B)으로 TV 에 보낸다
-        pd.click('#saveBtn')
-        pd.wait_for_timeout(450)
+        # E) 자동 저장 → 동명이인은 표시 이름(민수 A·민수 B)으로 TV 에 보낸다
+        pd.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved'", timeout=5000)
         de = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), savedVisible: !document.getElementById('savedBox').hidden,
             savedText: document.getElementById('savedBox').textContent }) """)
         sent_e = srv.saves[-1] if srv.saves else {}
-        check('save sends display labels (민수 A / 민수 B) to TV so duplicates are distinguishable on the TV',
+        check('autosave sends display labels (민수 A / 민수 B) to TV so duplicates are distinguishable on the TV',
               sent_e.get('teams') == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
-              and de['savedVisible'] and '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료' in de['savedText'] and '18:30 (2팀)' in de['savedText'] and not de['snap']['dirty'], (sent_e.get('teams'), de['savedText']))
+              and de['savedVisible'] and '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료' in de['savedText'] and '18:30 (2팀)' in de['savedText'] and not de['snap']['dirty']
+              and de['snap']['saveStatus'] == '저장됨 ✓', (sent_e.get('teams'), de['savedText']))
 
-        # F) 저장 직후(clean)에서 팀 카드 멤버 × → 명단과 팀에서 즉시 삭제 + dirty
+        # F) 저장 직후(clean)에서 팀 카드 멤버 × → 명단과 팀에서 즉시 삭제 + dirty (자동 저장 대기)
         pd.locator('.team-card').nth(0).locator('.member-x').nth(2).click()
         pd.wait_for_timeout(220)
         df = pd.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
-            noteVisible: !document.getElementById('dirtyNote').hidden, dupHidden: document.getElementById('dupWarn').hidden,
-            toast: document.getElementById('toastText').textContent }) """)
-        check('× on 민수 B removes that member from team+roster, marks dirty after a clean save, remaining 민수 is plain',
+            dupHidden: document.getElementById('dupWarn').hidden, toast: document.getElementById('toastText').textContent }) """)
+        check('× on 민수 B removes that member from team+roster, marks dirty after a clean save (저장 중…), remaining 민수 is plain',
               df['snap']['teams'] == [['민수', '지연'], ['태호', '서연', '현우']] and df['chips'] == ['민수', '지연', '태호', '서연', '현우']
-              and df['snap']['members'] == ['민수', '지연', '태호', '서연', '현우'] and df['snap']['dirty'] and df['noteVisible']
-              and df['dupHidden'] and not df['snap']['dirtyHidden'] and '삭제했어요' in df['toast'], (df['snap']['teams'], df['chips'], df['toast']))
+              and df['snap']['members'] == ['민수', '지연', '태호', '서연', '현우'] and df['snap']['dirty'] and df['snap']['saveStatus'] == '저장 중…'
+              and df['dupHidden'] and '삭제했어요' in df['toast'], (df['snap']['teams'], df['chips'], df['toast'], df['snap']['saveStatus']))
 
         # G) + 팀 추가 → TEAM C 빈 카드
         pd.click('#addTeamBtn')
@@ -1368,17 +1400,17 @@ def main():
               and dk['card5'] == 5 and sorted(dk['snap']['members']) == sorted(['민수', '지연', '태호', '서연', '현우'])
               and dk['summary'] == '3인조 · 5명 · 3팀', (dk['snap']['teams'], dk['summary']))
 
-        # L) TV에 띄우기 → 빈 팀은 payload 에서 빠지고 멤버가 있는 팀만 저장
-        pd.click('#saveBtn')
-        pd.wait_for_timeout(450)
+        # L) TV에 띄우기(자동 저장) → 빈 팀은 payload 에서 빠지고 멤버가 있는 팀만 저장
+        pd.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved' && window.__DOT_TEAM.snapshot().saveTeams.length === 1", timeout=5000)
         dl = pd.evaluate("""() => ({ savedVisible: !document.getElementById('savedBox').hidden, savedText: document.getElementById('savedBox').textContent,
             sweep: window.__DOT_TEAM.snapshot().dirty }) """)
         sent_l = srv.saves[-1] if srv.saves else {}
-        check('save to TV excludes empty teams: payload has only the non-empty team (1 team · 5 names), savedBox chip 18:30 (1팀)',
+        check('autosave to TV excludes empty teams: payload has only the non-empty team (1 team · 5 names), savedBox chip 18:30 (1팀)',
               sent_l.get('teams') == [['민수', '지연', '서연', '현우', '태호']] and len(srv.saves[-1].get('teams')) == 1
               and dl['savedVisible'] and '지금 TV에 표시 중 · 18:30 수업' in dl['savedText'] and '18:30 (1팀)' in dl['savedText'] and not dl['sweep'], (sent_l.get('teams'), dl['savedText']))
 
         # M) 스크린샷용 상태: 동명이인 2명 + 빈 팀 카드 + + 팀 추가 + 멤버 × / 팀 ×
+        settle(pd)
         srv.slots = {}  # 저장된 슬롯이 있으면 새로고침 때 자동 복원되므로 깨끗한 서버 상태에서 시작
         pd.reload(wait_until='domcontentloaded')
         pd.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
@@ -1442,25 +1474,23 @@ def main():
         check('S0: slot chip sub-labels show end times (10:00 ~10:50 · 18:30 ~19:20 · 19:30 ~20:20 · 20:30 ~21:20)',
               chip_ranges == ['10:00 ~10:50', '18:30 ~19:20', '19:30 ~20:20', '20:30 ~21:20'], chip_ranges)
 
-        # S1) 18:30 저장 — 동명이인 2명(민수) 포함 6명
+        # S1) 18:30 자동 저장 — 동명이인 2명(민수) 포함 6명
         pageS.fill('#namesInput', '민수, 지연, 민수, 태호, 서연, 현우')
         pageS.click('#addNamesBtn')
-        pageS.wait_for_timeout(200)
-        pageS.click('#saveBtn')
-        pageS.wait_for_timeout(450)
+        pageS.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved'", timeout=5000)
         s1 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), status: document.getElementById('savedStatus').textContent,
-            chips: document.getElementById('savedChips').textContent, toast: document.getElementById('toastText').textContent,
+            chips: document.getElementById('savedChips').textContent,
             marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')),
             badgeHidden: document.querySelector('#slotChips .slot-chip[data-slot="18:30"] .slot-saved').hidden })""")
         slot1830 = srv.slots.get('2026-12-30 18:30') or {}
-        check('S1: save 18:30 → server slot 2026-12-30 18:30 v1 · teams display labels 민수 A/민수 B · showFrom 18:20 / expiresAt 19:20 KST',
+        check('S1: autosave 18:30 → server slot 2026-12-30 18:30 v1 · teams display labels 민수 A/민수 B · showFrom 18:20 / expiresAt 19:20 KST',
               slot1830.get('version') == 1 and slot1830.get('teamSize') == 3
               and slot1830.get('teams') == [['민수 A', '지연', '민수 B'], ['태호', '서연', '현우']]
               and slot1830.get('showFrom') == '2026-12-30T09:20:00.000Z' and slot1830.get('expiresAt') == '2026-12-30T10:20:00.000Z', slot1830)
-        check('S1: savedBox → "지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료" (v1.11.0 즉시 표시) + chip "18:30 (2팀)" · 18:30 chip gets 저장됨 badge · toast TV에 띄웠어요',
+        check('S1: savedBox → "지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료" (v1.11.0 즉시 표시) + chip "18:30 (2팀)" · 18:30 chip gets 저장됨 badge · status 저장됨 ✓',
               s1['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료' and '저장됨:' in s1['chips'] and '18:30 (2팀)' in s1['chips']
-              and s1['marked'] == ['18:30'] and s1['badgeHidden'] is False and s1['toast'] == 'TV에 띄웠어요', s1)
-        check('S1: after save dirty false · dirtyNote hidden', s1['snap']['dirty'] is False and s1['snap']['dirtyHidden'] is True, s1['snap'])
+              and s1['marked'] == ['18:30'] and s1['badgeHidden'] is False and s1['snap']['saveStatus'] == '저장됨 ✓', s1)
+        check('S1: after autosave dirty false · save status saved', s1['snap']['dirty'] is False and s1['snap']['saveStatusKind'] == 'saved', s1['snap'])
 
         # S2) 19:30 으로 전환 — 저장된 슬롯 없음 → 깨끗한 빈 화면 → 새로 편성 후 저장 → 두 슬롯 모두 유지
         click_slotS('19:30')
@@ -1470,9 +1500,7 @@ def main():
               and s2a['snap']['slots'] == ['2026-12-30 18:30'] and '19:30' in s2a['toast'], s2a)
         pageS.fill('#namesInput', '민수, 민수, 태호, 서연, 현우, 유진')
         pageS.click('#addNamesBtn')
-        pageS.wait_for_timeout(200)
-        pageS.click('#saveBtn')
-        pageS.wait_for_timeout(450)
+        pageS.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved' && window.__DOT_TEAM.snapshot().version === 1", timeout=5000)
         s2 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), status: document.getElementById('savedStatus').textContent,
             chips: document.getElementById('savedChips').textContent,
             marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')) })""")
@@ -1512,27 +1540,20 @@ def main():
         check('S4: restoreBaseNames only reverts consecutive A/B/C pairs (민수 A·B → 민수) · lone "현 A" / lone "민수 C" / non-consecutive A·C stay as-is',
               rb == [['현 A', '지민'], ['민수', '민수', '수연']] and rb2 == [['현 A', '민수 C'], ['민수 A', '민수 C', '수연']], (rb, rb2))
 
-        # S5) dirty 상태에서 다른 수업 시간 클릭 → 인라인 확인 "저장 전 변경이 있어요. 버리고 이동할까요?" [취소] / [이동]
+        # S5) dirty 상태에서 다른 수업 시간 클릭 → 먼저 지금 슬롯을 즉시 저장하고 19:30 으로 이동 (확인 창 없음)
         click_slotS('19:30')
-        sw1 = pageS.evaluate("""() => ({ visible: !document.getElementById('slotSwitchConfirm').hidden, text: document.getElementById('slotSwitchText').textContent,
-            snap: window.__DOT_TEAM.snapshot() })""")
-        check('S5: dirty + click 19:30 → inline confirm shown (no window.confirm) · editor unchanged (18:30 · 7명)',
-              sw1['visible'] and sw1['text'] == '저장 전 변경이 있어요. 버리고 이동할까요?'
-              and sw1['snap']['classTime'] == '18:30' and len(sw1['snap']['members']) == 7 and sw1['snap']['dirty'] is True, sw1)
-        pageS.click('#slotSwitchCancelBtn')
-        pageS.wait_for_timeout(120)
-        sw2 = pageS.evaluate("""() => ({ hidden: document.getElementById('slotSwitchConfirm').hidden, snap: window.__DOT_TEAM.snapshot() })""")
-        check('S5: [취소] keeps editing (confirm hidden · 18:30 · 7명 · dirty true)',
-              sw2['hidden'] and sw2['snap']['classTime'] == '18:30' and len(sw2['snap']['members']) == 7 and sw2['snap']['dirty'] is True, sw2)
-        click_slotS('19:30')
-        pageS.click('#slotSwitchOkBtn')
+        pageS.wait_for_function("() => window.__DOT_TEAM.snapshot().classTime === '19:30' && window.__DOT_TEAM.snapshot().members.length === 6", timeout=5000)
         pageS.wait_for_timeout(200)
-        sw3 = pageS.evaluate("""() => ({ hidden: document.getElementById('slotSwitchConfirm').hidden, snap: window.__DOT_TEAM.snapshot(),
-            dirtyNoteHidden: document.getElementById('dirtyNote').hidden, toast: document.getElementById('toastText').textContent })""")
-        check('S5: [이동] discards the dirty draft → 19:30 saved slot restored (6명 · 민수 A/B) · dirty false',
-              sw3['hidden'] and sw3['snap']['classTime'] == '19:30' and sw3['snap']['members'] == ['민수', '민수', '태호', '서연', '현우', '유진']
+        sw3 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent,
+            confirmGone: !document.getElementById('slotSwitchConfirm'), confirmCalled: window.__confirmCalled }) """)
+        slot1830b = srv.slots.get('2026-12-30 18:30') or {}
+        check('S5: dirty + click 19:30 → flushes 18:30 first (v2 · 7명 · 민수 C · status saved) then switches to 19:30 slot (6명 · 민수 A/B) · no confirm',
+              slot1830b.get('version') == 2 and len(slot1830b.get('teams') or []) == 2 and sum(len(t) for t in (slot1830b.get('teams') or [])) == 7
+              and any('민수 C' in t for t in (slot1830b.get('teams') or []))
+              and sw3['snap']['classTime'] == '19:30' and sw3['snap']['members'] == ['민수', '민수', '태호', '서연', '현우', '유진']
               and sw3['snap']['labels'] == [['민수 A', '민수 B', '태호'], ['서연', '현우', '유진']]
-              and sw3['snap']['dirty'] is False and sw3['dirtyNoteHidden'] is True and sw3['toast'] == '19:30 수업 · 저장된 팀을 불러왔어요', sw3)
+              and sw3['snap']['dirty'] is False and sw3['snap']['saveStatus'] == '저장됨 ✓' and sw3['confirmGone'] and sw3['confirmCalled'] == 0
+              and sw3['toast'] == '19:30 수업 · 저장된 팀을 불러왔어요', sw3)
 
         # S6) 초기화 — 저장된 슬롯이 있으면 "19:30 명단과 팀을 비울까요?" [취소] [화면만 비우기] [저장분도 삭제]
         pageS.click('#resetBtn')
@@ -1555,7 +1576,7 @@ def main():
             chips: document.getElementById('savedChips').textContent, resetHidden: document.getElementById('resetBtn').hidden,
             ocrStatusHidden: document.getElementById('ocrStatus').hidden, namesErrorHidden: document.getElementById('namesError').hidden })""")
         check('S6: [화면만 비우기] → 0명 · 0팀 · dirty false · toast "화면을 비웠어요 (TV 화면은 유지돼요)" · savedBox/saved chips kept (18:30 · 19:30) · server slots untouched',
-              r3['snap']['members'] == [] and r3['snap']['teams'] == [] and r3['snap']['dirty'] is False and r3['snap']['dirtyHidden'] is True
+              r3['snap']['members'] == [] and r3['snap']['teams'] == [] and r3['snap']['dirty'] is False and r3['snap']['saveStatus'] == '자동 저장'
               and r3['toast'] == '화면을 비웠어요 (TV 화면은 유지돼요)' and '18:30 (2팀)' in r3['chips'] and '19:30 (2팀)' in r3['chips']
               and r3['snap']['savedBoxHidden'] is False and r3['resetHidden'] is True and r3['ocrStatusHidden'] and r3['namesErrorHidden']
               and sorted(srv.slots.keys()) == ['2026-12-30 18:30', '2026-12-30 19:30'], r3)
@@ -1594,30 +1615,28 @@ def main():
               r6['snap']['members'] == [] and r6['snap']['dirty'] is False and r6['toast'] == '화면을 비웠어요 (TV 화면은 유지돼요)'
               and r6['snap']['savedBoxHidden'] is False and '19:30' in (srv.slots.keys().__iter__().__next__()), r6)
 
-        # S9) 18:30 다시 저장(민수 2명) → 13:00 새로고침: 다가오는 18:30 슬롯 자동 복원 · dirty 없음
+        # S9) 18:30 다시 저장(민수 2명 — 자동 저장) → 13:00 새로고침: 다가오는 18:30 슬롯 자동 복원 · dirty 없음
         pageS.fill('#namesInput', '민수, 지연, 민수, 태호, 서연, 현우')
         pageS.click('#addNamesBtn')
-        pageS.wait_for_timeout(200)
-        pageS.click('#saveBtn')
-        pageS.wait_for_timeout(450)
-        check('S9: re-save 18:30 → slots 18:30 v1 + 19:30 v1 both stored', sorted(srv.slots.keys()) == ['2026-12-30 18:30', '2026-12-30 19:30']
+        pageS.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved' && window.__DOT_TEAM.snapshot().version === 1", timeout=5000)
+        check('S9: re-save 18:30 (autosave) → slots 18:30 v1 + 19:30 v1 both stored', sorted(srv.slots.keys()) == ['2026-12-30 18:30', '2026-12-30 19:30']
               and (srv.slots.get('2026-12-30 18:30') or {}).get('version') == 1, sorted(srv.slots.keys()))
         reloadS()
         s9 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
-            status: document.getElementById('savedStatus').textContent, dirtyHidden: document.getElementById('dirtyNote').hidden,
+            status: document.getElementById('savedStatus').textContent,
             saveBtn: document.getElementById('saveBtn').textContent, hint: document.getElementById('saveHint').textContent })""")
-        check('S9: reload at 13:00 → upcoming 18:30 slot auto-restored (6명 · 민수 A/B · 2팀 · 3인조) · classTime 18:30 · dirty false (only classTime kept)',
+        check('S9: reload at 13:00 → upcoming 18:30 slot auto-restored (6명 · 민수 A/B · 2팀 · 3인조) · classTime 18:30 · dirty false (only classTime kept) · status badge 저장됨 ✓',
               s9['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'] and s9['snap']['teams'] == [['민수', '지연', '민수'], ['태호', '서연', '현우']]
-              and s9['snap']['classTime'] == '18:30' and s9['snap']['dirty'] is False and s9['dirtyHidden'] is True
+              and s9['snap']['classTime'] == '18:30' and s9['snap']['dirty'] is False
               and s9['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료'
-              and s9['saveBtn'] == '18:30 저장' and s9['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)', s9)
+              and s9['saveBtn'] == '저장됨 ✓' and s9['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)', s9)
 
         # S10) 18:30 정각(활성 구간) 새로고침 → 활성 슬롯 자동 복원 + '지금 TV에 표시 중' + 스크린샷 team_slots_390.png
         setS(kst_epoch_ms(2026, 12, 30, 18, 30))
         reloadS()
         s10 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
             status: document.getElementById('savedStatus').textContent, chipsText: document.getElementById('savedChips').textContent,
-            dirtyHidden: document.getElementById('dirtyNote').hidden, saveBtn: document.getElementById('saveBtn').textContent,
+            saveBtn: document.getElementById('saveBtn').textContent,
             hint: document.getElementById('saveHint').textContent,
             marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')),
             activeChip: [...document.querySelectorAll('#savedChips .saved-chip.is-current')].map(b => b.getAttribute('data-slot')),
@@ -1625,9 +1644,9 @@ def main():
             confirmHidden: document.getElementById('resetConfirm').hidden, sw: document.documentElement.scrollWidth, iw: window.innerWidth })""")
         check('S10: reload at 18:30 → active 18:30 slot restored (6명 · 민수 A/B) · status "지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료" · dirty false',
               s10['chips'] == ['민수 A', '지연', '민수 B', '태호', '서연', '현우'] and s10['snap']['classTime'] == '18:30'
-              and s10['snap']['dirty'] is False and s10['dirtyHidden'] is True
+              and s10['snap']['dirty'] is False and s10['snap']['saveStatus'] == '저장됨 ✓'
               and s10['status'] == '지금 TV에 표시 중 · 18:30 수업 · 13:00 업데이트 · 19:20 자동 종료'
-              and s10['saveBtn'] == '18:30 저장' and s10['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)'
+              and s10['saveBtn'] == '저장됨 ✓' and s10['hint'] == '19:20까지 TV에 표시돼요 (다음 타임은 만료 후 자동 전환)'
               and s10['marked'] == ['18:30', '19:30'] and '18:30 (2팀)' in s10['chipsText'] and '19:30 (2팀)' in s10['chipsText']
               and s10['activeChip'] == ['18:30'], s10)
         check('S10: 초기화 button visible in 1. 명단 header (text 초기화, confirm hidden) · 390px no overflow · no window.confirm used',
@@ -1664,12 +1683,14 @@ def main():
             marked: [...document.querySelectorAll('#slotChips .slot-chip.is-saved')].map(b => b.getAttribute('data-slot')) })""")
         check('S12: reload at 19:25 → expired 18:30 dropped, active 19:30 auto-restored (6명 · 민수 A/B) · status "지금 TV에 표시 중 · 19:30 수업 · 13:00 업데이트 · 20:20 자동 종료" · saved chip only 19:30',
               s12['chips'] == ['민수 A', '민수 B', '태호', '서연', '현우', '유진'] and s12['snap']['classTime'] == '19:30'
+              and s12['snap']['saveStatus'] == '저장됨 ✓'
               and s12['status'] == '지금 TV에 표시 중 · 19:30 수업 · 13:00 업데이트 · 20:20 자동 종료'
               and '19:30 (2팀)' in s12['chipsText'] and '18:30' not in s12['chipsText'] and s12['marked'] == ['19:30']
               and s12['snap']['dirty'] is False, s12)
 
         # S13) 저장된 슬롯에 단일 "현 A" + 민수 A/B 가 있으면 — 쌍 없는 "현 A" 는 원문 유지, 민수 A/B 만 역정규화
         setS(kst_epoch_ms(2026, 12, 30, 18, 30))
+        settle(pageS)
         srv.slots = {}
         sf, ef, _st = slot_window('2026-12-30', '18:30')
         srv.slots['2026-12-30 18:30'] = {
@@ -1688,6 +1709,7 @@ def main():
 
         # ── 18) 단짝 우선 버튼(v1.11.0): pairs 로 묶기 · 부족 시 일반 랜덤 폴백 · 320/390 무넘침 ──
         setS(kst_epoch_ms(2026, 12, 30, 13, 0))
+        settle(pageS)
         srv.slots = {}
         srv.pairs = [
             {'a': '가온', 'b': '나래', 'count': 5},
@@ -1699,8 +1721,8 @@ def main():
         pr0 = pageS.evaluate("""() => ({ btn: document.getElementById('priorityBtn').textContent, hidden: document.getElementById('priorityBtn').hidden,
             row: [...document.querySelectorAll('.action-row button')].map(b => b.textContent),
             snap: window.__DOT_TEAM.snapshot() })""")
-        check('T0: 단짝 우선 button beside 랜덤 섞기 in 2. 팀 크기 action row · pairs loaded (dupe suffix dropped → 3)',
-              pr0['btn'] == '단짝 우선' and pr0['hidden'] is False and pr0['row'] == ['랜덤 섞기', '단짝 우선', '18:30 저장']
+        check('T0: 단짝 우선 button beside 랜덤 섞기 in 2. 팀 크기 action row · third cell is the auto-save status badge (자동 저장) · pairs loaded (dupe suffix dropped → 3)',
+              pr0['btn'] == '단짝 우선' and pr0['hidden'] is False and pr0['row'] == ['랜덤 섞기', '단짝 우선', '자동 저장']
               and len(pr0['snap']['pairs']) == 3, pr0)
         pageS.fill('#namesInput', '가온, 나래, 다온, 라온, 마루, 서연, 현우, 지민, 수빈')
         pageS.click('#addNamesBtn')
@@ -1716,7 +1738,7 @@ def main():
               same_team('가온', '나래') and same_team('가온', '다온') and same_team('라온', '마루')
               and sorted(flat1) == sorted(['가온', '나래', '다온', '라온', '마루', '서연', '현우', '지민', '수빈'])
               and all(len(tm) <= 3 for tm in teams1) and len(teams1) == 3
-              and t1['toast'] == '최근 기록으로 3쌍을 같이 묶었어요' and t1['snap']['dirty'] is True and t1['snap']['dirtyHidden'] is False, t1)
+              and t1['toast'] == '최근 기록으로 3쌍을 같이 묶었어요' and t1['snap']['dirty'] is True and t1['snap']['saveStatus'] == '저장 중…', t1)
         # 320px — 3버튼 한 줄 무넘침 · 글자 잘림 없음
         pageS.set_viewport_size({'width': 320, 'height': 568})
         pageS.wait_for_timeout(150)
@@ -1730,6 +1752,7 @@ def main():
 
         # T3) pairs 0/매칭 0 → 일반 랜덤 폴백 토스트
         srv.pairs = []
+        settle(pageS)
         srv.slots = {}
         reloadS()
         pageS.fill('#namesInput', '가온, 나래, 다온, 라온, 마루, 서연')
@@ -1748,6 +1771,7 @@ def main():
 
         # ── 19) 이름 탭(선택) → 팀 카드 헤더/빈 팀 탭 = 그 팀으로 바로 이동 (#37494) ──
         srv.pairs = []
+        settle(pageS)
         srv.slots = {}
         reloadS()
         pageS.fill('#namesInput', '가, 나, 다, 라, 마, 바')
@@ -1777,6 +1801,7 @@ def main():
 
         # ── 20) #38012 인원 추가 시 기존 팀 유지 · 동명이인 접미사 · 8명 초과 시 새 팀 ──
         srv.pairs = []
+        settle(pageS)
         srv.slots = {}
         setS(kst_epoch_ms(2026, 12, 29, 17, 0))
         reloadS()
@@ -1823,27 +1848,310 @@ def main():
               [len(t) for t in k4['teams']] == [8, 8] and k5['teams'][:2] == k4['teams']
               and [len(t) for t in k5['teams']] == [8, 8, 2] and k5['teams'][2] == ['라마바', '사아자'], [k4['teams'] and [len(t) for t in k4['teams']], k5['teams']])
 
-        # ── 20-b) M4: 팀기록 시트 저장 실패 warnings 를 코치에게 보이는 비차단 경고로 ──
+        # ── 20-b) M4: 팀기록 시트 저장 실패 warnings 를 코치에게 보이는 비차단 경고로 (자동 저장) ──
         srv.save_warnings = ['팀기록 저장 실패: sheet busy']
-        pageS.click('#saveBtn')
-        pageS.wait_for_timeout(600)
+        pageS.fill('#namesInput', '경고테스트')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_function("() => !document.getElementById('saveWarn').hidden", timeout=5000)
         w1 = pageS.evaluate("""() => ({ warnHidden: document.getElementById('saveWarn').hidden, warn: document.getElementById('saveWarn').textContent,
             toast: document.getElementById('toastText').textContent, savedHidden: document.getElementById('savedBox').hidden,
             snap: window.__DOT_TEAM.snapshot() }) """)
-        check('M4: save warnings from Code.gs reach the coach UI as a visible non-blocking banner + toast (팀은 저장됐지만 팀기록 시트 저장에 실패했어요)',
+        check('M4: autosave warnings from Code.gs reach the coach UI as a visible non-blocking banner + toast (팀은 저장됐지만 팀기록 시트 저장에 실패했어요)',
               w1['warnHidden'] is False and w1['warn'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요'
               and w1['toast'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' and w1['savedHidden'] is False
-              and w1['snap']['saveWarn'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' and w1['snap']['saveWarnHidden'] is False, w1)
+              and w1['snap']['saveWarn'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' and w1['snap']['saveWarnHidden'] is False
+              and w1['snap']['saveStatus'] == '저장됨 ✓', w1)
         srv.save_warnings = []
-        pageS.click('#saveBtn')
-        pageS.wait_for_timeout(600)
-        w2 = pageS.evaluate("""() => ({ warnHidden: document.getElementById('saveWarn').hidden, toast: document.getElementById('toastText').textContent }) """)
-        check('M4: a later save without warnings hides the warning banner and shows the normal toast',
-              w2['warnHidden'] is True and w2['toast'] == 'TV에 띄웠어요', w2)
+        pageS.fill('#namesInput', '경고후')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved' && document.getElementById('saveWarn').hidden", timeout=5000)
+        w2 = pageS.evaluate("""() => ({ warnHidden: document.getElementById('saveWarn').hidden, status: document.getElementById('saveBtn').textContent }) """)
+        check('M4: a later autosave without warnings hides the warning banner and keeps status 저장됨 ✓',
+              w2['warnHidden'] is True and w2['status'] == '저장됨 ✓', w2)
+        settle(pageS)
         ctxS.close()
         srv.now_ms = None
         srv.pairs = []
         srv.save_warnings = []
+        srv.slots = {}
+
+        # ── 21) v1.13.0 팀별 시작 구역(zones) + 자동 저장 심화(디바운스·직렬 큐·pagehide keepalive·실패 재시도·413) ──
+        znow = kst_epoch_ms(2026, 12, 30, 13, 0)
+        srv.now_ms = znow
+        ctxZ = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, locale='ko-KR')
+        ctxZ.add_cookies([{'name': 'dot_coach_session', 'value': COOKIE_COACH, 'url': base}])
+        ctxZ.add_init_script("(function(){ var real = Date.now; window.__fakeNow = %d; Date.now = function(){ return window.__fakeNow != null ? window.__fakeNow : real(); }; })();" % znow)
+        pz = ctxZ.new_page()
+        pz.on('pageerror', lambda e: errors.append('zones: ' + str(e)))
+        pz.route('**/*', route)
+        pz.goto(base + '/team', wait_until='domcontentloaded')
+        pz.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pz.wait_for_timeout(350)
+
+        def z_snap():
+            return pz.evaluate("() => window.__DOT_TEAM.snapshot()")
+
+        def z_slot():
+            return srv.slots.get('2026-12-30 18:30') or {}
+
+        def wait_saved(pg=None):
+            (pg or pz).wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'saved'", timeout=5000)
+
+        pz.fill('#namesInput', '가, 나, 다, 라, 마, 바, 사, 아, 자, 차, 카, 타')
+        pz.click('#addNamesBtn')
+        wait_saved()
+        z0 = z_snap()
+        check('Z0: 12명 3인조 → 4 teams · zones off by default (toggle 끔 · zoneLabels hidden · no .zone-badge)',
+              len(z0['teams']) == 4 and z0['zones']['enabled'] is False and z0['zones']['count'] == 0
+              and pz.inner_text('#zonesToggle') == '끔' and pz.is_hidden('#zoneLabels') and pz.locator('.zone-badge').count() == 0, z0['zones'])
+
+        pz.click('#zonesToggle')
+        pz.wait_for_timeout(150)
+        z1 = pz.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toggle: document.getElementById('zonesToggle').textContent, pressed: document.getElementById('zonesToggle').getAttribute('aria-pressed'),
+            countLabel: document.getElementById('zonesCountLabel').textContent, inputs: [...document.querySelectorAll('.zone-input')].map(i => ({ z: i.getAttribute('data-zone'), ph: i.placeholder, v: i.value, max: i.maxLength })),
+            badges: [...document.querySelectorAll('.zone-badge')].map(b => b.querySelector('.zone-v').textContent), hintHidden: document.getElementById('zonesHint').hidden }) """)
+        check('Z1: turning 시작 구역 ON defaults to current team count (4구역) · 4 label inputs (placeholder 1..4 · maxlength 12) · 4 badges 1,2,3,4 in team order · hint visible',
+              z1['toggle'] == '켬' and z1['pressed'] == 'true' and z1['countLabel'] == '4구역' and len(z1['inputs']) == 4
+              and [i['ph'] for i in z1['inputs']] == ['1', '2', '3', '4'] and [i['v'] for i in z1['inputs']] == ['', '', '', '']
+              and all(i['max'] == 12 for i in z1['inputs']) and z1['badges'] == ['1', '2', '3', '4'] and not z1['hintHidden']
+              and z1['snap']['zones'] == {'enabled': True, 'count': 4, 'labels': {}, 'assign': ['1', '2', '3', '4']}, z1)
+        wait_saved()
+        check('Z2: autosave stores compact zones in the slot JSON (enabled · count · labels {} · assign matching teams)',
+              z_slot().get('zones') == {'enabled': True, 'count': 4, 'labels': {}, 'assign': ['1', '2', '3', '4']}
+              and (srv.saves[-1].get('zones') or {}).get('count') == 4
+              and len(json.dumps(srv.saves[-1], ensure_ascii=False).encode('utf-8')) < 4000, z_slot().get('zones'))
+
+        pz.fill('.zone-input[data-zone="1"]', '로잉')
+        pz.wait_for_timeout(120)
+        zl = pz.evaluate("""() => ({ badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), snap: window.__DOT_TEAM.snapshot() }) """)
+        check('Z3: custom zone label 로잉 updates TEAM A badge instantly + state label', zl['badges'][0] == '로잉' and zl['snap']['zones']['labels'] == {'1': '로잉'}, zl)
+        pz.evaluate("""() => { const i = document.querySelector('.zone-input[data-zone="2"]'); i.value = '<b>바벨</b>'; i.dispatchEvent(new Event('input', {bubbles: true})); }""")
+        pz.wait_for_timeout(120)
+        zsan = pz.evaluate("""() => ({ v: document.querySelector('.zone-input[data-zone="2"]').value, badge: [...document.querySelectorAll('.zone-badge .zone-v')][1].textContent, label: window.__DOT_TEAM.snapshot().zones.labels['2'] }) """)
+        check('Z4: label sanitization strips HTML special chars (<b>바벨</b> → b바벨/b) in input · badge · state (no HTML injection)',
+              zsan['v'] == 'b바벨/b' and zsan['badge'] == 'b바벨/b' and zsan['label'] == 'b바벨/b', zsan)
+        pz.evaluate("""() => { const i = document.querySelector('.zone-input[data-zone="3"]'); i.value = '010-1234-5678'; i.dispatchEvent(new Event('input', {bubbles: true})); }""")
+        pz.wait_for_timeout(150)
+        zph = pz.evaluate("""() => ({ v: document.querySelector('.zone-input[data-zone="3"]').value, badge: [...document.querySelectorAll('.zone-badge .zone-v')][2].textContent, label: window.__DOT_TEAM.snapshot().zones.labels['3'], toast: document.getElementById('toastText').textContent }) """)
+        check('Z5: phone-like zone label rejected → input cleared, label dropped to default number (3), toast explains',
+              zph['v'] == '' and zph['badge'] == '3' and zph['label'] is None and '전화번호' in zph['toast'], zph)
+        pz.fill('.zone-input[data-zone="3"]', '박스')
+        pz.wait_for_timeout(120)
+        pz.evaluate("""() => { const i = document.querySelector('.zone-input[data-zone="4"]'); i.value = '가나다라마바사아자차카타파하'; i.dispatchEvent(new Event('input', {bubbles: true})); }""")
+        pz.wait_for_timeout(120)
+        zlen = pz.evaluate("""() => ({ v: document.querySelector('.zone-input[data-zone="4"]').value, n: Array.from(document.querySelector('.zone-input[data-zone="4"]').value).length }) """)
+        check('Z6: zone label limited to 12 chars (13 chars truncated)', zlen['n'] == 12 and zlen['v'] == '가나다라마바사아자차카타', zlen)
+        wait_saved()
+        check('Z7: saved slot zones.labels = {1: 로잉, 2: b바벨/b, 3: 박스, 4: 가나다…12자} · assign unchanged',
+              z_slot().get('zones', {}).get('labels') == {'1': '로잉', '2': 'b바벨/b', '3': '박스', '4': '가나다라마바사아자차카타'}, z_slot().get('zones'))
+
+        pz.click('#zonesPlus')
+        pz.wait_for_timeout(150)
+        zc5 = pz.evaluate("""() => ({ n: document.getElementById('zonesCountLabel').textContent, inputs: document.querySelectorAll('.zone-input').length, badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), assign: window.__DOT_TEAM.snapshot().zones.assign }) """)
+        check('Z8: zones count + → 5구역 · 5 inputs · still 4 team badges (assign unchanged)', zc5['n'] == '5구역' and zc5['inputs'] == 5 and len(zc5['badges']) == 4 and zc5['assign'] == ['1', '2', '3', '4'], zc5)
+        pz.click('#zonesMinus'); pz.click('#zonesMinus')
+        pz.wait_for_timeout(150)
+        zc3 = pz.evaluate("""() => ({ n: document.getElementById('zonesCountLabel').textContent, badgeCount: document.querySelectorAll('.zone-badge').length, badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), assign: window.__DOT_TEAM.snapshot().zones.assign, label4: window.__DOT_TEAM.snapshot().zones.labels['4'] }) """)
+        check('Z9: zones count − − → 3구역 · zone 4 assignment cleared (TEAM D badge gone · assign ["1","2","3",""]) · zone 4 label dropped',
+              zc3['n'] == '3구역' and zc3['badgeCount'] == 3 and zc3['assign'] == ['1', '2', '3', ''] and zc3['label4'] is None, zc3)
+        pz.click('#zonesPlus')
+        pz.wait_for_timeout(150)
+        zc4 = pz.evaluate("""() => ({ badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), assign: window.__DOT_TEAM.snapshot().zones.assign, input4: document.querySelector('.zone-input[data-zone="4"]').value }) """)
+        check('Z10: zones count + → 4구역 · free zone 4 auto-assigned to TEAM D (default label 4 restored)',
+              zc4['assign'] == ['1', '2', '3', '4'] and zc4['badges'] == ['로잉', 'b바벨/b', '박스', '4'] and zc4['input4'] == '', zc4)
+        for _ in range(4):
+            pz.click('#zonesPlus')
+        pz.wait_for_timeout(150)
+        zcap = pz.evaluate("""() => ({ n: document.getElementById('zonesCountLabel').textContent, plusDisabled: document.getElementById('zonesPlus').disabled, inputs: document.querySelectorAll('.zone-input').length }) """)
+        check('Z11: zones max 8 — plus disabled at 8구역 (8 label inputs)', zcap['n'] == '8구역' and zcap['plusDisabled'] is True and zcap['inputs'] == 8, zcap)
+        for _ in range(4):
+            pz.click('#zonesMinus')
+        pz.wait_for_timeout(150)
+        wait_saved()
+
+        # 탭-탭 바꾸기
+        pz.locator('.zone-badge').nth(0).click()
+        pz.wait_for_timeout(120)
+        zt1 = pz.evaluate("""() => ({ sel: document.querySelectorAll('.zone-badge.is-sel').length, pressed: document.querySelectorAll('.zone-badge')[0].getAttribute('aria-pressed'), swap: window.__DOT_TEAM.snapshot().zoneSwap }) """)
+        check('Z12: tap TEAM A zone badge → highlighted (is-sel · aria-pressed true) · zoneSwap 0', zt1['sel'] == 1 and zt1['pressed'] == 'true' and zt1['swap'] == 0, zt1)
+        pz.locator('.zone-badge').nth(1).click()
+        pz.wait_for_timeout(150)
+        zt2 = pz.evaluate("""() => ({ badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), assign: window.__DOT_TEAM.snapshot().zones.assign, swap: window.__DOT_TEAM.snapshot().zoneSwap, toast: document.getElementById('toastText').textContent }) """)
+        check('Z13: tap TEAM B badge → swaps zones (no duplicates: assign ["2","1","3","4"] · badges b바벨/b ↔ 로잉) · selection cleared · toast',
+              zt2['assign'] == ['2', '1', '3', '4'] and zt2['badges'] == ['b바벨/b', '로잉', '박스', '4'] and zt2['swap'] is None and zt2['toast'] == '시작 구역을 바꿨어요', zt2)
+        wait_saved()
+        check('Z14: tap-swap autosaved to server (slot zones.assign ["2","1","3","4"])', z_slot().get('zones', {}).get('assign') == ['2', '1', '3', '4'], z_slot().get('zones'))
+
+        # 드래그 앤 드롭 바꾸기 (마우스 Pointer Events)
+        b0 = pz.locator('.zone-badge').nth(0)
+        b2 = pz.locator('.zone-badge').nth(2)
+        b2.scroll_into_view_if_needed()
+        pz.wait_for_timeout(150)
+        bb0 = b0.bounding_box(); bb2 = b2.bounding_box()
+        pz.mouse.move(bb0['x'] + bb0['width'] / 2, bb0['y'] + bb0['height'] / 2)
+        pz.mouse.down()
+        pz.mouse.move(bb0['x'] + bb0['width'] / 2 + 14, bb0['y'] + bb0['height'] / 2, steps=3)
+        pz.mouse.move(bb2['x'] + bb2['width'] / 2, bb2['y'] + bb2['height'] / 2, steps=8)
+        pz.wait_for_timeout(120)
+        zd1 = pz.evaluate("""() => ({ ghost: !!document.getElementById('zoneDragGhost'), ghostText: (document.getElementById('zoneDragGhost') || {}).textContent || '', drop: document.querySelectorAll('.zone-badge.is-drop').length, srcDim: document.querySelectorAll('.zone-badge.is-dragging-src').length, dragging: window.__DOT_TEAM.snapshot().zoneDragging }) """)
+        check('Z15: zone drag — floating zone ghost + target badge ivory outline + source dimmed + zoneDragging',
+              zd1['ghost'] and 'b바벨/b' in zd1['ghostText'] and zd1['drop'] == 1 and zd1['srcDim'] == 1 and zd1['dragging'], zd1)
+        pz.mouse.up()
+        pz.wait_for_timeout(200)
+        zd2 = pz.evaluate("""() => ({ badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), assign: window.__DOT_TEAM.snapshot().zones.assign, toast: document.getElementById('toastText').textContent, ghost: !!document.getElementById('zoneDragGhost') }) """)
+        check('Z16: drop on TEAM C badge → swaps A↔C zones (assign ["3","1","2","4"]) · no duplicates · ghost removed',
+              zd2['assign'] == ['3', '1', '2', '4'] and zd2['badges'] == ['박스', '로잉', 'b바벨/b', '4'] and zd2['toast'] == '시작 구역을 바꿨어요' and zd2['ghost'] is False, zd2)
+        wait_saved()
+        check('Z17: drag-swap autosaved (slot assign ["3","1","2","4"])', z_slot().get('zones', {}).get('assign') == ['3', '1', '2', '4'], z_slot().get('zones'))
+
+        # 구역 켜진 상태에서도 멤버 탭-맞바꾸기 유지 (가짜 시각을 2초 진행해 드래그 직후 click 억제 시간을 지난다)
+        pz.evaluate("(ms) => { window.__fakeNow = ms; }", znow + 2000)
+        m_before = z_snap()['teams']
+        pz.locator('.team-card').nth(0).locator('.member').nth(0).click()
+        pz.wait_for_timeout(100)
+        pz.locator('.team-card').nth(1).locator('.member').nth(0).click()
+        pz.wait_for_timeout(150)
+        m_after = z_snap()['teams']
+        check('Z18: member tap-swap still works with zones active (members swapped across TEAM A/B · zone assign untouched)',
+              m_after[0][0] == m_before[1][0] and m_after[1][0] == m_before[0][0] and z_snap()['zones']['assign'] == ['3', '1', '2', '4'], (m_after[0], m_after[1]))
+        wait_saved()
+
+        pz.click('#addTeamBtn')
+        pz.wait_for_timeout(150)
+        zt3 = pz.evaluate("""() => ({ assign: window.__DOT_TEAM.snapshot().zones.assign, badgeCount: document.querySelectorAll('.zone-badge').length, badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent) }) """)
+        check('Z19: + 팀 추가 → new empty team has no free zone within count (assign appends "" · badges stay 4 · no duplicates)',
+              zt3['assign'] == ['3', '1', '2', '4', ''] and zt3['badgeCount'] == 4, zt3)
+        pz.locator('.team-card').nth(4).locator('.team-del').click()
+        pz.wait_for_timeout(150)
+        zt4 = pz.evaluate("() => window.__DOT_TEAM.snapshot().zones.assign")
+        check('Z20: deleting the empty team trims assign back to 4', zt4 == ['3', '1', '2', '4'], zt4)
+        wait_saved()
+
+        # 끄기 → 설정 유지한 채 숨김 · 서버 저장 · 새로고침 복원 · 다시 켜면 팀 수 기준 1..N
+        pz.click('#zonesToggle')
+        pz.wait_for_timeout(150)
+        zoff = pz.evaluate("""() => ({ enabled: window.__DOT_TEAM.snapshot().zones.enabled, count: window.__DOT_TEAM.snapshot().zones.count, labels: window.__DOT_TEAM.snapshot().zones.labels, assign: window.__DOT_TEAM.snapshot().zones.assign, badges: document.querySelectorAll('.zone-badge').length, toggle: document.getElementById('zonesToggle').textContent, labelsHidden: document.getElementById('zoneLabels').hidden }) """)
+        check('Z21: toggle OFF hides badges/labels but keeps count/labels/assign in state',
+              zoff['enabled'] is False and zoff['badges'] == 0 and zoff['toggle'] == '끔' and zoff['labelsHidden'] and zoff['count'] == 4 and zoff['labels']['1'] == '로잉' and zoff['assign'] == ['3', '1', '2', '4'], zoff)
+        wait_saved()
+        check('Z22: OFF saved to server (zones.enabled false · labels/assign preserved)',
+              z_slot().get('zones', {}).get('enabled') is False and z_slot().get('zones', {}).get('labels', {}).get('1') == '로잉', z_slot().get('zones'))
+        pz.reload(wait_until='domcontentloaded')
+        pz.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pz.wait_for_timeout(400)
+        zr = pz.evaluate("""() => ({ toggle: document.getElementById('zonesToggle').textContent, badges: document.querySelectorAll('.zone-badge').length, snap: window.__DOT_TEAM.snapshot() }) """)
+        check('Z23: reload with zones OFF → no badges · toggle 끔 · saved slot restored (status 저장됨 ✓)',
+              zr['toggle'] == '끔' and zr['badges'] == 0 and zr['snap']['zones']['enabled'] is False and zr['snap']['saveStatus'] == '저장됨 ✓', zr)
+        pz.click('#zonesToggle')
+        pz.wait_for_timeout(150)
+        zon = pz.evaluate("""() => ({ count: document.getElementById('zonesCountLabel').textContent, assign: window.__DOT_TEAM.snapshot().zones.assign, labels: window.__DOT_TEAM.snapshot().zones.labels, badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent) }) """)
+        check('Z24: turning ON again defaults to current team count (4구역 · assign 1..4) and keeps custom labels',
+              zon['count'] == '4구역' and zon['assign'] == ['1', '2', '3', '4'] and zon['labels'] == {'1': '로잉', '2': 'b바벨/b', '3': '박스'} and zon['badges'] == ['로잉', 'b바벨/b', '박스', '4'], zon)
+        wait_saved()
+        pz.reload(wait_until='domcontentloaded')
+        pz.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pz.wait_for_timeout(400)
+        zrr = pz.evaluate("""() => ({ badges: [...document.querySelectorAll('.zone-badge .zone-v')].map(b => b.textContent), inputs: [...document.querySelectorAll('.zone-input')].map(i => i.value), toggle: document.getElementById('zonesToggle').textContent, assign: window.__DOT_TEAM.snapshot().zones.assign }) """)
+        check('Z24b: reload with zones ON restores badges + custom labels + label input values from the slot',
+              zrr['toggle'] == '켬' and zrr['badges'] == ['로잉', 'b바벨/b', '박스', '4'] and zrr['inputs'] == ['로잉', 'b바벨/b', '박스', ''] and zrr['assign'] == ['1', '2', '3', '4'], zrr)
+
+        # 옛 슬롯(zones 없음) 하위호환
+        sf, ef, _st = slot_window('2026-12-30', '18:30')
+        srv.slots['2026-12-30 18:30'] = {'classDate': '2026-12-30', 'classTime': '18:30', 'date': '2026-12-30', 'teamSize': 3,
+            'teams': [['가', '나', '다'], ['라', '마', '바']], 'roster': ['가', '나', '다', '라', '마', '바'],
+            'updatedAt': '2026-12-30T04:00:00.000Z', 'updatedBy': 'coach', 'showFrom': sf, 'expiresAt': ef, 'version': 9}
+        pz.reload(wait_until='domcontentloaded')
+        pz.wait_for_selector('#builderScreen:not([hidden])', timeout=5000)
+        pz.wait_for_timeout(400)
+        zold = pz.evaluate("""() => ({ badges: document.querySelectorAll('.zone-badge').length, toggle: document.getElementById('zonesToggle').textContent, snap: window.__DOT_TEAM.snapshot() }) """)
+        check('Z25: old saved slot without zones → loads fine, no badges, toggle 끔, zones reset to empty',
+              zold['badges'] == 0 and zold['toggle'] == '끔' and zold['snap']['teams'] == [['가', '나', '다'], ['라', '마', '바']] and zold['snap']['zones']['enabled'] is False and zold['snap']['zones']['count'] == 0, zold['snap']['zones'])
+
+        # 413 too_large → 저장 실패 — 재시도 + 서버 메시지 · UI 잠금 없음 · 재시도 성공
+        pz.click('#zonesToggle')
+        pz.wait_for_timeout(150)
+        wait_saved()
+        srv.save_fail_status = 413
+        srv.save_fail_message = '팀 저장 공간이 거의 찼어요 (8600바이트 / 9KB 상한). 지난 시간대 저장분을 삭제한 뒤 다시 시도해 주세요.'
+        pz.click('.size-btn[data-size="4"]')
+        pz.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'error'", timeout=5000)
+        z413 = pz.evaluate("""() => ({ status: document.getElementById('saveBtn').textContent, disabled: document.getElementById('saveBtn').disabled, msg: document.getElementById('saveMsg').textContent, msgHidden: document.getElementById('saveMsg').hidden, shuffleDisabled: document.getElementById('shuffleBtn').disabled, size: window.__DOT_TEAM.snapshot().size }) """)
+        check('Z26: 413 too_large → status 저장 실패 — 재시도 (clickable retry) + server message shown · editing stays unlocked',
+              z413['status'] == '저장 실패 — 재시도' and z413['disabled'] is False and '9KB' in z413['msg'] and not z413['msgHidden'] and not z413['shuffleDisabled'] and z413['size'] == 4, z413)
+        pz.click('#saveBtn')
+        wait_saved()
+        z27 = pz.evaluate("""() => ({ status: document.getElementById('saveBtn').textContent, msgHidden: document.getElementById('saveMsg').hidden }) """)
+        check('Z27: tapping retry (저장 실패 — 재시도) re-saves successfully → 저장됨 ✓ · message cleared · slot saved with 2 teams & zones assign trimmed',
+              z27['status'] == '저장됨 ✓' and z27['msgHidden'] is True and (z_slot().get('zones') or {}).get('enabled') is True
+              and len(z_slot().get('teams') or []) == 2 and len((z_slot().get('zones') or {}).get('assign') or []) == 2, (z27, z_slot().get('zones')))
+
+        # 자동 저장 심화 — fetch 스파이로 디바운스 합치기 · 직렬 큐 · keepalive 기록
+        pz.evaluate("""() => { window.__saveConcurrent = 0; window.__saveMaxConcurrent = 0; window.__saveStarts = []; window.__saveKeepalive = false;
+            const of = window.fetch; window.fetch = function (u, init) {
+              const isSave = String(u).indexOf('/api/team') >= 0 && init && init.method === 'POST' && String(init.body || '').indexOf('"action":"save"') >= 0;
+              if (isSave) { window.__saveConcurrent++; window.__saveMaxConcurrent = Math.max(window.__saveMaxConcurrent, window.__saveConcurrent); window.__saveStarts.push(Date.now()); if (init.keepalive === true) window.__saveKeepalive = true; }
+              return of.apply(this, arguments).finally(function () { if (isSave) window.__saveConcurrent--; });
+            }; }""")
+        base_n = len(srv.saves)
+        pz.click('.size-btn[data-size="2"]'); pz.wait_for_timeout(120)
+        pz.click('.size-btn[data-size="3"]'); pz.wait_for_timeout(120)
+        pz.click('.size-btn[data-size="2"]')
+        wait_saved()
+        dz = pz.evaluate("() => ({ starts: window.__saveStarts.length, max: window.__saveMaxConcurrent })")
+        check('Z28: 0.8s debounce coalesces rapid size changes (2→3→2) into ONE save with the latest teamSize=2',
+              len(srv.saves) - base_n == 1 and srv.saves[-1].get('teamSize') == 2 and dz['starts'] == 1 and dz['max'] == 1, (len(srv.saves) - base_n, dz))
+
+        # 직렬 큐: 첫 저장이 진행 중일 때 또 바꿔도 동시에 두 요청을 보내지 않는다 (inFlight 1 유지 · version 이어받기)
+        srv.save_delay = 0.5
+        base_n = len(srv.saves)
+        pz.evaluate("() => { window.__saveStarts = []; window.__saveMaxConcurrent = 0; }")
+        pz.click('.size-btn[data-size="3"]')
+        pz.wait_for_function("() => window.__saveConcurrent === 1", timeout=4000)
+        pz.click('.size-btn[data-size="4"]')  # 첫 저장 진행 중 변경 → pending
+        wait_saved()
+        srv.save_delay = 0
+        sq = pz.evaluate("() => ({ starts: window.__saveStarts.length, max: window.__saveMaxConcurrent, conflict: document.getElementById('conflictBox').hidden })")
+        check('Z29: serial save queue — while one save is in flight a new change queues a single follow-up (max concurrent 1 · 2 saves · no 409)',
+              len(srv.saves) - base_n == 2 and sq['starts'] == 2 and sq['max'] == 1 and sq['conflict'] is True
+              and srv.saves[-2].get('teamSize') == 3 and srv.saves[-1].get('teamSize') == 4
+              and (srv.saves[-1].get('version') or 0) == (srv.saves[-2].get('version') or 0) + 1, (len(srv.saves) - base_n, sq, [srv.saves[-2].get('version'), srv.saves[-1].get('version')]))
+
+        # pagehide — 0.8s 기다리지 않고 keepalive:true 로 즉시 전송
+        pz.evaluate("() => { window.__saveKeepalive = false; }")
+        base_n = len(srv.saves)
+        pz.click('.size-btn[data-size="3"]')
+        pz.wait_for_timeout(120)
+        pz.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+        wait_saved()
+        ph = pz.evaluate("() => ({ keepalive: window.__saveKeepalive, max: window.__saveMaxConcurrent })")
+        check('Z30: pagehide flushes the pending autosave immediately with fetch keepalive:true (last teamSize=3)',
+              ph['keepalive'] is True and len(srv.saves) - base_n == 1 and srv.saves[-1].get('teamSize') == 3, (ph, len(srv.saves) - base_n))
+
+        # 320px — 8구역 입력·배지·상태 배지(저장 실패 문구 포함) 무넘침
+        for _ in range(6):
+            pz.click('#zonesPlus')
+        pz.wait_for_timeout(150)
+        pz.set_viewport_size({'width': 320, 'height': 568})
+        pz.wait_for_timeout(200)
+        o320z = pz.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, inputs: [...document.querySelectorAll('.zone-input')].map(i => i.getBoundingClientRect().right), badges: [...document.querySelectorAll('.zone-badge')].map(b => b.getBoundingClientRect().right), count: document.getElementById('zonesCountLabel').textContent }) """)
+        check('Z31: 320px — zones ON with 8 zone inputs + badges fit the viewport (no horizontal overflow)',
+              o320z['sw'] <= 320 and o320z['iw'] == 320 and o320z['count'] == '8구역' and len(o320z['inputs']) == 8
+              and all(r <= 320 for r in o320z['inputs']) and all(r <= 320 for r in o320z['badges']), o320z)
+        srv.save_fail_status = 500
+        srv.save_fail_message = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
+        pz.click('.size-btn[data-size="2"]')
+        pz.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'error'", timeout=5000)
+        o320e = pz.evaluate("""() => { const b = document.getElementById('saveBtn'); const r = b.getBoundingClientRect(); return { text: b.textContent, right: r.right, h: r.height, clip: b.scrollWidth > b.clientWidth + 1, sw: document.documentElement.scrollWidth }; } """)
+        check('Z32: 320px — error badge "저장 실패 — 재시도" fits inside the action row without overflow/clip (≥ 40px tall)',
+              o320e['text'] == '저장 실패 — 재시도' and o320e['right'] <= 320 and o320e['h'] >= 40 and not o320e['clip'] and o320e['sw'] <= 320, o320e)
+        pz.click('#saveBtn')
+        wait_saved()
+        pz.set_viewport_size({'width': 390, 'height': 844})
+        ctxZ.close()
+        srv.slots = {}
+        srv.save_fail_status = 0
+        srv.save_fail_message = ''
+        srv.now_ms = None
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()

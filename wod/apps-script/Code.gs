@@ -38,8 +38,10 @@
  *   POST { action:"save_care", id?, version?, ...필드 } → '케어' 탭 새 기록·부분 필드 패치 (version 불일치 = conflict)
  *   POST { action:"delete_care", id, version } → '케어' 탭 soft delete (deletedAt 세팅 · version+1)
  *   GET  ?mode=team                        → PropertiesService `today_team` 의 slots(시간대별 팀 편성) + 활성 슬롯(만료 전 가장 이른 수업 즉시) + nextSlot + pairs(최근 56일 동반 횟수, v1.11.0)
- *   POST { action:"save_team", teamSize, teams, classTime, date?, version?, updatedBy? } → 지정한 (date, classTime) 슬롯에 저장 (슬롯별 version 불일치 = conflict · deleteSlot:true 면 삭제 위임)
+ *   POST { action:"save_team", teamSize, teams, classTime, date?, version?, updatedBy?, zones? } → 지정한 (date, classTime) 슬롯에 저장 (슬롯별 version 불일치 = conflict · deleteSlot:true 면 삭제 위임)
  *   POST { action:"delete_team_slot", classTime, date? } → 지정한 시간대 슬롯 1개 삭제 (다른 시간대 유지)
+ *   팀별 시작 구역(v1.13.0): 슬롯에 zones = { enabled, count(1..8), labels({"1":"로잉"}), assign(["1","2",...]) } 를 함께 저장한다(팀 순서와 같은 assign · 값은 '1'..'8' 또는 '' · 중복 없음).
+ *     구역 이름은 12자 이하·HTML 특수문자(<>&)·제어문자 정리·전화번호 거절. 옛 슬롯(zones 없음)은 그대로 읽힌다.
  *   팀기록(v1.11.0): save_team 성공 시 구글 시트 `팀기록` 탭의 같은 (classDate, classTime) 행을 팀별 1행으로 교체(최신본만 유지 · 실패해도 슬롯 저장은 막지 않고 warnings) · deleteSlot:true 면 그 시간 행도 삭제 · teamPairs_ 가 최근 56일 같은 팀 동반 횟수(count>=2)를 pairs 로 내려준다 (동명이인 A/B 접미사 제외).
  *   모든 요청은 secret(스크립트 속성 API_SECRET)이 설정되어 있으면 ?secret=… 가 일치해야 응답한다.
  *   단, care 조회·쓰기(mode=care · save_care · delete_care)와 team 조회·쓰기(mode=team · save_team)는
@@ -74,7 +76,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.12.0';
+var DOT_API_VERSION = '1.13.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -119,6 +121,8 @@ var TEAM_PAIRS_MIN = 2; // 2회 이상 함께한 쌍만
 var TEAM_PAIRS_MAX = 100; // 최대 100쌍
 var TEAM_DUPE_SUFFIX_RE = /\s+[A-Z]$/; // 동명이인 자동 구분 접미사(민수 A·민수 B)는 쌍 집계에서 제외
 var TEAM_PROP_MAX_BYTES = 8500; // PropertiesService today_team 9KB 상한 전 안전 여유 (저장 전 검사)
+var TEAM_ZONE_MAX = 8; // 팀별 시작 구역 최대 개수 (v1.13.0)
+var TEAM_ZONE_LABEL_MAX = 12; // 구역 이름 최대 글자 수
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -1490,6 +1494,94 @@ function teamNormTime_(v) {
   return ('0' + m[1]).slice(-2) + ':' + m[2];
 }
 
+/* ── 팀별 시작 구역 (v1.13.0) ──
+ * zones = { enabled: boolean, count: 1..8, labels: { "1": "로잉" }, assign: ["1", "2", ""] }
+ *   · assign 은 저장되는 teams 와 같은 순서 · 값은 '1'..'8' 또는 '' · 중복 없음 · 팀 수에 맞춰 길이를 맞춘다
+ *   · labels 는 count 안의 구역만 · 기본 숫자와 같으면 저장하지 않는다 · 12자 이하 · 전화번호 거절 */
+function teamCleanZoneLabel_(raw) {
+  var s = cleanText_(raw);
+  if (!s) return '';
+  s = s.replace(/[<>&\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+  return s;
+}
+
+function teamZoneId_(v) {
+  var s = String(v == null ? '' : v).replace(/^\s+|\s+$/g, '');
+  return /^[1-8]$/.test(s) ? s : '';
+}
+
+/** save_team 입력의 zones 검증 — 잘못되면 bad_request · 없으면/아무 설정도 없으면 null */
+function teamParseZones_(raw, teamCount) {
+  if (raw == null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw apiErr_('bad_request', '시작 구역 형식이 올바르지 않습니다.');
+  var count = Number(raw.count);
+  if (!isFinite(count) || Math.floor(count) !== count || count < 1 || count > TEAM_ZONE_MAX) {
+    throw apiErr_('bad_request', '시작 구역은 1개부터 ' + TEAM_ZONE_MAX + '개까지 정할 수 있어요.');
+  }
+  if (raw.enabled != null && typeof raw.enabled !== 'boolean') throw apiErr_('bad_request', '시작 구역 설정이 올바르지 않습니다.');
+  var labels = {};
+  var labelsRaw = raw.labels == null ? {} : raw.labels;
+  if (typeof labelsRaw !== 'object' || Array.isArray(labelsRaw)) throw apiErr_('bad_request', '구역 이름 형식이 올바르지 않습니다.');
+  var lk = Object.keys(labelsRaw);
+  for (var i = 0; i < lk.length; i++) {
+    var rawKey = String(lk[i]).replace(/^\s+|\s+$/g, '');
+    var id = teamZoneId_(rawKey);
+    if (!id) {
+      if (/^\d+$/.test(rawKey)) continue; // 범위 밖 구역 번호 이름은 버린다
+      throw apiErr_('bad_request', '구역 번호가 올바르지 않습니다.');
+    }
+    if (Number(id) > count) continue;
+    if (typeof labelsRaw[lk[i]] !== 'string') throw apiErr_('bad_request', '구역 이름은 문자열이어야 합니다.');
+    var s = teamCleanZoneLabel_(labelsRaw[lk[i]]);
+    if (!s || s === id) continue;
+    if (teamLooksLikePhone_(s)) throw apiErr_('bad_request', '전화번호처럼 숫자가 7자리 이상인 값은 구역 이름으로 저장할 수 없어요.');
+    if (Array.from(s).length > TEAM_ZONE_LABEL_MAX) throw apiErr_('bad_request', '구역 이름은 ' + TEAM_ZONE_LABEL_MAX + '자 이하로 입력해 주세요.');
+    labels[id] = s;
+  }
+  var assignRaw = raw.assign == null ? [] : raw.assign;
+  if (!Array.isArray(assignRaw)) throw apiErr_('bad_request', '팀별 시작 구역 형식이 올바르지 않습니다.');
+  var assign = [];
+  var used = {};
+  var total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : 0;
+  for (var t = 0; t < total; t++) {
+    var v = t < assignRaw.length ? teamZoneId_(assignRaw[t]) : '';
+    if (v && Number(v) <= count && !hasOwnKey_(used, v)) { assign.push(v); used[v] = true; } else assign.push('');
+  }
+  var any = false;
+  for (var a = 0; a < assign.length; a++) { if (assign[a]) { any = true; break; } }
+  if (raw.enabled !== true && !any && !Object.keys(labels).length) return null;
+  return { enabled: raw.enabled === true, count: count, labels: labels, assign: assign };
+}
+
+/** 저장된 슬롯의 zones 정리 — 관대하게(깨졌으면 null) */
+function teamNormalizeStoredZones_(raw, teamCount) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  var count = Number(raw.count);
+  if (!isFinite(count) || Math.floor(count) !== count || count < 1 || count > TEAM_ZONE_MAX) return null;
+  var labels = {};
+  if (raw.labels && typeof raw.labels === 'object' && !Array.isArray(raw.labels)) {
+    var lk = Object.keys(raw.labels);
+    for (var i = 0; i < lk.length; i++) {
+      var id = teamZoneId_(lk[i]);
+      if (!id || Number(id) > count) continue;
+      var s = teamCleanZoneLabel_(raw.labels[lk[i]]);
+      if (s && s !== id && Array.from(s).length <= TEAM_ZONE_LABEL_MAX && !teamLooksLikePhone_(s)) labels[id] = s;
+    }
+  }
+  var arr = Array.isArray(raw.assign) ? raw.assign : [];
+  var total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : arr.length;
+  var assign = [];
+  var used = {};
+  for (var t = 0; t < total; t++) {
+    var v = t < arr.length ? teamZoneId_(arr[t]) : '';
+    if (v && Number(v) <= count && !hasOwnKey_(used, v)) { assign.push(v); used[v] = true; } else assign.push('');
+  }
+  var any = false;
+  for (var a = 0; a < assign.length; a++) { if (assign[a]) { any = true; break; } }
+  if (raw.enabled !== true && !any && !Object.keys(labels).length) return null;
+  return { enabled: raw.enabled === true, count: count, labels: labels, assign: assign };
+}
+
 /** 저장된 슬롯의 공통 필드(teamSize · teams · 이름)를 검증·정리한다. 형식이 깨져 있으면 null. */
 function teamCleanFields_(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -1584,7 +1676,7 @@ function teamNormalizeSlot_(raw) {
   classDate = classDate.slice(0, 10);
   var start = teamSlotStartMs_(classDate, classTime);
   if (!classTime || !isFinite(start)) return null;
-  return {
+  var out = {
     classDate: classDate,
     classTime: classTime,
     teamSize: base.teamSize,
@@ -1595,6 +1687,9 @@ function teamNormalizeSlot_(raw) {
     expiresAt: new Date(start + TEAM_SLOT_DURATION_MS).toISOString(),
     version: base.version
   };
+  var zones = teamNormalizeStoredZones_(raw.zones, base.teams.length);
+  if (zones) out.zones = zones;
+  return out;
 }
 
 /** 레거시 단일 today_team 객체(슬롯 없음)를 슬롯 1개로 변환한다. 형식이 깨져 있으면 null. */
@@ -2023,6 +2118,7 @@ function saveTeam_(body) {
     }
   }
   var updatedBy = clean_optional_(body.updatedBy, TEAM_UPDATED_BY_MAX) || 'team';
+  var zones = teamParseZones_(body.zones, teams.length);
   var duplicates = teamDuplicateNames_(teams);
   var key = teamSlotKey_(date, classTime);
 
@@ -2048,6 +2144,7 @@ function saveTeam_(body) {
       expiresAt: new Date(start + TEAM_SLOT_DURATION_MS).toISOString(),
       version: currentVer + 1
     };
+    if (zones) rec.zones = zones; // v1.13.0 — 팀별 시작 구역 (설정이 있을 때만 저장)
     var expMs = Date.parse(rec.expiresAt);
     var expired = !(expMs > now);
     if (!expired) slots[key] = rec; // 이미 끝난 수업 슬롯은 저장하지 않는다 (TV에 내려간 팀이 남지 않게)

@@ -55,6 +55,7 @@ USB로 이미지를 옮기지 않고, 스케줄을 고치면 1~2분 안에 자�
 - **타이머 ↔ 팀**: 팀을 보는 동안 타이머는 백그라운드에서 계속 돌고 상단에 **`타이머 실행 중 MM:SS`** 작은 배지가 남은 시간을 보여 줍니다(푸터 `타이머 (MM:SS)`). 팀 화면에서 `c` 또는 `타이머` 버튼을 누르면 타이머 패널로 전환되고, `Esc` 로 팀만 닫으면 돌던 타이머 화면으로 돌아갑니다.
 - **자동 확인**: 팀 패널이 열려 있는 동안만 **30초마다** `GET /api/team` 을 호출합니다. 패널을 닫거나 화면이 숨겨지면(visibilitychange) 즉시 중지하고 다시 보일 때 재개합니다.
 - **이름 안전**: 팀 목록은 `/api/team` 의 `team.teams` 를 **`textContent` 로만** 그려 XSS 를 막습니다. `/tv`·`/api/team` 은 추적 코드 없음 · `X-Robots-Tag: noindex, nofollow` · `Cache-Control: no-store`.
+- **팀별 시작 구역 배지 (v1.13.0)**: `/team` 에서 `시작 구역` 을 켜고 구역 이름을 정하면(기본 숫자 `1..8` · 사용자 이름은 12자 이하) 팀 카드 헤더 아래에 아이보리 고대비 큰 배지(`시작 · 로잉`)가 붙습니다. `team.zones.enabled` 가 `true` 이고 `team.zones.assign[팀 index]` 가 `1..count` 안의 구역 번호일 때만 그리고, **꺼짐·옛 슬롯(`zones` 없음)은 그대로 숨깁니다**. 화이트 테마는 `#666` 바탕 · 흰 글자, 라벨은 `textContent` 로만 그립니다(XSS 차단).
 - **관련 코드**: `/api/team`(Vercel) → 통합 Apps Script `mode=team` → `PropertiesService` 스크립트 속성 `today_team` 1건(JSON). `/api/wod` 응답에는 팀 데이터를 섞지 않습니다. 배포 순서·환경변수(`TEAM_READ_CODE` 등)는 [`wod/README.md`](../wod/README.md) 의 「`/team` 팀 편성 · `/tv` 팀 보기 · `/edit` 쿠키 인증 — 배포 순서」 참고. 테스트: `tests/tv-team.test.py` (76).
 
 ## 스페셜 클래스 · 안내 화면 (v1.4.0)

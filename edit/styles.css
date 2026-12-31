@@ -292,6 +292,24 @@
   .form-fields { display: flex; flex-direction: column; gap: 12px; }
   .actions { display: flex; flex-direction: column; gap: 8px; }
 
+  /* 임시 자동 저장(초안) 배지 — 임시 저장됨 · 미게시 + 초안 버리기 + 게시 (v1.8.5) */
+  .draft-bar {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border-radius: 14px; min-width: 0;
+    border: 1px solid var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+  }
+  .draft-bar[hidden] { display: none; }
+  .draft-tag { font-size: 12.5px; font-weight: 900; line-height: 1.3; white-space: nowrap; }
+  .draft-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+  .draft-btn {
+    min-height: 36px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--accent-30); background: transparent; color: var(--accent-fg);
+    font-size: 12.5px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .draft-btn:active { transform: scale(0.97); }
+  .draft-btn.draft-publish { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
   .saved-box {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     padding: 13px 15px; border-radius: 16px;

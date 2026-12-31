@@ -102,6 +102,8 @@ const CLASS_TIME_MAX = 5;
 const READ_CODE_RE = /^[A-Za-z0-9]{8}$/;
 const PAIRS_MAX = 100;
 const PAIRS_DUPE_SUFFIX_RE = /\s+[A-Z]$/;
+const ZONE_MAX = 8; // 팀별 시작 구역 최대 개수
+const ZONE_LABEL_MAX = 12; // 구역 이름 최대 글자 수
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 const SESSION_SECRET_MIN_LEN = 32;
@@ -799,7 +801,7 @@ function pickSlotRecord(raw, fallbackKey) {
   if (!roster.length) {
     base.teams.forEach((t) => { (t || []).forEach((n) => roster.push(n)); });
   }
-  return {
+  const out = {
     key: key,
     classDate: classDate,
     classTime: classTime,
@@ -813,12 +815,16 @@ function pickSlotRecord(raw, fallbackKey) {
     expiresAt: new Date(expMs).toISOString(),
     version: base.version,
   };
+  // 팀별 시작 구역(v1.13.0) — 옛 슬롯에는 없으므로 있을 때만 싣는다 (하위호환)
+  const zones = normalizeStoredZones(raw.zones, base.teams.length);
+  if (zones) out.zones = zones;
+  return out;
 }
 
-/** 슬롯에서 클라이언트에 보여 줄 팀 객체(레거시 team 모양 + classDate/roster/showFrom/expiresAt). */
+/** 슬롯에서 클라이언트에 보여 줄 팀 객체(레거시 team 모양 + classDate/roster/showFrom/expiresAt + zones). */
 function teamFromSlot(slot) {
   if (!slot) return null;
-  return {
+  const out = {
     date: slot.classDate,
     classDate: slot.classDate,
     classTime: slot.classTime,
@@ -831,6 +837,8 @@ function teamFromSlot(slot) {
     expiresAt: slot.expiresAt,
     version: slot.version,
   };
+  if (slot.zones) out.zones = slot.zones;
+  return out;
 }
 
 /** 공개 슬롯 객체(slots 맵 값) — 코치 전용으로만 내려간다. */
@@ -904,6 +912,109 @@ function nextSlotSummary(slot) {
     teamCount: teams.length,
     memberCount: memberCount,
   };
+}
+
+/* ───────────────────────── 팀별 시작 구역 (zones) ───────────────────────── */
+
+/** 구역 이름 정리 — 제어문자·HTML 특수문자(<>&) 제거 · 공백 정리. */
+function cleanZoneLabel(raw) {
+  let s = cleanText(raw);
+  if (!s) return '';
+  s = s.replace(/[<>&\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+/** 구역 번호 문자열 '1'..'8' (아니면 ''). */
+function normalizeZoneId(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^[1-8]$/.test(s) ? s : '';
+}
+
+/**
+ * POST action=save 입력의 zones 검증·정규화.
+ *   { enabled: boolean, count: 1..8, labels: { "1": "로잉" }, assign: ["1", "2", "", ...] }
+ *   · assign 길이는 저장될 팀 수(teamCount)에 맞춘다 (모자라면 "" · 넘치면 자른다)
+ *   · assign 값은 1..count 안의 구역 번호만 · 중복은 뒤쪽을 비운다 (구역 중복 배정 없음)
+ *   · labels 는 count 안의 구역만 · 기본 숫자와 같으면 저장하지 않는다 · 12자 이하 · 전화번호 거절
+ *   · 입력이 없으면 null · 아무 설정도 없으면 null (슬롯에 zones 키를 남기지 않는다)
+ */
+function validateZones(raw, teamCount) {
+  if (raw == null) return { ok: true, zones: null };
+  if (!isPlainObject(raw)) return failField('zones', '시작 구역 형식이 올바르지 않습니다.');
+  const count = parseIntStrict(raw.count);
+  if (count === null || count < 1 || count > ZONE_MAX) {
+    return failField('zones', '시작 구역은 1개부터 ' + ZONE_MAX + '개까지 정할 수 있어요.');
+  }
+  if (raw.enabled != null && typeof raw.enabled !== 'boolean') return failField('zones', '시작 구역 설정이 올바르지 않습니다.');
+  const enabled = raw.enabled === true;
+  const labelsRaw = raw.labels == null ? {} : raw.labels;
+  if (!isPlainObject(labelsRaw)) return failField('zones', '구역 이름 형식이 올바르지 않습니다.');
+  const labels = {};
+  const labelKeys = Object.keys(labelsRaw);
+  for (let i = 0; i < labelKeys.length; i++) {
+    const rawKey = String(labelKeys[i]).trim();
+    const id = normalizeZoneId(rawKey);
+    if (!id) {
+      if (/^\d+$/.test(rawKey)) continue; // 범위 밖 구역 번호 이름은 버린다
+      return failField('zones', '구역 번호가 올바르지 않습니다.');
+    }
+    if (Number(id) > count) continue; // 없는 구역 이름은 버린다
+    if (typeof labelsRaw[labelKeys[i]] !== 'string') return failField('zones', '구역 이름은 문자열이어야 합니다.');
+    const s = cleanZoneLabel(labelsRaw[labelKeys[i]]);
+    if (!s || s === id) continue; // 비었거나 기본 숫자면 저장하지 않는다
+    if (looksLikePhone(s)) return failField('zones', '전화번호처럼 숫자가 7자리 이상인 값은 구역 이름으로 저장할 수 없어요.');
+    if (charLen(s) > ZONE_LABEL_MAX) return failField('zones', '구역 이름은 ' + ZONE_LABEL_MAX + '자 이하로 입력해 주세요.');
+    labels[id] = s;
+  }
+  const assignRaw = raw.assign == null ? [] : raw.assign;
+  if (!Array.isArray(assignRaw)) return failField('zones', '팀별 시작 구역 형식이 올바르지 않습니다.');
+  const assign = [];
+  const used = {};
+  const total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : 0;
+  for (let i = 0; i < total; i++) {
+    const v = i < assignRaw.length ? normalizeZoneId(assignRaw[i]) : '';
+    if (v && Number(v) <= count && !used[v]) {
+      assign.push(v);
+      used[v] = true;
+    } else {
+      assign.push('');
+    }
+  }
+  const anyAssign = assign.some((v) => !!v);
+  if (!enabled && !anyAssign && !Object.keys(labels).length) return { ok: true, zones: null };
+  return { ok: true, zones: { enabled: enabled, count: count, labels: labels, assign: assign } };
+}
+
+/** 저장된 슬롯에서 읽은 zones — 최대한 관대하게 정리(깨졌으면 null). */
+function normalizeStoredZones(raw, teamCount) {
+  if (!isPlainObject(raw)) return null;
+  const count = parseIntStrict(raw.count);
+  if (count === null || count < 1 || count > ZONE_MAX) return null;
+  const labels = {};
+  if (isPlainObject(raw.labels)) {
+    Object.keys(raw.labels).forEach((k) => {
+      const id = normalizeZoneId(k);
+      if (!id || Number(id) > count) return;
+      const s = cleanZoneLabel(strField(raw.labels[k], 60));
+      if (s && s !== id && charLen(s) <= ZONE_LABEL_MAX && !looksLikePhone(s)) labels[id] = s;
+    });
+  }
+  const arr = Array.isArray(raw.assign) ? raw.assign : [];
+  const total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : arr.length;
+  const assign = [];
+  const used = {};
+  for (let i = 0; i < total; i++) {
+    const v = i < arr.length ? normalizeZoneId(arr[i]) : '';
+    if (v && Number(v) <= count && !used[v]) {
+      assign.push(v);
+      used[v] = true;
+    } else {
+      assign.push('');
+    }
+  }
+  const anyAssign = assign.some((v) => !!v);
+  if (raw.enabled !== true && !anyAssign && !Object.keys(labels).length) return null;
+  return { enabled: raw.enabled === true, count: count, labels: labels, assign: assign };
 }
 
 /** 같은 이름이 2명 이상인 이름 목록 (trim 후 정확히 같은 문자열). */
@@ -1004,9 +1115,13 @@ function validateTeamSave(input) {
     if (charLen(updatedBy) > UPDATED_BY_MAX) return failField('updatedBy', '수정자는 ' + UPDATED_BY_MAX + '자 이하로 입력해 주세요.');
   }
 
+  const zv = validateZones(input.zones, teams.length);
+  if (!zv.ok) return zv;
+
   const data = { teamSize: teamSize, teams: teams, classTime: classTime, version: version };
   if (date) data.date = date;
   if (updatedBy) data.updatedBy = updatedBy;
+  if (zv.zones) data.zones = zv.zones;
   const duplicates = findDuplicateNames(teams);
   return { ok: true, data: data, duplicates: duplicates };
 }
@@ -1528,4 +1643,10 @@ module.exports._internals = {
   validateExtractNamesInput,
   sanitizeExtractedNames,
   extractNamesFromImage,
+  ZONE_MAX,
+  ZONE_LABEL_MAX,
+  cleanZoneLabel,
+  normalizeZoneId,
+  validateZones,
+  normalizeStoredZones,
 };
