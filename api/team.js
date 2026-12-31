@@ -47,6 +47,13 @@
  *        → 코치 쿠키 필요. 지정한 시간대 슬롯 1개만 삭제 → { ok:true, deleted:boolean, slots:{…} }
  *        → 상류(Apps Script)에는 save_team + deleteSlot:true 로 위임한다 (lead.gs 화이트리스트 미변경)
  *        → 이름에 숫자가 7자리 이상(전화번호 010-1234-5678 · 01012345678 등)이면 400 bad_request.
+ *   POST /api/team { action:"load_roster", date:"YYYY-MM-DD", time:"HH:MM" }
+ *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden · 미인증 401).
+ *        → 바디코디 Open API 읽기 전용 GET 두 개(/schedules?type=CLASS + /naver/bookings)를 병렬 호출해
+ *          그 날짜·시각(KST HH:MM)의 CLASS 수업 명단 + 확정 네이버 예약(체험)을 합쳐 돌려준다.
+ *        → BODYCODI_API_KEY 없으면 503 not_configured · API 오류/시간초과(8초)는 502/504 안전 메시지.
+ *        → 응답에는 이름·출결·체험 여부만: { ok:true, found, title, capacity, headcount,
+ *          members:[{name, status, isTrial}], fetchedAt }. 전화번호·memberId·bookingId·partnerId 는 절대 내보내지 않는다.
  *   POST /api/team { action:"extract_names", imageBase64, mimeType }
  *        → 코치 쿠키 필요(읽기 전용 쿠키만 있으면 403 forbidden · 미인증 401). Origin 403 bad_origin.
  *        → mimeType ∈ image/jpeg·image/png·image/webp (아니면 400) · 디코딩 이미지 4MB 상한(초과 413 payload_too_large)
@@ -121,6 +128,14 @@ const GEMINI_MODEL_PRIMARY = 'gemini-3.5-flash-lite';
 const GEMINI_MODEL_FALLBACK = 'gemini-3.1-flash-lite';
 const GEMINI_TIMEOUT_MS = 20000;
 const GEMINI_FALLBACK_STATUSES = [429, 503, 404];
+
+// 바디코디 Open API (읽기 전용 GET 만 · POST /members 금지) — /team 자동 명단(load_roster)
+const BODYCODI_BASE_URL = 'https://openapi.bodycodi.com/open-api/v1';
+const BODYCODI_TIMEOUT_MS = 8000;
+const BODYCODI_PAGE_SIZE = 100;
+const BODYCODI_MAX_PAGES = 5;
+const ROSTER_MAX_MEMBERS = 80;
+const ROSTER_CANCELED = ['CANCELED', 'CANCELLED'];
 const GEMINI_PROMPT = [
   '이미지에서 수강 회원의 이름만 추출한다.',
   '규칙:',
@@ -649,6 +664,151 @@ async function extractNamesFromImage(apiKey, mimeType, imageBase64) {
     if (GEMINI_FALLBACK_STATUSES.indexOf(r.status) < 0 || i === models.length - 1) break;
   }
   throw new ApiError(502, 'gemini_error', '이미지에서 이름을 읽지 못했어요. 잠시 후 다시 시도해 주세요.');
+}
+
+/* ───────────────────────── 바디코디 자동 명단 (load_roster · 읽기 전용 GET) ───────────────────────── */
+
+function validateLoadRosterInput(input) {
+  if (!isPlainObject(input)) return { ok: false, field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' };
+  const date = String(input.date == null ? '' : input.date).trim();
+  if (!isValidDate(date)) return { ok: false, field: 'date', message: '날짜는 YYYY-MM-DD 형식이어야 합니다.' };
+  const time = normTime(input.time);
+  if (!time) return { ok: false, field: 'time', message: '시간은 HH:MM 형식이어야 합니다.' };
+  return { ok: true, date: date, time: time };
+}
+
+/** ISO 일시 → KST 기준 { date:'YYYY-MM-DD', hm:'HH:MM' } */
+function kstDateHmFromIso(iso) {
+  const ms = Date.parse(String(iso == null ? '' : iso));
+  if (!isFinite(ms)) return null;
+  const d = new Date(ms + KST_OFFSET_MS);
+  const p2 = (n) => ('0' + n).slice(-2);
+  return {
+    date: d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()),
+    hm: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()),
+  };
+}
+
+/** 바디코디 GET 1회 — Authorization: Bearer 헤더(키를 URL 에 넣지 않는다) · 8초 타임아웃 · 원문 바디는 내보내지 않는다. */
+async function bodycodiGet(apiKey, path, params) {
+  const url = new URL(BODYCODI_BASE_URL + path);
+  Object.keys(params || {}).forEach((k) => {
+    const v = params[k];
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
+  });
+  let res;
+  try {
+    res = await fetchWithTimeout(url.toString(), {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    }, BODYCODI_TIMEOUT_MS);
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    if (aborted) throw new ApiError(504, 'bodycodi_timeout', '바디코디 명단을 불러오다 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.');
+    throw new ApiError(502, 'bodycodi_unreachable', '바디코디에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  let text = '';
+  try { text = await res.text(); } catch (e) { text = ''; }
+  if (!res.ok) {
+    const code = res.status === 401 || res.status === 403 ? 'bodycodi_auth' : 'bodycodi_http';
+    throw new ApiError(502, code, '바디코디 명단을 불러오지 못했어요 (' + Number(res.status) + '). 잠시 후 다시 시도해 주세요.');
+  }
+  let json = null;
+  try { json = JSON.parse(text); } catch (e) { json = null; }
+  if (!isPlainObject(json) || !Array.isArray(json.data)) {
+    throw new ApiError(502, 'bodycodi_bad_json', '바디코디 명단 응답을 읽지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  return json;
+}
+
+/** hasMore 를 따라 페이지를 이어 받는다 (하루치라 보통 1페이지 · 최대 BODYCODI_MAX_PAGES). */
+async function bodycodiListAll(apiKey, path, params) {
+  const out = [];
+  for (let page = 1; page <= BODYCODI_MAX_PAGES; page++) {
+    const json = await bodycodiGet(apiKey, path, Object.assign({}, params, { page: page, size: BODYCODI_PAGE_SIZE }));
+    for (let i = 0; i < json.data.length; i++) {
+      if (isPlainObject(json.data[i])) out.push(json.data[i]);
+    }
+    if (json.hasMore !== true) break;
+  }
+  return out;
+}
+
+/**
+ * /schedules(CLASS) + /naver/bookings 원본에서 대상 수업 하나를 골라 명단을 만든다 — 순수 함수(테스트용).
+ *  · attendees: status CANCELED/CANCELLED 제외 · 이름만 · isTrial:false
+ *  · 네이버 예약: status CONFIRMED + 같은 scheduleId → 회원 명단에 같은 이름이 있으면 건너뛰고 나머지는 isTrial:true
+ *  · headcount > 1 이면 첫 이름은 그대로, 나머지는 '이름 외 N명' 으로 채운다 (팀 편성 인원 수를 맞추기 위해)
+ */
+function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
+  const list = Array.isArray(schedules) ? schedules : [];
+  let match = null;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!isPlainObject(s) || String(s.type || '') !== 'CLASS') continue;
+    const dt = kstDateHmFromIso(s.startAt);
+    if (!dt || dt.date !== date || dt.hm !== time) continue;
+    if (match === null) { match = s; continue; }
+    // 같은 시각에 수업이 여러 개면 인원이 많은 쪽을 고른다
+    if ((parseIntStrict(s.attendeeCount) || 0) > (parseIntStrict(match.attendeeCount) || 0)) match = s;
+  }
+  const fetched = fetchedAt || new Date().toISOString();
+  if (!match) {
+    return { ok: true, found: false, title: '', capacity: null, headcount: 0, members: [], fetchedAt: fetched };
+  }
+  const members = [];
+  const seen = {};
+  const attendees = Array.isArray(match.attendees) ? match.attendees : [];
+  for (let i = 0; i < attendees.length && members.length < ROSTER_MAX_MEMBERS; i++) {
+    const a = attendees[i];
+    if (!isPlainObject(a)) continue;
+    const status = String(a.status == null ? '' : a.status).trim().toUpperCase();
+    if (ROSTER_CANCELED.indexOf(status) >= 0) continue;
+    const name = strField(a.name, NAME_MAX);
+    if (!name) continue;
+    members.push({ name: name, status: status || 'RESERVED', isTrial: false });
+    seen[name] = true;
+  }
+  const sid = String(match.scheduleId == null ? '' : match.scheduleId);
+  const bList = Array.isArray(bookings) ? bookings : [];
+  for (let i = 0; i < bList.length && members.length < ROSTER_MAX_MEMBERS; i++) {
+    const b = bList[i];
+    if (!isPlainObject(b)) continue;
+    if (String(b.status == null ? '' : b.status).trim().toUpperCase() !== 'CONFIRMED') continue;
+    if (String(b.scheduleId == null ? '' : b.scheduleId) !== sid) continue;
+    const name = strField(b.customerName, NAME_MAX);
+    if (!name) continue;
+    if (seen[name]) continue;
+    seen[name] = true;
+    const att = String(b.attendanceStatus == null ? '' : b.attendanceStatus).trim().toUpperCase();
+    const status = ROSTER_CANCELED.indexOf(att) >= 0 ? 'RESERVED' : (att || 'RESERVED');
+    members.push({ name: name, status: status, isTrial: true });
+    const hc = Math.max(1, Math.min(ROSTER_MAX_MEMBERS - members.length + 1, parseIntStrict(b.headcount) || 1));
+    for (let k = 2; k <= hc && members.length < ROSTER_MAX_MEMBERS; k++) {
+      const extra = strField(name + ' 외 ' + (k - 1) + '명', NAME_MAX);
+      if (!extra || seen[extra]) continue;
+      seen[extra] = true;
+      members.push({ name: extra, status: status, isTrial: true });
+    }
+  }
+  const cap = parseIntStrict(match.capacity);
+  return {
+    ok: true,
+    found: true,
+    title: strField(match.title, 100),
+    capacity: cap == null ? null : cap,
+    headcount: members.length,
+    members: members,
+    fetchedAt: fetched,
+  };
+}
+
+async function fetchBodycodiRoster(apiKey, date, time) {
+  const [schedules, bookings] = await Promise.all([
+    bodycodiListAll(apiKey, '/schedules', { from: date, to: date, type: 'CLASS' }),
+    bodycodiListAll(apiKey, '/naver/bookings', { from: date, to: date, dateType: 'SCHEDULE' }),
+  ]);
+  return buildRosterFromBodycodi(schedules, bookings, date, time, new Date().toISOString());
 }
 
 /** 업스트림 pairs 정리 — { a, b, count>=2 } 만, 동명이인 접미사 제외, 최댓값 100쌍. */
@@ -1485,6 +1645,28 @@ module.exports = async function handler(req, res) {
       return send(res, 200, { ok: true, names: names });
     }
 
+    /* ── 바디코디 자동 명단(load_roster): 코치 쿠키 필요 · 읽기 전용 GET 만 · 이름/출결/체험만 응답 ── */
+    if (action === 'load_roster') {
+      const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
+      if (!coach.ok) {
+        const read = readCookieSession(req, READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, now);
+        if (read.ok) {
+          return send(res, 403, { ok: false, error: 'forbidden', message: '읽기 전용 쿠키로는 명단을 불러올 수 없습니다. 코치 PIN 으로 로그인해 주세요.' });
+        }
+        return send(res, 401, { ok: false, error: 'unauthorized', message: '코치 PIN 으로 로그인해 주세요.' });
+      }
+      appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
+
+      const rv = validateLoadRosterInput(input);
+      if (!rv.ok) return send(res, 400, { ok: false, error: 'bad_request', field: rv.field, message: rv.message });
+      const bodycodiKey = String(env.BODYCODI_API_KEY || '').trim();
+      if (!bodycodiKey) {
+        return send(res, 503, { ok: false, error: 'not_configured', message: '바디코디 연동 설정이 아직 안 돼 있어요 (BODYCODI_API_KEY)' });
+      }
+      const roster = await fetchBodycodiRoster(bodycodiKey, rv.date, rv.time);
+      return send(res, 200, roster);
+    }
+
     /* ── 저장: 코치(쓰기) 쿠키가 있어야 한다. 읽기 전용 쿠키만 있으면 403 ── */
     if (action === 'save') {
       const coach = readCookieSession(req, COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, now);
@@ -1649,4 +1831,11 @@ module.exports._internals = {
   normalizeZoneId,
   validateZones,
   normalizeStoredZones,
+  BODYCODI_BASE_URL,
+  BODYCODI_TIMEOUT_MS,
+  ROSTER_MAX_MEMBERS,
+  validateLoadRosterInput,
+  kstDateHmFromIso,
+  buildRosterFromBodycodi,
+  fetchBodycodiRoster,
 };

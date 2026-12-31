@@ -1148,14 +1148,14 @@
     border: 1px solid var(--team-line); border-width: max(1px, calc(1px * var(--k, 1))); border-radius: 999px;
     color: var(--muted); font-size: calc(12px * var(--k, 1)); font-weight: 900; line-height: 1;
   }
-  /* 팀별 시작 구역 배지 (v1.13.0) — 차콜 카드 위 아이보리 고대비 · 멀리서도 읽히는 큰 글자 */
+  /* 팀별 시작 구역 — v1.14.0 위계 뒤집기: 구역이 맨 위 큰 제목(아이보리 고대비) → 그 아래 작은 muted 'TEAM A · 3명' → 이름 */
   #screen.is-landscape.is-team { --team-zone-bg: #e6d5b8; --team-zone-fg: #141311; }
   html[data-theme="white"] #screen.is-landscape.is-team { --team-zone-bg: #666666; --team-zone-fg: #FFFFFF; }
   .tc-zone {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: calc(7px * var(--k, 1));
-    margin-top: calc(8px * var(--k, 1));
-    padding: calc(3px * var(--k, 1)) calc(10px * var(--k, 1));
-    border-radius: calc(10px * var(--k, 1));
+    margin: 0;
+    padding: calc(6px * var(--k, 1)) calc(10px * var(--k, 1));
+    border-radius: calc(12px * var(--k, 1));
     background: var(--team-zone-bg, #e6d5b8); color: var(--team-zone-fg, #141311);
     min-width: 0; overflow: hidden; white-space: nowrap;
   }
@@ -1163,8 +1163,16 @@
     flex: 0 0 auto; font-size: calc(13px * var(--k, 1)); font-weight: 900; letter-spacing: 0.04em; line-height: 1.1; opacity: 0.72;
   }
   .tc-zone-v {
-    min-width: 0; overflow: hidden; text-overflow: ellipsis;
-    font-size: calc(30px * var(--k, 1) * var(--tscale, 1)); font-weight: 900; line-height: 1.1; letter-spacing: -0.01em;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center;
+    font-size: calc(32px * var(--k, 1) * var(--tscale, 1)); font-weight: 900; line-height: 1.08; letter-spacing: -0.01em;
+  }
+  /* 구역이 있을 때의 작은 부제 — 'TEAM A · 3명' (muted) */
+  .tc-sub {
+    flex: 0 0 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-top: calc(5px * var(--k, 1));
+    padding-bottom: calc(7px * var(--k, 1));
+    border-bottom: 1px solid var(--team-line); border-bottom-width: max(1px, calc(1px * var(--k, 1)));
+    color: var(--muted); font-size: calc(14px * var(--k, 1)); font-weight: 800; letter-spacing: 0.04em; line-height: 1.1;
   }
   .tc-list {
     flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden;
@@ -3916,19 +3924,21 @@
 
     teams.forEach(function (names, i) {
       var card = mk('div', 'team-card');
-      var head = mk('div', 'tc-head');
-      var label = mk('span', 'tc-name', 'TEAM ' + teamLetterFor(i));
-      var num = mk('span', 'tc-num', names.length + '명');
-      head.appendChild(label);
-      head.appendChild(num);
-      card.appendChild(head);
-      // 팀별 시작 구역 배지 (v1.13.0) — zones 가 없거나 끔이면 그리지 않는다 (옛 슬롯 호환)
+      // 팀별 시작 구역 (v1.14.0 위계 뒤집기) — zones 가 있고 그 팀에 구역이 있으면
+      // 맨 위 큰 구역 제목 → 작은 muted 'TEAM A · 3명' → 이름. 구역이 없으면 예전처럼 TEAM A 헤더.
       var zid = zoneLabelForTeam(team.zones, i);
       if (zid) {
         var zbox = mk('div', 'tc-zone');
-        zbox.appendChild(mk('span', 'tc-zone-k', '시작'));
         zbox.appendChild(mk('span', 'tc-zone-v', zid)); // 구역 이름은 textContent 로만 (XSS 차단)
         card.appendChild(zbox);
+        card.appendChild(mk('div', 'tc-sub', 'TEAM ' + teamLetterFor(i) + ' · ' + names.length + '명'));
+      } else {
+        var head = mk('div', 'tc-head');
+        var label = mk('span', 'tc-name', 'TEAM ' + teamLetterFor(i));
+        var num = mk('span', 'tc-num', names.length + '명');
+        head.appendChild(label);
+        head.appendChild(num);
+        card.appendChild(head);
       }
       var list = mk('div', 'tc-list');
       names.forEach(function (name) {

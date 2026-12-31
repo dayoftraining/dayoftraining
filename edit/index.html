@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/edit/styles.css?v=1.8.5">
+<link rel="stylesheet" href="/edit/styles.css?v=1.9.0">
 </head>
 <body>
 <div class="shell">
@@ -186,6 +186,8 @@
           <!-- 동작명 자동완성 (movements.js) — 커서 위치의 동작 토큰만 바꿔 끼운다 -->
           <div id="acList" class="ac-list" role="listbox" aria-label="동작명 자동완성" hidden></div>
         </div>
+        <!-- 오타 1탭 제안 (v1.9.0) — 4글자 이상 영문 단어가 사전 동작/용어와 1~2글자 차이일 때만. 자동 교체 없이 누를 때만 바꿈 -->
+        <div id="typoChips" class="typo-chips" role="group" aria-label="오타 1탭 제안" hidden></div>
         <!-- 표기 정리 제안 — 자동으로 고치지 않고, 코치가 누를 때만 바꾼다 -->
         <div id="normalizeBanner" class="norm-banner" hidden>
           <div class="norm-head">
@@ -284,7 +286,7 @@
 </div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.8.4"></script>
-<script src="/edit/app.js?v=1.8.5"></script>
+<script src="/edit/movements.js?v=1.9.0"></script>
+<script src="/edit/app.js?v=1.9.0"></script>
 </body>
 </html>

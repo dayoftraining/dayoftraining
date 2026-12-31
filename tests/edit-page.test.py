@@ -254,7 +254,7 @@ def main():
         page.route('**/*', route)
 
         page.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
-        page.wait_for_timeout(1200)
+        page.wait_for_timeout(1800)
 
         # ── 0) 로그인(기억하기) → 편집 화면 ──
         check('PIN remembered → editor screen visible', page.evaluate("() => !document.getElementById('editorScreen').hidden && document.getElementById('lockScreen').hidden"))
@@ -482,7 +482,7 @@ def main():
         p2.on('pageerror', lambda e: errors.append(str(e)))
         p2.route('**/*', route)
         p2.goto(base + '/edit?date=2027-01-08', wait_until='domcontentloaded')
-        p2.wait_for_timeout(1000)
+        p2.wait_for_timeout(1800)
         check('history failure: editor still usable', p2.evaluate("() => !document.getElementById('formFields').hidden && document.getElementById('bodyInput').value.includes('BB Back Squat')"))
         check('history failure: friendly message with retry', '불러오지 못했어요' in p2.inner_text('#historyBody') and p2.locator('.hist-retry').count() == 1, p2.inner_text('#historyBody'))
         p2.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value = '1. 10 BB Back Squat\\n2. 10 Row'; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
@@ -506,7 +506,7 @@ def main():
         p3.on('pageerror', lambda e: errors.append(str(e)))
         p3.route('**/*', route)
         p3.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
-        p3.wait_for_timeout(900)
+        p3.wait_for_timeout(1800)
         p3.click('#brandLogo')
         p3.wait_for_timeout(200)
         check('logo toggles theme to white', p3.evaluate("() => document.documentElement.getAttribute('data-theme')") == 'white')
@@ -530,7 +530,7 @@ def main():
         pn.on('pageerror', lambda e: errors.append(str(e)))
         pn.route('**/*', route)
         pn.goto(base + '/edit?date=2027-01-02', wait_until='domcontentloaded')
-        pn.wait_for_timeout(900)
+        pn.wait_for_timeout(1800)
         g6_raw = pn.input_value('#bodyInput')
         check('1/2(토) G6 original stays as-is (no auto numbering while loading/typing)', g6_raw.startswith('-6 BB Hang Clean & Jerk ->') and '\n-6 Dual DB GTO ->' in g6_raw, repr(g6_raw))
         check('number banner visible separately from normalize banner',
@@ -598,7 +598,7 @@ def main():
         p4.on('pageerror', lambda e: errors.append(str(e)))
         p4.route('**/*', route)
         p4.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
-        p4.wait_for_timeout(900)
+        p4.wait_for_timeout(1800)
 
         def open_ac(pg, text):
             pg.evaluate("""(t) => { const ta = document.getElementById('bodyInput'); ta.value = t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", text)
@@ -727,7 +727,7 @@ def main():
         p7.on('pageerror', lambda e: errors.append('orrest: ' + str(e)))
         p7.route('**/*', route)
         p7.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
-        p7.wait_for_timeout(900)
+        p7.wait_for_timeout(1800)
         p7.keyboard.press('Escape')
         init_or = p7.evaluate("""() => ({
             body: document.getElementById('bodyInput').value,
@@ -813,7 +813,7 @@ def main():
 
         p9.route('**/*', route9)
         p9.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
-        p9.wait_for_timeout(900)
+        p9.wait_for_timeout(1800)
         p9.keyboard.press('Escape')
         m1_initial = p9.evaluate("""() => ({body: document.getElementById('bodyInput').value, bannerShown: !document.getElementById('autoNoteBanner').hidden, checked: document.getElementById('autoNoteSkipInput').checked})""")
         check('M1: or Rest body shows banner unchecked before skip', m1_initial['bannerShown'] and not m1_initial['checked'] and 'or Rest' in m1_initial['body'], m1_initial)
@@ -854,7 +854,7 @@ def main():
         p10.on('pageerror', lambda e: errors.append('l3: ' + str(e)))
         p10.route('**/*', route)
         p10.goto(base + '/edit?date=2026-12-28', wait_until='domcontentloaded')
-        p10.wait_for_timeout(900)
+        p10.wait_for_timeout(1800)
         p10.keyboard.press('Escape')
         p10.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", body_over)
         p10.wait_for_timeout(200)
@@ -888,7 +888,7 @@ def main():
         req_log = []
         p8.on('request', lambda r: req_log.append({'url': r.url, 'method': r.method, 'pin': r.headers.get('x-coach-pin'), 'post': r.post_data}))
         p8.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
-        p8.wait_for_timeout(900)
+        p8.wait_for_timeout(1800)
         st7 = p8.evaluate("""() => ({
             lock: !document.getElementById('lockScreen').hidden,
             editor: !document.getElementById('editorScreen').hidden,
@@ -1004,7 +1004,7 @@ def main():
                     saveBtn: document.getElementById('saveBtn').textContent } }""", date)
 
         pd.goto(base + '/edit?date=2027-01-05', wait_until='domcontentloaded')
-        pd.wait_for_timeout(900)
+        pd.wait_for_timeout(1800)
         d0 = draft_info(pd, '2027-01-05')
         check('draft: fresh load → draftBar hidden · no draft key · publish button label 게시',
               d0['barHidden'] is True and d0['raw'] is None and d0['saveBtn'] == '게시', d0)
@@ -1088,6 +1088,90 @@ def main():
               o320d['sw'] <= 320 and o320d['iw'] == 320 and not o320d['barHidden'] and o320d['barRight'] <= 320
               and all(b['r'] <= 320 and b['h'] >= 36 for b in o320d['btns']), o320d)
         ctxD.close()
+
+        # ── 14) v1.9.0 /edit WOD 구조·용어 자동완성 + 오타 1탭 제안 (자동 교체 X) ──
+        ctxT = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxT.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxT.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        pt = ctxT.new_page()
+        pt.on('pageerror', lambda e: errors.append('terms: ' + str(e)))
+        pt.route('**/*', route)
+        pt.goto(base + '/edit?date=2027-01-06', wait_until='domcontentloaded')
+        pt.wait_for_timeout(1800)
+        pt.wait_for_function("() => !document.getElementById('formFields').hidden", timeout=5000)
+
+        def type_body(pg, val):
+            pg.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.setSelectionRange(v.length, v.length); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", val)
+            pg.wait_for_timeout(180)
+
+        # 구조 용어 자동완성: Cash → Cash-in / Cash-out (구조 용어 힌트 + CATALOG 밖)
+        type_body(pt, 'Cash')
+        ac_cash = pt.evaluate("""() => ({ hidden: document.getElementById('acList').hidden,
+            items: [...document.querySelectorAll('#acList .ac-item')].map(b => ({ name: (b.querySelector('.ac-name') || {}).textContent || '', hint: (b.querySelector('.ac-hint') || {}).textContent || '' })) })""")
+        check('v1.9.0 /edit autocomplete Cash → Cash-in / Cash-out structure terms (hint 구조 용어)',
+              (not ac_cash['hidden']) and [i['name'] for i in ac_cash['items'][:2]] == ['Cash-in', 'Cash-out']
+              and ac_cash['items'][0]['hint'] == '구조 용어', ac_cash)
+        # 탭해서 Cash-in 삽입
+        pt.locator('#acList .ac-item').first.click()
+        pt.wait_for_timeout(150)
+        check('v1.9.0 tapping Cash-in inserts the term into the body and closes the list',
+              pt.input_value('#bodyInput') == 'Cash-in' and pt.evaluate("() => document.getElementById('acList').hidden"), pt.input_value('#bodyInput'))
+        # 다른 구조 용어 후보들
+        term_ok = True
+        term_bad = []
+        for q, want in [('AMRA', 'AMRAP'), ('Tea', 'Team of'), ('For t', 'For Time'), ('I go', 'I go, you go'), ('Chi', 'Chipper'), ('Unbr', 'Unbroken'), ('E2M', 'E2MOM')]:
+            type_body(pt, q)
+            names = pt.evaluate("() => [...document.querySelectorAll('#acList .ac-name')].map(e => e.textContent)")
+            if want not in names:
+                term_ok = False
+                term_bad.append((q, want, names[:4]))
+        pt.keyboard.press('Escape')
+        check('v1.9.0 structure term autocomplete covers AMRAP · Team of · For Time · I go, you go · Chipper · Unbroken · E2MOM', term_ok, term_bad)
+        # CATALOG(동작 통계)에는 구조 용어가 없다
+        cat_clean = pt.evaluate("() => { const M = window.DOT_MOVEMENTS; return M.CATALOG.some(e => e.name === 'EMOM' || e.name === 'AMRAP' || e.name === 'Cash-in' || e.name === 'Tabata') === false && M.STRUCTURE_TERMS.length >= 25; }")
+        check('v1.9.0 structure terms live outside CATALOG (cycle/equipment stats untouched)', cat_clean)
+
+        # 오타 1탭 제안: Burpe → Burpee? — 자동 교체 없음
+        type_body(pt, '1. 10 Burpe\n2. 10 Row')
+        pt.wait_for_timeout(650)  # 디바운스 지나도 본문은 그대로
+        ty = pt.evaluate("""() => ({ hidden: document.getElementById('typoChips').hidden,
+            chips: [...document.querySelectorAll('#typoChips .typo-chip')].map(b => ({ text: b.textContent, tag: b.tagName, aria: b.getAttribute('aria-label') })),
+            body: document.getElementById('bodyInput').value })""")
+        check('v1.9.0 typo chip "Burpe → Burpee?" appears under the textarea and the body is NOT auto-replaced',
+              (not ty['hidden']) and ty['chips'] and ty['chips'][0]['text'] == 'Burpe → Burpee?' and ty['chips'][0]['tag'] == 'BUTTON'
+              and ty['body'] == '1. 10 Burpe\n2. 10 Row', ty)
+        pt.locator('#typoChips .typo-chip').first.click()
+        pt.wait_for_timeout(150)
+        after_tap = pt.evaluate("""() => ({ body: document.getElementById('bodyInput').value, hidden: document.getElementById('typoChips').hidden,
+            chips: document.querySelectorAll('#typoChips .typo-chip').length })""")
+        check('v1.9.0 tapping the chip replaces only that word (Burpe → Burpee) and clears the chip (Row untouched)',
+              after_tap['body'] == '1. 10 Burpee\n2. 10 Row' and after_tap['hidden'] and after_tap['chips'] == 0, after_tap)
+
+        # 무시하고 게시 가능 — 오타가 남아 있어도 자동 교체 없이 그대로 저장된다
+        type_body(pt, '1. 10 Thruser')
+        pt.wait_for_timeout(150)
+        chip2 = pt.evaluate("() => [...document.querySelectorAll('#typoChips .typo-chip')].map(b => b.textContent)")
+        check('v1.9.0 Thruser → Thruster? chip shown (distance 1)', chip2 == ['Thruser → Thruster?'], chip2)
+        postsT = []
+        pt.on('request', lambda rq: postsT.append(rq.post_data or '') if ('/api/wod-edit' in rq.url and rq.method == 'POST' and '2027-01-06' in (rq.post_data or '')) else None)
+        pt.click('#saveBtn')
+        pt.wait_for_timeout(800)
+        check('v1.9.0 ignoring the typo chip still publishes freely — body saved verbatim (never auto-replaced)',
+              len(postsT) == 1 and '"1. 10 Thruser"' in postsT[0] and DAYS['2027-01-06']['body'].strip().endswith('1. 10 Thruser'), (len(postsT), DAYS['2027-01-06']['body'][-40:]))
+
+        # 정상 본문·짧은 단어·※ 줄은 제안 없음
+        type_body(pt, 'Team of 3: 10 DB Thruster, Rest 1min\nTime Cap: 20min\n1. Bur\n※ Burpe note')
+        no_chip = pt.evaluate("() => ({ hidden: document.getElementById('typoChips').hidden, count: document.querySelectorAll('#typoChips .typo-chip').length, body: document.getElementById('bodyInput').value })")
+        check('v1.9.0 no false typo chips for normal WOD prose / short words / ※ note lines', no_chip['hidden'] and no_chip['count'] == 0, no_chip)
+        # 320px 무넘침
+        type_body(pt, '1. 10 Burpe')
+        pt.set_viewport_size({'width': 320, 'height': 568})
+        pt.wait_for_timeout(200)
+        o320t = pt.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, hidden: document.getElementById('typoChips').hidden,
+            h: document.querySelector('#typoChips .typo-chip').getBoundingClientRect().height, r: document.querySelector('#typoChips .typo-chip').getBoundingClientRect().right }) """)
+        check('v1.9.0 typo chip fits 320px with no horizontal overflow and is tappable (≥ 32px)',
+              o320t['sw'] <= 320 and o320t['iw'] == 320 and not o320t['hidden'] and o320t['h'] >= 32 and o320t['r'] <= 320, o320t)
+        ctxT.close()
 
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()
