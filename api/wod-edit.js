@@ -19,8 +19,10 @@
  *   POST { action:'session' }      → { ok:true, authenticated:true|false }
  *   POST { action:'logout' }       → 쿠키 삭제
  *   그 밖의 요청은 dot_coach_session 쿠키(서명 키 = HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + COACH_EDIT_PIN))
- *   또는 예전 방식의 x-coach-pin 헤더가 유효해야 한다. 인증 통과한 요청마다 exp = now + 400일로 다시 서명해
- *   sliding renewal(자동 연장)한다. COACH_EDIT_PIN 또는 SESSION_SECRET 을 바꾸면 기존 쿠키는 즉시 무효.
+ *   만 유효해야 한다 (v1.8.4: 예전 x-coach-pin 헤더 인증 경로 제거 — 쿠키 서명 세션만 허용).
+ *   인증 통과한 요청마다 exp = now + 400일로 다시 서명해 sliding renewal(자동 연장)한다.
+ *   COACH_EDIT_PIN 또는 SESSION_SECRET 을 바꾸면 기존 쿠키는 즉시 무효.
+ *   PIN 시도는 IP당 10분에 8회까지 — 틀릴 때마다 지연(0.35s 부터 2배, 최대 1.2s)을 두고, 8회를 넘기면 10분 동안 429 로 잠근다.
  *   /care(dot_care_session · CARE_PIN) 및 /team 읽기 쿠키(dot_team_read)와는 이름·서명 키가 모두 달라 서로 열지 못한다.
  *   PIN 비교·서명 비교는 SHA-256 뒤 crypto.timingSafeEqual. PIN·SESSION_SECRET 은 localStorage 등에 저장하지 않는다.
  *   SESSION_SECRET 이 없거나 비면 503 missing_env, 공백 제외 32자 미만이면 503 weak_env (fail closed — 모든 동작).
@@ -84,9 +86,11 @@ const SESSION_TTL_MS = SESSION_TTL_S * 1000;
 const SESSION_SECRET_MIN_LEN = 32;
 const PIN_MAX_LEN = 200;
 
-// PIN 추측 제한: IP당 10분에 20회 틀리면 잠시 429
-const FAIL_LIMIT_MAX = 20;
+// PIN 추측 제한: IP당 10분에 8회 틀리면 10분 동안 429 · 틀릴 때마다 지연을 늘린다 (v1.8.4 강화)
+const FAIL_LIMIT_MAX = 8;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
+const FAIL_DELAY_BASE_MS = 350;
+const FAIL_DELAY_MAX_MS = 1200;
 
 class ApiError extends Error {
   constructor(status, code, message, extra) {
@@ -166,14 +170,6 @@ function pinMatches(provided, expected) {
   const a = sha256(provided);
   const b = sha256(expected);
   return crypto.timingSafeEqual(a, b);
-}
-
-function headerPin(req) {
-  const h = (req && req.headers) || {};
-  let v = h['x-coach-pin'];
-  if (v == null) v = h['X-Coach-Pin'];
-  if (Array.isArray(v)) v = v[0];
-  return v == null ? '' : String(v);
 }
 
 /* ───────────────────────── 세션 쿠키 (400일 · 자동 연장) ───────────────────────── */
@@ -286,6 +282,12 @@ function appendSetCookie(res, cookie) {
 }
 
 const failBuckets = new Map();
+let sleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function failDelayMs(count) {
+  const n = Math.max(1, Number(count) || 1);
+  return Math.min(FAIL_DELAY_MAX_MS, FAIL_DELAY_BASE_MS * Math.pow(2, n - 1));
+}
 
 function clientIp(req) {
   const h = (req && req.headers) || {};
@@ -312,9 +314,10 @@ function noteFail(ip, now) {
   const b = failBuckets.get(ip);
   if (!b || t - b.start >= FAIL_WINDOW_MS) {
     failBuckets.set(ip, { start: t, count: 1 });
-    return;
+    return 1;
   }
   b.count += 1;
+  return b.count;
 }
 
 function clearFails(ip) {
@@ -816,7 +819,8 @@ module.exports = async function handler(req, res) {
         return send(res, 400, { ok: false, error: 'bad_request', field: 'pin', message: 'PIN 이 너무 깁니다.' });
       }
       if (!pinMatches(pin, expectedPin)) {
-        noteFail(ip);
+        const count = noteFail(ip);
+        try { await sleepFn(failDelayMs(count)); } catch (e) {}
         return send(res, 401, { ok: false, error: 'unauthorized', message: 'PIN 이 올바르지 않습니다.' });
       }
       clearFails(ip);
@@ -825,24 +829,20 @@ module.exports = async function handler(req, res) {
       return send(res, 200, { ok: true, authenticated: true, exp: s.exp });
     }
 
-    // 2) 인증 — dot_coach_session 쿠키(400일 · 인증 통과 시 자동 연장) 또는 예전 x-coach-pin 헤더
+    // 2) 인증 — 서명된 dot_coach_session 쿠키만 허용한다 (v1.8.4: x-coach-pin 헤더 경로 제거)
     const cookieSess = sessionFromReq(req, expectedPin, sessionSecret, Date.now());
-    const provided = headerPin(req);
     if (!cookieSess.ok) {
       if (isLockedOut(ip)) {
         return send(res, 429, { ok: false, error: 'rate_limited', message: 'PIN 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
       }
-      if (!provided || !pinMatches(provided, expectedPin)) {
-        if (provided) noteFail(ip);
-        return send(res, 401, {
-          ok: false,
-          error: 'unauthorized',
-          message: provided ? 'PIN 이 올바르지 않습니다.' : 'PIN 이 필요합니다.',
-        });
-      }
-      clearFails(ip);
-    } else {
-      // 인증 통과한 모든 요청에 exp = now + 400일 쿠키를 새로 발급해 자동 연장한다 (sliding renewal).
+      return send(res, 401, {
+        ok: false,
+        error: 'unauthorized',
+        message: 'PIN 로그인이 필요합니다.',
+      });
+    }
+    // 인증 통과한 모든 요청에 exp = now + 400일 쿠키를 새로 발급해 자동 연장한다 (sliding renewal).
+    {
       const s = createSessionToken(expectedPin, sessionSecret, Date.now());
       res.setHeader('Set-Cookie', buildSessionCookie(s.token, SESSION_TTL_S, secure));
     }
@@ -969,7 +969,13 @@ module.exports._internals = {
   buildClearCookie,
   parseCookies,
   sessionFromReq,
+  FAIL_LIMIT_MAX,
+  FAIL_WINDOW_MS,
+  failDelayMs,
   resetFailures() {
     failBuckets.clear();
+  },
+  setSleepFn(fn) {
+    sleepFn = typeof fn === 'function' ? fn : sleepFn;
   },
 };

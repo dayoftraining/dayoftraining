@@ -74,7 +74,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.11.0';
+var DOT_API_VERSION = '1.12.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -118,6 +118,7 @@ var TEAM_PAIRS_DAYS = 56; // 최근 56일(8주) 동반 횟수만 집계
 var TEAM_PAIRS_MIN = 2; // 2회 이상 함께한 쌍만
 var TEAM_PAIRS_MAX = 100; // 최대 100쌍
 var TEAM_DUPE_SUFFIX_RE = /\s+[A-Z]$/; // 동명이인 자동 구분 접미사(민수 A·민수 B)는 쌍 집계에서 제외
+var TEAM_PROP_MAX_BYTES = 8500; // PropertiesService today_team 9KB 상한 전 안전 여유 (저장 전 검사)
 
 // 스페셜 클래스 탭 — 비정기 스페셜 클래스 1행 1건 (A 날짜 YYYY-MM-DD · B 제목 · C 본문). 이 탭 하나만 읽고 쓴다.
 var SPECIAL_TAB_NAME = '스페셜 클래스';
@@ -204,7 +205,7 @@ function handle_(e, method) {
       var mode = String(params.mode || 'board').toLowerCase();
       if (mode === 'ping') return json_(ping_());
       if (mode === 'care') { requireCareSecret_(params); return json_(careList_()); }
-      if (mode === 'team') { requireTeamSecret_(params); return json_(teamGet_()); }
+      if (mode === 'team') { requireTeamSecret_(params); return json_(teamGet_(params)); }
       if (mode === 'board') return json_(board_(params.date));
       if (mode === 'me') return json_(me_(params.name, params.last4));
       if (mode === 'wod') return json_(wod_(params.date));
@@ -1544,6 +1545,35 @@ function teamRosterOf_(teams) {
   return out;
 }
 
+/** 응답용 슬롯 — 저장본에는 없는 roster 를 teams 에서 그때그때 다시 만든 사본 (M5 · 하위호환 응답 모양 유지). */
+function teamSlotWithRoster_(slot) {
+  if (!slot || typeof slot !== 'object') return slot;
+  var copy = {};
+  Object.keys(slot).forEach(function (k) { copy[k] = slot[k]; });
+  copy.roster = teamRosterOf_(slot.teams || []);
+  return copy;
+}
+
+function teamSlotsWithRoster_(slots) {
+  var out = {};
+  Object.keys(slots || {}).forEach(function (k) { out[k] = teamSlotWithRoster_(slots[k]); });
+  return out;
+}
+
+/** UTF-8 바이트 수 (문자열 그대로) — Properties 9KB 상한 검사용, Apps Script 어느 런타임에서도 동작 */
+function teamUtf8Bytes_(s) {
+  var str = String(s == null ? '' : s);
+  var n = 0;
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xD800 && c <= 0xDBFF) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+
 /** 저장된 슬롯 1개(hh:mm 슬롯)를 검증·정리한다. 형식이 깨져 있으면 null. */
 function teamNormalizeSlot_(raw) {
   var base = teamCleanFields_(raw);
@@ -1559,7 +1589,6 @@ function teamNormalizeSlot_(raw) {
     classTime: classTime,
     teamSize: base.teamSize,
     teams: base.teams,
-    roster: teamRosterOf_(base.teams),
     updatedAt: str_(raw.updatedAt),
     updatedBy: cleanText_(raw.updatedBy).slice(0, TEAM_UPDATED_BY_MAX),
     showFrom: new Date(start - TEAM_SHOW_BEFORE_MS).toISOString(),
@@ -1598,7 +1627,6 @@ function teamNormalizeLegacy_(raw) {
     classTime: classTime,
     teamSize: base.teamSize,
     teams: base.teams,
-    roster: teamRosterOf_(base.teams),
     updatedAt: updatedAt,
     updatedBy: cleanText_(raw.updatedBy).slice(0, TEAM_UPDATED_BY_MAX),
     showFrom: new Date(showMs).toISOString(),
@@ -1677,8 +1705,10 @@ function readTeamRecord_() {
   return teamActiveSlot_(teamPruneSlots_(store.slots, now), now);
 }
 
-/** GET ?mode=team — 활성 슬롯(만료 전 가장 이른 수업 즉시 · team) + 만료 전 슬롯 전체(slots) + 다음 슬롯 안내(nextSlot · 이름 없음) + pairs. */
-function teamGet_() {
+/** GET ?mode=team — 활성 슬롯(만료 전 가장 이른 수업 즉시 · team) + 만료 전 슬롯 전체(slots) + 다음 슬롯 안내(nextSlot · 이름 없음) + pairs.
+ *  L1: params.forTv === '1' (TV 읽기 전용 폴링) 이면 팀기록 시트를 읽지 않고 pairs 를 생략한다 (빈 배열).
+ *  응답의 각 슬롯에는 저장분에 없는 roster 를 teams 에서 파생해 꿑어 준다 (M5 · 저장 시에는 넣지 않는다). */
+function teamGet_(params) {
   var now = Date.now();
   var store = teamReadStore_();
   var live = teamPruneSlots_(store.slots, now);
@@ -1703,16 +1733,17 @@ function teamGet_() {
       memberCount: members
     };
   }
+  var forTv = String((params && params.forTv) || '') === '1' || String((params && params.forTv) || '').toLowerCase() === 'true';
   return {
     ok: true,
     mode: 'team',
     exists: keys.length > 0,
-    team: active,
+    team: active ? teamSlotWithRoster_(active) : null,
     expired: !active,
     expiresAt: active ? active.expiresAt : null,
-    slots: live,
+    slots: teamSlotsWithRoster_(live),
     nextSlot: nextSlot,
-    pairs: teamPairs_(now)
+    pairs: forTv ? [] : teamPairs_(now)
   };
 }
 
@@ -1787,19 +1818,30 @@ function teamHistoryEnsureRows_(sh, need) {
   }
 }
 
-/** 같은 (classDate, classTime) 의 기존 행을 모두 지우고 팀별 1행으로 교체한다 (최신본만 유지). */
+/** 팀기록 행 하나를 서식 '@' (텍스트) 로 쓰기 */
+function teamHistoryWriteRow_(sh, rowNo, width, values) {
+  var range = sh.getRange(rowNo, 1, 1, width);
+  try { range.setNumberFormat('@'); } catch (e) {}
+  range.setValues([values]);
+}
+
+/**
+ * 같은 (classDate, classTime) 의 행만 교체한다 (M6 — v1.12.0).
+ *  시트 전체를 지우고 다시 쓰지 않으므로, 중간에 쓰기가 실패해도 다른 날짜·시간대 기록은 그대로 남는다.
+ *   ① 매칭된 기존 행 수만큼은 그 자리에 새 행을 덮어쓴다
+ *   ② 새 행이 더 많으면 마지막 매칭 행 바로 뒤의 빈 행부터 채우고, 모자라면 시트 끝에 덧붙인다
+ *   ③ 기존 매칭 행이 더 많으면 남는 매칭 행만 비운다
+ */
 function teamHistoryReplace_(date, classTime, teams, teamSize, updatedAt, updatedBy, version) {
   var sh = teamHistorySheet_(true);
   var width = TEAM_HISTORY_HEADER.length;
   var lastRow = sh.getLastRow();
-  var kept = [];
+  var vals = [];
+  var matchRows = [];
   if (lastRow >= 2) {
-    var vals = sh.getRange(2, 1, lastRow - 1, width).getValues();
+    vals = sh.getRange(2, 1, lastRow - 1, width).getValues();
     for (var r = 0; r < vals.length; r++) {
-      var row = vals[r] || [];
-      if (teamHistoryRowMatches_(row, date, classTime)) continue;
-      if (teamHistoryRowBlank_(row)) continue;
-      kept.push(row);
+      if (teamHistoryRowMatches_(vals[r] || [], date, classTime)) matchRows.push(2 + r);
     }
   }
   var fresh = [];
@@ -1809,16 +1851,36 @@ function teamHistoryReplace_(date, classTime, teams, teamSize, updatedAt, update
       teams[i].join(', '), teamSize, updatedAt, updatedBy, version
     ]);
   }
-  var all = kept.concat(fresh);
-  if (lastRow >= 2) sh.getRange(2, 1, lastRow - 1, width).clearContent();
-  if (!all.length) return;
-  teamHistoryEnsureRows_(sh, all.length);
-  var range = sh.getRange(2, 1, all.length, width);
-  try { range.setNumberFormat('@'); } catch (e) {}
-  range.setValues(all);
+  // ① 기존 매칭 행 자리에 덮어쓰기
+  var reuse = Math.min(matchRows.length, fresh.length);
+  for (var a = 0; a < reuse; a++) teamHistoryWriteRow_(sh, matchRows[a], width, fresh[a]);
+  // ② 남는 새 행 — 매칭 행 바로 뒤의 빈 행을 먼저 쓰고, 모자라면 시트 끝에 덧붙인다
+  if (fresh.length > reuse) {
+    var idx = reuse;
+    var probe = matchRows.length ? matchRows[matchRows.length - 1] + 1 : Math.max(2, lastRow + 1);
+    while (idx < fresh.length && probe <= lastRow) {
+      var rowVals = vals[probe - 2] || [];
+      if (!teamHistoryRowBlank_(rowVals)) break;
+      teamHistoryWriteRow_(sh, probe, width, fresh[idx]);
+      idx++;
+      probe++;
+    }
+    if (idx < fresh.length) {
+      var rest = fresh.slice(idx);
+      var startRow = Math.max(lastRow + 1, 2);
+      teamHistoryEnsureRows_(sh, startRow - 1 + rest.length);
+      var range = sh.getRange(startRow, 1, rest.length, width);
+      try { range.setNumberFormat('@'); } catch (e) {}
+      range.setValues(rest);
+    }
+  }
+  // ③ 기존 매칭 행이 더 많으면 남는 매칭 행만 비운다
+  for (var c = fresh.length; c < matchRows.length; c++) {
+    sh.getRange(matchRows[c], 1, 1, width).clearContent();
+  }
 }
 
-/** 같은 (classDate, classTime) 의 팀기록 행을 모두 지운다 (deleteSlot:true). */
+/** 같은 (classDate, classTime) 의 팀기록 행만 빈칸으로 지운다 (다른 날짜·시간대 행은 건드리지 않는다 · deleteSlot:true). */
 function teamHistoryDelete_(date, classTime) {
   var sh = teamHistorySheet_(false);
   if (!sh) return;
@@ -1826,17 +1888,9 @@ function teamHistoryDelete_(date, classTime) {
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return;
   var vals = sh.getRange(2, 1, lastRow - 1, width).getValues();
-  var kept = [];
-  var removed = 0;
   for (var r = 0; r < vals.length; r++) {
-    var row = vals[r] || [];
-    if (teamHistoryRowMatches_(row, date, classTime)) { removed++; continue; }
-    if (teamHistoryRowBlank_(row)) continue;
-    kept.push(row);
+    if (teamHistoryRowMatches_(vals[r] || [], date, classTime)) sh.getRange(2 + r, 1, 1, width).clearContent();
   }
-  if (!removed) return;
-  sh.getRange(2, 1, lastRow - 1, width).clearContent();
-  if (kept.length) sh.getRange(2, 1, kept.length, width).setValues(kept);
 }
 
 /**
@@ -1988,7 +2042,6 @@ function saveTeam_(body) {
       classTime: classTime,
       teamSize: teamSize,
       teams: teams,
-      roster: teamRosterOf_(teams),
       updatedAt: new Date(now).toISOString(),
       updatedBy: updatedBy,
       showFrom: new Date(start - TEAM_SHOW_BEFORE_MS).toISOString(),
@@ -1998,14 +2051,20 @@ function saveTeam_(body) {
     var expMs = Date.parse(rec.expiresAt);
     var expired = !(expMs > now);
     if (!expired) slots[key] = rec; // 이미 끝난 수업 슬롯은 저장하지 않는다 (TV에 내려간 팀이 남지 않게)
-    teamScriptProps_().setProperty(TEAM_PROP_KEY, JSON.stringify({ slots: slots }));
+    // M5: 슬롯에 teams 와 중복이던 roster 는 저장하지 않는다 (응답에서만 teams 로 파생). Properties 9KB 상한 전에 크기를 검사한다.
+    var payload = JSON.stringify({ slots: slots });
+    var payloadBytes = teamUtf8Bytes_(payload);
+    if (payloadBytes > TEAM_PROP_MAX_BYTES) {
+      throw apiErr_('too_large', '팀 저장 공간이 거의 찼어요 (' + payloadBytes + '바이트 / 9KB 상한). 지난 시간대 저장분을 삭제한 뒤 다시 시도해 주세요.');
+    }
+    teamScriptProps_().setProperty(TEAM_PROP_KEY, payload);
     var warnings = [];
     try {
       teamHistoryReplace_(date, classTime, teams, teamSize, rec.updatedAt, updatedBy, rec.version);
     } catch (e) {
       warnings.push('팀기록 저장 실패: ' + String((e && e.message) || e));
     }
-    return { ok: true, mode: 'team', created: !cur, team: rec, expired: expired, expiresAt: rec.expiresAt, duplicates: duplicates, slots: slots, warnings: warnings, pairs: teamPairs_(now) };
+    return { ok: true, mode: 'team', created: !cur, team: teamSlotWithRoster_(rec), expired: expired, expiresAt: rec.expiresAt, duplicates: duplicates, slots: teamSlotsWithRoster_(slots), warnings: warnings, pairs: teamPairs_(now) };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
@@ -2035,7 +2094,7 @@ function deleteTeamSlot_(body) {
       warnings.push('팀기록 삭제 실패: ' + String((e && e.message) || e));
     }
     var active = teamActiveSlot_(slots, now);
-    return { ok: true, mode: 'team', deleted: existed, expired: !active, team: active || null, expiresAt: active ? active.expiresAt : null, slots: slots, warnings: warnings, pairs: teamPairs_(now) };
+    return { ok: true, mode: 'team', deleted: existed, expired: !active, team: active ? teamSlotWithRoster_(active) : null, expiresAt: active ? active.expiresAt : null, slots: teamSlotsWithRoster_(slots), warnings: warnings, pairs: teamPairs_(now) };
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }

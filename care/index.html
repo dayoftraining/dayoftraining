@@ -307,14 +307,36 @@
     overscroll-behavior: contain;
   }
   @keyframes sheetUp { from { transform: translate(-50%, 22px); opacity: 0.4; } to { transform: translate(-50%, 0); opacity: 1; } }
+  /* 고정 상단 머리 — 손잡이(24px) + 제목 줄. 스와이프 다운 끌기는 이 고정 머리에서만 받는다 (본문 스크롤과 충돌 없음) */
+  .sheet-chrome { flex: 0 0 auto; touch-action: none; cursor: grab; }
   .sheet-grip {
     flex: 0 0 auto; height: 24px; display: flex; align-items: center; justify-content: center;
-    touch-action: none; cursor: grab;
   }
   .sheet-grip::before { content: ''; width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); }
-  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; touch-action: none; }
-  .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.01em; }
-  .sheet-sub { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 0 8px; }
+  .sheet-title-wrap { min-width: 0; flex: 1 1 auto; }
+  .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
+  .sheet-sub { margin-top: 2px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .sheet-head-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+  /* 작은 × 닫기 버튼 — 차콜·아이보리 브랜드 톤의 조용한 원형 버튼 (PC·모바일 공통) */
+  .sheet-close {
+    flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    font-size: 19px; font-weight: 800; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .sheet-close:active { transform: scale(0.95); }
+  /* 저장 실패·입력 오류로 닫기가 막혔을 때만 보이는 하단 탈출 안내 (고정)
+     언제든 '저장 안 하고 닫기'로 빠져나갈 수 있다 */
+  .sheet-bar {
+    flex: 0 0 auto; margin-top: 8px; padding: 10px 12px;
+    border-radius: 12px; border: 1px solid var(--danger-border); background: var(--danger-bg);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .sheet-bar p { margin: 0; color: var(--danger-fg); font-size: 12.5px; font-weight: 800; line-height: 1.4; }
+  .sheet-bar-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sheet-bar-actions button { flex: 1 1 auto; min-height: 42px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  .sheet-bar .sheet-bar-anyway { border-color: var(--border-strong); color: var(--text); }
   /* 자동 저장 상태 배지 — 제목 줄 오른쪽 작은 인라인 표시 */
   .auto-status {
     flex: 0 0 auto; align-self: flex-start; margin-top: 4px;
@@ -329,11 +351,12 @@
   .auto-status.is-faded, .auto-status.is-faded:disabled { opacity: 0.45; }
   .auto-status.is-error { color: var(--danger-fg); border-color: var(--danger-border); background: var(--danger-bg); cursor: pointer; }
   .auto-status.is-warn { color: var(--hold-fg); border-color: var(--hold-border); background: var(--hold-bg); }
-  /* 손잡이·하단 버튼은 고정, 제목과 본문만 가운데 스크롤된다 */
+  /* 손잡이·제목 머리와 하단 안내는 고정, 본문만 가운데 스크롤된다 (본문에는 touch-action 제한을 두지 않는다) */
   .sheet-body {
     flex: 1 1 auto; min-height: 0; overflow-y: auto;
     display: flex; flex-direction: column; gap: 12px;
     overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    touch-action: auto;
   }
 
   .phone-row {
@@ -399,6 +422,8 @@
     .topbar { gap: 6px; }
     /* Low 3: 320px 편집 시트에서 전화번호·날짜 칸이 잘리지 않게 여백·글자를 줄인다 */
     .sheet { padding-left: 14px; padding-right: 14px; }
+    .sheet-head h2 { font-size: 17px; }
+    .sheet-close { width: 32px; height: 32px; font-size: 18px; }
     .sheet-quick { gap: 4px; }
     .sq { font-size: 12px; padding: 0 2px; }
     .field-grid { gap: 8px; }
@@ -471,16 +496,21 @@
 <div id="sheetBackdrop" class="backdrop" hidden></div>
 
 <!-- 편집 바텀시트 -->
-<section id="editSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle" hidden>
-  <div class="sheet-grip" aria-hidden="true"></div>
-  <div class="sheet-body">
+<section id="editSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle" tabindex="-1" hidden>
+  <div class="sheet-chrome">
+    <div class="sheet-grip" aria-hidden="true"></div>
     <div class="sheet-head">
-      <div>
+      <div class="sheet-title-wrap">
         <h2 id="editSheetTitle">기록</h2>
         <div id="editSheetSub" class="sheet-sub"></div>
       </div>
-      <button type="button" id="editAutoStatus" class="auto-status" aria-live="polite" hidden></button>
+      <div class="sheet-head-actions">
+        <button type="button" id="editAutoStatus" class="auto-status" aria-live="polite" hidden></button>
+        <button type="button" id="editCloseX" class="sheet-close" aria-label="닫기">×</button>
+      </div>
     </div>
+  </div>
+  <div class="sheet-body">
     <div class="phone-row">
       <span id="editPhone" class="phone-text"></span>
       <button type="button" id="copyPhoneBtn" class="chip-btn">번호 복사</button>
@@ -568,6 +598,14 @@
         <button type="button" id="editConflictReloadBtn" class="btn-secondary">새로고침해서 최신값 불러오기</button>
         <button type="button" id="editDraftCopyBtn" class="chip-btn">메모 복사</button>
       </div>
+    </div>
+  </div>
+  <div id="editCloseBar" class="sheet-bar" role="alert" hidden>
+    <p id="editCloseBarMsg"></p>
+    <div class="sheet-bar-actions">
+      <button type="button" id="editCloseRetryBtn" class="chip-btn" hidden>다시 시도</button>
+      <button type="button" id="editCloseKeepBtn" class="chip-btn">계속 편집</button>
+      <button type="button" id="editCloseAnywayBtn" class="chip-btn sheet-bar-anyway">저장 안 하고 닫기</button>
     </div>
   </div>
 </section>
@@ -701,15 +739,20 @@
       .then(function (res) { return parseRes(res, epoch); })
       .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
   }
-  function apiPost(payload) {
+  function apiPost(payload, opts) {
     var epoch = state.authEpoch;
-    var opts = {
+    var o = {
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload)
     };
-    if (state.ctrl) opts.signal = state.ctrl.signal;
-    return fetch(API, opts)
+    if (opts && opts.keepalive) {
+      // 페이지가 닫히거나 숨겨지는 순간에도 전송을 유지한다 (M1) — 취소 신호는 붙이지 않는다
+      o.keepalive = true;
+    } else if (state.ctrl) {
+      o.signal = state.ctrl.signal;
+    }
+    return fetch(API, o)
       .then(function (res) { return parseRes(res, epoch); })
       .catch(function () { return { status: 0, ok: false, body: {}, epoch: epoch, aborted: true }; });
   }
@@ -1021,7 +1064,31 @@
     return true;
   }
   function onVisibilityChange() {
+    if (document.visibilityState === 'hidden') { flushPendingForUnload(); return; }
     if (document.visibilityState === 'visible') maybeAutoRefresh();
+  }
+  /** M2: aria-modal 편집 시트 안에서 Tab / Shift+Tab 이 시트 밖으로 나가지 않게 순환시킨다 */
+  function trapEditFocus(ev) {
+    var sheet = $('editSheet');
+    if (!sheet || sheet.hidden) return;
+    var nodes = sheet.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    var list = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.disabled || n.hidden) continue;
+      if (n.getClientRects().length === 0) continue;
+      list.push(n);
+    }
+    if (!list.length) { ev.preventDefault(); return; }
+    var first = list[0], last = list[list.length - 1];
+    var active = document.activeElement;
+    if (!active || active === sheet || !sheet.contains(active)) {
+      ev.preventDefault();
+      (ev.shiftKey ? last : first).focus();
+      return;
+    }
+    if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); return; }
+    if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); return; }
   }
 
   function outcomeLabel(o) {
@@ -1131,9 +1198,14 @@
       setTimeout(function () {
         try { var f = $(id).querySelector(focusSel); if (f) f.focus(); } catch (e) {}
       }, 40);
+    } else {
+      // 시트 자체에 바로 포커스를 둔다 — 가장 가까운 포커스 가능 조상이라 Tab 트랩과 Esc 가 바로 동작한다 (M2).
+      // 지연 포커스는 않는다: 입력칸에 먼저 포커스가 갔다가 뺴앗기면 blur flush 가 끼어들기 때문이다.
+      try { var s = $(id); if (s && typeof s.focus === 'function') s.focus({ preventScroll: true }); } catch (e) {}
     }
   }
   function closeSheets(skipFocusRestore) {
+    hideCloseBar();
     hideSheetsDom();
     clearEditAuto();
     state.editId = null;
@@ -1147,7 +1219,24 @@
 
   /* ── 자동 저장 — 바꾸면 바로(텍스트 입력은 600ms 디바운스) 직렬 저장하고, 닫을 때 대기분을 flush 한다 ── */
   var AUTO_SAVE_DEBOUNCE_MS = 600;
-  var SWIPE_CLOSE_PX = 70;
+  var SWIPE_CLOSE_PX = 100;        // 손잡이·고정 머리를 100px 이상 내리면 닫힘
+  var SWIPE_FLICK_PX = 30;         // 빠른 아래 플릭은 30px 이상이면 닫힘
+  var SWIPE_FLICK_VELOCITY = 0.5;  // px/ms
+
+  /** 닫기가 저장 실패·입력 오류로 막혔을 때 보이는 하단 안내 — '저장 안 하고 닫기' 출구를 항상 둔다 (H1) */
+  function showCloseBar(msg, kind) {
+    var bar = $('editCloseBar');
+    if (!bar) return;
+    $('editCloseBarMsg').textContent = msg || '';
+    $('editCloseRetryBtn').hidden = (kind !== 'save');
+    bar.hidden = false;
+  }
+  function hideCloseBar() {
+    var bar = $('editCloseBar');
+    if (!bar) return;
+    bar.hidden = true;
+    $('editCloseBarMsg').textContent = '';
+  }
 
   /** 제목 줄 오른쪽 작은 상태 배지: 저장 중… / 저장됨 ✓ / 저장 실패 · 다시 시도(클릭 재시도) / 입력 확인 */
   function setAutoStatus(kind, msg) {
@@ -1170,6 +1259,7 @@
     setAutoStatus('', '');
   }
   function markEditSaved() {
+    hideCloseBar();
     setAutoStatus('saved', '저장됨 ✓');
     state.editStatusTimer = setTimeout(function () {
       var b = $('editAutoStatus');
@@ -1234,6 +1324,16 @@
       autoSaveNow();
     }
   }
+  /** M1: 새로고침·탭 종료·앱이 화면에서 내려가는 순간 대기 중인 입력을 keepalive 로 즉시 보낸다 (유실 방지).
+   *  응답은 평소 자동 저장과 같은 경로로 처리해 version·편집본을 맞춘다 (돌아왔을 때 409 가 나지 않게). */
+  function flushPendingForUnload() {
+    if (!state.editOrig || $('editSheet').hidden) return;
+    if (state.editTimer) { clearTimeout(state.editTimer); state.editTimer = null; }
+    var r = buildEditPatch();
+    if (r.error || !Object.keys(r.patch).length) return;
+    if (state.editSaving) { state.editQueued = true; return; }
+    sendEditPatch(r.patch, { keepalive: true });
+  }
   function autoSaveNow() {
     clearTimeout(state.editTimer); state.editTimer = null;
     if (!state.editOrig) return;
@@ -1251,12 +1351,13 @@
     if (state.editSaving) { state.editQueued = true; return; }
     sendEditPatch(r.patch);
   }
-  /** 한 번에 하나씩 직렬 전송 — 응답으로 받은 새 version 을 state.editOrig 에 즉시 반영해 연속 수정도 409 없이 이어진다 */
-  function sendEditPatch(patch) {
+  /** 한 번에 하나씩 직렬 전송 — 응답으로 받은 새 version 을 state.editOrig 에 즉시 반영해 연속 수정도 409 없이 이어진다
+   *  opts.keepalive: 페이지가 떠나는 순간에도 전송이 살아남도록 fetch keepalive 로 보낸다 (M1). */
+  function sendEditPatch(patch, opts) {
     var orig = state.editOrig;
     state.editSaving = true;
     setAutoStatus('saving', '저장 중…');
-    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch)).then(function (res) {
+    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch), opts && opts.keepalive ? { keepalive: true } : null).then(function (res) {
       if (isStale(res)) { state.editSaving = false; return; }
       state.editSaving = false;
       if (res.status === 409) {
@@ -1264,27 +1365,32 @@
         state.editClosePending = false;
         setAutoStatus('error', '저장 실패 · 다시 시도');
         showEditConflict(orig);
+        showCloseBar('다른 기기에서 먼저 수정됐어요 — 최신값을 불러오거나, 저장 안 하고 닫을 수 있어요.', 'conflict');
         return;
       }
       if (res.status === 401) { showLogin(); return; }
       if (res.status === 400) {
         var msg = (res.body && res.body.message) || '입력값을 확인해 주세요.';
         state.editQueued = false;
+        var wasClosing = state.editClosePending;
         state.editClosePending = false;
         editError(msg);
         setAutoStatus('warn', msg);
+        if (wasClosing) showCloseBar(msg + ' — 고치거나, 저장 안 하고 닫을 수 있어요.', 'invalid');
         return;
       }
       if (!res.ok || !res.body || !res.body.row) {
         state.editQueued = false;
+        var wasClosing2 = state.editClosePending;
         state.editClosePending = false;
         editError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
         setAutoStatus('error', '저장 실패 · 다시 시도');
+        if (wasClosing2) showCloseBar('저장하지 못했어요 — 다시 시도하거나, 저장 안 하고 닫을 수 있어요.', 'save');
         return;
       }
       var saved = res.body.row;
       upsertRow(saved, orig);
-      state.editOrig = Object.assign({}, saved);
+      if (state.editId !== null) state.editOrig = Object.assign({}, saved);
       if (state.editId !== null) {
         $('editSheetTitle').textContent = saved.name || '';
         $('editSheetSub').textContent = editSubText(saved);
@@ -1300,6 +1406,7 @@
           state.editClosePending = false;
           editError(next.error);
           setAutoStatus('warn', next.error);
+          showCloseBar(next.error + ' — 고치거나, 저장 안 하고 닫을 수 있어요.', 'invalid');
         }
         return;
       }
@@ -1313,7 +1420,9 @@
       }
     });
   }
-  /** 모든 닫기 경로(스와이프 다운·바깥 탭·Esc) — 대기 중 변경을 즉시 저장하고, 실패하면 시트를 열어 둔다 */
+  /** 모든 닫기 경로(×·스와이프 다운·바깥 탭·Esc) — 대기 중 변경을 즉시 저장한다.
+      저장이 실패하거나 입력이 틀리면 시트를 열어 두되 하단 안내의 '저장 안 하고 닫기'(또는 계속 편집·다시 시도)로
+      언제든 빠져나갈 수 있다 (H1). */
   function requestCloseEdit() {
     if ($('editSheet').hidden) return;
     clearTimeout(state.editTimer); state.editTimer = null;
@@ -1323,8 +1432,10 @@
       state.editClosePending = false;
       editError(r.error);
       setAutoStatus('warn', r.error);
+      showCloseBar(r.error + ' — 고치거나, 저장 안 하고 닫을 수 있어요.', 'invalid');
       return;
     }
+    hideCloseBar();
     if (state.editSaving) {
       state.editClosePending = true;
       state.editQueued = true;
@@ -1337,11 +1448,22 @@
     }
     closeSheets();
   }
+  /** 입력 오류·저장 실패로 닫힘이 막혔을 때 '저장 안 하고 닫기' — 저장하지 못한 변경을 버리고 바로 닫는다 */
+  function discardAndCloseEdit() {
+    clearTimeout(state.editTimer); state.editTimer = null;
+    state.editQueued = false;
+    state.editClosePending = false;
+    state.editSaving = false;
+    hideCloseBar();
+    editError('');
+    closeSheets();
+  }
 
-  /* ── 시트 아래로 쓸어 내려 닫기 — 손잡이·제목 위쪽을 70px 이상 당기면 닫힘(대기분은 flush 저장) ── */
+  /* ── 고정 머리(손잡이+제목)에서만 스와이프 다운 닫기 — 100px 이상 또는 빠른 플릭(30px 이상·0.5px/ms 이상) ──
+      본문(.sheet-body)에는 끌기를 붙이지 않아 스크롤이 막히거나 실수로 닫히지 않는다. */
   function bindSheetSwipe() {
     var sheet = $('editSheet');
-    var handles = [sheet.querySelector('.sheet-grip'), sheet.querySelector('.sheet-head')];
+    var chrome = sheet.querySelector('.sheet-chrome');
     var drag = null;
     function reset(animate) {
       drag = null;
@@ -1360,15 +1482,18 @@
     function onDown(ev) {
       if (sheet.hidden) return;
       if (ev.button != null && ev.button !== 0) return;
-      // 상태 배지 같은 버튼을 누를 때는 스와이프 캡처를 하지 않는다
+      // × 버튼·상태 배지 같은 조작 요소를 누를 때는 스와이프를 시작하지 않는다
       if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea')) return;
-      drag = { id: ev.pointerId, y: ev.clientY, dy: 0 };
+      var now = (typeof ev.timeStamp === 'number' && ev.timeStamp > 0) ? ev.timeStamp : Date.now();
+      drag = { id: ev.pointerId, y: ev.clientY, dy: 0, t0: now, lastT: now, lastY: ev.clientY };
       sheet.style.transition = 'none';
       try { if (ev.currentTarget.setPointerCapture) ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {}
     }
     function onMove(ev) {
       if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
       var dy = ev.clientY - drag.y;
+      var now = (typeof ev.timeStamp === 'number' && ev.timeStamp > 0) ? ev.timeStamp : Date.now();
+      drag.lastT = now; drag.lastY = ev.clientY;
       if (dy <= 0) { drag.dy = 0; sheet.style.transform = 'translate(-50%, 0)'; return; }
       drag.dy = dy;
       sheet.style.transform = 'translate(-50%, ' + dy + 'px)';
@@ -1377,20 +1502,22 @@
     function onUp(ev) {
       if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
       var dy = drag.dy;
+      var now = (typeof ev.timeStamp === 'number' && ev.timeStamp > 0) ? ev.timeStamp : Date.now();
+      var dt = Math.max(1, now - drag.t0);
+      var velocity = dy / dt; // px/ms
       reset(true);
-      if (dy >= SWIPE_CLOSE_PX) requestCloseEdit();
+      if (dy >= SWIPE_CLOSE_PX || (dy >= SWIPE_FLICK_PX && velocity >= SWIPE_FLICK_VELOCITY)) requestCloseEdit();
     }
     function onCancel(ev) {
       if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
       reset(true);
     }
-    handles.forEach(function (h) {
-      if (!h) return;
-      h.addEventListener('pointerdown', onDown);
-      h.addEventListener('pointermove', onMove);
-      h.addEventListener('pointerup', onUp);
-      h.addEventListener('pointercancel', onCancel);
-    });
+    if (chrome) {
+      chrome.addEventListener('pointerdown', onDown);
+      chrome.addEventListener('pointermove', onMove);
+      chrome.addEventListener('pointerup', onUp);
+      chrome.addEventListener('pointercancel', onCancel);
+    }
   }
 
   /* ── 편집 바텀시트 ── */
@@ -1557,6 +1684,7 @@
     });
   }
   function applyConflictReload() {
+    hideCloseBar();
     var fresh = state.editConflictRow;
     if (!fresh) {
       hideEditConflict();
@@ -1720,9 +1848,18 @@
     bindSheetSwipe();
 
     document.addEventListener('keydown', function (ev) {
+      if (!$('editSheet').hidden && ev.key === 'Tab') { trapEditFocus(ev); return; }
       if (ev.key !== 'Escape') return;
       if (!$('editSheet').hidden) requestCloseEdit();
     });
+
+    // 작은 × 닫기 버튼과 닫기 막힘 안내 버튼들 (H1)
+    $('editCloseX').addEventListener('click', function () { requestCloseEdit(); });
+    $('editCloseRetryBtn').addEventListener('click', function () { hideCloseBar(); autoSaveNow(); });
+    $('editCloseKeepBtn').addEventListener('click', function () { hideCloseBar(); });
+    $('editCloseAnywayBtn').addEventListener('click', discardAndCloseEdit);
+    // M1: 페이지가 떠나는 순간에도 대기 중 입력을 keepalive 로 보낸다
+    window.addEventListener('pagehide', flushPendingForUnload);
 
     $('copyPhoneBtn').addEventListener('click', function () {
       copyPhone(this.getAttribute('data-copy'));
@@ -1825,6 +1962,8 @@
         view: state.view, today: state.today, epoch: state.authEpoch,
         lastAutoRefreshAt: state.lastAutoRefreshAt,
         editConflict: !$('editConflictBox').hidden,
+        closeBar: !$('editCloseBar').hidden,
+        closeBarText: $('editCloseBarMsg').textContent,
         editSaving: !!state.editSaving,
         editTimer: !!state.editTimer,
         editStatus: st.hidden ? '' : st.textContent,

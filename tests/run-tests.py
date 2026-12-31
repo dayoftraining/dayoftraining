@@ -73,9 +73,9 @@ def run_wod_edit_suite(browser):
     page.evaluate("""() => {
       window.module = { exports: {} };
       window.process = { env: {} };
-      window.require = function () { return { createHash: function () { return { update: function () { return this; }, digest: function () { return Buffer.alloc ? Buffer.alloc(32) : new Uint8Array(32); } }; }, timingSafeEqual: function () { return true; } }; };
       window.Buffer = window.Buffer || { byteLength: function (s) { return String(s).length; } };
     }""")
+    page.add_script_tag(content=read('tests/care-crypto-shim.js'))
     page.add_script_tag(content=read('api/wod-edit.js'))
     page.add_script_tag(content=read('tests/wod-edit-rules.test.js'))
     try:
@@ -103,7 +103,7 @@ def run_code_gs_suite(browser):
         rec('H2: Code.gs defines dotApiGet_/dotApiPost_ and leaves doGet/doPost/VERSION to lead.gs',
             typeof dotApiGet_ === 'function' && typeof dotApiPost_ === 'function' && typeof doGet === 'undefined' && typeof doPost === 'undefined' && typeof VERSION === 'undefined',
             [typeof dotApiGet_, typeof dotApiPost_, typeof doGet, typeof doPost, typeof VERSION]);
-        rec('H2: DOT_API_VERSION is 1.11.0', DOT_API_VERSION === '1.11.0', DOT_API_VERSION);
+        rec('H2: DOT_API_VERSION is 1.12.0', DOT_API_VERSION === '1.12.0', DOT_API_VERSION);
         rec('M4: escapeFormula_ prefixes a single quote for =, +, -, @ (and leading spaces)',
             escapeFormula_('=1+1') === "'=1+1" && escapeFormula_('+A1') === "'+A1" && escapeFormula_('-cmd') === "'-cmd" && escapeFormula_('@sum') === "'@sum" && escapeFormula_('  =x') === "'  =x" && escapeFormula_('Wall Ball') === 'Wall Ball',
             [escapeFormula_('=1+1'), escapeFormula_('Wall Ball')]);

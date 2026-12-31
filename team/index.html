@@ -268,6 +268,11 @@
     border: 1px dashed var(--accent-30); background: var(--accent-10);
     color: var(--accent-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
   }
+  .save-warn {
+    margin: 0; padding: 8px 11px; border-radius: 11px;
+    border: 1px solid var(--hold-border); background: var(--hold-bg);
+    color: var(--hold-fg); font-size: 12.5px; font-weight: 800; line-height: 1.45; word-break: keep-all;
+  }
 
   .sec-head-right { display: inline-flex; align-items: center; gap: 6px; }
   .reset-btn {
@@ -504,6 +509,8 @@
       <p id="saveHint" class="slot-note save-hint"></p>
       <p id="dirtyNote" class="dirty-note" role="status" hidden>저장 전 변경이 있어요 — 저장을 눌러야 TV에 반영돼요.</p>
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
+      <!-- M4: 팀은 저장됐지만 팀기록 시트 저장이 실패한 경우 코치에게 보여 주는 비차단 경고 -->
+      <p id="saveWarn" class="save-warn" role="alert" hidden></p>
       <div id="savedBox" class="ok-note saved-box" role="status" hidden>
         <p id="savedStatus" class="saved-status" hidden></p>
         <div id="savedChips" class="saved-chips" role="group" aria-label="저장된 수업 시간"></div>
@@ -572,7 +579,7 @@
     ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
     ttDay: $('ttDay'), slotChips: $('slotChips'), slotClosed: $('slotClosed'), slotNote: $('slotNote'), slotWarn: $('slotWarn'),
-    shuffleBtn: $('shuffleBtn'), priorityBtn: $('priorityBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), savedBox: $('savedBox'),
+    shuffleBtn: $('shuffleBtn'), priorityBtn: $('priorityBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), saveWarn: $('saveWarn'), savedBox: $('savedBox'),
     dirtyNote: $('dirtyNote'),
     conflictBox: $('conflictBox'), conflictReloadBtn: $('conflictReloadBtn'),
     teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'), addTeamBtn: $('addTeamBtn'),
@@ -1073,6 +1080,7 @@
     refreshTimetable();
     renderDirty();
     el.saveMsg.hidden = true;
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
     el.savedBox.hidden = true;
     el.savedStatus.textContent = '';
     el.savedChips.textContent = '';
@@ -1546,14 +1554,16 @@
           showToast('이름을 못 찾았어요');
           return;
         }
-        var ocrBefore = state.members.length;
-        var ocrPrev = rosterCounts();
-        state.members = state.members.concat(names);
-        rebuildTeams();
-        var ocrDupes = dupeAddedLabels(names, ocrBefore, ocrPrev);
+        var ocrNames = names;
+        var placed = addMembersKeepingTeams(ocrNames);
+        var ocrDupes = placed.dupes;
         // 같은 이름이 이미 명단에 있으면 새 사람이 '이름 B' 로 들어간다 (동명이인 자동 구분)
-        ocrStatusShow(names.length + '명 찾았어요 — 명단에 추가했어요', false);
-        showToast(ocrDupes.length ? '동명이인(' + ocrDupes.join(', ') + ')으로 추가했어요' : names.length + '명 찾았어요');
+        ocrStatusShow(placed.added.length + '명 찾았어요 — 명단에 추가했어요', false);
+        if (placed.skipped > 0) {
+          showToast(placed.skipped + '명은 팀이 가득 차 못 넣었어요');
+        } else {
+          showToast(ocrDupes.length ? '동명이인(' + ocrDupes.join(', ') + ')으로 추가했어요' : ocrNames.length + '명 찾았어요');
+        }
         return;
       }
       if (res.status === 401) {
@@ -1583,17 +1593,78 @@
     state.members.forEach(function (n) { c[n] = (c[n] || 0) + 1; });
     return c;
   }
-  /** 방금 추가한 이름들 중 '동명이인'이 된 것의 표시 이름(예: 민수 B) 목록 */
-  function dupeAddedLabels(newNames, beforeCount, prevCounts) {
-    var labels = labelList(state.members);
+  /** 새 이름 하나를 넣을 팀 인덱스 — 가장 인원이 적은 팀(8명 미만).
+   *  동명이인이면 이미 그 이름이 있는 팀보다 뒤쪽 팀을 먼저 고른다 (기존 '민수 A'·'민수 B' 라벨을 그대로 두고 새 사람이 다음 글자를 받게).
+   *  자리가 없으면 맨 뒤에 새 팀을 만들거나(32팀 미만) 전체에서 가장 작은 팀을 고른다. 없으면 -1. */
+  function pickTeamForNewMember(name) {
+    var lastIdx = -1;
+    for (var i = 0; i < state.teams.length; i++) {
+      if ((state.teams[i] || []).indexOf(name) >= 0) lastIdx = i;
+    }
+    function smallestFrom(from) {
+      var best = -1;
+      for (var t = from; t < state.teams.length; t++) {
+        var len = (state.teams[t] || []).length;
+        if (len >= MAX_TEAM_MEMBERS) continue;
+        if (best < 0 || len < state.teams[best].length) best = t;
+      }
+      return best;
+    }
+    var startFrom = lastIdx >= 0 ? lastIdx + 1 : 0;
+    var best = smallestFrom(startFrom);
+    if (best >= 0) return best;
+    // 모든 팀이 8명으로 찼다 — 맨 뒤에 새 팀을 만든다 (32팀이 이미 꽉 찾으면 -1)
+    if (state.teams.length < MAX_TEAMS) {
+      state.teams.push([]);
+      return state.teams.length - 1;
+    }
+    return smallestFrom(0);
+  }
+  /**
+   * 명단에 새 이름들을 넣는다 (#38012 — 인원 추가 시 기존 팀 유지).
+   *  · state.teams 가 비어 있으면 예전처럼 distribute 로 새로 나눈다.
+   *  · 이미 팀이 있으면 기존 팀 배정은 그대로 두고, 새 이름만 가장 인원이 적은 팀(8명 미만)에 이어 넣는다.
+   *    모든 팀이 8명으로 차면 맨 뒤에 새 팀을 만든다.
+   *  · 동명이인은 실제로 들어간 자리의 표시 이름(민수 B 등)을 골라 돌려준다.
+   * @returns {{ added: Array<{name:string,label:string}>, dupes: string[], skipped: number }}
+   */
+  function addMembersKeepingTeams(tokens) {
+    tokens = tokens || [];
+    var prevCounts = rosterCounts();
+    var added = [];
+    var skipped = 0;
+    if (!state.teams.length) {
+      var before = state.members.length;
+      state.members = state.members.concat(tokens);
+      rebuildTeams(); // 팀이 없을 때만 새로 분배
+      var flatLabels = flatten(displayLabels(state.teams));
+      tokens.forEach(function (name, k) {
+        added.push({ name: name, label: flatLabels[before + k] || name });
+      });
+    } else {
+      tokens.forEach(function (name) {
+        var ti = pickTeamForNewMember(name);
+        if (ti < 0) { skipped += 1; return; }
+        state.teams[ti].push(name);
+        added.push({ ti: ti, mi: state.teams[ti].length - 1, name: name });
+      });
+      if (added.length) {
+        state.members = flatten(state.teams);
+        var labels = displayLabels(state.teams);
+        added.forEach(function (a) { a.label = (labels[a.ti] && labels[a.ti][a.mi]) || a.name; });
+        state.swap = null;
+        renderAll();
+        markDirty();
+      }
+    }
     var batchSeen = {};
-    var out = [];
-    (newNames || []).forEach(function (name, k) {
-      var isDupe = (prevCounts[name] || 0) >= 1 || (batchSeen[name] || 0) >= 1;
-      batchSeen[name] = (batchSeen[name] || 0) + 1;
-      if (isDupe && labels[beforeCount + k]) out.push(labels[beforeCount + k]);
+    var dupes = [];
+    added.forEach(function (a) {
+      var isDupe = (prevCounts[a.name] || 0) >= 1 || (batchSeen[a.name] || 0) >= 1;
+      batchSeen[a.name] = (batchSeen[a.name] || 0) + 1;
+      if (isDupe) dupes.push(a.label);
     });
-    return out;
+    return { added: added, dupes: dupes, skipped: skipped };
   }
   function addFromInput() {
     var tokens = parseNames(el.namesInput.value);
@@ -1610,13 +1681,12 @@
       return;
     }
     namesErrorShow('');
-    var before = state.members.length;
-    var prevCounts = rosterCounts();
-    state.members = state.members.concat(tokens);
+    var placed = addMembersKeepingTeams(tokens);
     el.namesInput.value = '';
-    rebuildTeams();
-    var dupes = dupeAddedLabels(tokens, before, prevCounts);
-    if (dupes.length) {
+    var dupes = placed.dupes;
+    if (placed.skipped > 0) {
+      showToast(placed.skipped + '명은 팀이 가득 차 못 넣었어요');
+    } else if (dupes.length) {
       var dupeMsg = '동명이인(' + dupes.join(', ') + ')으로 추가했어요';
       showToast(tokens.length > dupes.length ? tokens.length + '명 추가 · ' + dupeMsg : dupeMsg);
     } else {
@@ -2068,6 +2138,7 @@
     if (state.saving || !state.members.length || !state.classTime) return;
     state.saving = true;
     saveMsgShow('');
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
     el.conflictBox.hidden = true;
     renderSummary();
     renderSaveArea();
@@ -2101,6 +2172,7 @@
           if (added && added.classTime) state.slots[slotKeyFor(added.classDate || state.classDate, added.classTime)] = added;
         }
         var duplicates = Array.isArray(res.body.duplicates) ? res.body.duplicates : [];
+        var warnings = Array.isArray(res.body.warnings) ? res.body.warnings : [];
         if (!savedExpired) clearDirty();
         state.legacyBanner = '';
         renderSlotsSummary();
@@ -2109,7 +2181,15 @@
         if (duplicates.length && el.savedStatus) {
           el.savedStatus.textContent += ' · 같은 이름: ' + duplicates.join(', ');
         }
-        showToast(savedExpired ? '이미 끝난 수업이에요' : 'TV에 띄웠어요');
+        if (warnings.length) {
+          // M4: 팀기록 시트 저장은 실패했지만 팀(TV)은 저장된 상태 — 코치에게 보이게 알린다
+          if (el.saveWarn) { el.saveWarn.textContent = '팀은 저장됐지만 팀기록 시트 저장에 실패했어요'; el.saveWarn.hidden = false; }
+          showToast('팀은 저장됐지만 팀기록 시트 저장에 실패했어요');
+        } else if (el.saveWarn) {
+          el.saveWarn.hidden = true;
+          el.saveWarn.textContent = '';
+        }
+        if (!warnings.length) showToast(savedExpired ? '이미 끝난 수업이에요' : 'TV에 띄웠어요');
         return;
       }
       if (res.status === 401) {
@@ -2389,6 +2469,7 @@
     slotWindowLabel: slotWindowLabel,
     normalizePairsClient: normalizePairsClient,
     arrangeWithPairs: arrangeWithPairs,
+    addKeep: addMembersKeepingTeams,
     snapshot: function () {
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
@@ -2400,6 +2481,8 @@
         pairs: (state.pairs || []).map(function (p) { return { a: p.a, b: p.b, count: p.count }; }),
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
         ocrPending: state.ocrPending, ocrStatus: el.ocrStatus ? el.ocrStatus.textContent : '',
+        saveWarn: el.saveWarn ? el.saveWarn.textContent : '',
+        saveWarnHidden: el.saveWarn ? el.saveWarn.hidden : true,
         savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden
       };
     }

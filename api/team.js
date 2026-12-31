@@ -504,6 +504,7 @@ async function callUpstream(env, opts) {
     if (code === 'bad_request') throw new ApiError(400, 'bad_request', msg || '요청 값이 올바르지 않습니다.');
     if (code === 'not_found') throw new ApiError(404, 'not_found', msg || '팀을 찾을 수 없습니다. 새로고침해 주세요.');
     if (code === 'busy') throw new ApiError(503, 'busy', '저장소가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요.');
+    if (code === 'too_large') throw new ApiError(413, 'too_large', msg || '팀 저장 공간이 거의 찼어요. 지난 시간대 저장분을 삭제한 뒤 다시 시도해 주세요.');
     if (code === 'unauthorized') {
       throw new ApiError(502, 'upstream_unauthorized', '팀 저장소 인증에 실패했습니다. API_SECRET 설정을 확인해 주세요.');
     }
@@ -1219,7 +1220,8 @@ module.exports = async function handler(req, res) {
       if (coach.ok) appendSetCookie(res, renewalCookie(COACH_COOKIE, expectedPin, COACH_CONTEXT, sessionSecret, secure, now).cookie);
       if (read.ok) appendSetCookie(res, renewalCookie(READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, secure, now).cookie);
 
-      const up = await callUpstream(env, { method: 'GET', params: { mode: 'team' } });
+      // L1: TV 읽기 쿠키(코치 아님) 요청은 forTv=1 — 업스트림 teamGet_ 이 팀기록(쌍 집계) 전체 조회를 건너뛴다.
+      const up = await callUpstream(env, { method: 'GET', params: { mode: 'team', forTv: coach.ok ? '' : '1' } });
       const nowMs = Date.now();
       if (isPlainObject(up.slots)) {
         // 시간대별 슬롯 저장소(v1.10.0): 활성 슬롯(showFrom <= now < expiresAt) + nextSlot, 코치에게만 slots 전체.
@@ -1387,6 +1389,8 @@ module.exports = async function handler(req, res) {
       const slot = pickSlotRecord(up.team);
       if (!slot) throw new ApiError(502, 'upstream_bad_response', '팀 저장소 응답 형식이 올바르지 않습니다.');
       const duplicates = Array.isArray(up.duplicates) ? up.duplicates.map((x) => strField(x, NAME_MAX)).filter(Boolean) : v.duplicates;
+      // M4: 업스트림 saveTeam_ 의 warnings(팀기록 시트 저장 실패 등)를 코치 화면까지 전달한다
+      const warnings = Array.isArray(up.warnings) ? up.warnings.map((x) => strField(x, 200)).filter(Boolean).slice(0, 5) : [];
       const nowMs = Date.now();
       const expired = !(Date.parse(slot.expiresAt) > nowMs);
       const out = {
@@ -1396,6 +1400,7 @@ module.exports = async function handler(req, res) {
         expiresAt: slot.expiresAt,
         team: teamFromSlot(slot),
         duplicates: duplicates,
+        warnings: warnings,
       };
       if (isPlainObject(up.slots)) {
         out.slots = normalizeLiveSlots(up.slots, nowMs);

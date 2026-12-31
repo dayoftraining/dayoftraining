@@ -699,6 +699,21 @@
   eq(M.occurrenceWarning(oRun), '', 'erg Run warning text empty');
   ['Row', 'Ski', 'Run', 'Bike'].forEach(function (n) { ok(M.isErgName(n), n + ' is erg (warning-exempt)'); });
   ok(!M.isErgName('BB Back Squat') && !M.isErgName('DB Row'), 'non-erg movements are not exempt');
+
+  /* ── 1-z. 버피 계열 판정 (v1.8.4 주기표 '에르그·버피 제외' 토글) ── */
+  ['Burpee', 'Half Burpee', 'Burpee Broad Jump', 'Burpee Bar Touch', 'Burpee Over DB',
+    'Burpee Over the KB', 'Burpee to Plate', 'Synchro Burpee'].forEach(function (n) {
+    ok(M.isBurpeeFamilyName(n), 'burpee family: ' + n);
+  });
+  ['Burpee Box Jump', 'Burpee Bench Hop', 'MB Over Shoulder & Half Burpee', 'MB Over Shoulder', 'Box Jump',
+    'Box Jump Over', 'Bench Hop', 'BB Back Squat', 'Burpee Pull-up', ''].forEach(function (n) {
+    ok(!M.isBurpeeFamilyName(n), 'NOT burpee family (no false positive): ' + n);
+  });
+  // 집계 그룹에서 실제로 나오는 이름은 Burpee 하나로 모이고, 복합 분리의 다른 동작은 남는다
+  var bCounts = M.detectMovements('1. 10 Burpee\n2. 8 Burpee Box Jump\n3. 6 Half Burpee\n4. 10 Box Jump');
+  var bNames = bCounts.map(function (f) { return f.name; });
+  ok(bNames.indexOf('Burpee') >= 0 && bNames.indexOf('Box Jump') >= 0 && bNames.indexOf('Half Burpee') < 0,
+    'detectMovements groups Half Burpee into Burpee and keeps Box Jump separate', bNames);
   var oSq = M.occurrenceFor(idx, 'Dual DB G2O', '2026-12-28');
   eq([oSq.prev && oSq.prev.gap, oSq.warn], [2, true], 'non-erg movement within 3 days still warns');
   eq(M.occurrenceWarning(oSq), '2일 전 등장', 'non-erg warning text kept');
@@ -963,7 +978,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.8.2', 'VERSION is 1.8.2');
+  eq(M.VERSION, '1.8.4', 'VERSION is 1.8.4');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }

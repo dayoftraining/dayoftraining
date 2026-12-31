@@ -306,7 +306,8 @@ class Handler(BaseHTTPRequestHandler):
                 live[key] = rec
             self.server.slots = live
             return self._json(200, {'ok': True, 'mode': 'team', 'created': cur is None, 'expired': expired,
-                                    'expiresAt': expires_at, 'team': rec, 'duplicates': dups, 'slots': live})
+                                    'expiresAt': expires_at, 'team': rec, 'duplicates': dups, 'slots': live,
+                                    'warnings': list(self.server.save_warnings)})
 
         if action == 'delete_slot':
             if not self._coach():
@@ -364,6 +365,7 @@ def main():
     srv.slots = {}
     srv.pairs = []
     srv.saves = []
+    srv.save_warnings = []
     srv.reject_next_conflict = False
     srv.force_expired = False
     srv.now_ms = None  # 테스트가 가짜 '지금'을 넣으면 서버도 같은 시각으로 계산한다
@@ -962,6 +964,7 @@ def main():
 
             # 성공: 2000x1200 PNG → 캔버스 압축(1400x840 JPEG) → 3명 추가 + 버튼 비활성/로딩 문구
             ocr_before = page.evaluate("() => window.__DOT_TEAM.snapshot().members")
+            ocr_before_teams = page.evaluate("() => window.__DOT_TEAM.snapshot().teams")
             srv.ocr_calls.clear()
             srv.ocr_status = 200
             srv.ocr_names = ['김민수', '이지연', '박태호']
@@ -991,15 +994,22 @@ def main():
                 chips: [...document.querySelectorAll('#nameChips .chip-name')].map(e => e.textContent),
                 count: document.getElementById('namesCount').textContent
             })""")
-            check('extract_names success → 3 names appended to 명단 chips (기존 명단 유지) + count updated',
-                  ocr_after['snap']['members'] == ocr_before + ['김민수', '이지연', '박태호']
-                  and ocr_after['chips'][-3:] == ['김민수', '이지연', '박태호']
-                  and ocr_after['count'] == str(len(ocr_before) + 3) + '명', (ocr_after['snap']['members'][-4:], ocr_after['chips'][-3:], ocr_after['count']))
+            ocr_new_names = ['김민수', '이지연', '박태호']
+            ocr_teams_after = ocr_after['snap']['teams']
+            ocr_kept = len(ocr_teams_after) >= len(ocr_before_teams) and all(
+                ocr_teams_after[i][:len(t)] == t for i, t in enumerate(ocr_before_teams))
+            check('#38012: extract_names success keeps existing teams untouched and appends only the 3 new names (명단 chips + count updated)',
+                  sorted(ocr_after['snap']['members']) == sorted(ocr_before + ocr_new_names)
+                  and ocr_kept
+                  and all(any(n in tm for tm in ocr_teams_after) for n in ocr_new_names)
+                  and all(c in ocr_after['chips'] for c in ocr_new_names)
+                  and ocr_after['count'] == str(len(ocr_before) + 3) + '명',
+                  (ocr_after['snap']['members'][-4:], ocr_after['chips'][-3:], ocr_after['count'], ocr_before_teams, ocr_teams_after))
             check('status line "3명 찾았어요 — 명단에 추가했어요" + toast "3명 찾았어요" + button restored',
                   ocr_after['status'] == '3명 찾았어요 — 명단에 추가했어요' and not ocr_after['statusHidden'] and not ocr_after['statusErr']
                   and ocr_after['toast'] == '3명 찾았어요' and ocr_after['btnText'] == '📷 캡처로 이름 채우기' and not ocr_after['btnDisabled'], ocr_after)
-            check('names added via OCR rebuild teams + mark dirty (저장 전 변경 안내)',
-                  ocr_after['snap']['dirty'] and sum(len(t) for t in ocr_after['snap']['teams']) == len(ocr_after['snap']['members']))
+            check('names added via OCR keep existing teams + mark dirty (저장 전 변경 안내)',
+                  ocr_after['snap']['dirty'] and sum(len(t) for t in ocr_after['snap']['teams']) == len(ocr_after['snap']['members']) and ocr_kept)
             sent = srv.ocr_calls[-1] if srv.ocr_calls else {}
             raw_img = base64.b64decode(sent.get('imageBase64') or '')
             dims = jpeg_dimensions(raw_img)
@@ -1764,9 +1774,76 @@ def main():
         check('M2: 이름 탭(나) → 빈 팀 "비어 있음" 영역 탭 → 나 moves into empty TEAM C card (card kept · no dupes lost)',
               mv2['snap']['teams'] == [['다'], ['라', '마', '바', '가'], ['나']] and mv2['cards'] == 3
               and mv2['toast'] == 'TEAM C로 옮겼어요' and mv2['snap']['swap'] is None, mv2)
+
+        # ── 20) #38012 인원 추가 시 기존 팀 유지 · 동명이인 접미사 · 8명 초과 시 새 팀 ──
+        srv.pairs = []
+        srv.slots = {}
+        setS(kst_epoch_ms(2026, 12, 29, 17, 0))
+        reloadS()
+        pageS.fill('#namesInput', '가, 나, 다, 라, 마, 바')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k0 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('K0: 6 names in 3인조 → teams [3,3] before adding', k0['teams'] == [['가', '나', '다'], ['라', '마', '바']], k0['teams'])
+        # 동명이인 1명 추가 → 기존 팀 유지, 같은 이름 뒤쪽의 가장 작은 팀(TEAM B)에만 이어 넣고 표시 이름은 '가 B'
+        pageS.fill('#namesInput', '가')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k1 = pageS.evaluate("""() => ({ snap: window.__DOT_TEAM.snapshot(), toast: document.getElementById('toastText').textContent })""")
+        check('#38012: adding a duplicate name keeps existing teams intact and appends only the new member (homonym suffix 가 B clean)',
+              k1['snap']['teams'] == [['가', '나', '다'], ['라', '마', '바', '가']]
+              and k1['snap']['labels'] == [['가 A', '나', '다'], ['라', '마', '바', '가 B']]
+              and k1['toast'] == '동명이인(가 B)으로 추가했어요'
+              and k1['snap']['dirty'] is True, k1)
+        # 새 이름 1명 → 가장 작은 팀(TEAM A 3명 < TEAM B 4명)에 이어 넣기 · 다른 팀은 그대로
+        pageS.fill('#namesInput', '사')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k2 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('#38012: a brand-new name joins the smallest existing team (TEAM A) without reshuffling others',
+              k2['teams'] == [['가', '나', '다', '사'], ['라', '마', '바', '가']] and k2['dirty'] is True, k2['teams'])
+        # 여러 명 한꺼번에 — 한 명씩 가장 작은 팀에 채운다 (기존 멤버 순서 불변)
+        pageS.fill('#namesInput', '아 자 차 카 타 파 하')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k3 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('#38012: bulk add fills the smallest team first — existing members never move (sizes 8·7 with 15 names)',
+              k3['teams'][0][:4] == ['가', '나', '다', '사'] and k3['teams'][1][:4] == ['라', '마', '바', '가']
+              and [len(t) for t in k3['teams']] == [8, 7] and len(k3['members']) == 15, k3['teams'])
+        # 모든 팀이 8명으로 차면 맨 뒤에 새 팀을 만든다
+        pageS.fill('#namesInput', '가나다')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k4 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()")
+        pageS.fill('#namesInput', '라마바 사아자')
+        pageS.click('#addNamesBtn')
+        pageS.wait_for_timeout(200)
+        k5 = pageS.evaluate("() => window.__DOT_TEAM.snapshot()")
+        check('#38012: a name fills the last open slot (8·8); once every team is at 8 a NEW team is created at the end',
+              [len(t) for t in k4['teams']] == [8, 8] and k5['teams'][:2] == k4['teams']
+              and [len(t) for t in k5['teams']] == [8, 8, 2] and k5['teams'][2] == ['라마바', '사아자'], [k4['teams'] and [len(t) for t in k4['teams']], k5['teams']])
+
+        # ── 20-b) M4: 팀기록 시트 저장 실패 warnings 를 코치에게 보이는 비차단 경고로 ──
+        srv.save_warnings = ['팀기록 저장 실패: sheet busy']
+        pageS.click('#saveBtn')
+        pageS.wait_for_timeout(600)
+        w1 = pageS.evaluate("""() => ({ warnHidden: document.getElementById('saveWarn').hidden, warn: document.getElementById('saveWarn').textContent,
+            toast: document.getElementById('toastText').textContent, savedHidden: document.getElementById('savedBox').hidden,
+            snap: window.__DOT_TEAM.snapshot() }) """)
+        check('M4: save warnings from Code.gs reach the coach UI as a visible non-blocking banner + toast (팀은 저장됐지만 팀기록 시트 저장에 실패했어요)',
+              w1['warnHidden'] is False and w1['warn'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요'
+              and w1['toast'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' and w1['savedHidden'] is False
+              and w1['snap']['saveWarn'] == '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' and w1['snap']['saveWarnHidden'] is False, w1)
+        srv.save_warnings = []
+        pageS.click('#saveBtn')
+        pageS.wait_for_timeout(600)
+        w2 = pageS.evaluate("""() => ({ warnHidden: document.getElementById('saveWarn').hidden, toast: document.getElementById('toastText').textContent }) """)
+        check('M4: a later save without warnings hides the warning banner and shows the normal toast',
+              w2['warnHidden'] is True and w2['toast'] == 'TV에 띄웠어요', w2)
         ctxS.close()
         srv.now_ms = None
         srv.pairs = []
+        srv.save_warnings = []
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
