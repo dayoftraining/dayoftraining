@@ -24,6 +24,27 @@
   })();
 </script>
 <script>
+  /* 새해 테마 게이트 — 첫 페인트 전에 정한다:
+     ?newyear=1 강제 켜짐 · ?newyear=0 강제 꺼짐 · ?season=newyear 강제 켜짐 · ?season=off 모두 끔.
+     없으면 한국시간(KST) 날짜가 2027-01-01 ~ 2027-01-10 (10일) 일 때만 켠다.
+     화이트 테마에서는 CSS 가 테마별로 꺼 두므로 여기서는 날짜만 본다. */
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var season = (q.get('season') || '').trim().toLowerCase();
+    var raw = (q.get('newyear') || '').trim().toLowerCase();
+    var on;
+    if (season === 'newyear' || season === 'ny') on = true;
+    else if (season === 'off' || season === '0' || season === 'none' || season === 'xmas' || season === 'lunar' || season === 'samil') on = false;
+    else if (raw === '1') on = true;
+    else if (raw === '0') on = false;
+    else {
+      var today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      on = today >= '2027-01-01' && today <= '2027-01-10';
+    }
+    document.documentElement.setAttribute('data-newyear', on ? '1' : '0');
+  })();
+</script>
+<script>
   /* 크리스마스 테마 게이트 — 첫 페인트 전에 정한다:
      ?xmas=1 강제 켜짐 · ?xmas=0 강제 꺼짐 · 없으면 한국시간(KST) 날짜가
      2026-12-24 ~ 2026-12-31 일 때만 켠다. 2027-01-01 부터는 저절로 꺼진다.
@@ -1042,6 +1063,171 @@
     html[data-xmas="1"] #xmasTree .xmas-ball { animation: none !important; opacity: 0.9; }
   }
 
+  /* ── 새해 테마 (2027-01-01 ~ 2027-01-10 · 10일 · ?newyear=1 · ?season=newyear · 다크 테마 전용) ──
+     실버·화이트·크리스프 레드·딥네이비(금색 없음). 은은한 빛살(#nyRays)과 미니멀 불꽃(#nyBursts),
+     작은 2027 배지(#nyBadge)만 본문 뒤(z-index 0, pointer-events none)에 둔다.
+     html[data-newyear="1"] 이고 data-theme 이 white 가 아닐 때만 켜진다. */
+  html[data-newyear="1"]:not([data-theme="white"]) {
+    --bg: #0a111f;
+    --fg: #f8fafd;
+    --muted: rgba(248, 250, 253, 0.78);
+    --accent: #e3eaf6;
+    --rule: #263650;
+    --logo-filter: invert(1) brightness(0.98);
+    --brand-filter: none;
+    --info-card: #0f1829;
+    --info-head: #1a2b48;
+    --info-head-fg: #f8fafd;
+    --info-day: rgba(227, 234, 246, 0.10);
+    --info-line: #263650;
+    --ny-navy: #0a111f;
+    --ny-navy-deep: #060b15;
+    --ny-blue: #2a4a7c;
+    --ny-blue-soft: #6f93c8;
+    --ny-silver: #e3eaf6;
+    --ny-white: #ffffff;
+    --ny-red: #e0434b;
+    --ny-red-deep: #a62631;
+  }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #screen {
+    background:
+      radial-gradient(58% 34% at 96% -8%, rgba(111, 147, 200, 0.28), transparent 68%),
+      radial-gradient(46% 30% at 2% 0%, rgba(224, 67, 75, 0.16), transparent 70%),
+      radial-gradient(70% 44% at 50% 108%, rgba(42, 74, 124, 0.34), transparent 72%),
+      linear-gradient(163deg, #060b15 0%, #0a1322 48%, #0b1526 100%);
+  }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #screen::after {
+    content: ''; position: absolute; inset: calc(5px * var(--k, 1)); z-index: 2;
+    pointer-events: none;
+    border: 1px solid transparent; border-width: max(1px, calc(2px * var(--k, 1)));
+    border-image: linear-gradient(135deg,
+      rgba(224, 67, 75, 0.82) 0%,
+      rgba(227, 234, 246, 0.70) 36%,
+      rgba(111, 147, 200, 0.85) 68%,
+      rgba(224, 67, 75, 0.72) 100%) 1;
+    box-shadow: inset 0 0 calc(13px * var(--k, 1)) rgba(6, 11, 21, 0.35);
+  }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #timerBar.is-live.phase-rest { border-color: #e3eaf6; }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #logoWrap {
+    position: relative; border-bottom-color: transparent;
+  }
+  html[data-newyear="1"]:not([data-theme="white"]) #logoWrap::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0;
+    height: calc(3px * var(--k, 1)); border-radius: calc(2px * var(--k, 1));
+    background: linear-gradient(90deg,
+      var(--ny-red) 0%, var(--ny-silver) 44%, var(--ny-blue-soft) 100%);
+    box-shadow: 0 0 calc(12px * var(--k, 1)) rgba(227, 234, 246, 0.20);
+  }
+
+  html[data-newyear="1"]:not([data-theme="white"]) .date-badge {
+    border-color: rgba(111, 147, 200, 0.75);
+    color: var(--ny-silver);
+    box-shadow: 0 0 calc(14px * var(--k, 1)) rgba(111, 147, 200, 0.22),
+                inset 0 0 calc(8px * var(--k, 1)) rgba(111, 147, 200, 0.10);
+  }
+  html[data-newyear="1"]:not([data-theme="white"]) .date-badge:hover,
+  html[data-newyear="1"]:not([data-theme="white"]) .date-badge:focus-visible { background: rgba(227, 234, 246, 0.10); }
+  html[data-newyear="1"]:not([data-theme="white"]) .date-badge b { color: #ffffff; }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #content .ln-title { position: relative; }
+  html[data-newyear="1"]:not([data-theme="white"]) #content .ln-title::after {
+    content: ''; position: absolute; left: 0; bottom: calc(-7px * var(--k, 1));
+    width: min(calc(210px * var(--k, 1)), 62%); height: calc(4px * var(--k, 1));
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--ny-red) 0%, var(--ny-silver) 58%, var(--ny-blue-soft) 100%);
+    box-shadow: 0 0 calc(12px * var(--k, 1)) rgba(224, 67, 75, 0.35);
+  }
+
+  html[data-newyear="1"]:not([data-theme="white"]) #logoWrap,
+  html[data-newyear="1"]:not([data-theme="white"]) #content,
+  html[data-newyear="1"]:not([data-theme="white"]) #info,
+  html[data-newyear="1"]:not([data-theme="white"]) #timerBar,
+  html[data-newyear="1"]:not([data-theme="white"]) #status { position: relative; z-index: 1; }
+
+  #nyRays, #nyBursts, #nyBadge { display: none; }
+  html[data-newyear="1"]:not([data-theme="white"]) #nyRays { display: block; }
+  html[data-newyear="1"]:not([data-theme="white"]) #nyBursts { display: block; }
+  html[data-newyear="1"]:not([data-theme="white"]) #nyBadge { display: inline-flex; }
+
+  /* 은은한 빛살 — 위쪽 가운데에서 퍼지는 가는 광선, 본문 대비를 해치지 않게 아주 옅게 */
+  #nyRays {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+    background: conic-gradient(from 196deg at 50% -8%,
+      transparent 0deg, rgba(227, 234, 246, 0.10) 5deg, transparent 10deg,
+      transparent 24deg, rgba(111, 147, 200, 0.12) 30deg, transparent 37deg,
+      transparent 58deg, rgba(224, 67, 75, 0.08) 62deg, transparent 67deg,
+      transparent 96deg, rgba(227, 234, 246, 0.09) 102deg, transparent 108deg,
+      transparent 134deg, rgba(111, 147, 200, 0.10) 140deg, transparent 147deg,
+      transparent 180deg, rgba(224, 67, 75, 0.08) 184deg, transparent 190deg,
+      transparent 220deg, rgba(227, 234, 246, 0.09) 226deg, transparent 233deg,
+      transparent 262deg, rgba(111, 147, 200, 0.10) 268deg, transparent 275deg,
+      transparent 306deg, rgba(227, 234, 246, 0.08) 312deg, transparent 319deg,
+      transparent 360deg);
+    -webkit-mask-image: radial-gradient(120% 86% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.62) 42%, transparent 78%);
+    mask-image: radial-gradient(120% 86% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.62) 42%, transparent 78%);
+  }
+
+  /* 미니멀 불꽃 — 아래 안전 여백 띠(본문 끝 ~ 푸터 위)에만 조용히 앉는다 */
+  #nyBursts {
+    position: fixed; pointer-events: none; z-index: 0;
+    right: calc(40px * var(--k, 1)); bottom: calc(104px * var(--k, 1));
+    height: calc(92px * var(--k, 1)); width: calc(92px * var(--k, 1));
+  }
+  #nyBursts svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #nyBursts .ny-ray { stroke-width: 1.4; stroke-linecap: round; fill: none; opacity: 0.85; }
+  #nyBursts .ny-ray.red { stroke: var(--ny-red); }
+  #nyBursts .ny-ray.silver { stroke: var(--ny-silver); }
+  #nyBursts .ny-ray.blue { stroke: var(--ny-blue-soft); }
+  #nyBursts .ny-tip.red { fill: var(--ny-red); }
+  #nyBursts .ny-tip.silver { fill: var(--ny-white); }
+  #nyBursts .ny-tip.blue { fill: var(--ny-blue-soft); }
+  #nyBursts .ny-tip-dim { fill: var(--ny-silver); opacity: 0.55; }
+  #nyBursts .ny-core { fill: none; stroke: var(--ny-silver); stroke-width: 1.2; opacity: 0.6; }
+  #nyBursts .ny-fw { animation: nyTwinkle 5.2s ease-in-out infinite; transform-origin: 90px 90px; }
+  #nyBursts .ny-fw.f2 { animation-duration: 6.4s; animation-delay: -1.6s; }
+  @keyframes nyTwinkle {
+    0%, 100% { opacity: 0.68; }
+    50% { opacity: 1; }
+  }
+  #screen.mode-info #nyBursts { display: none; }
+  html[data-newyear="1"]:not([data-theme="white"]) #screen.is-landscape #nyBursts,
+  html[data-newyear="1"]:not([data-theme="white"]) #screen.is-landscape #nyBadge { display: none; }
+
+  /* 2027 미니멀 배지 — 딥네이비 필 + 실버 테두리 + 화이트 글자 + 레드 도트 */
+  #nyBadge {
+    position: fixed; left: calc(38px * var(--k, 1)); bottom: calc(106px * var(--k, 1));
+    align-items: center; gap: calc(7px * var(--k, 1));
+    height: calc(28px * var(--k, 1)); padding: 0 calc(13px * var(--k, 1));
+    border: calc(1.5px * var(--k, 1)) solid var(--ny-silver);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #1a2b48 0%, #0e1a30 100%);
+    color: #ffffff;
+    font-size: calc(11px * var(--k, 1)); font-weight: 900; line-height: 1;
+    letter-spacing: 0.16em; white-space: nowrap;
+    pointer-events: none; z-index: 0;
+    box-shadow: 0 0 calc(16px * var(--k, 1)) rgba(111, 147, 200, 0.38),
+                inset 0 0 calc(7px * var(--k, 1)) rgba(227, 234, 246, 0.18);
+  }
+  #nyBadge::before {
+    content: ''; flex: 0 0 auto;
+    width: calc(5px * var(--k, 1)); height: calc(5px * var(--k, 1)); border-radius: 50%;
+    background: var(--ny-red);
+    box-shadow: 0 0 calc(6px * var(--k, 1)) rgba(224, 67, 75, 0.85);
+  }
+  #nyBadge .ny-badge-num {
+    font-size: calc(12px * var(--k, 1)); font-weight: 900; letter-spacing: 0.08em;
+  }
+  #nyBadge .ny-badge-sep { opacity: 0.55; }
+  #screen.mode-info #nyBadge { left: calc(112px * var(--k, 1)); bottom: calc(58px * var(--k, 1)); }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-newyear="1"] #nyBursts .ny-fw { animation: none !important; opacity: 0.9; }
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
      팀 편성 보기 (v1.11.0 · Mock B 40:60 · 3×2) — /team 과 /api/team 연동
      · 푸터 '팀' 버튼 또는 ↓ / g 로 열고, 팀 화면에서는 Esc 로 닫는다 (←/→ 날짜 이동 차단).
@@ -1371,9 +1557,18 @@
       </svg>
     </div>
     <div id="xmasSnow" aria-hidden="true"></div>
-    <div id="xmasBadge" aria-hidden="true">
-      <svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 L16 9 H13.5 L17.5 15 H14.5 L19.5 21.5 H4.5 L9.5 15 H6.5 L10.5 9 H8 Z" fill="currentColor"/></svg>
-      <span>MERRY CHRISTMAS</span>
+    <!-- 새해 테마 장식 — data-newyear="1" 이고 다크 테마일 때만 보인다 (본문 뒤 z-index 0, 포인터 통과) -->
+    <div id="nyRays" aria-hidden="true"></div>
+    <div id="nyBursts" aria-hidden="true">
+      <svg viewBox="0 0 180 180" focusable="false">
+        <g class="ny-fw f1">
+        {burst_svg}
+        <circle class="ny-core" cx="90" cy="90" r="12"/>
+        </g>
+      </svg>
+    </div>
+    <div id="nyBadge" aria-hidden="true">
+      <span class="ny-badge-num">2027</span><span class="ny-badge-sep">·</span><span>NEW YEAR</span>
     </div>
     <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"><div class="logo-right"><span id="landDate" aria-live="off"></span><span id="teamTimerBadge" class="team-timer-badge" aria-live="off" hidden></span></div></header>
     <section id="content" aria-live="polite"></section>
