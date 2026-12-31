@@ -186,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._wod_edit_auth():
             return self._json(401, {'ok': False, 'error': 'unauthorized'})
         date = p.get('date')
+        if getattr(self.server, 'save_delay', 0):
+            time.sleep(self.server.save_delay)
         if date in DAYS:
             DAYS[date] = dict(DAYS[date], title=p.get('title') or '', body=p.get('body') or '',
                               classType=p.get('type') or DAYS[date]['classType'])
@@ -232,6 +234,7 @@ def main():
     srv.stale_ranges = False
     srv.stale_ignore_fresh = False
     srv.snapshot = None
+    srv.save_delay = 0
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
     original = {k: dict(v) for k, v in DAYS.items()}
@@ -1173,7 +1176,216 @@ def main():
               o320t['sw'] <= 320 and o320t['iw'] == 320 and not o320t['hidden'] and o320t['h'] >= 32 and o320t['r'] <= 320, o320t)
         ctxT.close()
 
-        check('no page errors', len(errors) == 0, errors[:3])
+        # ── 21) 2027-01-01: WOD 유형 접힘 · 본문 포맷 줄 베이지 · /wod 요약+칩 · M1/M2/M3 · PC 엑셀 인라인 편집 ──
+        DAYS['2027-01-01'] = {'classType': '하이브리드', 'title': 'WOD 유형 테스트 제목',
+                              'body': 'Team of 3 | 8min ON / 1min OFF × 4R\n10 Sled Push\n10 BB Bench Press\n10 BB Back Squat\n10 Deadlift\n10 Burpee'}
+        DAYS['2026-12-29'] = {'classType': '컨디셔닝', 'title': '숨김 제목 A',
+                              'body': 'For Time (Time Cap 20 min)\n10 Sled Push\n10 Row Erg\n10 Burpee'}
+        DAYS['2026-12-31'] = {'classType': '스트렝스', 'title': '숨김 제목 B',
+                              'body': 'E2MOM\n5 BB Bench Press\n5 BB Back Squat'}
+        DAYS['2027-01-11'] = {'classType': '컨디셔닝', 'title': '인라인 테스트',
+                              'body': 'AMRAP 12min\n10 BB Bench Press\n10 BB Back Squat\n5 Burpee'}
+        DAYS['2027-01-12'] = {'classType': '스트렝스', 'title': '',
+                              'body': '5x5 BB Back Squat'}
+
+        # 21-a) WOD 유형 details 접힘 · 미리보기 제목 숨김 · 포맷 줄 자동 베이지
+        ctxX = browser.new_context(viewport={'width': 1366, 'height': 900})
+        ctxX.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxX.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        px = ctxX.new_page()
+        xerrs = []
+        px.on('pageerror', lambda e: xerrs.append(str(e)))
+        px.route('**/*', route)
+        px.goto(base + '/edit?date=2027-01-01', wait_until='domcontentloaded')
+        px.wait_for_timeout(900)
+        px.wait_for_selector('#formFields:not([hidden])', timeout=5000)
+        wt = px.evaluate("""() => ({
+            detailsTag: document.getElementById('titleCard').tagName,
+            open: document.getElementById('titleCard').open,
+            summary: document.getElementById('wodTypeSummary').textContent,
+            bodyVisible: (() => { const r = document.getElementById('bodyInput').getBoundingClientRect(); return r.height > 0; })(),
+            titleVisible: (() => { const i = document.getElementById('titleInput'); const r = i.getBoundingClientRect(); return r.height > 0; })(),
+            previewText: document.querySelector('.wod-lines').innerText,
+            fmtCount: document.querySelectorAll('.wod-lines .ln-format').length,
+            fmtColor: (() => { const e = document.querySelector('.wod-lines .ln-format'); return e ? getComputedStyle(e).color : ''; })(),
+            fmtSize: (() => { const e = document.querySelector('.wod-lines .ln-format'); const n = document.querySelector('.wod-lines .ln-p:not(.ln-format) .seg'); return e && n ? [parseFloat(getComputedStyle(e).fontSize), parseFloat(getComputedStyle(n).fontSize)] : null; })()
+        })""")
+        check('WOD 유형(시트 TITLE) is collapsed by default inside <details> with ▸ WOD 유형 (TV 안 나옴) summary',
+              wt['detailsTag'] == 'DETAILS' and wt['open'] is False and wt['summary'] == '▸ WOD 유형 (TV 안 나옴)' and wt['bodyVisible'] and not wt['titleVisible'], wt)
+        check('preview hides regular WOD TITLE (WOD 유형) from member-facing preview', 'WOD 유형 테스트 제목' not in wt['previewText'], wt['previewText'][:80])
+        check('BODY format line auto-detected & beige smaller (.ln-format)', wt['fmtCount'] >= 1 and wt['fmtColor'] == 'rgb(230, 213, 184)' and wt['fmtSize'] and wt['fmtSize'][0] < wt['fmtSize'][1], wt)
+        # 펼치면 TITLE 입력이 보이고 편집 가능
+        px.click('#wodTypeSummary'); px.wait_for_timeout(150)
+        check('tapping WOD 유형 summary expands and shows title input', px.evaluate("() => document.getElementById('titleCard').open") is True and px.is_visible('#titleInput'))
+        px.click('#wodTypeSummary'); px.wait_for_timeout(100)
+
+        # 21-b) /wod 주간·월간 접힘 요약 + 동작 필터 칩 (에르그·버피 제외) + 포맷 줄
+        px.goto(base + '/wod?range=week', wait_until='domcontentloaded')
+        px.wait_for_timeout(900)
+        ws0 = px.evaluate("""() => ({toggleHidden: document.getElementById('wodSummaryToggle').hidden, toggleText: document.getElementById('wodSummaryToggle').textContent,
+            summaryHidden: document.getElementById('wodSummary').hidden, weekDays: document.querySelectorAll('#weekPane .wk-day').length})""")
+        check('/wod weekly: 요약 보기 toggle visible, summary collapsed by default', ws0['toggleHidden'] is False and ws0['toggleText'] == '요약 보기' and ws0['summaryHidden'] is True and ws0['weekDays'] == 7, ws0)
+        px.click('#wodSummaryToggle'); px.wait_for_timeout(200)
+        chips = px.evaluate("""() => ({hidden: document.getElementById('wodSummary').hidden, expanded: document.getElementById('wodSummaryToggle').getAttribute('aria-expanded'),
+            moves: [...document.querySelectorAll('#wodMoveChips .wod-chip')].map(b => ({name: b.getAttribute('data-movement') || b.childNodes[0].textContent, text: b.textContent, pressed: b.getAttribute('aria-pressed')})),
+            types: [...document.querySelectorAll('#wodTypeChips .wod-chip')].map(b => b.textContent)})""")
+        names = [m['text'] for m in chips['moves']]
+        names_plain = [n.split('일')[0].strip() for n in names]
+        check('/wod weekly summary expands with movement day-count chips', chips['hidden'] is False and chips['expanded'] == 'true' and len(chips['moves']) >= 3, chips)
+        check('/wod chips exclude BOTH 에르그 and 버피 (no Row/Ski/Run/Bike/Erg, no Burpee)', not any(('Burpee' in n or n in ('Row', 'Ski', 'Run', 'Bike', 'Erg')) for n in names), names)
+        check('/wod chips list movements appearing in the period (Sled Push / BB Bench Press / BB Back Squat)',
+              any('Sled Push' in n for n in names) and any('Bench Press' in n for n in names) and any('Back Squat' in n for n in names), names)
+        check('/wod chips show day counts (N일)', all('일' in n for n in names), names)
+        # 칩 탭 → 해당 동작이 있는 날 강조
+        chip_idx = next(i for i, n in enumerate(names) if 'Sled Push' in n)
+        px.locator('#wodMoveChips .wod-chip').nth(chip_idx).click(); px.wait_for_timeout(200)
+        hl = px.evaluate("""() => ({on: document.querySelectorAll('#wodMoveChips .wod-chip.is-on').length, hits: [...document.querySelectorAll('#weekPane .wk-day.is-hit')].map(e => e.getAttribute('data-date')), pressed: document.querySelector('#wodMoveChips .wod-chip.is-on') ? document.querySelector('#wodMoveChips .wod-chip.is-on').getAttribute('aria-pressed') : ''})""")
+        check('/wod tapping movement chip highlights days containing that movement', hl['on'] == 1 and hl['pressed'] == 'true' and hl['hits'] == ['2026-12-29', '2027-01-01'], hl)
+        # 월간 전환 시 요약 기본 접힘 리셋 + 월간에서도 동작
+        px.click('#viewSeg .view-btn[data-range="month"]'); px.wait_for_timeout(500)
+        ms0 = px.evaluate("() => ({toggleHidden: document.getElementById('wodSummaryToggle').hidden, summaryHidden: document.getElementById('wodSummary').hidden, calDays: document.querySelectorAll('#monthPane .cal-cell').length})")
+        check('/wod monthly: summary collapsed by default again after switching view', ms0['toggleHidden'] is False and ms0['summaryHidden'] is True and ms0['calDays'] >= 28, ms0)
+        px.click('#wodSummaryToggle'); px.wait_for_timeout(200)
+        mchips = px.evaluate("() => [...document.querySelectorAll('#wodMoveChips .wod-chip')].map(b => b.textContent)")
+        check('/wod monthly summary chips exclude erg/burpee too', len(mchips) >= 3 and not any(('Burpee' in n or n.startswith('Row') or n.startswith('Run') or n.startswith('Ski') or n.startswith('Bike')) for n in mchips), mchips)
+        # 일간 뷰: 포맷 줄 베이지·작게 + TITLE 숨김
+        px.goto(base + '/wod?date=2027-01-01', wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        dayv = px.evaluate("""() => ({text: document.getElementById('wodBody').innerText, fmt: document.querySelectorAll('#wodBody .ln-format').length,
+            color: (() => { const e = document.querySelector('#wodBody .ln-format'); return e ? getComputedStyle(e).color : ''; })(),
+            fmtSize: (() => { const e = document.querySelector('#wodBody .ln-format'); return e ? [parseFloat(getComputedStyle(e).fontSize), parseFloat(getComputedStyle(e.parentElement).fontSize)] : null; })()})""")
+        check('/wod day view: hides sheet TITLE (WOD 유형) from member-facing WOD', 'WOD 유형 테스트 제목' not in dayv['text'], dayv['text'][:80])
+        check('/wod day view: format line rendered smaller in beige (--accent #D8C9AE)', dayv['fmt'] >= 1 and dayv['color'] == 'rgb(216, 201, 174)' and dayv['fmtSize'] and dayv['fmtSize'][0] < dayv['fmtSize'][1], dayv)
+
+        # 21-c) M1: 다른 기기에서 서버가 바뀌면 초안 덮어쓰기 전 경고 (취소 시 서버 최신 유지)
+        px.goto(base + '/edit?date=2027-01-12', wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        px.wait_for_selector('#formFields:not([hidden])')
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nDRAFT-LOCAL'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(700)
+        # 다른 기기에서 서버 본문을 바꿈
+        DAYS['2027-01-12'] = dict(DAYS['2027-01-12'], body='5x5 BB Back Squat\nOTHER-DEVICE-CHANGE')
+        seen_dialog = []
+        def on_dlg1(d):
+            seen_dialog.append(d.message)
+            d.dismiss()
+        px.once('dialog', on_dlg1)
+        px.reload(wait_until='domcontentloaded')
+        px.wait_for_timeout(900)
+        px.wait_for_selector('#formFields:not([hidden])')
+        m1 = px.evaluate("() => ({body: document.getElementById('bodyInput').value, draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-12'); } catch(e){ return null; } })(), updated: document.getElementById('updated').textContent})")
+        check('M1: server changed since draft started → warns before overwriting; dismiss keeps latest server value & drops stale draft',
+              len(seen_dialog) == 1 and '다른 기기' in seen_dialog[0] and 'OTHER-DEVICE-CHANGE' in m1['body'] and 'DRAFT-LOCAL' not in m1['body'] and m1['draft'] is None, (seen_dialog, m1))
+        # 다시 초안 → 경고에서 승인하면 초안 복원
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nDRAFT-LOCAL-2'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(700)
+        DAYS['2027-01-12'] = dict(DAYS['2027-01-12'], body='5x5 BB Back Squat\nOTHER-DEVICE-CHANGE-2')
+        px.once('dialog', lambda d: d.accept())
+        px.reload(wait_until='domcontentloaded')
+        px.wait_for_timeout(900)
+        px.wait_for_selector('#formFields:not([hidden])')
+        m1b = px.evaluate("() => ({body: document.getElementById('bodyInput').value, barHidden: document.getElementById('draftBar').hidden})")
+        check('M1: accepting the warning restores the local draft over the newer server value', 'DRAFT-LOCAL-2' in m1b['body'] and m1b['barHidden'] is False, m1b)
+
+        # 21-d) M2: localStorage 실패 시 눈에 보이는 경고 + 날짜 이동 전 확인
+        px.evaluate("() => { window.__origSetItemX = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('quota'); }; }")
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nQUOTA-UNSAVED'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(700)
+        m2 = px.evaluate("() => ({warnHidden: document.getElementById('draftStorageWarn').hidden, warnText: document.getElementById('draftStorageWarn').textContent, tag: document.querySelector('.draft-tag').textContent, barHidden: document.getElementById('draftBar').hidden})")
+        check('M2: localStorage setItem failure shows visible warning badge (not silent)', m2['warnHidden'] is False and '임시 저장' in m2['warnText'] and '실패' in m2['tag'] and m2['barHidden'] is False, m2)
+        m2_dlg = []
+        def on_dlg2(d):
+            m2_dlg.append(d.message); d.dismiss()
+        px.once('dialog', on_dlg2)
+        px.click('#nextBtn'); px.wait_for_timeout(250)
+        m2_after = px.evaluate("() => ({date: document.getElementById('dateInput').value, body: document.getElementById('bodyInput').value})")
+        check('M2: switching dates with unsaved (failed storage) edit asks confirm; dismiss stays on date with edits kept',
+              len(m2_dlg) == 1 and '임시 저장' in m2_dlg[0] and m2_after['date'] == '2027-01-12' and 'QUOTA-UNSAVED' in m2_after['body'], (m2_dlg, m2_after))
+        px.evaluate("() => { Storage.prototype.setItem = window.__origSetItemX; }")
+        # 게시로 정리 → 다음 날 이동 가능
+        px.click('#saveBtn'); px.wait_for_timeout(700)
+
+        # 21-e) M3: 게시 중에 추가 입력한 내용은 응답이 와도 덮어쓰지 않고 임시 저장으로 유지
+        srv.save_delay = 0.8
+        px.click('#todayBtn') if False else None
+        px.goto(base + '/edit?date=2027-01-11', wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        px.wait_for_selector('#formFields:not([hidden])')
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='AMRAP 12min\\n10 BB Bench Press\\nSUBMITTED-V1'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.click('#saveBtn')
+        px.wait_for_timeout(150)
+        # 응답 대기 중 추가 입력
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value=e.value+'\\nINFLIGHT-NEWER-EDIT'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(1700)
+        m3 = px.evaluate("""() => ({body: document.getElementById('bodyInput').value, msg: document.getElementById('saveMsg').textContent, draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-11'); } catch(e){ return null; } })(), saved: document.getElementById('savedBox').hidden})""")
+        srv.save_delay = 0
+        check('M3: edits typed while publish is in flight are preserved (not overwritten by response)',
+              'INFLIGHT-NEWER-EDIT' in m3['body'] and 'SUBMITTED-V1' in m3['body'] and m3['saved'] is False, m3)
+        check('M3: newer in-flight edits are kept as a localStorage draft after publish succeeds', m3['draft'] is not None and 'INFLIGHT-NEWER-EDIT' in m3['draft'], (m3['draft'] or '')[:80])
+
+        # 21-f) PC 엑셀 대체형 월간 보기: 전체 본문 + 셀 클릭 인라인 편집 (게시/취소·Esc·초안)
+        DAYS['2027-01-11'] = {'classType': '컨디셔닝', 'title': '인라인 테스트',
+                              'body': 'AMRAP 12min\n10 BB Bench Press\n10 BB Back Squat\n5 Burpee'}
+        px.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-11'); } catch(e){} }")
+        px.goto(base + '/edit?date=2027-01-11', wait_until='domcontentloaded')
+        px.wait_for_timeout(700)
+        px.click('#tabCycleBtn')
+        px.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        px.wait_for_timeout(200)
+        cell = px.evaluate("""(d) => { const c = document.querySelector('#cyGrid .cy-cell[data-date="' + d + '"]'); const sn = c.querySelectorAll('.cy-snip'); const b = c.querySelector('.cy-body'); return {snips: sn.length, text: c.innerText, clamp: getComputedStyle(b).webkitLineClamp, disp: getComputedStyle(b).display, overflow: b.scrollHeight <= b.clientHeight + 1, more: !!c.querySelector('.cy-more'), moreDisp: c.querySelector('.cy-more') ? getComputedStyle(c.querySelector('.cy-more')).display : ''}; }""", '2027-01-11')
+        check('PC Excel monthly: full WOD body shown in cell (4 lines, no clamp, fully visible) + ⋯ details button',
+              cell['snips'] == 4 and cell['clamp'] in ('none', '') and cell['disp'] == 'block' and cell['overflow'] and cell['more'] and cell['moreDisp'] != 'none' and '5 Burpee' in cell['text'], cell)
+        px.click('#cyGrid .cy-cell[data-date="2027-01-11"] .cy-main'); px.wait_for_timeout(200)
+        inl = px.evaluate("""() => { const b = document.querySelector('.cy-inline'); return {exists: !!b, ta: b ? b.querySelector('.cy-inline-ta').value : '', activeId: document.activeElement ? document.activeElement.className : '', editing: document.querySelector('#cyGrid .cy-cell[data-date="2027-01-11"]').classList.contains('is-editing')}; }""")
+        check('PC Excel monthly: clicking a cell opens inline editor prefilled with full body & focused textarea',
+              inl['exists'] and '10 BB Bench Press' in inl['ta'] and 'cy-inline-ta' in inl['activeId'] and inl['editing'], inl)
+        # 편집 후 Esc → 초안 저장(게시 안 함), 다시 열면 초안 복원
+        n_saved_before = len(srv.saved)
+        px.evaluate("""() => { const ta = document.querySelector('.cy-inline-ta'); ta.value = 'AMRAP 12min\\n10 BB Bench Press\\nINLINE-DRAFT'; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        px.wait_for_timeout(100)
+        px.keyboard.press('Escape'); px.wait_for_timeout(250)
+        after_esc = px.evaluate("""() => ({inline: !!document.querySelector('.cy-inline'), draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-11'); } catch(e){ return null; } })()})""")
+        check('PC Excel inline: Esc closes inline editor and keeps edit in localStorage draft (no publish)',
+              not after_esc['inline'] and after_esc['draft'] is not None and 'INLINE-DRAFT' in after_esc['draft'] and len(srv.saved) == n_saved_before, after_esc)
+        px.click('#cyGrid .cy-cell[data-date="2027-01-11"] .cy-main'); px.wait_for_timeout(200)
+        restored = px.evaluate("() => document.querySelector('.cy-inline-ta').value")
+        check('PC Excel inline: reopening the cell restores the local draft', 'INLINE-DRAFT' in restored, restored[:60])
+        # Ctrl+Enter 게시 → POST 1회 · 셀 갱신 · 초안 삭제
+        px.keyboard.press('Control+Enter')
+        px.wait_for_timeout(900)
+        after_pub = px.evaluate("""() => ({inline: !!document.querySelector('.cy-inline'), cellText: document.querySelector('#cyGrid .cy-cell[data-date="2027-01-11"]').innerText, draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-11'); } catch(e){ return null; } })()})""")
+        check('PC Excel inline: Ctrl+Enter publishes via existing flow (POSTsave) and updates the cell',
+              len(srv.saved) == n_saved_before + 1 and 'INLINE-DRAFT' in DAYS['2027-01-11']['body'] and 'INLINE-DRAFT' in after_pub['cellText'] and not after_pub['inline'] and after_pub['draft'] is None, (len(srv.saved), n_saved_before, after_pub))
+        # ⋯ 버튼은 기존 팝업을 연다
+        px.click('#cyGrid .cy-cell[data-date="2027-01-11"] .cy-more'); px.wait_for_timeout(250)
+        check('PC Excel monthly: ⋯ button still opens the date detail popup', px.evaluate("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'"))
+        px.keyboard.press('Escape'); px.wait_for_timeout(200)
+        # 스크린샷: PC 엑셀 대체형 월간 보기 — 1280 폭 + 한 셀 인라인 편집 열린 상태
+        px.set_viewport_size({'width': 1280, 'height': 900})
+        px.wait_for_timeout(250)
+        px.click('#cyGrid .cy-cell[data-date="2027-01-12"] .cy-main'); px.wait_for_timeout(250)
+        px.evaluate("() => { const ta = document.querySelector('.cy-inline-ta'); if (ta) { ta.value = '5x5 BB Back Squat\\nINLINE EDITING'; ta.dispatchEvent(new Event('input', { bubbles: true })); } }")
+        px.wait_for_timeout(200)
+        px.screenshot(path=os.path.join(os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads')), 'verify_jan01_edit_excel_1280.png'), full_page=True)
+        px.keyboard.press('Escape'); px.wait_for_timeout(200)
+        # 별도: /edit 폼 — ▸ WOD 유형 (TV 안 나옴) 접힘 상태
+        px.goto(base + '/edit?date=2027-01-11', wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        px.wait_for_selector('#formFields:not([hidden])')
+        px.screenshot(path=os.path.join(os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads')), 'verify_jan01_edit_wodtype_1280.png'), full_page=True)
+        px.set_viewport_size({'width': 1366, 'height': 900})
+        ctxX.close()
+        # 390 스크린샷: /wod 요약 펼침 + 칩 + 포맷 줄
+        ctxW = browser.new_context(viewport={'width': 390, 'height': 844})
+        pw2 = ctxW.new_page()
+        pw2.route('**/*', route)
+        pw2.goto(base + '/wod?range=week', wait_until='domcontentloaded')
+        pw2.wait_for_timeout(900)
+        pw2.click('#wodSummaryToggle'); pw2.wait_for_timeout(250)
+        pw2.screenshot(path=os.path.join(os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads')), 'verify_jan01_wod_summary_390.png'), full_page=True)
+        ctxW.close()
+
+        check('no page errors', len(errors) == 0 and len(xerrs) == 0, (errors[:3], xerrs[:3]))
         browser.close()
 
     srv.shutdown()

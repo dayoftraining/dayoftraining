@@ -1037,6 +1037,17 @@ function normalizeLiveSlots(rawSlots, nowMs) {
   return out;
 }
 
+/** 업스트림 slots 맵에서 만료된 슬롯까지 모두 보존한다 (코치 과거 수업 슬롯 복원용). */
+function normalizeAllSlots(rawSlots) {
+  const out = {};
+  if (!isPlainObject(rawSlots)) return out;
+  Object.keys(rawSlots).forEach((k) => {
+    const s = pickSlotRecord(rawSlots[k], k);
+    if (s) out[s.key] = s;
+  });
+  return out;
+}
+
 /** expiresAt > now 인 저장 슬롯 중 가장 빠른(오름차순 첫 번째) 활성 슬롯. 없으면 null. (v1.11.0: 10분 전 제한 제거) */
 function pickActiveSlot(slots, nowMs) {
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -1111,7 +1122,7 @@ function normalizeZoneId(v) {
  * POST action=save 입력의 zones 검증·정규화.
  *   { enabled: boolean, count: 1..8, labels: { "1": "로잉" }, assign: ["1", "2", "", ...] }
  *   · assign 길이는 저장될 팀 수(teamCount)에 맞춘다 (모자라면 "" · 넘치면 자른다)
- *   · assign 값은 1..count 안의 구역 번호만 · 중복은 뒤쪽을 비운다 (구역 중복 배정 없음)
+ *   · assign 값은 1..count 안의 구역 번호만 · 같은 구역에 여러 팀을 배정할 수 있다 (중복 허용)
  *   · labels 는 count 안의 구역만 · 기본 숫자와 같으면 저장하지 않는다 · 12자 이하 · 전화번호 거절
  *   · 입력이 없으면 null · 아무 설정도 없으면 null (슬롯에 zones 키를 남기지 않는다)
  */
@@ -1146,16 +1157,11 @@ function validateZones(raw, teamCount) {
   const assignRaw = raw.assign == null ? [] : raw.assign;
   if (!Array.isArray(assignRaw)) return failField('zones', '팀별 시작 구역 형식이 올바르지 않습니다.');
   const assign = [];
-  const used = {};
   const total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : 0;
   for (let i = 0; i < total; i++) {
     const v = i < assignRaw.length ? normalizeZoneId(assignRaw[i]) : '';
-    if (v && Number(v) <= count && !used[v]) {
-      assign.push(v);
-      used[v] = true;
-    } else {
-      assign.push('');
-    }
+    if (v && Number(v) <= count) assign.push(v);
+    else assign.push('');
   }
   const anyAssign = assign.some((v) => !!v);
   if (!enabled && !anyAssign && !Object.keys(labels).length) return { ok: true, zones: null };
@@ -1179,15 +1185,10 @@ function normalizeStoredZones(raw, teamCount) {
   const arr = Array.isArray(raw.assign) ? raw.assign : [];
   const total = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : arr.length;
   const assign = [];
-  const used = {};
   for (let i = 0; i < total; i++) {
     const v = i < arr.length ? normalizeZoneId(arr[i]) : '';
-    if (v && Number(v) <= count && !used[v]) {
-      assign.push(v);
-      used[v] = true;
-    } else {
-      assign.push('');
-    }
+    if (v && Number(v) <= count) assign.push(v);
+    else assign.push('');
   }
   const anyAssign = assign.some((v) => !!v);
   if (raw.enabled !== true && !anyAssign && !Object.keys(labels).length) return null;
@@ -1513,7 +1514,15 @@ module.exports = async function handler(req, res) {
       if (read.ok) appendSetCookie(res, renewalCookie(READ_COOKIE, expectedCode, READ_CONTEXT, sessionSecret, secure, now).cookie);
 
       // L1: TV 읽기 쿠키(코치 아님) 요청은 forTv=1 — 업스트림 teamGet_ 이 팀기록(쌍 집계) 전체 조회를 건너뛴다.
-      const up = await callUpstream(env, { method: 'GET', params: { mode: 'team', forTv: coach.ok ? '' : '1' } });
+      const upParams = { mode: 'team', forTv: coach.ok ? '' : '1' };
+      // 과거 수업 슬롯 조회(코치 전용): ?slotDate=YYYY-MM-DD&slotTime=HH:MM 이면 팀기록 시트에서 그 슬롯을 복원해 달라고 요청한다.
+      const slotDate = String(url.searchParams.get('slotDate') || '').trim();
+      const slotTime = String(url.searchParams.get('slotTime') || '').trim();
+      if (coach.ok && isValidDate(slotDate) && normTime(slotTime)) {
+        upParams.slotDate = slotDate;
+        upParams.slotTime = normTime(slotTime);
+      }
+      const up = await callUpstream(env, { method: 'GET', params: upParams });
       const nowMs = Date.now();
       if (isPlainObject(up.slots)) {
         // 시간대별 슬롯 저장소(v1.10.0): 활성 슬롯(showFrom <= now < expiresAt) + nextSlot, 코치에게만 slots 전체.
@@ -1528,8 +1537,11 @@ module.exports = async function handler(req, res) {
           nextSlot: nextSlotSummary(next),
         };
         // TV 읽기 쿠키에는 다른 시간대 명단을 절대 내려보내지 않는다 — slots · pairs 는 코치에게만.
+        // 코치에게는 만료된 과거 수업 슬롯까지 내려보낸다 (이전 수업 클릭 시 저장된 팀 복원용).
         if (coach.ok) {
-          out.slots = live;
+          const all = normalizeAllSlots(up.slots);
+          // 만료 슬롯은 과거 날짜가 섞여도 최근 것 위주로 (키 정렬) — 클라이언트는 날짜·시간으로 바로 찾는다.
+          out.slots = all;
           out.pairs = normalizePairs(up.pairs);
         }
         return send(res, 200, out);

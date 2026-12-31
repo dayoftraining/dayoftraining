@@ -562,9 +562,8 @@ def main():
             };
         }"""
         rd4 = page.evaluate(READ_CELL_JS, six_d)
-        check('4주 mode: title clamp 3 and body line-clamp >= 4 (5)', rd4['titleClamp'] == 3 and rd4['bodyClamp'] >= 4, (rd4['titleClamp'], rd4['bodyClamp']))
-        check('4주 mode: larger title/body font and roomier cell padding/min-height', rd4['titleFont'] >= 13 and rd4['snipFont'] >= 12 and rd4['cellMinH'] >= 132 and rd4['cellPad'].startswith('10px'), rd4)
-        check('4주 mode: 6-line day renders 5 snippet lines and shows 4–5 lines', rd4['longSnips'] == 5 and rd4['longVisible'] >= 4, (rd4['longSnips'], rd4['longVisible'], rd4['longBodyH'], rd4['longLineH']))
+        check('PC 넓은 화면(>=1024, 엑셀 대체형): 4주 셀 본문 전체 줄 표시 (clamp 없음 · 6줄 모두 보임)', rd4['longSnips'] == 6 and rd4['longVisible'] == 6 and rd4['bodyClamp'] != rd4['bodyClamp'], (rd4['longSnips'], rd4['longVisible'], rd4['bodyClamp']))
+        check('PC 넓은 화면: 본문은 읽기 쉬운 모노스페이스 컴팩트 폰트', rd4['snipFont'] >= 11, rd4)
 
         # ── 0-d) 8주로 전환 — 이어지는 8주 격자·기능 검증은 8주 모드에서 진행 ──
         page.click('#cySpan8')
@@ -574,8 +573,8 @@ def main():
         check('8주 toggle switches range to 8 weeks and stores dot_edit_cycle_weeks=8', sw == {'stored': '8', 'dataWeeks': '8', 's8': 'true', 's4': 'false'}, sw)
         check('8주 toggle requests rangefrom Monday to 8th Saturday bodies=1', bool(cycle_gets(f8, t8)) and any('bodies=1' in p for p in cycle_gets(f8, t8)), cycle_gets(f8, t8))
         rd8 = page.evaluate(READ_CELL_JS, six_d)
-        check('8주 mode compact: title clamp 2, body clamp 3, smaller font/padding than 4주', rd8['titleClamp'] == 2 and rd8['bodyClamp'] == 3 and rd8['titleFont'] < rd4['titleFont'] and rd8['snipFont'] < rd4['snipFont'] and rd8['cellMinH'] < rd4['cellMinH'] and rd8['cellPad'] != rd4['cellPad'], (rd8, {k: rd4[k] for k in ('titleClamp', 'bodyClamp', 'titleFont', 'snipFont', 'cellMinH', 'cellPad')}))
-        check('8주 mode: 6-line day still has 5 snippets but only 3 lines are visible', rd8['longSnips'] == 5 and rd8['longVisible'] == 3, (rd8['longSnips'], rd8['longVisible'], rd8['longBodyH'], rd8['longLineH']))
+        check('PC 넓은 화면: 8주 셀도 본문 전체 줄(clamp 없음) 표시', rd8['longSnips'] == 6 and rd8['longVisible'] == 6 and rd8['bodyClamp'] != rd8['bodyClamp'], (rd8['longSnips'], rd8['longVisible'], rd8['bodyClamp']))
+        check('PC 넓은 화면: 8주도 셀 패딩은 4주보다 콤팩트', rd8['cellPad'] != rd4['cellPad'], (rd8['cellPad'], rd4['cellPad']))
 
         # ── 1) 8주 격자: 월~토 6열, 일요일 없음 ──
         g = page.evaluate("""() => ({
@@ -917,7 +916,7 @@ def main():
         page.click('#tabCycleBtn')
         page.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=6000)
         page.wait_for_timeout(150)
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % SP_OVERLAP1)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
         page.wait_for_timeout(120)
         page.click('#popOpenEdit')
@@ -1050,7 +1049,7 @@ def main():
             if DAYS.get(ds) and DAYS[ds]['classType'] == '스트렝스':
                 pick = ds
                 break
-        page.click('#cyGrid .cy-cell[data-date="%s"]' % pick)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % pick)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
         page.wait_for_timeout(120)
         page.click('#popOpenEdit')
@@ -1070,7 +1069,7 @@ def main():
         check('loadDate request sent for clicked date', any(k == 'GET' and ('/api/wod-edit?date=' + pick) in p for k, p in srv.log), srv.log[-4:])
         page.wait_for_timeout(150)
         focused = page.evaluate("() => ({id: document.activeElement && document.activeElement.id})")
-        check('Low: after cell click, focus moves into the editor input (titleInput)', focused['id'] == 'titleInput', focused)
+        check('Low: after cell click, focus moves into the editor input (WOD 유형 접힘 → bodyInput)', focused['id'] == 'bodyInput', focused)
 
         # ── 7) 저장 직후 로컬 오버라이드 → 주기화 보기 즉시 반영 (캐시 재요청 없음) ──
         page.evaluate("""() => {
@@ -1234,7 +1233,7 @@ def main():
         empty_dates = page.evaluate("() => [...document.querySelectorAll('#cyGrid .cy-cell.is-empty')].map(c => c.getAttribute('data-date'))")
         check('blank dates rendered as clickable empty cells', len(empty_dates) >= 2 and empty_dates == sorted(empty_dates), empty_dates)
         ed = empty_dates[0]
-        page.click('#cyGrid .cy-cell[data-date="%s"]' % ed)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % ed)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
         page.wait_for_timeout(120)
         page.click('#popOpenEdit')
@@ -1261,7 +1260,7 @@ def main():
         h_pick = page.evaluate("() => [...document.querySelectorAll('#cyGrid .cy-cell.is-match')][0].getAttribute('data-date')")
         h_scroll = page.evaluate("() => { window.scrollTo(0, 280); return Math.round(window.scrollY); }")
         page.wait_for_timeout(120)
-        page.evaluate("(d) => document.querySelector('#cyGrid .cy-cell[data-date=\"' + d + '\"] .cy-main').click()", h_pick)
+        page.evaluate("(d) => document.querySelector('#cyGrid .cy-cell[data-date=\"' + d + '\"] .cy-more').click()", h_pick)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
         page.wait_for_timeout(120)
         page.click('#popOpenEdit')
@@ -1408,7 +1407,7 @@ def main():
             return c ? {exists: true} : {exists: false};
         }""", six_d)
         check('PR61 date popup fixture day exists in 8주 grid', six_pop['exists'], six_pop)
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=6000)
         page.wait_for_timeout(120)
         dp = page.evaluate("""(a) => {
@@ -1435,21 +1434,21 @@ def main():
         back_close = page.evaluate("() => ({cyc: !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on'), popupHidden: document.getElementById('cyPopup').hidden, rows: document.querySelectorAll('#cyGrid .cy-row').length})")
         check('PR61 date popup: browser back closes only the popup and stays on 월간 보기 (8주 kept)', back_close['cyc'] and back_close['popupHidden'] and back_close['rows'] == 8, back_close)
         # × 로 닫기
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.click('#cyPopupClose')
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(150)
         check('PR61 date popup: × closes popup and stays on 월간 보기', page.evaluate("() => document.getElementById('cyPopup').hidden && !document.getElementById('cycleView').hidden && document.getElementById('tabCycleBtn').classList.contains('is-on')"))
         # Esc 로 닫기
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.keyboard.press('Escape')
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
         check('PR61 date popup: Esc closes popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
         # 바깥 터치로 닫기
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.mouse.click(8, 8)
         page.wait_for_function("() => document.getElementById('cyPopup').hidden", timeout=4000)
@@ -1465,7 +1464,7 @@ def main():
                 pg.wait_for_timeout(step_ms)
             pg.mouse.up()
 
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
         page.wait_for_timeout(150)
         hd = page.evaluate("""() => {
@@ -1533,7 +1532,7 @@ def main():
               close44['hidden'] and close44['cyc'] and close44['tr'] == ''
               and 'is-dragging' not in close44['cls'].split() and 'is-settling' not in close44['cls'].split() and 'is-closing' not in close44['cls'].split(), close44)
         # 110px 느린 드래그(>= 100px) → 느려도 닫힘
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
         hbox110 = page.evaluate("() => { const r = document.getElementById('cyPopupHandle').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; }")
@@ -1542,7 +1541,7 @@ def main():
         page.wait_for_timeout(120)
         check('v1.8.4 swipe: slow 110px handle drag (>= 100px) closes the popup', page.evaluate("() => document.getElementById('cyPopup').hidden"))
         # 본문 끌기는 스와이프로 치지 않는다 (스크롤된 상태든 맨 위든) — 손잡이에서만 닫힌다
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % six_d)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % six_d)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.wait_for_timeout(120)
         body_top = page.evaluate("""() => {
@@ -1600,7 +1599,7 @@ def main():
         check('v1.8.4 swipe: dragging/flicking from the handle still closes the popup while the body is scrolled',
               page.evaluate("() => document.getElementById('cyPopup').hidden"))
         # 스페셜이 있는 날 — 팝업에 스페셜 + 스페셜 편집 버튼
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % SP_OVERLAP1)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
         page.wait_for_timeout(120)
         sp_pop = page.evaluate("""() => ({
@@ -1623,7 +1622,7 @@ def main():
         page.wait_for_function("() => document.getElementById('tabCycleBtn').classList.contains('is-on') && !document.getElementById('cycleView').hidden && !document.getElementById('cyGridWrap').hidden", timeout=8000)
         page.wait_for_timeout(200)
         # 날짜 팝업 → 전체 편집 열기
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % SP_OVERLAP1)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % SP_OVERLAP1)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden", timeout=4000)
         page.click('#popOpenEdit')
         page.wait_for_function("() => !document.getElementById('formFields').hidden && document.getElementById('cycleView').hidden && document.getElementById('tabWodBtn').classList.contains('is-on')", timeout=6000)
@@ -1942,7 +1941,7 @@ def main():
             if DAYS.get(ds):
                 pick_date = ds
                 break
-        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-main' % pick_date)
+        page.click('#cyGrid .cy-cell[data-date="%s"] .cy-more' % pick_date)
         page.wait_for_function("() => !document.getElementById('cyPopup').hidden && document.getElementById('cyPopup').getAttribute('data-popup') === 'date'", timeout=4000)
         page.wait_for_timeout(150)
         after_open_focus = page.evaluate("() => document.activeElement.id")
@@ -2113,8 +2112,8 @@ def main():
                 gridDisp: getComputedStyle(document.getElementById('cyGrid')).display,
                 listDisp: getComputedStyle(document.getElementById('cyList')).display,
                 rows: document.querySelectorAll('#cyGrid .cy-row').length,
-                bodyClamp: body ? parseInt(getComputedStyle(body).webkitLineClamp, 10) : null,
-                titleClamp: title ? parseInt(getComputedStyle(title).webkitLineClamp, 10) : null,
+                bodyClamp: (() => { const v = body ? getComputedStyle(body).webkitLineClamp : ''; return (v && v !== 'none') ? parseInt(v, 10) : null; })(),
+                titleClamp: (() => { const v = title ? getComputedStyle(title).webkitLineClamp : ''; return (v && v !== 'none') ? parseInt(v, 10) : null; })(),
                 cellW: (() => { const c = document.querySelector(vis + ' .cy-cell, ' + vis + ' .cy-card'); return c ? Math.round(c.getBoundingClientRect().width * 10) / 10 : null; })(),
                 longVisible: (lb && ln) ? Math.round(lb.clientHeight / parseFloat(getComputedStyle(ln).lineHeight)) : null
             };
@@ -2153,11 +2152,17 @@ def main():
                 if wv >= 820 and not (r['gridDisp'] == 'flex' and r['listDisp'] == 'none'): bp_bad.append((wv, 'grid?', r['gridDisp'], r['listDisp']))
         check('breakpoint 820px: weekly cards below, 6-column grid at/above', not bp_bad, bp_bad)
         clamp_bad = [(wv, r4['bodyClamp'], r8['bodyClamp'], r4['titleClamp'], r8['titleClamp']) for wv, r4, r8 in ov_results
-                     if not (r4['bodyClamp'] is not None and r4['bodyClamp'] >= 4 and r8['bodyClamp'] == 3 and r4['titleClamp'] == 3 and r8['titleClamp'] == 2)]
-        check('every width: 4주 body clamp >= 4 · title 3 / 8주 body 3 · title 2', not clamp_bad, clamp_bad)
-        line_bad = [(wv, '4주', r4['longVisible'], '8주', r8['longVisible']) for wv, r4, r8 in ov_results
-                    if not (r4['longVisible'] is not None and r4['longVisible'] >= 4 and r8['longVisible'] is not None and r8['longVisible'] <= 3)]
-        check('every width: 6-line day shows 4–5 lines in 4주, <= 3 lines in 8주', not line_bad, line_bad)
+                     if (wv >= 1024 and not (r4['bodyClamp'] is None and r8['bodyClamp'] is None and r4['titleClamp'] is None and r8['titleClamp'] is None))
+                     or (wv < 1024 and not (r4['bodyClamp'] is not None and r4['bodyClamp'] >= 4 and r8['bodyClamp'] == 3 and r4['titleClamp'] == 3 and r8['titleClamp'] == 2))]
+        check('every width: >=1024 Excel full text (no clamp) · <1024 4주 body clamp >= 4 · title 3 / 8주 body 3 · title 2', not clamp_bad, clamp_bad)
+        line_bad = []
+        for wv, r4, r8 in ov_results:
+            if wv >= 1024:
+                if r4['longVisible'] != 6 or r8['longVisible'] != 6: line_bad.append((wv, '4주', r4['longVisible'], '8주', r8['longVisible']))
+            else:
+                if not (r4['longVisible'] is not None and r4['longVisible'] >= 4 and r8['longVisible'] is not None and r8['longVisible'] <= 3):
+                    line_bad.append((wv, '4주', r4['longVisible'], '8주', r8['longVisible']))
+        check('every width: >=1024 full 6 lines · <1024 4–5 lines in 4주, <= 3 lines in 8주', not line_bad, line_bad)
         tab820 = next(r4 for wv, r4, r8 in ov_results if wv == 820)
         check('820px tablet: 6-column grid fits with usable cells (>= 118px) and no label overflow', tab820['gridDisp'] == 'flex' and tab820['cellW'] >= 118 and tab820['weeklabOver'] == 0 and tab820['overflow'] <= 1, (tab820['cellW'], tab820['weeklabOver'], tab820['overflow']))
 
