@@ -136,6 +136,8 @@ const BODYCODI_PAGE_SIZE = 100;
 const BODYCODI_MAX_PAGES = 5;
 const ROSTER_MAX_MEMBERS = 80;
 const ROSTER_CANCELED = ['CANCELED', 'CANCELLED'];
+const ROSTER_ABSENT = ['ABSENT'];
+const ROSTER_NAVER_STATUSES = ['CONFIRMED', 'COMPLETED'];
 const GEMINI_PROMPT = [
   '이미지에서 수강 회원의 이름만 추출한다.',
   '규칙:',
@@ -736,8 +738,10 @@ async function bodycodiListAll(apiKey, path, params) {
 
 /**
  * /schedules(CLASS) + /naver/bookings 원본에서 대상 수업 하나를 골라 명단을 만든다 — 순수 함수(테스트용).
- *  · attendees: status CANCELED/CANCELLED 제외 · 이름만 · isTrial:false
- *  · 네이버 예약: status CONFIRMED + 같은 scheduleId → 회원 명단에 같은 이름이 있으면 건너뛰고 나머지는 isTrial:true
+ *  · attendees: status CANCELED/CANCELLED · ABSENT 제외 · 이름만 · isTrial:false
+ *  · 네이버 예약: status CONFIRMED/COMPLETED + 같은 scheduleId · attendanceStatus CANCELED/CANCELLED·ABSENT 제외
+ *    → 회원 명단에 같은 이름이 있으면 건너뛰고 나머지는 isTrial:true
+ *  · absentExcluded: 결석(ABSENT)으로 뺀 인원 수
  *  · headcount > 1 이면 첫 이름은 그대로, 나머지는 '이름 외 N명' 으로 채운다 (팀 편성 인원 수를 맞추기 위해)
  */
 function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
@@ -754,10 +758,11 @@ function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
   }
   const fetched = fetchedAt || new Date().toISOString();
   if (!match) {
-    return { ok: true, found: false, title: '', capacity: null, headcount: 0, members: [], fetchedAt: fetched };
+    return { ok: true, found: false, title: '', capacity: null, headcount: 0, members: [], absentExcluded: 0, fetchedAt: fetched };
   }
   const members = [];
   const seen = {};
+  let absentExcluded = 0;
   const attendees = Array.isArray(match.attendees) ? match.attendees : [];
   for (let i = 0; i < attendees.length && members.length < ROSTER_MAX_MEMBERS; i++) {
     const a = attendees[i];
@@ -766,6 +771,11 @@ function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
     if (ROSTER_CANCELED.indexOf(status) >= 0) continue;
     const name = strField(a.name, NAME_MAX);
     if (!name) continue;
+    if (ROSTER_ABSENT.indexOf(status) >= 0) {
+      seen[name] = true;
+      absentExcluded++;
+      continue;
+    }
     members.push({ name: name, status: status || 'RESERVED', isTrial: false });
     seen[name] = true;
   }
@@ -774,14 +784,20 @@ function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
   for (let i = 0; i < bList.length && members.length < ROSTER_MAX_MEMBERS; i++) {
     const b = bList[i];
     if (!isPlainObject(b)) continue;
-    if (String(b.status == null ? '' : b.status).trim().toUpperCase() !== 'CONFIRMED') continue;
+    if (ROSTER_NAVER_STATUSES.indexOf(String(b.status == null ? '' : b.status).trim().toUpperCase()) < 0) continue;
     if (String(b.scheduleId == null ? '' : b.scheduleId) !== sid) continue;
     const name = strField(b.customerName, NAME_MAX);
     if (!name) continue;
     if (seen[name]) continue;
-    seen[name] = true;
     const att = String(b.attendanceStatus == null ? '' : b.attendanceStatus).trim().toUpperCase();
-    const status = ROSTER_CANCELED.indexOf(att) >= 0 ? 'RESERVED' : (att || 'RESERVED');
+    if (ROSTER_CANCELED.indexOf(att) >= 0) continue;
+    if (ROSTER_ABSENT.indexOf(att) >= 0) {
+      seen[name] = true;
+      absentExcluded++;
+      continue;
+    }
+    seen[name] = true;
+    const status = att || 'RESERVED';
     members.push({ name: name, status: status, isTrial: true });
     const hc = Math.max(1, Math.min(ROSTER_MAX_MEMBERS - members.length + 1, parseIntStrict(b.headcount) || 1));
     for (let k = 2; k <= hc && members.length < ROSTER_MAX_MEMBERS; k++) {
@@ -799,6 +815,7 @@ function buildRosterFromBodycodi(schedules, bookings, date, time, fetchedAt) {
     capacity: cap == null ? null : cap,
     headcount: members.length,
     members: members,
+    absentExcluded: absentExcluded,
     fetchedAt: fetched,
   };
 }
