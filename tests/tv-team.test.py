@@ -256,7 +256,7 @@ def main():
         page.route('**/*', route)
         wod_calls0 = len(srv.wod_dates)
         team_gets0 = srv.team_gets
-        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&refresh=120' % TODAY, wait_until='domcontentloaded')
+        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&refresh=120' % TODAY, wait_until='domcontentloaded')
         page.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
         page.wait_for_timeout(400)
         g0 = page.evaluate("""() => ({
@@ -746,7 +746,7 @@ def main():
         check('shortcut i still toggles the info screen when focus is NOT in an input', info_open['info'] and info_open['mode'] and info_closed, info_open)
 
         # ── 8b) 재로드(쿠키 유지) → 게이트 없이 바로 WOD, 팀도 두 번째 코드 없이 열림 ──
-        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&refresh=120' % TODAY, wait_until='domcontentloaded')
+        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&refresh=120' % TODAY, wait_until='domcontentloaded')
         page.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         page.wait_for_timeout(500)
         rl = page.evaluate("""() => ({
@@ -804,7 +804,7 @@ def main():
         page.wait_for_timeout(400)
 
         # ── 9) URL 파라미터 ?team=1 로 바로 열기 ──
-        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        page.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&team=1' % TODAY, wait_until='domcontentloaded')
         page.wait_for_selector('#teamGrid:not([hidden])', timeout=7000)
         check('?team=1 starts directly in team view (is-landscape is-team + grid)', page.evaluate("() => document.getElementById('screen').classList.contains('is-team') && document.getElementById('screen').classList.contains('is-landscape') && !document.getElementById('teamGrid').hidden"))
         ctx.close()
@@ -816,7 +816,7 @@ def main():
         pw_page = ctxw.new_page()
         pw_page.on('pageerror', lambda e: errors.append('white: ' + str(e)))
         pw_page.route('**/*', route)
-        pw_page.goto(base + '/tv?date=%s&theme=white&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pw_page.goto(base + '/tv?date=%s&theme=white&xmas=0&season=off' % TODAY, wait_until='domcontentloaded')
         pw_page.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         pw_page.wait_for_timeout(500)
         check('white theme applied', pw_page.evaluate("() => document.documentElement.getAttribute('data-theme')") == 'white')
@@ -860,7 +860,7 @@ def main():
         pg = ctxg.new_page()
         pg.on('pageerror', lambda e: errors.append('white-gate: ' + str(e)))
         pg.route('**/*', route)
-        pg.goto(base + '/tv?date=%s&theme=white&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pg.goto(base + '/tv?date=%s&theme=white&xmas=0&season=off' % TODAY, wait_until='domcontentloaded')
         pg.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
         pg.wait_for_timeout(300)
         wg = pg.evaluate("""() => {
@@ -894,7 +894,7 @@ def main():
         pn = ctxn.new_page()
         pn.on('pageerror', lambda e: errors.append('net: ' + str(e)))
         pn.route('**/*', route)
-        pn.goto(base + '/tv?date=%s&theme=dark&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pn.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off' % TODAY, wait_until='domcontentloaded')
         pn.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         pn.wait_for_timeout(400)
         ne = pn.evaluate("""() => ({
@@ -936,7 +936,7 @@ def main():
         pf = ctxf.new_page()
         pf.on('pageerror', lambda e: errors.append('teamfail: ' + str(e)))
         pf.route('**/*', route)
-        pf.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pf.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&team=1' % TODAY, wait_until='domcontentloaded')
         pf.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         pf.wait_for_timeout(700)
         tf = pf.evaluate("""() => ({ gate: !document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'),
@@ -963,7 +963,7 @@ def main():
         srv.team = team_payload()
         srv.expires_at = iso_utc(now_s + 3600)
         srv.next_slot = {'classDate': TODAY, 'classTime': '19:30', 'showFrom': iso_utc(now_s + 3600), 'expiresAt': iso_utc(now_s + 6600), 'teamCount': 2, 'memberCount': 5}
-        pz.goto(base + '/tv?date=%s&theme=dark&xmas=0' % TODAY, wait_until='domcontentloaded')
+        pz.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off' % TODAY, wait_until='domcontentloaded')
         pz.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
         pz.wait_for_timeout(400)
         pz.click('#teamBtn')
@@ -1046,7 +1046,7 @@ def main():
         srv.expires_at = iso_utc(time.time() + 3600)
         srv.next_slot = None
         srv.team = zones_team(True, {'1': '로잉', '3': '박스'}, ['1', '2', '3', '4', '', ''])
-        pv.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pv.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&team=1' % TODAY, wait_until='domcontentloaded')
         pv.wait_for_selector('#teamGrid:not([hidden])', timeout=8000)
         pv.wait_for_timeout(500)
         zv = pv.evaluate("""() => {
@@ -1098,7 +1098,7 @@ def main():
         pv2.on('pageerror', lambda e: errors.append('zones-white: ' + str(e)))
         pv2.route('**/*', route)
         srv.team = zones_team(True, {'1': '로잉', '2': '<img/src=x/onerror=window.__zxss=1>'}, ['1', '2', '3', '4', '', ''])
-        pv2.goto(base + '/tv?date=%s&theme=white&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pv2.goto(base + '/tv?date=%s&theme=white&xmas=0&season=off&team=1' % TODAY, wait_until='domcontentloaded')
         pv2.wait_for_selector('#teamGrid:not([hidden])', timeout=8000)
         pv2.wait_for_timeout(500)
         zw = pv2.evaluate("""() => { const z = document.querySelector('.tc-zone'); const cs = getComputedStyle(z);

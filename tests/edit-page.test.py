@@ -701,7 +701,7 @@ def main():
         p5 = ctx5.new_page()
         p5.on('pageerror', lambda e: errors.append('tv: ' + str(e)))
         p5.route('**/*', view_route)
-        p5.goto(base + '/tv?date=2027-01-02&rotate=0&theme=dark', wait_until='domcontentloaded')
+        p5.goto(base + '/tv?date=2027-01-02&rotate=0&theme=dark&season=off', wait_until='domcontentloaded')
         p5.wait_for_timeout(1200)
         tv_nums = p5.evaluate("() => [...document.querySelectorAll('.ln-num')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
         check('/tv renders numbered lines 1./2./3. with 6 BB … text', len(tv_nums) >= 3 and tv_nums[0].startswith('1.') and '6 BB Hang Clean & Jerk' in tv_nums[0] and tv_nums[1].startswith('2.') and tv_nums[2].startswith('3.'), tv_nums[:5])
