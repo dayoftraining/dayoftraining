@@ -302,6 +302,36 @@
       'duplicate names are flagged (not blocked) in duplicates[]', dup.duplicates);
     eq(I.findDuplicateNames([['a', 'b'], ['b', 'c'], ['c']]), ['b', 'c'], 'findDuplicateNames lists names appearing 2+ times');
 
+    /* ── 5b. 팀별 시작 구역(zones · v1.13.0) 검증·정리 ── */
+    ok(I.validateZones(null, 3).zones === null && I.validateZones(undefined, 3).zones === null, 'zones absent → null (slot keeps no zones key)');
+    var z1 = I.validateZones({ enabled: true, count: 4, labels: { '1': '로잉', '2': '2', '5': '범위밖' }, assign: ['1', '2', '1', '9', '3'] }, 3);
+    ok(z1.ok === true && z1.zones.enabled === true && z1.zones.count === 4 && z1.zones.labels['1'] === '로잉' && !('2' in z1.zones.labels) && !('5' in z1.zones.labels)
+      && JSON.stringify(z1.zones.assign) === JSON.stringify(['1', '2', '']), 'zones: labels drop default number & out-of-range id; assign trimmed to teamCount, dupe/out-of-range cleared', z1);
+    ok(I.validateZones({ enabled: true, count: 0, labels: {}, assign: [] }, 2).field === 'zones', 'zones count 0 rejected');
+    ok(I.validateZones({ enabled: true, count: 9, labels: {}, assign: [] }, 2).field === 'zones', 'zones count 9 rejected (max 8)');
+    var zLong = I.validateZones({ enabled: true, count: 2, labels: { '1': '가나다라마바사아자차카타파' }, assign: ['1'] }, 1);
+    ok(zLong.ok === false && zLong.field === 'zones' && /12자/.test(zLong.message), 'zone label over 12 chars rejected', zLong);
+    var zPh = I.validateZones({ enabled: true, count: 2, labels: { '1': '010-1234-5678' }, assign: ['1'] }, 1);
+    ok(zPh.ok === false && zPh.field === 'zones' && /전화번호/.test(zPh.message), 'phone-like zone label rejected', zPh);
+    var zHtml = I.validateZones({ enabled: true, count: 2, labels: { '1': '<b>로잉&</b>' }, assign: ['1'] }, 1);
+    ok(zHtml.ok === true && zHtml.zones.labels['1'] === 'b로잉/b', 'zone label strips HTML special characters < > &', zHtml);
+    ok(I.validateZones({ enabled: false, count: 3, labels: {}, assign: ['', ''] }, 2).zones === null, 'disabled with no labels/assign → null');
+    ok(I.validateZones({ enabled: false, count: 3, labels: { '1': '로잉' }, assign: ['1', ''] }, 2).zones.enabled === false, 'disabled but configured (labels/assign kept) → stored with enabled:false');
+    ok(I.validateZones('bad', 2).field === 'zones' && I.validateZones({ enabled: true, count: 2, assign: 'x' }, 2).field === 'zones', 'non-object zones / non-array assign rejected');
+    var zSave = I.validateTeamSave({ teamSize: 3, teams: [['민수', '지연'], ['태호']], classTime: '18:30', version: 0,
+      zones: { enabled: true, count: 4, labels: { '1': '로잉' }, assign: ['1', '2'] } });
+    ok(zSave.ok === true && zSave.data.zones && zSave.data.zones.count === 4 && JSON.stringify(zSave.data.zones.assign) === JSON.stringify(['1', '2']),
+      'validateTeamSave carries normalized zones in data (assign = team order)', zSave);
+    ok(I.validateTeamSave({ teamSize: 3, teams: [['a']], classTime: '18:30', version: 0 }).data.zones === undefined,
+      'validateTeamSave without zones → data has no zones key');
+    var slotWithZones = I.pickSlotRecord({ classDate: '2026-12-31', classTime: '18:30', teamSize: 3, teams: [['가', '나'], ['다']],
+      updatedAt: '2026-12-31T01:00:00.000Z', version: 1, zones: { enabled: true, count: 2, labels: { '1': '로잉' }, assign: ['1', '2'] } });
+    ok(slotWithZones && slotWithZones.zones && slotWithZones.zones.enabled === true && slotWithZones.zones.labels['1'] === '로잉' &&
+      JSON.stringify(slotWithZones.zones.assign) === JSON.stringify(['1', '2']), 'pickSlotRecord keeps zones', slotWithZones && slotWithZones.zones);
+    var slotOld = I.pickSlotRecord({ classDate: '2026-12-31', classTime: '18:30', teamSize: 3, teams: [['가', '나']], updatedAt: '2026-12-31T01:00:00.000Z', version: 1 });
+    ok(slotOld && !('zones' in slotOld), 'pickSlotRecord without zones → no zones key (old slots backward compatible)', Object.keys(slotOld || {}));
+    ok(I.teamFromSlot(slotWithZones).zones.count === 2 && !('zones' in I.teamFromSlot(slotOld)), 'teamFromSlot passes zones through only when present');
+
     var picked = I.pickTeamRecord(teamRecord());
     ok(picked && picked.teamSize === 3 && picked.teams.length === 3 && picked.version === 1, 'pickTeamRecord accepts valid record');
     ok(I.pickTeamRecord({ teamSize: 3, teams: [] }) === null && I.pickTeamRecord(null) === null &&
@@ -608,6 +638,34 @@
     ok(res.body.expiresAt === expectedExp, 'save response includes expiresAt = date + classTime(KST) + 50m', [res.body.expiresAt, expectedExp]);
     ok(sentBody.action === 'save_team' && sentBody.teamSize === 3 && sentBody.classTime === '18:30' && sentBody.version === 1 &&
       sentBody.teams.length === 2 && sentBody.updatedBy === 'coach', 'save forwards action=save_team + validated fields', sentBody);
+    ok(!('zones' in sentBody), 'save without zones forwards no zones key to Apps Script');
+
+    // zones 포함 저장 → 업스트림에 정규화된 zones 전달 + 응답에 zones 유지 (v1.13.0)
+    var callsZ = mockFetch(function () {
+      return { ok: true, payload: { ok: true, mode: 'team', created: false, team: teamRecord({ version: 2, updatedAt: new Date().toISOString(), zones: { enabled: true, count: 2, labels: { '1': '로잉' }, assign: ['1', '2'] } }), duplicates: [] } };
+    });
+    var resZ = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수', '지연'], ['민수', '태호']], classTime: '18:30', version: 1,
+        zones: { enabled: true, count: 2, labels: { '1': '로잉', '2': '2' }, assign: ['1', '2', '2'] } })
+    }), resZ);
+    restoreFetch();
+    var sentZones = JSON.parse(callsZ[0].init.body).zones;
+    ok(sentZones && sentZones.enabled === true && sentZones.count === 2 && sentZones.labels['1'] === '로잉' && !('2' in sentZones.labels)
+      && JSON.stringify(sentZones.assign) === JSON.stringify(['1', '2']), 'save forwards normalized zones (assign = saved team count)', sentZones);
+    ok(resZ.statusCode === 200 && resZ.body.team && resZ.body.team.zones && resZ.body.team.zones.labels['1'] === '로잉',
+      'save response carries team.zones', resZ.body && resZ.body.team && resZ.body.team.zones);
+
+    // 잘못된 zones → 400 · 업스트림 호출 없음
+    var callsBad = mockFetch(function () { return { ok: true, payload: { ok: true } }; });
+    var resBad = fakeRes();
+    await handler(fakeReq({
+      method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+      body: JSON.stringify({ action: 'save', teamSize: 3, teams: [['민수']], classTime: '18:30', version: 1, zones: { enabled: true, count: 9 } })
+    }), resBad);
+    restoreFetch();
+    ok(resBad.statusCode === 400 && resBad.body.field === 'zones' && callsBad.length === 0, 'save with invalid zones → 400 field=zones, no upstream call', [resBad.statusCode, resBad.body]);
     ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'save renews coach session cookie (sliding renewal)');
     ok(Array.isArray(res.body.warnings) && res.body.warnings.length === 0, 'save response always includes warnings[] (empty when upstream has none)', res.body.warnings);
 

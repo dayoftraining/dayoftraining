@@ -407,6 +407,64 @@
   @media (prefers-reduced-motion: reduce) {
     .spinner { animation: none; }
   }
+
+  /* 시작 구역 (v1.13.0) — 팀별 시작 구역 배지·편집 */
+  .zones-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+  .zones-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .zones-title { font-size: 13px; font-weight: 900; color: var(--text); white-space: nowrap; }
+  .zones-toggle {
+    min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--border-strong);
+    background: transparent; color: var(--muted); font-size: 12px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .zones-toggle.is-on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .zones-toggle:active { transform: scale(0.97); }
+  .zones-count { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
+  .zones-count[hidden] { display: none; }
+  .zones-step {
+    width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text); font-size: 18px; font-weight: 900; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .zones-step:disabled { opacity: 0.35; cursor: default; }
+  .zones-step:active:not(:disabled) { transform: scale(0.95); }
+  .zones-count-label { min-width: 44px; text-align: center; font-size: 12.5px; font-weight: 900; color: var(--accent-fg); white-space: nowrap; }
+  .zone-labels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .zone-labels[hidden] { display: none; }
+  .zone-input {
+    width: 100%; min-width: 0; height: 38px; padding: 0 6px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    font-size: 13px; font-weight: 800; text-align: center; text-overflow: ellipsis;
+  }
+  .zone-input::placeholder { color: var(--muted); font-weight: 900; opacity: 0.9; }
+  .zones-hint { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.45; word-break: keep-all; }
+  .zone-badge {
+    display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-width: 0;
+    min-height: 34px; padding: 4px 8px; border-radius: 10px;
+    border: 1px solid var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+    font-size: 13px; font-weight: 900; cursor: pointer; overflow: hidden;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  }
+  .zone-badge .zone-k { flex: 0 0 auto; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; opacity: 0.75; }
+  .zone-badge .zone-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .zone-badge.is-sel { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent-30); }
+  .zone-badge.is-sel .zone-k { opacity: 0.9; }
+  .zone-badge.is-dragging-src { opacity: 0.32; border-style: dashed; border-color: var(--accent-30); }
+  .zone-badge.is-drop { border-color: var(--accent); background: var(--accent-10); color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent); }
+  .zone-badge:active { transform: scale(0.985); }
+  .drag-ghost.zone-ghost { font-size: 13px; }
+
+  /* 자동 저장 상태 (action-row 셋째 칸) — 저장 중… / 저장됨 ✓ / 저장 실패 — 재시도 */
+  .save-status {
+    min-height: 52px; padding: 2px 5px; border-radius: 14px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--muted);
+    font-size: 12.5px; font-weight: 900; line-height: 1.15; cursor: default;
+    white-space: normal; word-break: keep-all; overflow: hidden;
+  }
+  .save-status[data-status="saved"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-fg); }
+  .save-status[data-status="saving"] { border-color: var(--accent-30); background: var(--accent-10); color: var(--accent-fg); }
+  .save-status[data-status="error"] { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); cursor: pointer; }
+  .save-status:disabled { opacity: 1; }
+  .save-status:active:not(:disabled) { transform: scale(0.98); }
 </style>
 </head>
 <body>
@@ -493,21 +551,13 @@
         <p id="slotClosed" class="slot-closed" hidden>일요일은 정규 수업이 없어요</p>
         <p id="slotNote" class="slot-note"></p>
         <p id="slotWarn" class="slot-warn" role="alert" hidden>이미 끝난 수업이에요 — TV에 바로 안 떠요</p>
-        <div id="slotSwitchConfirm" class="inline-confirm" role="alertdialog" aria-label="수업 시간 이동 확인" hidden>
-          <p id="slotSwitchText" class="inline-confirm-text">저장 전 변경이 있어요. 버리고 이동할까요?</p>
-          <div class="inline-confirm-actions">
-            <button type="button" id="slotSwitchCancelBtn" class="btn-secondary confirm-btn">취소</button>
-            <button type="button" id="slotSwitchOkBtn" class="btn-secondary confirm-btn">이동</button>
-          </div>
-        </div>
       </div>
       <div class="action-row">
         <button type="button" id="shuffleBtn" class="btn-secondary">랜덤 섞기</button>
         <button type="button" id="priorityBtn" class="btn-secondary">단짝 우선</button>
-        <button type="button" id="saveBtn" class="btn-primary share-btn" disabled>팀 저장</button>
+        <button type="button" id="saveBtn" class="save-status" data-status="idle" aria-live="polite" disabled>자동 저장</button>
       </div>
       <p id="saveHint" class="slot-note save-hint"></p>
-      <p id="dirtyNote" class="dirty-note" role="status" hidden>저장 전 변경이 있어요 — 저장을 눌러야 TV에 반영돼요.</p>
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
       <!-- M4: 팀은 저장됐지만 팀기록 시트 저장이 실패한 경우 코치에게 보여 주는 비차단 경고 -->
       <p id="saveWarn" class="save-warn" role="alert" hidden></p>
@@ -525,6 +575,19 @@
       <div class="teams-head">
         <h2 class="sec-title">3. 팀 편성</h2>
         <button type="button" id="addTeamBtn" class="team-add-btn" hidden>+ 팀 추가</button>
+      </div>
+      <div id="zonesBox" class="zones-box">
+        <div class="zones-head">
+          <span class="zones-title">시작 구역</span>
+          <button type="button" id="zonesToggle" class="zones-toggle" aria-pressed="false" aria-label="팀별 시작 구역 켜기 끄기">끔</button>
+          <div id="zonesCountCtl" class="zones-count" hidden>
+            <button type="button" id="zonesMinus" class="zones-step" aria-label="구역 줄이기">−</button>
+            <span id="zonesCountLabel" class="zones-count-label">1구역</span>
+            <button type="button" id="zonesPlus" class="zones-step" aria-label="구역 늘리기">+</button>
+          </div>
+        </div>
+        <div id="zoneLabels" class="zone-labels" role="group" aria-label="시작 구역 이름" hidden></div>
+        <p id="zonesHint" class="zones-hint" hidden>팀의 시작 구역 배지를 탭하거나 드래그해서 서로 바꿔요.</p>
       </div>
       <p id="teamsHint" class="hint">이름 두 개를 눌러 자리를 바꾸거나, 길게 눌러 드래그로 옮겨요.</p>
       <div id="teamCards" class="team-cards"></div>
@@ -562,6 +625,9 @@
   var DRAG_DISTANCE_PX = 8; // 마우스: 이만큼 움직이면 드래그 시작
   var DRAG_HOLD_MS = 120; // 터치: 이만큼 누르고 있으면 드래그 시작 (빠른 스크롤과 분리)
   var CLICK_SUPPRESS_MS = 600; // 드래그 직후 따라오는 click 은 탭-맞바꾸기로 처리하지 않는다
+  var MAX_ZONES = 8; // 팀별 시작 구역 최대 개수
+  var ZONE_LABEL_MAX = 12; // 구역 이름 최대 글자 수
+  var AUTOSAVE_DEBOUNCE_MS = 800; // 자동 저장 디바운스 (v1.13.0)
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
@@ -572,8 +638,6 @@
     namesCard: $('namesCard'), namesInput: $('namesInput'), namesCount: $('namesCount'), namesError: $('namesError'),
     resetBtn: $('resetBtn'), resetConfirm: $('resetConfirm'), resetConfirmText: $('resetConfirmText'),
     resetCancelBtn: $('resetCancelBtn'), resetConfirmBtn: $('resetConfirmBtn'), resetDeleteSavedBtn: $('resetDeleteSavedBtn'),
-    slotSwitchConfirm: $('slotSwitchConfirm'), slotSwitchText: $('slotSwitchText'),
-    slotSwitchCancelBtn: $('slotSwitchCancelBtn'), slotSwitchOkBtn: $('slotSwitchOkBtn'),
     saveHint: $('saveHint'), savedStatus: $('savedStatus'), savedChips: $('savedChips'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
     ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
@@ -583,6 +647,8 @@
     dirtyNote: $('dirtyNote'),
     conflictBox: $('conflictBox'), conflictReloadBtn: $('conflictReloadBtn'),
     teamsHint: $('teamsHint'), teamCards: $('teamCards'), emptyTeams: $('emptyTeams'), addTeamBtn: $('addTeamBtn'),
+    zonesBox: $('zonesBox'), zonesToggle: $('zonesToggle'), zonesCountCtl: $('zonesCountCtl'), zonesMinus: $('zonesMinus'),
+    zonesPlus: $('zonesPlus'), zonesCountLabel: $('zonesCountLabel'), zoneLabels: $('zoneLabels'), zonesHint: $('zonesHint'),
     toast: $('toast'), toastText: $('toastText')
   };
 
@@ -612,9 +678,15 @@
     dirty: false,
     drag: null,
     dragJustEndedAt: 0,
-    ocrPending: false
+    ocrPending: false,
+    // v1.13.0 — 팀별 시작 구역과 자동 저장
+    zones: { enabled: false, count: 0, labels: {}, assign: [] },
+    zoneSwap: null,
+    zoneDrag: null,
+    autoSave: { timer: null, inFlight: false, pending: false, status: 'idle', switchTo: '', keepaliveAfter: false, gen: 0 }
   };
   var toastTimer = null;
+  var autosave = state.autoSave;
 
   /* ───── 테마 ───── */
   function currentTheme() {
@@ -793,6 +865,94 @@
     return out;
   }
 
+  /* ───── 팀별 시작 구역 (v1.13.0 · 최대 8구역) ─────
+   * zones = { enabled, count(1..8), labels: { "1": "로잉" }, assign: ["1","2",""] }
+   *   · assign 은 state.teams 와 같은 순서 · 기본 값은 구역 번호 숫자("1".."8")
+   *   · 구역 이름은 글자 12자 이하 · <>&·제어문자 제거 · 전화번호 거절(클리어 → 기본 숫자) */
+  function emptyZones() { return { enabled: false, count: 0, labels: {}, assign: [] }; }
+  function sanitizeZoneLabel(raw) {
+    var s = String(raw == null ? '' : raw).replace(/[<>&\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+    return s;
+  }
+  function zoneLabelTooLong(s) { return Array.from(String(s)).length > ZONE_LABEL_MAX; }
+  function zoneLabelFor(id) { return (state.zones.labels && state.zones.labels[id]) || id; }
+  function zonesActive() { return !!(state.zones && state.zones.enabled && state.zones.count >= 1); }
+  /** 서버(슬롯)에서 읽은 zones — 관대하게 정리하고 teamCount 에 맞춰 assign 길이를 맞춘다 */
+  function normalizeZonesClient(raw, teamCount) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyZones();
+    var count = Number(raw.count);
+    if (!isFinite(count) || Math.floor(count) !== count || count < 1 || count > MAX_ZONES) return emptyZones();
+    var labels = {};
+    if (raw.labels && typeof raw.labels === 'object' && !Array.isArray(raw.labels)) {
+      Object.keys(raw.labels).forEach(function (k) {
+        var id = String(k).trim();
+        if (!/^[1-8]$/.test(id) || Number(id) > count) return;
+        var s = sanitizeZoneLabel(raw.labels[k]);
+        if (!s || s === id || zoneLabelTooLong(s) || looksLikePhoneToken(s)) return;
+        labels[id] = s;
+      });
+    }
+    var arr = Array.isArray(raw.assign) ? raw.assign : [];
+    var n = typeof teamCount === 'number' && teamCount >= 0 ? teamCount : arr.length;
+    var assign = [];
+    var used = {};
+    for (var i = 0; i < n; i++) {
+      var v = i < arr.length ? String(arr[i] == null ? '' : arr[i]).trim() : '';
+      if (!/^[1-8]$/.test(v) || Number(v) > count || used[v]) v = '';
+      if (v) used[v] = true;
+      assign.push(v);
+    }
+    return { enabled: raw.enabled === true, count: count, labels: labels, assign: assign };
+  }
+  /** state.teams 개수·구역 범위에 맞춰 assign 을 정리한다 (새 팀은 비어 있는 가장 작은 구역 번호) */
+  function syncZonesWithTeams() {
+    if (!state.zones || typeof state.zones !== 'object') state.zones = emptyZones();
+    var z = state.zones;
+    if (!Array.isArray(z.assign)) z.assign = [];
+    var n = state.teams.length;
+    if (z.assign.length > n) z.assign = z.assign.slice(0, n);
+    while (z.assign.length < n) {
+      var id = '';
+      if (z.enabled && z.count >= 1) {
+        var used = {};
+        z.assign.forEach(function (v) { if (v) used[v] = true; });
+        for (var c = 1; c <= z.count; c++) { if (!used[String(c)]) { id = String(c); break; } }
+      }
+      z.assign.push(id);
+    }
+    var seen = {};
+    for (var i = 0; i < z.assign.length; i++) {
+      var v = String(z.assign[i] == null ? '' : z.assign[i]);
+      if (!/^[1-8]$/.test(v) || Number(v) > z.count || seen[v]) v = '';
+      if (v) seen[v] = true;
+      z.assign[i] = v;
+    }
+  }
+  /** 저장용 zones — 설정이 없으면 null (payload 를 작게 유지) · 마지막 팀은 빈 팀 제외와 같은 순서 */
+  function serializeZonesForSave() {
+    syncZonesWithTeams();
+    var z = state.zones;
+    if (!z || !(z.count >= 1)) return null;
+    var labels = {};
+    Object.keys(z.labels || {}).forEach(function (k) {
+      if (!/^[1-8]$/.test(k) || Number(k) > z.count) return;
+      var s = sanitizeZoneLabel(z.labels[k]);
+      if (!s || s === k || zoneLabelTooLong(s) || looksLikePhoneToken(s)) return;
+      labels[k] = s;
+    });
+    var assign = [];
+    state.teams.forEach(function (t, i) {
+      if (!t || !t.length) return; // 빈 팀은 저장 대상에서 빠진다 (savePayloadTeams 와 같은 순서)
+      var v = (z.assign && z.assign[i]) || '';
+      if (!/^[1-8]$/.test(v) || Number(v) > z.count) v = '';
+      assign.push(v);
+    });
+    var any = false;
+    for (var i = 0; i < assign.length; i++) { if (assign[i]) { any = true; break; } }
+    if (!z.enabled && !any && !Object.keys(labels).length) return null;
+    return { enabled: !!z.enabled, count: z.count, labels: labels, assign: assign };
+  }
+
   /* ───── 시간대별 저장 슬롯 (서버 slots · 키 "YYYY-MM-DD HH:MM" KST) ───── */
   function todayKstStr(nowMs) {
     return kstParts(typeof nowMs === 'number' ? nowMs : Date.now()).dateStr;
@@ -845,7 +1005,8 @@
         updatedBy: sl.updatedBy || '',
         showFrom: sl.showFrom || '',
         expiresAt: sl.expiresAt || '',
-        version: Number(sl.version) || 0
+        version: Number(sl.version) || 0,
+        zones: sl.zones && typeof sl.zones === 'object' ? normalizeZonesClient(sl.zones, teams.length) : null
       };
     });
     return out;
@@ -863,7 +1024,8 @@
       classDate: classDate, classTime: classTime, teamSize: Number(team.teamSize) || 3, teams: teams,
       roster: Array.isArray(team.roster) ? team.roster.slice() : flatten(teams),
       updatedAt: team.updatedAt || '', updatedBy: team.updatedBy || '', showFrom: showFrom, expiresAt: expiresAt,
-      version: Number(team.version) || 0
+      version: Number(team.version) || 0,
+      zones: team.zones && typeof team.zones === 'object' ? normalizeZonesClient(team.zones, teams.length) : null
     };
   }
 
@@ -1071,7 +1233,11 @@
     state.daySig = null;
     state.dirty = false;
     state.dragJustEndedAt = 0;
+    state.zones = emptyZones();
+    state.zoneSwap = null;
     cancelDrag();
+    cancelZoneDrag();
+    cancelAutosave();
     el.namesInput.value = '';
     namesErrorShow('');
     setOcrBusy(false);
@@ -1086,8 +1252,8 @@
     el.savedChips.textContent = '';
     el.conflictBox.hidden = true;
     hideResetConfirm();
-    hideSlotSwitchConfirm();
     renderAll();
+    saveStatusSet('idle', '자동 저장');
   }
 
   /* ───── 렌더 ───── */
@@ -1140,11 +1306,12 @@
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    el.saveBtn.disabled = state.saving || n === 0 || !state.classTime;
-    el.shuffleBtn.disabled = state.saving;
-    if (el.priorityBtn) el.priorityBtn.disabled = state.saving;
+    // v1.13.0 — 자동 저장: 편집 중에도 버튼을 막지 않는다 (저장 상태는 save-status 배지가 보여 준다)
+    el.shuffleBtn.disabled = false;
+    if (el.priorityBtn) el.priorityBtn.disabled = false;
   }
   function renderTeams() {
+    syncZonesWithTeams();
     el.teamCards.textContent = '';
     if (el.addTeamBtn) el.addTeamBtn.hidden = !state.teams.length;
     if (!state.teams.length) {
@@ -1177,6 +1344,29 @@
       head.appendChild(count);
       head.appendChild(del);
       card.appendChild(head);
+      // 팀별 시작 구역 배지 — 탭-탭 또는 드래그로 서로 바꾼다
+      if (zonesActive()) {
+        var zid = (state.zones.assign && state.zones.assign[ti]) || '';
+        if (/^[1-8]$/.test(zid) && Number(zid) <= state.zones.count) {
+          var zl = zoneLabelFor(zid);
+          var zb = document.createElement('button');
+          zb.type = 'button';
+          zb.className = 'zone-badge' + (state.zoneSwap === ti ? ' is-sel' : '');
+          zb.setAttribute('data-team', String(ti));
+          zb.setAttribute('data-zone-id', zid);
+          zb.setAttribute('aria-pressed', state.zoneSwap === ti ? 'true' : 'false');
+          zb.setAttribute('aria-label', teamLabel(ti) + ' 시작 구역 ' + zl + ' — 탭하거나 드래그해서 바꾸기');
+          var zoneK = document.createElement('span');
+          zoneK.className = 'zone-k';
+          zoneK.textContent = '시작';
+          var zoneV = document.createElement('span');
+          zoneV.className = 'zone-v';
+          zoneV.textContent = zl; // 구역 이름도 textContent 로만 (XSS 차단)
+          zb.appendChild(zoneK);
+          zb.appendChild(zoneV);
+          card.appendChild(zb);
+        }
+      }
       var list = document.createElement('div');
       list.className = 'tc-members';
       if (!team.length) {
@@ -1222,6 +1412,7 @@
   function renderAll() {
     renderNames();
     renderSummary();
+    renderZonesUI();
     renderTeams();
     renderResetButton();
     renderSaveArea();
@@ -1231,9 +1422,9 @@
     el.dirtyNote.hidden = !state.dirty;
   }
   function markDirty() {
-    if (state.dirty) return;
     state.dirty = true;
     renderDirty();
+    scheduleAutosave();
   }
   function clearDirty() {
     if (!state.dirty) return;
@@ -1248,13 +1439,8 @@
   }
 
   /* ───── 저장 버튼 · 저장된 슬롯 요약 · 초기화 · 시간 전환 ───── */
-  /** 저장 버튼 문구(18:30 저장) + 아래 안내(18:20~19:20 동안 TV에 자동으로 떠요 / 지금 TV에 바로 떠요 · 19:20 종료). */
+  /** 저장 안내 한 줄 — 저장 버튼은 이제 자동 저장 상태 배지(save-status)다 (v1.13.0) */
   function renderSaveArea(nowMs) {
-    var now = typeof nowMs === 'number' ? nowMs : Date.now();
-    if (el.saveBtn) {
-      el.saveBtn.textContent = state.classTime ? state.classTime + ' 저장' : '팀 저장';
-      el.saveBtn.disabled = state.saving || state.members.length === 0 || !state.classTime;
-    }
     if (!el.saveHint) return;
     if (!state.classTime) {
       el.saveHint.textContent = '오늘은 정규 수업이 없어 저장할 수 없어요.';
@@ -1326,7 +1512,220 @@
     el.savedBox.hidden = !statusText && !keys.length;
   }
 
-  /** 슬롯을 편집 화면에 불러온다 — 동명이인 역정규화(민수 A·B → 민수) · teamSize · classTime 복원 · dirty 해제. */
+  /* ───── 시작 구역 UI (v1.13.0) ───── */
+  function renderZonesUI() {
+    var active = zonesActive();
+    if (el.zonesToggle) {
+      el.zonesToggle.textContent = active ? '켬' : '끔';
+      el.zonesToggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+      el.zonesToggle.classList.toggle('is-on', active);
+    }
+    if (el.zonesCountCtl) {
+      el.zonesCountCtl.hidden = !active;
+      el.zonesCountLabel.textContent = state.zones.count + '구역';
+      el.zonesMinus.disabled = state.zones.count <= 1;
+      el.zonesPlus.disabled = state.zones.count >= MAX_ZONES;
+    }
+    if (el.zoneLabels) {
+      el.zoneLabels.hidden = !active;
+      if (active) {
+        var sig = '';
+        for (var i = 1; i <= state.zones.count; i++) sig += 'z' + i + ',';
+        if (el.zoneLabels.getAttribute('data-sig') !== sig) {
+          el.zoneLabels.textContent = '';
+          el.zoneLabels.setAttribute('data-sig', sig);
+          for (var zi = 1; zi <= state.zones.count; zi++) {
+            var id = String(zi);
+            var inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'zone-input';
+            inp.setAttribute('data-zone', id);
+            inp.setAttribute('maxlength', String(ZONE_LABEL_MAX));
+            inp.setAttribute('placeholder', id);
+            inp.setAttribute('aria-label', '구역 ' + id + ' 이름');
+            inp.setAttribute('autocomplete', 'off');
+            inp.setAttribute('autocapitalize', 'off');
+            inp.setAttribute('autocorrect', 'off');
+            inp.setAttribute('spellcheck', 'false');
+            el.zoneLabels.appendChild(inp);
+          }
+        }
+        var inputs = el.zoneLabels.querySelectorAll('.zone-input');
+        for (var k = 0; k < inputs.length; k++) {
+          if (document.activeElement === inputs[k]) continue;
+          var zid = inputs[k].getAttribute('data-zone');
+          inputs[k].value = (state.zones.labels && state.zones.labels[zid]) || '';
+        }
+      } else {
+        el.zoneLabels.textContent = '';
+        el.zoneLabels.removeAttribute('data-sig');
+      }
+    }
+    if (el.zonesHint) el.zonesHint.hidden = !active;
+  }
+  function zonesChanged() {
+    renderZonesUI();
+    renderTeams();
+    markDirty();
+  }
+  function setZonesEnabled(on) {
+    if (on) {
+      var count = Math.max(1, Math.min(MAX_ZONES, state.teams.length || 1));
+      var labels = {};
+      Object.keys(state.zones.labels || {}).forEach(function (k) { if (Number(k) <= count) labels[k] = state.zones.labels[k]; });
+      var assign = [];
+      for (var i = 0; i < state.teams.length; i++) assign.push(i < count ? String(i + 1) : '');
+      state.zones = { enabled: true, count: count, labels: labels, assign: assign };
+      state.zoneSwap = null;
+      zonesChanged();
+      showToast('시작 구역을 켰어요 — ' + count + '구역');
+    } else {
+      state.zones.enabled = false;
+      state.zoneSwap = null;
+      cancelZoneDrag();
+      zonesChanged();
+      showToast('시작 구역을 껐어요');
+    }
+  }
+  function changeZonesCount(delta) {
+    if (!zonesActive()) return;
+    var next = Math.max(1, Math.min(MAX_ZONES, state.zones.count + delta));
+    if (next === state.zones.count) {
+      showToast(next >= MAX_ZONES ? '구역은 ' + MAX_ZONES + '개까지예요' : '구역은 최소 1개예요');
+      return;
+    }
+    var z = state.zones;
+    z.count = next;
+    var labels = {};
+    Object.keys(z.labels || {}).forEach(function (k) { if (Number(k) <= next) labels[k] = z.labels[k]; });
+    z.labels = labels;
+    z.assign = (z.assign || []).map(function (v) { return (v && Number(v) <= next) ? v : ''; });
+    if (delta > 0) {
+      var used = {};
+      z.assign.forEach(function (v) { if (v) used[v] = true; });
+      for (var i = 0; i < z.assign.length; i++) {
+        if (z.assign[i]) continue;
+        var free = '';
+        for (var c = 1; c <= next; c++) { if (!used[String(c)]) { free = String(c); break; } }
+        if (!free) break;
+        z.assign[i] = free;
+        used[free] = true;
+      }
+    }
+    state.zoneSwap = null;
+    zonesChanged();
+  }
+  /** 구역 배지 탭-탭 바꾸기 — 첫 탭 선택 → 다른 팀 배지 탭 → 두 팀의 시작 구역을 맞바꿈 (중복 없음) */
+  function tapZone(ti) {
+    if (!zonesActive() || !state.teams[ti]) return;
+    if (!(state.zones.assign && state.zones.assign[ti])) return;
+    if (state.swap) state.swap = null; // 멤버 선택은 풀고 구역 선택으로
+    if (state.zoneSwap === ti) { state.zoneSwap = null; renderTeams(); return; }
+    if (state.zoneSwap === null || state.zoneSwap === undefined) {
+      state.zoneSwap = ti;
+      renderTeams();
+      return;
+    }
+    var from = state.zoneSwap;
+    state.zoneSwap = null;
+    if (!state.teams[from] || !state.zones.assign[from]) { renderTeams(); return; }
+    var tmp = state.zones.assign[from];
+    state.zones.assign[from] = state.zones.assign[ti];
+    state.zones.assign[ti] = tmp;
+    renderTeams();
+    markDirty();
+    showToast('시작 구역을 바꿨어요');
+  }
+  /** 구역 배지 드래그 앤 드롭 — 멤버 드래그와 같은 Pointer Events 방식 (마우스 8px · 터치 120ms 홀드) */
+  function cancelZoneDrag() {
+    var d = state.zoneDrag;
+    if (d) cleanupZoneDrag(d, false);
+  }
+  function cleanupZoneDrag(d, suppressClick) {
+    if (!d) return;
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    if (d.srcEl) {
+      d.srcEl.classList.remove('is-dragging-src');
+      try { if (d.srcEl.hasPointerCapture && d.srcEl.hasPointerCapture(d.pointerId)) d.srcEl.releasePointerCapture(d.pointerId); } catch (e) {}
+    }
+    if (d.target && d.target.el) d.target.el.classList.remove('is-drop');
+    document.body.classList.remove('is-dragging');
+    if (state.zoneDrag === d) state.zoneDrag = null;
+    if (d.active && suppressClick) state.dragJustEndedAt = Date.now();
+  }
+  function activateZoneDrag(d, x, y) {
+    if (state.zoneDrag !== d || d.active) return;
+    var zid = (state.zones.assign && state.zones.assign[d.fromT]) || '';
+    if (!zid) { cleanupZoneDrag(d, false); return; }
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    d.active = true;
+    d.lastX = x; d.lastY = y;
+    if (state.zoneSwap !== null && state.zoneSwap !== undefined) {
+      state.zoneSwap = null;
+      var sels = el.teamCards.querySelectorAll('.zone-badge.is-sel');
+      for (var i = 0; i < sels.length; i++) { sels[i].classList.remove('is-sel'); sels[i].setAttribute('aria-pressed', 'false'); }
+    }
+    if (state.swap) {
+      state.swap = null;
+      var msels = el.teamCards.querySelectorAll('.member.is-sel');
+      for (var j = 0; j < msels.length; j++) { msels[j].classList.remove('is-sel'); msels[j].setAttribute('aria-pressed', 'false'); }
+    }
+    var rect = d.srcEl.getBoundingClientRect();
+    d.offsetX = Math.max(0, Math.min(rect.width, x - rect.left));
+    d.offsetY = Math.max(0, Math.min(rect.height, y - rect.top));
+    var g = document.createElement('div');
+    g.id = 'zoneDragGhost';
+    g.className = 'drag-ghost zone-ghost';
+    g.setAttribute('aria-hidden', 'true');
+    g.textContent = '시작 · ' + zoneLabelFor(zid); // 구역 이름은 textContent 로만
+    g.style.width = Math.round(rect.width) + 'px';
+    document.body.appendChild(g);
+    d.ghost = g;
+    document.body.classList.add('is-dragging');
+    d.srcEl.classList.add('is-dragging-src');
+    try { d.srcEl.setPointerCapture(d.pointerId); } catch (e) {}
+    moveZoneDrag(d, x, y);
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+  }
+  function updateZoneDragTarget(d, x, y) {
+    var hit = null;
+    try { hit = document.elementFromPoint(x, y); } catch (e) { hit = null; }
+    var target = null;
+    if (hit && hit.closest) {
+      var zb = hit.closest('.zone-badge');
+      if (zb && el.teamCards.contains(zb) && zb !== d.srcEl) {
+        var t = Number(zb.getAttribute('data-team'));
+        if (state.zones.assign && state.zones.assign[t]) target = { el: zb, t: t };
+      }
+    }
+    if (d.target && d.target.el && (!target || target.el !== d.target.el)) d.target.el.classList.remove('is-drop');
+    d.target = target;
+    if (target) target.el.classList.add('is-drop');
+  }
+  function moveZoneDrag(d, x, y) {
+    d.lastX = x; d.lastY = y;
+    if (d.ghost) {
+      d.ghost.style.left = Math.round(x - d.offsetX) + 'px';
+      d.ghost.style.top = Math.round(y - d.offsetY) + 'px';
+    }
+    updateZoneDragTarget(d, x, y);
+  }
+  function applyZoneDrop(fromT, target) {
+    if (!target) return;
+    var to = target.t;
+    if (fromT === to) return;
+    if (!state.teams[fromT] || !state.teams[to]) return;
+    if (!state.zones.assign || !state.zones.assign[fromT] || !state.zones.assign[to]) return;
+    var tmp = state.zones.assign[fromT];
+    state.zones.assign[fromT] = state.zones.assign[to];
+    state.zones.assign[to] = tmp;
+    renderTeams();
+    markDirty();
+    showToast('시작 구역을 바꿨어요');
+  }
+
+  /** 슬롯을 편집 화면에 불러온다 — 동명이인 역정규화(민수 A·B → 민수) · teamSize · classTime · zones 복원 · dirty 해제. */
   function applySlotToEditor(slot, opts) {
     opts = opts || {};
     if (!slot || !Array.isArray(slot.teams) || !slot.teams.length) return false;
@@ -1334,13 +1733,18 @@
     var members = flatten(teams);
     if (!members.length) return false;
     cancelDrag();
+    cancelZoneDrag();
+    cancelAutosave();
     state.teams = teams.map(function (t) { return t.slice(); });
     state.members = members;
     state.swap = null;
+    state.zoneSwap = null;
     state.size = TEAM_SIZES.indexOf(Number(slot.teamSize)) >= 0 ? Number(slot.teamSize) : state.size;
     state.version = Number(slot.version) || 0;
     state.savedTeam = slot;
     state.legacyBanner = '';
+    state.zones = slot.zones ? normalizeZonesClient(slot.zones, state.teams.length) : emptyZones();
+    syncZonesWithTeams();
     if (slot.classTime && hmToMin(slot.classTime)) {
       state.classTime = slot.classTime;
       state.classTimeTouched = true;
@@ -1349,12 +1753,14 @@
     }
     namesErrorShow('');
     saveMsgShow('');
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
     el.conflictBox.hidden = true;
     clearDirty();
     renderAll();
     refreshTimetable();
     syncSlotSavedMarks();
     renderSlotsSummary();
+    saveStatusSet('saved', '저장됨 ✓');
     if (!opts.silent) showToast(slot.classTime + ' 수업 · 저장된 팀을 불러왔어요');
     return true;
   }
@@ -1363,9 +1769,13 @@
   function clearEditor(opts) {
     opts = opts || {};
     cancelDrag();
+    cancelZoneDrag();
+    cancelAutosave();
     state.members = [];
     state.teams = [];
     state.swap = null;
+    state.zoneSwap = null;
+    state.zones = emptyZones();
     state.version = 0;
     state.savedTeam = null;
     state.pendingSlot = null;
@@ -1378,29 +1788,26 @@
     renderDirty();
     renderAll();
     if (!opts.keepConfirm) hideResetConfirm();
-    hideSlotSwitchConfirm();
+    saveStatusSet('idle', '자동 저장');
   }
 
   function hideResetConfirm() {
     if (el.resetConfirm) el.resetConfirm.hidden = true;
-  }
-  function hideSlotSwitchConfirm() {
-    if (el.slotSwitchConfirm) el.slotSwitchConfirm.hidden = true;
-    state.pendingSlot = null;
   }
   function renderResetButton() {
     if (!el.resetBtn) return;
     el.resetBtn.hidden = !(state.members.length > 0 || state.teams.length > 0);
   }
 
-  /** 수업 시간 버튼 클릭 — dirty 면 인라인 확인("저장 전 변경이 있어요. 버리고 이동할까요?") 후 이동. */
+  /** 수업 시간 버튼 클릭 — 저장 안 한 변경이 있으면 지금 슬롯을 즉시 저장한 뒤 이동한다 (v1.13.0 자동 저장). */
   function requestSlotSwitch(slot) {
     if (!slot || !isFinite(hmToMin(slot))) return;
-    if (slot === state.classTime) { hideSlotSwitchConfirm(); syncTimetableUI(); return; }
-    if (state.dirty) {
-      state.pendingSlot = slot;
-      if (el.slotSwitchText) el.slotSwitchText.textContent = '저장 전 변경이 있어요. 버리고 이동할까요?';
-      el.slotSwitchConfirm.hidden = false;
+    if (slot === state.classTime) return;
+    if (state.dirty && canAutosave()) {
+      if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
+      autosave.switchTo = slot;
+      autosave.pending = true;
+      if (!autosave.inFlight) runAutosave(false);
       return;
     }
     performSwitch(slot);
@@ -1408,7 +1815,6 @@
   /** 해당 시간에 저장된 슬롯이 있으면 바로 복원, 없으면 깨끗한 빈 화면. */
   function performSwitch(slot) {
     state.pendingSlot = null;
-    el.slotSwitchConfirm.hidden = true;
     if (state.classTime !== slot) state.classTimeRestored = false;
     state.classTimeTouched = true;
     state.classTime = slot;
@@ -1452,6 +1858,8 @@
   /** 저장분도 삭제 — 이 시간대 슬롯만 서버에서 지운다 (POST action=delete_slot · 다른 시간대 유지). */
   function confirmResetDeleteSaved() {
     if (state.deleting || !state.classTime) return;
+    if (autosave.inFlight) { setTimeout(confirmResetDeleteSaved, 150); return; } // 진행 중 저장이 끝난 뒤 삭제
+    cancelAutosave();
     var date = state.classDate;
     var slot = state.classTime;
     state.deleting = true;
@@ -2134,15 +2542,53 @@
     });
     return out;
   }
-  function saveToTv() {
-    if (state.saving || !state.members.length || !state.classTime) return;
-    state.saving = true;
+  /* ───── 자동 저장 (v1.13.0) — 0.8s 디바운스 + 직렬 저장 큐
+   *  · 팀·멤버·팀 크기·팀 추가/삭제·시작 구역이 바뀌면 markDirty() → scheduleAutosave()
+   *  · 한 번에 하나만 저장(inFlight) · 저장 중 또 바뀌면 pending 으로 표시해 응답 뒤 이어서 저장
+   *  · 페이지를 떠날 때(pagehide · hidden) 대기 중인 저장을 fetch keepalive 로 즉시 보낸다
+   *  · 상태 배지: 자동 저장 / 저장 중… / 저장됨 ✓ / 저장 실패 — 재시도(누르면 즉시 재시도) */
+  function saveStatusSet(kind, text) {
+    autosave.status = kind;
+    if (!el.saveBtn) return;
+    el.saveBtn.textContent = text;
+    el.saveBtn.setAttribute('data-status', kind);
+    el.saveBtn.disabled = (kind !== 'error');
+  }
+  function canAutosave() {
+    return !!(state.authed && state.members.length > 0 && state.classTime);
+  }
+  function cancelAutosave() {
+    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
+    autosave.pending = false;
+    autosave.switchTo = '';
+    autosave.keepaliveAfter = false;
+    autosave.gen += 1; // 진행 중인 예전 저장 응답은 무시 (force reload·슬롯 이동)
+  }
+  function scheduleAutosave() {
+    if (!state.authed) return;
+    if (!canAutosave()) { saveStatusSet('idle', '자동 저장'); return; }
+    if (autosave.timer) clearTimeout(autosave.timer);
+    autosave.pending = true;
+    saveStatusSet('saving', '저장 중…');
+    autosave.timer = setTimeout(function () {
+      autosave.timer = null;
+      runAutosave(false);
+    }, AUTOSAVE_DEBOUNCE_MS);
+  }
+  function retryAutosave() {
+    if (autosave.inFlight || !canAutosave()) return;
     saveMsgShow('');
-    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
-    el.conflictBox.hidden = true;
-    renderSummary();
-    renderSaveArea();
-    el.saveBtn.textContent = '저장 중…';
+    if (el.conflictBox) el.conflictBox.hidden = true;
+    runAutosave(false);
+  }
+  function runAutosave(keepalive) {
+    if (!state.authed) return;
+    if (!canAutosave()) { autosave.pending = false; saveStatusSet('idle', '자동 저장'); return; }
+    if (autosave.inFlight) { autosave.pending = true; return; }
+    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
+    autosave.inFlight = true;
+    autosave.pending = false;
+    state.saving = true;
     var key = slotKeyFor(state.classDate, state.classTime);
     var curSlot = state.slots[key] || null;
     var payload = {
@@ -2153,34 +2599,52 @@
       date: state.classDate || todayKstStr(),
       version: curSlot ? curSlot.version : 0
     };
-    apiPost(payload).then(function (res) {
+    var z = serializeZonesForSave();
+    if (z) payload.zones = z;
+    var targetKey = key, targetDate = state.classDate, targetTime = state.classTime;
+    var gen = autosave.gen;
+    saveStatusSet('saving', '저장 중…');
+    if (el.conflictBox) el.conflictBox.hidden = true;
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
+    var opts = {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    };
+    if (keepalive) opts.keepalive = true;
+    fetch(API, opts).then(parseRes).catch(function () { return { status: 0, ok: false, body: {} }; }).then(function (res) {
+      autosave.inFlight = false;
       state.saving = false;
-      renderSummary();
-      renderSaveArea();
-      if (res.status === 200 && res.ok && res.body.team) {
-        var team = res.body.team;
-        var savedExpired = res.body.expired === true;
-        state.version = Number(team.version) || state.version + 1;
+      if (gen !== autosave.gen) return; // 취소된 저장(다른 슬롯으로 이동·force reload) 응답은 버린다
+      handleAutosaveResult(res, targetKey, targetDate, targetTime);
+    });
+  }
+  function handleAutosaveResult(res, targetKey, targetDate, targetTime) {
+    var stillSame = !!(state.authed && state.classTime === targetTime && state.classDate === targetDate);
+    if (res.status === 200 && res.ok && res.body && res.body.team) {
+      var body = res.body;
+      var team = body.team;
+      var savedExpired = body.expired === true;
+      if (body.slots && typeof body.slots === 'object') {
+        state.slots = normalizeClientSlots(body.slots);
+      }
+      if (Array.isArray(body.pairs)) state.pairs = normalizePairsClient(body.pairs);
+      if (!state.slots[targetKey] && Array.isArray(team.teams) && !savedExpired) {
+        var added = slotFromLegacyTeam(team);
+        if (added && added.classTime) state.slots[slotKeyFor(added.classDate || targetDate, added.classTime)] = added;
+      }
+      var savedSlot = state.slots[targetKey] || null;
+      state.version = savedSlot ? (Number(savedSlot.version) || state.version + 1) : (Number(team.version) || state.version + 1);
+      var duplicates = Array.isArray(body.duplicates) ? body.duplicates : [];
+      var warnings = Array.isArray(body.warnings) ? body.warnings : [];
+      if (stillSame) {
         state.savedTeam = team;
         state.loadedCurrent = true;
-        if (res.body.slots && typeof res.body.slots === 'object') {
-          state.slots = normalizeClientSlots(res.body.slots);
-        }
-        if (Array.isArray(res.body.pairs)) state.pairs = normalizePairsClient(res.body.pairs);
-        if (!state.slots[key] && Array.isArray(team.teams) && !savedExpired) {
-          var added = slotFromLegacyTeam(team);
-          if (added && added.classTime) state.slots[slotKeyFor(added.classDate || state.classDate, added.classTime)] = added;
-        }
-        var duplicates = Array.isArray(res.body.duplicates) ? res.body.duplicates : [];
-        var warnings = Array.isArray(res.body.warnings) ? res.body.warnings : [];
-        if (!savedExpired) clearDirty();
         state.legacyBanner = '';
+        saveMsgShow('');
         renderSlotsSummary();
         syncSlotSavedMarks();
-        renderSaveArea();
-        if (duplicates.length && el.savedStatus) {
-          el.savedStatus.textContent += ' · 같은 이름: ' + duplicates.join(', ');
-        }
+        if (duplicates.length && el.savedStatus) el.savedStatus.textContent += ' · 같은 이름: ' + duplicates.join(', ');
         if (warnings.length) {
           // M4: 팀기록 시트 저장은 실패했지만 팀(TV)은 저장된 상태 — 코치에게 보이게 알린다
           if (el.saveWarn) { el.saveWarn.textContent = '팀은 저장됐지만 팀기록 시트 저장에 실패했어요'; el.saveWarn.hidden = false; }
@@ -2189,28 +2653,48 @@
           el.saveWarn.hidden = true;
           el.saveWarn.textContent = '';
         }
-        if (!warnings.length) showToast(savedExpired ? '이미 끝난 수업이에요' : 'TV에 띄웠어요');
-        return;
+        if (!savedExpired) clearDirty();
       }
-      if (res.status === 401) {
-        state.authed = false;
-        showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.');
-        return;
+      // 저장 중 또 바뀌었으면 이어서 저장 (직렬 큐)
+      if (autosave.pending || autosave.timer) {
+        if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
+        if (canAutosave()) { runAutosave(!!autosave.keepaliveAfter && !!document.hidden); return; }
       }
-      if (res.status === 403) {
-        saveMsgShow('저장할 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.');
-        return;
-      }
-      if (res.status === 409) {
-        el.conflictBox.hidden = false;
-        return;
-      }
-      if (res.status === 503) {
-        saveMsgShow('지금은 저장할 수 없어요. (' + ((res.body && res.body.missing_env) || '설정') + ' 확인 필요)');
-        return;
-      }
-      saveMsgShow((res.body && res.body.message) || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
-    });
+      var pendingSwitch = autosave.switchTo;
+      autosave.switchTo = '';
+      autosave.keepaliveAfter = false;
+      if (stillSame) saveStatusSet('saved', '저장됨 ✓');
+      if (pendingSwitch && stillSame) performSwitch(pendingSwitch);
+      return;
+    }
+    autosave.pending = false;
+    autosave.switchTo = '';
+    autosave.keepaliveAfter = false;
+    if (res.status === 401) {
+      state.authed = false;
+      saveStatusSet('error', '저장 실패 — 재시도');
+      showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.');
+      return;
+    }
+    if (res.status === 409) {
+      saveStatusSet('error', '저장 실패 — 재시도');
+      if (el.conflictBox) el.conflictBox.hidden = false;
+      return;
+    }
+    saveStatusSet('error', '저장 실패 — 재시도');
+    if (res.status === 403) { saveMsgShow('저장할 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.'); return; }
+    if (res.status === 413) { saveMsgShow((res.body && res.body.message) || '저장할 내용이 너무 커요. 지난 시간대 저장분을 삭제한 뒤 다시 시도해 주세요.'); return; }
+    if (res.status === 503) { saveMsgShow('지금은 저장할 수 없어요. (' + ((res.body && res.body.missing_env) || '설정') + ' 확인 필요)'); return; }
+    if (res.status === 400) { saveMsgShow((res.body && res.body.message) || '저장하지 못했어요. 입력값을 확인해 주세요.'); return; }
+    saveMsgShow((res.body && res.body.message) || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  /** pagehide · hidden 순간: 대기 중인 저장을 keepalive 로 즉시 보낸다 (유실 방지) */
+  function flushAutosaveForUnload() {
+    if (!state.authed || !canAutosave()) return;
+    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
+    if (!state.dirty && !autosave.pending && !autosave.inFlight) return;
+    if (autosave.inFlight) { autosave.pending = true; autosave.keepaliveAfter = true; return; }
+    runAutosave(true);
   }
 
   /* ───── 이벤트 ───── */
@@ -2280,7 +2764,12 @@
     if (!slot) return;
     requestSlotSwitch(slot);
   });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshTimetable(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { flushAutosaveForUnload(); return; }
+    refreshTimetable();
+    if (autosave.pending && !autosave.inFlight) { runAutosave(false); }
+  });
+  window.addEventListener('pagehide', flushAutosaveForUnload);
   setInterval(function () { refreshTimetable(); }, 30000);
   el.namesInput.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
@@ -2306,10 +2795,68 @@
 
   el.shuffleBtn.addEventListener('click', shuffle);
   if (el.priorityBtn) el.priorityBtn.addEventListener('click', priorityShuffle);
-  el.saveBtn.addEventListener('click', saveToTv);
+  // 자동 저장 상태 배지 — 저장 실패 상태일 때만 눌러서 즉시 재시도
+  el.saveBtn.addEventListener('click', function () {
+    if (autosave.status === 'error') retryAutosave();
+  });
+
+  /* 시작 구역 컨트롤 */
+  if (el.zonesToggle) el.zonesToggle.addEventListener('click', function () { setZonesEnabled(!zonesActive()); });
+  if (el.zonesMinus) el.zonesMinus.addEventListener('click', function () { changeZonesCount(-1); });
+  if (el.zonesPlus) el.zonesPlus.addEventListener('click', function () { changeZonesCount(1); });
+  if (el.zoneLabels) {
+    el.zoneLabels.addEventListener('input', function (ev) {
+      var inp = ev.target && ev.target.closest ? ev.target.closest('.zone-input') : null;
+      if (!inp) return;
+      var id = inp.getAttribute('data-zone');
+      if (!/^[1-8]$/.test(id)) return;
+      var raw = inp.value;
+      var clean = sanitizeZoneLabel(raw);
+      var phoneRejected = false;
+      if (looksLikePhoneToken(clean)) {
+        phoneRejected = true;
+        clean = '';
+        showToast('전화번호처럼 숫자가 긴 값은 구역 이름으로 쓸 수 없어요');
+      }
+      if (zoneLabelTooLong(clean)) clean = Array.from(clean).slice(0, ZONE_LABEL_MAX).join('');
+      if (phoneRejected) inp.value = '';
+      else if (clean !== raw) inp.value = clean;
+      if (!clean || clean === id) delete state.zones.labels[id];
+      else state.zones.labels[id] = clean;
+      renderTeams(); // 팀 카드의 배지 글자를 바로 갱신
+      markDirty(); // 0.8s 디바운스 자동 저장
+    });
+    el.zoneLabels.addEventListener('focusout', function (ev) {
+      var inp = ev.target && ev.target.closest ? ev.target.closest('.zone-input') : null;
+      if (!inp) return;
+      var id = inp.getAttribute('data-zone');
+      var v = sanitizeZoneLabel(inp.value);
+      if (!v || v === id) {
+        inp.value = '';
+        delete state.zones.labels[id];
+      } else {
+        inp.value = v;
+      }
+    });
+    el.zoneLabels.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        ev.preventDefault();
+        try { ev.target.blur(); } catch (e) {}
+      }
+    });
+  }
 
   el.teamCards.addEventListener('click', function (ev) {
     var target = ev.target;
+    // 구역 배지 — 바로 탭-탭 바꾸기 (방금 드래그가 끝났으면 무시)
+    var zbadge = target && target.closest ? target.closest('.zone-badge') : null;
+    if (zbadge && el.teamCards.contains(zbadge)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (Date.now() - state.dragJustEndedAt < CLICK_SUPPRESS_MS) return;
+      tapZone(Number(zbadge.getAttribute('data-team')));
+      return;
+    }
     // 멤버 옆 × — 그 자리 멤버 바로 삭제 (탭-맞바꾸기·드래그로 넘기지 않는다)
     var mdel = target && target.closest ? target.closest('.member-x') : null;
     if (mdel) {
@@ -2343,8 +2890,29 @@
 
   /* 드래그 앤 드롭 — Pointer Events (마우스 + 터치) */
   el.teamCards.addEventListener('pointerdown', function (ev) {
-    if (state.drag) return;
+    if (state.drag || state.zoneDrag) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    // 구역 배지 드래그 — 다른 팀 배지 위에 놓으면 시작 구역을 맞바꾼다
+    var zbadge = ev.target && ev.target.closest ? ev.target.closest('.zone-badge') : null;
+    if (zbadge && el.teamCards.contains(zbadge)) {
+      var zti = Number(zbadge.getAttribute('data-team'));
+      if (!zonesActive() || !state.zones.assign || !state.zones.assign[zti]) return;
+      var zd = {
+        pointerId: ev.pointerId, pointerType: ev.pointerType || 'mouse',
+        fromT: zti, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY,
+        active: false, timer: null, ghost: null, offsetX: 0, offsetY: 0, srcEl: zbadge, target: null
+      };
+      state.zoneDrag = zd;
+      if (zd.pointerType !== 'mouse') {
+        zd.timer = setTimeout(function () {
+          if (state.zoneDrag !== zd || zd.active) return;
+          var dx = zd.lastX - zd.startX, dy = zd.lastY - zd.startY;
+          if (dx * dx + dy * dy <= DRAG_DISTANCE_PX * DRAG_DISTANCE_PX) activateZoneDrag(zd, zd.lastX, zd.lastY);
+          else cleanupZoneDrag(zd, false);
+        }, DRAG_HOLD_MS);
+      }
+      return;
+    }
     var btn = ev.target && ev.target.closest ? ev.target.closest('.member') : null;
     if (!btn || !el.teamCards.contains(btn)) return;
     var ti = Number(btn.getAttribute('data-team')), mi = Number(btn.getAttribute('data-member'));
@@ -2365,6 +2933,20 @@
     }
   });
   window.addEventListener('pointermove', function (ev) {
+    var zd = state.zoneDrag;
+    if (zd && ev.pointerId === zd.pointerId) {
+      zd.lastX = ev.clientX; zd.lastY = ev.clientY;
+      if (!zd.active) {
+        if (zd.pointerType === 'mouse') {
+          var zdx = ev.clientX - zd.startX, zdy = ev.clientY - zd.startY;
+          if (zdx * zdx + zdy * zdy >= DRAG_DISTANCE_PX * DRAG_DISTANCE_PX) activateZoneDrag(zd, ev.clientX, ev.clientY);
+        }
+        return;
+      }
+      if (ev.cancelable) { try { ev.preventDefault(); } catch (e) {} }
+      moveZoneDrag(zd, ev.clientX, ev.clientY);
+      return;
+    }
     var d = state.drag;
     if (!d || ev.pointerId !== d.pointerId) return;
     d.lastX = ev.clientX; d.lastY = ev.clientY;
@@ -2380,9 +2962,18 @@
   }, { passive: false });
   // 터치 드래그가 시작된 뒤에는 페이지가 같이 스크롤되지 않게 막는다 (드래그 전 기본 상태 스크롤은 그대로)
   document.addEventListener('touchmove', function (ev) {
-    if (state.drag && state.drag.active && ev.cancelable) ev.preventDefault();
+    if (((state.drag && state.drag.active) || (state.zoneDrag && state.zoneDrag.active)) && ev.cancelable) ev.preventDefault();
   }, { passive: false });
   window.addEventListener('pointerup', function (ev) {
+    var zd = state.zoneDrag;
+    if (zd && ev.pointerId === zd.pointerId) {
+      if (!zd.active) { cleanupZoneDrag(zd, false); return; } // 단순 탭 → 이어지는 click 이 tapZone 로 처리
+      var zFrom = zd.fromT;
+      var zTarget = zd.target ? { t: zd.target.t } : null;
+      cleanupZoneDrag(zd, true);
+      applyZoneDrop(zFrom, zTarget);
+      return;
+    }
     var d = state.drag;
     if (!d || ev.pointerId !== d.pointerId) return;
     if (!d.active) { cleanupDrag(d, false); return; } // 단순 탭 → 이어지는 click 이 tapMember 로 처리
@@ -2392,18 +2983,20 @@
     applyDrop(fromT, fromM, target);
   });
   window.addEventListener('pointercancel', function (ev) {
+    var zd = state.zoneDrag;
+    if (zd && ev.pointerId === zd.pointerId) { cleanupZoneDrag(zd, zd.active); return; }
     var d = state.drag;
     if (!d || ev.pointerId !== d.pointerId) return;
     cleanupDrag(d, d.active);
   });
-  window.addEventListener('blur', cancelDrag);
+  window.addEventListener('blur', function () { cancelDrag(); cancelZoneDrag(); });
 
   el.conflictReloadBtn.addEventListener('click', function () {
     el.conflictBox.hidden = true;
     loadCurrentTeam({ force: true }).then(function () { showToast('최신 상태를 불러왔어요'); });
   });
 
-  /* 저장된 슬롯 칩 — 탭하면 그 시간으로 바로 전환 (dirty 면 인라인 확인) */
+  /* 저장된 슬롯 칩 — 탭하면 그 시간으로 바로 전환 (저장 안 한 변경은 먼저 저장하고 이동) */
   el.savedChips.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.saved-chip') : null;
     if (!btn) return;
@@ -2416,17 +3009,6 @@
   el.resetCancelBtn.addEventListener('click', hideResetConfirm);
   el.resetConfirmBtn.addEventListener('click', confirmResetClearOnly);
   el.resetDeleteSavedBtn.addEventListener('click', confirmResetDeleteSaved);
-
-  /* 저장 전 변경이 있을 때 수업 시간 이동 확인 */
-  el.slotSwitchCancelBtn.addEventListener('click', function () {
-    hideSlotSwitchConfirm();
-    syncTimetableUI();
-  });
-  el.slotSwitchOkBtn.addEventListener('click', function () {
-    var pending = state.pendingSlot;
-    el.slotSwitchConfirm.hidden = true;
-    if (pending) performSwitch(pending);
-  });
 
   /* ───── 시작 ───── */
   function init() {
@@ -2470,7 +3052,9 @@
     normalizePairsClient: normalizePairsClient,
     arrangeWithPairs: arrangeWithPairs,
     addKeep: addMembersKeepingTeams,
+    serializeZonesForSave: serializeZonesForSave,
     snapshot: function () {
+      var z = state.zones || {};
       return {
         authed: state.authed, size: state.size, members: state.members.slice(), teams: state.teams.map(function (t) { return t.slice(); }),
         labels: displayLabels(state.teams), saveTeams: savePayloadTeams(),
@@ -2483,7 +3067,13 @@
         ocrPending: state.ocrPending, ocrStatus: el.ocrStatus ? el.ocrStatus.textContent : '',
         saveWarn: el.saveWarn ? el.saveWarn.textContent : '',
         saveWarnHidden: el.saveWarn ? el.saveWarn.hidden : true,
-        savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden, dirtyHidden: el.dirtyNote.hidden
+        savedBoxHidden: el.savedBox.hidden, conflictHidden: el.conflictBox.hidden,
+        dirtyHidden: el.dirtyNote ? el.dirtyNote.hidden : true,
+        zones: { enabled: !!z.enabled, count: Number(z.count) || 0, labels: Object.assign({}, z.labels || {}), assign: (z.assign || []).slice() },
+        zoneSwap: state.zoneSwap, zoneDragging: !!(state.zoneDrag && state.zoneDrag.active),
+        saveStatus: el.saveBtn ? el.saveBtn.textContent : '', saveStatusKind: autosave.status,
+        saveDisabled: el.saveBtn ? el.saveBtn.disabled : true,
+        autoSaving: autosave.inFlight, autoPending: autosave.pending, autoTimer: !!autosave.timer
       };
     }
   };

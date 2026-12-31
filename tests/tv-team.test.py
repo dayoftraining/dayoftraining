@@ -1028,6 +1028,80 @@ def main():
         srv.expired = False
         srv.expires_at = iso_utc(time.time() + 60 * 60)
 
+        # ── 19) v1.13.0 팀별 시작 구역 배지 — /tv Team View (고대비 큰 배지 · 꺼짐/없음 숨김 · 화이트 테마 · XSS 안전) ──
+        def zones_team(enabled=True, labels=None, assign=None, count=4, with_zones=True):
+            t = team_payload()
+            if with_zones:
+                t['zones'] = {'enabled': enabled, 'count': count, 'labels': labels or {},
+                              'assign': assign if assign is not None else ['1', '2', '3', '4', '', '']}
+            return t
+
+        ctxV = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxV.add_init_script(INTERVAL_INIT)
+        ctxV.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        pv = ctxV.new_page()
+        pv.on('pageerror', lambda e: errors.append('zones: ' + str(e)))
+        pv.route('**/*', route)
+        srv.expired = False
+        srv.expires_at = iso_utc(time.time() + 3600)
+        srv.next_slot = None
+        srv.team = zones_team(True, {'1': '로잉', '3': '박스'}, ['1', '2', '3', '4', '', ''])
+        pv.goto(base + '/tv?date=%s&theme=dark&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pv.wait_for_selector('#teamGrid:not([hidden])', timeout=8000)
+        pv.wait_for_timeout(500)
+        zv = pv.evaluate("""() => {
+            const cards = [...document.querySelectorAll('.team-card')];
+            const zb = cards.map(c => { const z = c.querySelector('.tc-zone'); return z ? { k: z.querySelector('.tc-zone-k').textContent, v: z.querySelector('.tc-zone-v').textContent } : null; });
+            const first = cards[0].querySelector('.tc-zone'); const cs = getComputedStyle(first);
+            const fv = getComputedStyle(first.querySelector('.tc-zone-v'));
+            return { cards: cards.length, zb: zb, bg: cs.backgroundColor, fg: cs.color, fontSize: parseFloat(fv.fontSize), fontWeight: fv.fontWeight,
+                tcFont: parseFloat(getComputedStyle(cards[0].querySelector('.tc-member')).fontSize), imgs: document.querySelectorAll('.tc-zone img').length,
+                overflow: document.documentElement.scrollWidth > window.innerWidth };
+        }""")
+        check('ZV1: /tv Team View renders each team\'s starting zone as a big badge (assigned 4: 로잉·2·박스·4 · E/F none) with 시작 prefix',
+              zv['cards'] == 6 and zv['zb'] == [{'k': '시작', 'v': '로잉'}, {'k': '시작', 'v': '2'}, {'k': '시작', 'v': '박스'}, {'k': '시작', 'v': '4'}, None, None], zv['zb'])
+        check('ZV2: zone badge is high-contrast ivory-on-charcoal (#e6d5b8 bg · #141311 text) with large bold text readable from afar',
+              zv['bg'] == 'rgb(230, 213, 184)' and zv['fg'] == 'rgb(20, 19, 17)' and zv['fontSize'] >= 24 and int(zv['fontWeight']) >= 800
+              and zv['fontSize'] >= zv['tcFont'] * 0.7 and not zv['overflow'],
+              (zv['bg'], zv['fg'], zv['fontSize'], zv['tcFont'], zv['fontWeight'], zv['overflow']))
+        pv.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_zones_1280.png'))
+        check('ZV screenshot tv_team_zones_1280.png saved', os.path.isfile(os.path.join(SHOT_DIR, 'tv_team_zones_1280.png')))
+
+        srv.team = zones_team(False, {'1': '로잉'}, ['1', '2', '3', '4', '', ''])
+        pv.evaluate("() => window.__triggerInterval(30000)")
+        pv.wait_for_timeout(700)
+        zd = pv.evaluate("() => ({ zones: document.querySelectorAll('.tc-zone').length, cards: document.querySelectorAll('.team-card').length })")
+        check('ZV3: zones.enabled=false → zone badges hidden cleanly (6 cards still shown)', zd['zones'] == 0 and zd['cards'] == 6, zd)
+
+        srv.team = zones_team(with_zones=False)
+        pv.evaluate("() => window.__triggerInterval(30000)")
+        pv.wait_for_timeout(700)
+        zo = pv.evaluate("() => ({ zones: document.querySelectorAll('.tc-zone').length, cards: document.querySelectorAll('.team-card').length })")
+        check('ZV4: old slot without zones renders as before (0 zone badges · 6 cards)', zo['zones'] == 0 and zo['cards'] == 6, zo)
+        ctxV.close()
+
+        ctxW2 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxW2.add_init_script(INTERVAL_INIT)
+        ctxW2.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        pv2 = ctxW2.new_page()
+        pv2.on('pageerror', lambda e: errors.append('zones-white: ' + str(e)))
+        pv2.route('**/*', route)
+        srv.team = zones_team(True, {'1': '로잉', '2': '<img/src=x/onerror=window.__zxss=1>'}, ['1', '2', '3', '4', '', ''])
+        pv2.goto(base + '/tv?date=%s&theme=white&xmas=0&team=1' % TODAY, wait_until='domcontentloaded')
+        pv2.wait_for_selector('#teamGrid:not([hidden])', timeout=8000)
+        pv2.wait_for_timeout(500)
+        zw = pv2.evaluate("""() => { const z = document.querySelector('.tc-zone'); const cs = getComputedStyle(z);
+            return { bg: cs.backgroundColor, fg: cs.color, texts: [...document.querySelectorAll('.tc-zone-v')].map(e => e.textContent),
+                imgs: document.querySelectorAll('.tc-zone img, #teamGrid img').length, xss: window.__zxss === undefined ? null : window.__zxss }; }""")
+        check('ZV5: white theme zone badge uses neutral #666 bg with white text (no champagne/ivory)', zw['bg'] == 'rgb(102, 102, 102)' and zw['fg'] == 'rgb(255, 255, 255)', (zw['bg'], zw['fg']))
+        check('ZV6: zone label is rendered via textContent only — XSS-like label makes no <img> and runs no script',
+              zw['imgs'] == 0 and zw['xss'] is None and zw['texts'][1] == '<img/src=x/onerror=window.__zxss=1>', zw)
+        pv2.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_zones_white_1280.png'))
+        ctxW2.close()
+        srv.team = team_payload()
+        srv.expired = False
+        srv.expires_at = iso_utc(time.time() + 60 * 60)
+
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
 

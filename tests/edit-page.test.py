@@ -447,15 +447,28 @@ def main():
         srv.stale_ignore_fresh = False
         srv.snapshot = None
 
-        # 저장 안 하고 날짜를 옮기면 확인 창 (기존 동작 유지) — 취소
-        page.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value += ' '; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
-        page.wait_for_timeout(100)
+        # v1.8.5: 게시 전 편집은 초안(localStorage)으로만 — 날짜를 옮겨도 확인 창 없이 이동, 돌아오면 초안 복원 (live 누수 없음)
+        page.evaluate("""() => { const ta = document.getElementById('bodyInput'); ta.value += ' DRAFT_MARK'; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        page.wait_for_timeout(750)  # 0.5s 디바운스 초안 저장
+        d0 = page.evaluate("""() => ({ barHidden: document.getElementById('draftBar').hidden, tag: document.querySelector('.draft-tag').textContent,
+            draftKey: Object.keys(localStorage).filter(k => k.indexOf('dot_wod_draft_v1:') === 0).sort(),
+            tagName: document.querySelector('.draft-tag').tagName }) """)
+        check('draft autosave (0.5s): draftBar visible 임시 저장됨 · 미게시 + localStorage dot_wod_draft_v1:2027-01-08 + no live POST',
+              d0['barHidden'] is False and d0['tag'] == '임시 저장됨 · 미게시' and any('2027-01-08' in k for k in d0['draftKey'])
+              and srv.saved == ['2027-01-06', '2027-01-06'], d0)
         dialogs = []
-        page.on('dialog', lambda d: (dialogs.append(d.message), d.dismiss()))
+        page.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
         page.click('#nextBtn')
+        page.wait_for_timeout(400)
+        check('navigating with an unpublished draft shows no confirm dialog and moves to next day',
+              len(dialogs) == 0 and page.evaluate("() => document.getElementById('dateInput').value") == '2027-01-09', dialogs)
+        page.click('#prevBtn')
+        page.wait_for_function("() => document.getElementById('dateInput').value === '2027-01-08' && !document.getElementById('formFields').hidden", timeout=5000)
         page.wait_for_timeout(200)
-        check('dirty navigation still confirms (existing UX)', len(dialogs) == 1 and '저장하지 않은' in dialogs[0], dialogs)
-        check('date unchanged after dismissing confirm', '1월 8일' in page.inner_text('#dateLabel'), page.inner_text('#dateLabel'))
+        dr = page.evaluate("""() => ({ date: document.getElementById('dateInput').value, body: document.getElementById('bodyInput').value,
+            barHidden: document.getElementById('draftBar').hidden, saved: ['2027-01-06', '2027-01-06'] })""")
+        check('returning to 2027-01-08 restores the draft into the editor + draftBar visible (live server value untouched)',
+              dr['date'] == '2027-01-08' and 'DRAFT_MARK' in dr['body'] and dr['barHidden'] is False, dr)
 
         # ── 6) 이력 API 실패해도 편집·저장 가능 ──
         ctx.close()
@@ -967,6 +980,114 @@ def main():
         check('PR67 M2: after reload the page stays locked (cookie not revived)', p9.evaluate("() => !document.getElementById('lockScreen').hidden && document.getElementById('editorScreen').hidden"))
         check('PR67 M2: no page errors', len(errs9) == 0, errs9[:3])
         ctx9.close()
+
+        # ── 13) v1.8.5 /edit 임시 자동 저장(초안) — localStorage only · 복원 · 초안 버리기 · 게시 · no live leak ──
+        ctxD = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxD.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxD.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        pd = ctxD.new_page()
+        errsD = []
+        pd.on('pageerror', lambda e: errsD.append(str(e)))
+        postsD = []
+        pd.on('request', lambda rq: postsD.append(rq.post_data or '') if ('/api/wod-edit' in rq.url and rq.method == 'POST' and '2027-01-05' in (rq.post_data or '')) else None)
+        pd.route('**/*', route)
+        live05 = dict(DAYS['2027-01-05'])
+
+        def type_field(pg, fid, val):
+            pg.evaluate("""(a) => { const e = document.getElementById(a.f); e.value = a.v; e.dispatchEvent(new Event('input', {bubbles:true})); }""", {'f': fid, 'v': val})
+
+        def draft_info(pg, date):
+            return pg.evaluate("""(d) => { let raw = null; try { raw = localStorage.getItem('dot_wod_draft_v1:' + d); } catch (e) {} let parsed = null; try { parsed = raw ? JSON.parse(raw) : null; } catch (e) {}
+                return { raw: raw, parsed: parsed, barHidden: document.getElementById('draftBar').hidden, tag: document.querySelector('.draft-tag').textContent,
+                    discard: document.getElementById('draftDiscardBtn').textContent, publish: document.getElementById('draftPublishBtn').textContent,
+                    body: document.getElementById('bodyInput').value, title: document.getElementById('titleInput').value, type: document.getElementById('typeInput').value,
+                    saveBtn: document.getElementById('saveBtn').textContent } }""", date)
+
+        pd.goto(base + '/edit?date=2027-01-05', wait_until='domcontentloaded')
+        pd.wait_for_timeout(900)
+        d0 = draft_info(pd, '2027-01-05')
+        check('draft: fresh load → draftBar hidden · no draft key · publish button label 게시',
+              d0['barHidden'] is True and d0['raw'] is None and d0['saveBtn'] == '게시', d0)
+
+        # 1) 타자 → 0.5s 디바운스 초안 저장 (localStorage only · 서버 POST 없음)
+        type_field(pd, 'titleInput', '드래프트 제목')
+        type_field(pd, 'bodyInput', live05['body'] + '\nDRAFT-ROW')
+        pd.wait_for_timeout(150)
+        early = draft_info(pd, '2027-01-05')
+        check('draft: within 0.5s debounce the draft is not written yet (no premature localStorage writes)', early['raw'] is None, early['raw'])
+        pd.wait_for_timeout(600)
+        d1 = draft_info(pd, '2027-01-05')
+        check('draft autosave after 0.5s → localStorage dot_wod_draft_v1:2027-01-05 holds type/title/body + draftBar visible',
+              d1['raw'] is not None and d1['parsed'] and 'DRAFT-ROW' in d1['parsed'].get('body', '') and d1['parsed'].get('title') == '드래프트 제목'
+              and d1['barHidden'] is False and d1['tag'] == '임시 저장됨 · 미게시' and d1['discard'] == '초안 버리기' and d1['publish'] == '게시', d1)
+        check('draft: NO live leak — typing + draft autosave sends zero update POSTs and server WOD stays untouched',
+              len(postsD) == 0 and DAYS['2027-01-05']['body'] == live05['body'] and DAYS['2027-01-05']['title'] == live05['title'], postsD)
+
+        # 2) 서버 WOD 와 같아지면 초안을 지우고 배지 숨김
+        type_field(pd, 'titleInput', live05['title'])
+        type_field(pd, 'bodyInput', live05['body'])
+        pd.wait_for_timeout(700)
+        d2 = draft_info(pd, '2027-01-05')
+        check('draft: editing back to the live WOD removes the draft and hides draftBar (not 미게시)', d2['raw'] is None and d2['barHidden'] is True, d2['raw'])
+
+        # 3) 초안을 만들고 새로고침 → 초안 복원 + 미게시 배지 + 서버 POST 없음
+        type_field(pd, 'titleInput', '드래프트 제목 2')
+        type_field(pd, 'bodyInput', live05['body'] + '\nDRAFT-ROW-2')
+        pd.wait_for_timeout(700)
+        pd.reload(wait_until='domcontentloaded')
+        pd.wait_for_timeout(900)
+        pd.wait_for_selector('#formFields:not([hidden])', timeout=5000)
+        pd.wait_for_function("() => !document.getElementById('draftBar').hidden", timeout=3000)
+        d3 = draft_info(pd, '2027-01-05')
+        check('draft: reload restores the unpublished draft into the editor + draftBar 임시 저장됨 · 미게시 (server WOD untouched, no POST)',
+              'DRAFT-ROW-2' in d3['body'] and d3['title'] == '드래프트 제목 2' and d3['barHidden'] is False and d3['tag'] == '임시 저장됨 · 미게시'
+              and len(postsD) == 0 and DAYS['2027-01-05']['body'] == live05['body'], d3)
+
+        # 4) 초안 버리기 → 서버 WOD(기준)로 되돌리고 초안 삭제 · POST 없음
+        pd.click('#draftDiscardBtn')
+        pd.wait_for_function("() => document.getElementById('draftBar').hidden", timeout=3000)
+        pd.wait_for_timeout(150)
+        d4 = draft_info(pd, '2027-01-05')
+        check('draft: 초안 버리기 reverts inputs to the live server WOD, removes the draft, hides draftBar — no POST',
+              d4['body'] == live05['body'] and d4['title'] == live05['title'] and d4['raw'] is None and d4['barHidden'] is True and len(postsD) == 0, d4)
+
+        # 5) pagehide 플러시 — 0.5s 기다리지 않아도 unpublished draft is written synchronously
+        type_field(pd, 'bodyInput', live05['body'] + '\nPAGEHIDE-ROW')
+        pd.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+        d5 = draft_info(pd, '2027-01-05')
+        check('draft: pagehide flushes the pending draft immediately (synchronous localStorage write, still no POST)',
+              d5['raw'] is not None and 'PAGEHIDE-ROW' in d5['parsed'].get('body', '') and len(postsD) == 0, d5['raw'])
+        pd.wait_for_timeout(650)  # 흘러간 디바운스 정리
+
+        # 6) 게시 → 서버 POST 1회 · savedBox published confirmation · 초안 삭제
+        pd.click('#draftPublishBtn')
+        pd.wait_for_timeout(700)
+        d6 = draft_info(pd, '2027-01-05')
+        check('draft: 게시 publishes via the existing save flow (1 POST with draft content) → draft cleared + draftBar hidden + savedBox visible',
+              len(postsD) == 1 and 'PAGEHIDE-ROW' in postsD[0] and 'PAGEHIDE-ROW' in DAYS['2027-01-05']['body']
+              and d6['raw'] is None and d6['barHidden'] is True and pd.evaluate("() => !document.getElementById('savedBox').hidden") and d6['body'].endswith('PAGEHIDE-ROW'), d6)
+
+        # 7) localStorage 사용 불가/quota 오류에도 편집이 깨지지 않는다
+        pd.evaluate("() => { window.__origSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('quota'); }; }")
+        type_field(pd, 'bodyInput', live05['body'] + '\nQUOTA-ROW')
+        pd.wait_for_timeout(700)
+        q1 = pd.evaluate("() => ({ body: document.getElementById('bodyInput').value, barHidden: document.getElementById('draftBar').hidden })")
+        pd.evaluate("() => { Storage.prototype.setItem = window.__origSetItem; }")
+        check('draft: localStorage throwing (quota) is swallowed silently — editing continues, no page errors',
+              'QUOTA-ROW' in q1['body'] and len(errsD) == 0, (q1, errsD[:2]))
+
+        # 8) 320px — draftBar + 버튼 무넘침 · 버튼 ≥ 36px
+        pd.evaluate("() => { const ta = document.getElementById('bodyInput'); ta.value += ' X'; ta.dispatchEvent(new Event('input', {bubbles:true})); }")
+        pd.wait_for_timeout(700)
+        pd.set_viewport_size({'width': 320, 'height': 568})
+        pd.wait_for_timeout(200)
+        o320d = pd.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, barHidden: document.getElementById('draftBar').hidden,
+            barRight: document.getElementById('draftBar').getBoundingClientRect().right,
+            btns: ['draftDiscardBtn', 'draftPublishBtn'].map(id => ({ id: id, r: document.getElementById(id).getBoundingClientRect().right, h: document.getElementById(id).getBoundingClientRect().height })) })""")
+        check('draft: 320px — draftBar (임시 저장됨 · 미게시 + 초안 버리기 + 게시) fits the viewport, no overflow, buttons ≥ 36px',
+              o320d['sw'] <= 320 and o320d['iw'] == 320 and not o320d['barHidden'] and o320d['barRight'] <= 320
+              and all(b['r'] <= 320 and b['h'] >= 36 for b in o320d['btns']), o320d)
+        ctxD.close()
 
         check('no page errors', len(errors) == 0, errors[:3])
         browser.close()

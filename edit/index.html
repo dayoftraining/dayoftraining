@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/edit/styles.css?v=1.8.4">
+<link rel="stylesheet" href="/edit/styles.css?v=1.8.5">
 </head>
 <body>
 <div class="shell">
@@ -152,6 +152,14 @@
     </section>
 
     <div id="formFields" class="form-fields" hidden>
+      <!-- 임시 자동 저장(초안) 배지 (v1.8.5) — 편집 내용은 이 기기 localStorage 에만 저장되고, 게시를 눌러야 서버에 반영된다 -->
+      <div id="draftBar" class="draft-bar" role="status" aria-live="polite" hidden>
+        <span class="draft-tag">임시 저장됨 · 미게시</span>
+        <span class="draft-actions">
+          <button type="button" id="draftDiscardBtn" class="draft-btn">초안 버리기</button>
+          <button type="button" id="draftPublishBtn" class="draft-btn draft-publish">게시</button>
+        </span>
+      </div>
       <div class="col-main">
       <div class="card field-card" id="typeCard">
         <label class="field-label" for="typeInput">수업 종류</label>
@@ -224,7 +232,7 @@
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
 
       <div class="actions">
-        <button type="button" id="saveBtn" class="btn-primary">저장</button>
+        <button type="button" id="saveBtn" class="btn-primary">게시</button>
         <button type="button" id="deleteBtn" class="btn-soft btn-danger" hidden>삭제</button>
         <button type="button" id="reloadBtn" class="btn-soft">다시 불러오기</button>
       </div>
@@ -277,6 +285,6 @@
 <div id="themeToast" role="status" aria-live="polite"></div>
 
 <script src="/edit/movements.js?v=1.8.4"></script>
-<script src="/edit/app.js?v=1.8.4"></script>
+<script src="/edit/app.js?v=1.8.5"></script>
 </body>
 </html>

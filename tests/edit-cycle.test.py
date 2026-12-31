@@ -2043,9 +2043,9 @@ def main():
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
         check('v1.8.4: movements.js VERSION is 1.8.4 and script tag is ?v=1.8.4',
               mv_ver == '1.8.4' and '<script src="/edit/movements.js?v=1.8.4"></script>' in html, mv_ver)
-        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.8.4 bundle)',
-              '<link rel="stylesheet" href="/edit/styles.css?v=1.8.4">' in html
-              and '<script src="/edit/app.js?v=1.8.4"></script>' in html
+        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.8.5 bundle)',
+              '<link rel="stylesheet" href="/edit/styles.css?v=1.8.5">' in html
+              and '<script src="/edit/app.js?v=1.8.5"></script>' in html
               and html.count('<style') == 0 and '</style>' not in html,
               (mv_ver, re.findall(r'(?:href|src)="/edit/(?:styles\.css|app\.js)[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
@@ -2503,7 +2503,7 @@ def main():
         pb2.wait_for_timeout(120)
         pb2.evaluate("(d) => { const i = document.getElementById('dateInput'); i.value = d; i.dispatchEvent(new Event('change', {bubbles:true})); }", dB_b1)
         pb2.wait_for_function("(a) => document.getElementById('dateInput').value === a.d && !document.getElementById('formFields').hidden && document.getElementById('titleInput').value === a.t", arg={'d': dB_b1, 't': DAYS[dB_b1]['title']}, timeout=5000)
-        check('B1-2: moved to 12/29 while 12/28 save is still in flight', len(b2_dialogs) == 1 and '저장하지 않은' in b2_dialogs[0], b2_dialogs)
+        check('B1-2: moved to 12/29 while 12/28 save is still in flight (no confirm — drafts never block navigation)', len(b2_dialogs) == 0, b2_dialogs)
         pb2.wait_for_timeout(1400)   # 지연된 저장 응답 도착
         s2 = pb2.evaluate("""() => ({dateVal: document.getElementById('dateInput').value, title: document.getElementById('titleInput').value, body: document.getElementById('bodyInput').value, savedHidden: document.getElementById('savedBox').hidden, msgHidden: document.getElementById('saveMsg').hidden})""")
         check('B1-2: late save response leaves 12/29 inputs untouched', s2['dateVal'] == dB_b1 and s2['title'] == DAYS[dB_b1]['title'] and s2['body'] == DAYS[dB_b1]['body'] and s2['savedHidden'] is True and s2['msgHidden'] is True, s2)
