@@ -3112,9 +3112,10 @@
         if (auto && (state.members.length > 0 || state.teams.length > 0)) return;
         var n = applyRosterMembers(body);
         var tc = trialCount();
+        var ax = parseInt(body.absentExcluded, 10) || 0;
         var title = body.title ? body.title + ' · ' : '';
-        rosterStatusShow(time + ' ' + title + n + '명 불러왔어요' + (tc ? ' (체험 ' + tc + '명)' : ''), false);
-        showToast(n + '명 불러왔어요' + (tc ? ' · 체험 ' + tc + '명' : ''));
+        rosterStatusShow(time + ' ' + title + n + '명 불러왔어요' + (tc ? ' (체험 ' + tc + '명)' : '') + (ax > 0 ? ' · 결석 ' + ax + '명 제외' : ''), false);
+        showToast(n + '명 불러왔어요' + (tc ? ' · 체험 ' + tc + '명' : '') + (ax > 0 ? ' · 결석 ' + ax + '명 제외' : ''));
         return;
       }
       if (res.status === 401) { state.authed = false; showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.'); return; }

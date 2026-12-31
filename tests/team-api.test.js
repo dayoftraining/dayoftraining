@@ -1100,7 +1100,7 @@
     ];
     var built = I.buildRosterFromBodycodi(bcSchedules, bcBookings, '2026-12-31', '10:00', '2026-12-31T01:00:00.000Z');
     ok(built.ok === true && built.found === true && built.title === '모닝 크로스핏' && built.capacity === 12 && built.headcount === 6 &&
-      built.fetchedAt === '2026-12-31T01:00:00.000Z', 'buildRoster: picks CLASS at KST 10:00 → title/capacity/headcount/fetchedAt', built);
+      built.absentExcluded === 0 && built.fetchedAt === '2026-12-31T01:00:00.000Z', 'buildRoster: picks CLASS at KST 10:00 → title/capacity/headcount/absentExcluded/fetchedAt', built);
     var builtNames = built.members.map(function (m) { return m.name; });
     eq(builtNames, ['김민수', '이지연', '최대기', '박민지', '정두명', '정두명 외 1명'],
       'buildRoster: skips CANCELED, merges CONFIRMED naver bookings (dedupe by name, headcount>1 → 외 1명), ignores other schedule');
@@ -1112,8 +1112,43 @@
       builtJson.indexOf('bookingId') < 0 && builtJson.indexOf('partnerId') < 0 && builtJson.indexOf('scheduleId') < 0,
       'buildRoster strips all PII (phone/memberId/bookingId/partnerId/scheduleId never returned)', builtJson.slice(0, 200));
     var builtNone = I.buildRosterFromBodycodi(bcSchedules, bcBookings, '2026-12-31', '19:30');
-    ok(builtNone.ok === true && builtNone.found === false && builtNone.headcount === 0 && builtNone.members.length === 0 && builtNone.title === '',
-      'buildRoster: no CLASS at that time → found:false, empty members');
+    ok(builtNone.ok === true && builtNone.found === false && builtNone.headcount === 0 && builtNone.members.length === 0 && builtNone.title === '' &&
+      builtNone.absentExcluded === 0, 'buildRoster: no CLASS at that time → found:false, empty members, absentExcluded:0');
+
+    // 12-31 보강: 회원 ABSENT(윤주희) 제외 · 네이버 COMPLETED 인정(출석 체험 포함 · 결석 체험 박민지 제외) · CANCELED 예약(최아림) 제외
+    var bcSchedulesEx = [
+      { scheduleId: 'S2', type: 'CLASS', title: '모닝 크로스핏', startAt: '2026-12-31T10:00:00+09:00', attendeeCount: 4, capacity: 12,
+        attendees: [
+          { memberId: 'M1', name: '김민수', status: 'ATTENDED' },
+          { memberId: 'M2', name: '이지연', status: 'RESERVED' },
+          { memberId: 'M5', name: '윤주희', status: 'ABSENT' },
+          { memberId: 'M3', name: '박취소', status: 'CANCELED' }
+        ] }
+    ];
+    var bcBookingsEx = [
+      { bookingId: 'B1', scheduleId: 'S2', status: 'CONFIRMED', attendanceStatus: 'RESERVED', customerName: '체험예약', customerPhone: '010-1111-0000', headcount: 1 },
+      { bookingId: 'B2', scheduleId: 'S2', status: 'COMPLETED', attendanceStatus: 'ATTENDED', customerName: '체험출석', customerPhone: '010-2222-0000', headcount: 1 },
+      { bookingId: 'B3', scheduleId: 'S2', status: 'COMPLETED', attendanceStatus: 'ABSENT', customerName: '박민지', customerPhone: '010-3333-0000', headcount: 1 },
+      { bookingId: 'B4', scheduleId: 'S2', status: 'CANCELED', attendanceStatus: null, customerName: '최아림', customerPhone: '010-4444-0000', headcount: 1 },
+      { bookingId: 'B5', scheduleId: 'S2', status: 'CONFIRMED', attendanceStatus: 'ABSENT', customerName: '결석예약', customerPhone: '010-5555-0000', headcount: 1 },
+      { bookingId: 'B6', scheduleId: 'S2', status: 'COMPLETED', attendanceStatus: null, customerName: '완료무출결', customerPhone: '010-6666-0000', headcount: 1 }
+    ];
+    var builtEx = I.buildRosterFromBodycodi(bcSchedulesEx, bcBookingsEx, '2026-12-31', '10:00', '2026-12-31T01:00:00.000Z');
+    var exNames = builtEx.members.map(function (m) { return m.name; });
+    eq(exNames, ['김민수', '이지연', '체험예약', '체험출석', '완료무출결'],
+      'buildRoster: member ATTENDED/RESERVED kept · member ABSENT(윤주희) excluded · naver CONFIRMED+RESERVED & COMPLETED+ATTENDED trials included · COMPLETED+ABSENT(박민지)·CANCELED(최아림)·attendanceStatus ABSENT excluded');
+    ok(builtEx.members[0].status === 'ATTENDED' && builtEx.members[0].isTrial === false &&
+      builtEx.members[1].status === 'RESERVED' && builtEx.members[1].isTrial === false &&
+      builtEx.members[2].isTrial === true && builtEx.members[2].status === 'RESERVED' &&
+      builtEx.members[3].isTrial === true && builtEx.members[3].status === 'ATTENDED' &&
+      builtEx.members[4].isTrial === true && builtEx.members[4].status === 'RESERVED',
+      'buildRoster: CONFIRMED+RESERVED & COMPLETED+ATTENDED naver trials → isTrial:true (COMPLETED keeps attendanceStatus, null → RESERVED)', builtEx.members);
+    ok(builtEx.headcount === 5 && builtEx.absentExcluded === 3, 'buildRoster: absentExcluded counts member ABSENT(1) + naver ABSENT(2) = 3', [builtEx.headcount, builtEx.absentExcluded]);
+    var exJson = JSON.stringify(builtEx);
+    ok(exJson.indexOf('윤주희') < 0 && exJson.indexOf('박민지') < 0 && exJson.indexOf('최아림') < 0 && exJson.indexOf('결석예약') < 0 &&
+      exJson.indexOf('010-') < 0 && exJson.indexOf('customerPhone') < 0 && exJson.indexOf('memberId') < 0 &&
+      exJson.indexOf('bookingId') < 0 && exJson.indexOf('scheduleId') < 0,
+      'buildRoster: excluded names never returned · PII still stripped', exJson.slice(0, 300));
     var builtKst = I.kstDateHmFromIso('2026-12-31T10:00:00+09:00');
     ok(builtKst && builtKst.date === '2026-12-31' && builtKst.hm === '10:00' && I.kstDateHmFromIso('not-a-date') === null,
       'kstDateHmFromIso: converts +09:00 startAt to KST date/HH:MM');
@@ -1157,7 +1192,7 @@
     await handler(rosterReq(), res);
     restoreFetch();
     ok(res.statusCode === 200 && res.body.ok === true && res.body.found === true && res.body.title === '모닝 크로스핏' &&
-      res.body.headcount === 6 && res.body.members.length === 6, 'load_roster normal → 200 { ok, found, title, capacity, headcount, members, fetchedAt }', [res.statusCode, res.body]);
+      res.body.headcount === 6 && res.body.members.length === 6 && res.body.absentExcluded === 0, 'load_roster normal → 200 { ok, found, title, capacity, headcount, members, absentExcluded, fetchedAt }', [res.statusCode, res.body]);
     ok(calls.length === 2, 'load_roster calls exactly 2 Bodycodi GETs in parallel', calls.map(function (c) { return c.url; }));
     var schedCall = calls.filter(function (c) { return c.url.indexOf('/schedules') >= 0; })[0];
     var naverCall = calls.filter(function (c) { return c.url.indexOf('/naver/bookings') >= 0; })[0];
