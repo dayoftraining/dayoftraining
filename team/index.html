@@ -319,6 +319,63 @@
   .saved-dot { opacity: 0.7; }
 
   .action-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.08fr); gap: 6px; }
+  .action-row.action-row-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  /* v1.14.0 — 임시 저장(초안) 상태 바 + TV에 반영 */
+  .draft-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 10px 11px; border-radius: 13px; border: 1px solid var(--accent-30); background: var(--accent-10);
+  }
+  .draft-bar[hidden] { display: none; }
+  .draft-tag { font-size: 12.5px; font-weight: 900; color: var(--accent-fg); line-height: 1.3; word-break: keep-all; }
+  .draft-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+  .draft-btn {
+    min-height: 40px; padding: 0 11px; border-radius: 11px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .draft-btn:active { transform: scale(0.97); }
+  .draft-btn[hidden] { display: none; }
+  .draft-publish { min-height: 40px; padding: 0 13px; font-size: 13px; border-radius: 11px; white-space: nowrap; }
+  .draft-bar[data-status="saved"] { border-color: var(--ok-border); background: var(--ok-bg); }
+  .draft-bar[data-status="saved"] .draft-tag { color: var(--ok-fg); }
+  .draft-bar[data-status="error"] { border-color: var(--danger-border); background: var(--danger-bg); }
+  .draft-bar[data-status="error"] .draft-tag { color: var(--danger-fg); }
+  .roster-load-btn {
+    min-height: 30px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+    font-size: 12px; font-weight: 900; cursor: pointer; white-space: nowrap;
+  }
+  .roster-load-btn:active:not(:disabled) { transform: scale(0.97); }
+  .roster-load-btn:disabled { opacity: 0.55; cursor: default; }
+  .tt-head-right { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .roster-status {
+    margin: 0; padding: 8px 11px; border-radius: 11px;
+    border: 1px solid var(--accent-30); background: var(--accent-10);
+    color: var(--accent-fg); font-size: 12px; font-weight: 800; line-height: 1.45; word-break: keep-all;
+  }
+  .roster-status.is-err { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-fg); }
+  .ocr-details { border-radius: 12px; }
+  .ocr-summary {
+    cursor: pointer; padding: 4px 2px; font-size: 12px; font-weight: 800; color: var(--muted);
+    list-style: none; -webkit-tap-highlight-color: transparent;
+  }
+  .ocr-summary::-webkit-details-marker { display: none; }
+  .ocr-summary::before { content: '▸ '; }
+  .ocr-details[open] .ocr-summary::before { content: '▾ '; }
+  .ocr-details[open] { display: flex; flex-direction: column; gap: 8px; }
+  .chip-trial, .member-trial {
+    flex: 0 0 auto; margin-left: 4px; padding: 1px 5px; border-radius: 999px;
+    border: 1px solid var(--accent-30); background: var(--accent-10); color: var(--accent-fg);
+    font-size: 10px; font-weight: 900; line-height: 1.4; letter-spacing: 0.02em;
+  }
+  .member-name-wrap { display: inline-flex; align-items: center; min-width: 0; flex-wrap: wrap; }
+  /* 시작 구역 위계 뒤집기 (v1.14.0) — 카드 맨 위 큰 구역 배지 → TEAM A · 3명 → 이름 */
+  .zone-badge.zone-top {
+    flex-direction: column; gap: 1px; min-height: 52px; padding: 8px 10px;
+    border-radius: 12px; border-color: var(--accent); background: var(--accent); color: var(--accent-ink);
+  }
+  .zone-badge.zone-top .zone-v { font-size: 22px; font-weight: 900; line-height: 1.1; letter-spacing: -0.01em; max-width: 100%; }
+  .zone-badge.zone-top .zone-k { font-size: 9.5px; opacity: 0.72; }
+  .tc-head.tc-head-zone .tc-name { font-size: 12px; letter-spacing: 0.04em; color: var(--muted); }
   .action-row .btn-primary, .action-row .btn-secondary { min-height: 52px; padding: 0 8px; font-size: 13.5px; }
   .share-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 
@@ -520,12 +577,16 @@
       <div class="add-row">
         <button type="button" id="addNamesBtn" class="btn-secondary" style="flex:1 1 auto">명단에 추가</button>
       </div>
-      <div class="ocr-row">
-        <button type="button" id="ocrBtn" class="btn-secondary ocr-btn">📷 캡처로 이름 채우기</button>
-        <input type="file" id="ocrFileInput" accept="image/*" hidden aria-label="출석 화면 캡처 사진 선택">
-      </div>
-      <p class="ocr-note">전화번호가 안 보이는 화면으로 올려 주세요 · 무료 API 사용</p>
-      <p id="ocrStatus" class="ocr-status" role="status" hidden></p>
+      <!-- 📷 캡처로 이름 채우기 — 기본은 접힌 '더보기' 안 (v1.14.0) · 바디코디 자동 명단이 기본 -->
+      <details id="ocrDetails" class="ocr-details">
+        <summary id="ocrSummary" class="ocr-summary">더보기 · 캡처로 채우기(예비)</summary>
+        <div class="ocr-row">
+          <button type="button" id="ocrBtn" class="btn-secondary ocr-btn">📷 캡처로 이름 채우기</button>
+          <input type="file" id="ocrFileInput" accept="image/*" hidden aria-label="출석 화면 캡처 사진 선택">
+        </div>
+        <p class="ocr-note">전화번호가 안 보이는 화면으로 올려 주세요 · 무료 API 사용</p>
+        <p id="ocrStatus" class="ocr-status" role="status" hidden></p>
+      </details>
       <p id="namesError" class="form-msg" role="alert" hidden></p>
       <div id="nameChips" class="name-chips"></div>
       <p id="emptyNames" class="empty-names">아직 이름이 없어요. 위에 이름을 입력해 주세요.</p>
@@ -545,17 +606,35 @@
       <div class="tt-block" id="timetableBlock">
         <div class="tt-head">
           <span class="tt-label" id="ttLabel">수업 시간</span>
-          <span class="tt-day" id="ttDay"></span>
+          <span class="tt-head-right">
+            <span class="tt-day" id="ttDay"></span>
+            <button type="button" id="rosterLoadBtn" class="roster-load-btn" aria-label="바디코디에서 이 수업 명단 불러오기">불러오기</button>
+          </span>
         </div>
         <div id="slotChips" class="slot-chips" role="group" aria-label="수업 시간 선택"></div>
         <p id="slotClosed" class="slot-closed" hidden>일요일은 정규 수업이 없어요</p>
         <p id="slotNote" class="slot-note"></p>
         <p id="slotWarn" class="slot-warn" role="alert" hidden>이미 끝난 수업이에요 — TV에 바로 안 떠요</p>
+        <div id="rosterConfirm" class="inline-confirm" role="alertdialog" aria-label="명단 다시 불러오기 확인" hidden>
+          <p id="rosterConfirmText" class="inline-confirm-text">바디코디 명단으로 지금 명단과 팀을 바꿔요. TV에는 아직 반영되지 않아요.</p>
+          <div class="inline-confirm-actions">
+            <button type="button" id="rosterCancelBtn" class="btn-secondary confirm-btn">취소</button>
+            <button type="button" id="rosterConfirmBtn" class="btn-secondary confirm-btn">불러오기</button>
+          </div>
+        </div>
+        <p id="rosterStatus" class="roster-status" role="status" hidden></p>
       </div>
-      <div class="action-row">
+      <div class="action-row action-row-2">
         <button type="button" id="shuffleBtn" class="btn-secondary">랜덤 섞기</button>
         <button type="button" id="priorityBtn" class="btn-secondary">단짝 우선</button>
-        <button type="button" id="saveBtn" class="save-status" data-status="idle" aria-live="polite" disabled>자동 저장</button>
+      </div>
+      <!-- v1.14.0: 편집 중엔 이 기기 localStorage 에만 임시 저장 · 'TV에 반영'을 눌러야 서버/TV에 저장 -->
+      <div id="draftBar" class="draft-bar" role="status" aria-live="polite" hidden>
+        <span id="draftTag" class="draft-tag">임시 저장됨 · TV 미반영</span>
+        <span class="draft-actions">
+          <button type="button" id="draftDiscardBtn" class="draft-btn">되돌리기</button>
+          <button type="button" id="saveBtn" class="btn-primary draft-publish" disabled>TV에 반영</button>
+        </span>
       </div>
       <p id="saveHint" class="slot-note save-hint"></p>
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
@@ -627,7 +706,8 @@
   var CLICK_SUPPRESS_MS = 600; // 드래그 직후 따라오는 click 은 탭-맞바꾸기로 처리하지 않는다
   var MAX_ZONES = 8; // 팀별 시작 구역 최대 개수
   var ZONE_LABEL_MAX = 12; // 구역 이름 최대 글자 수
-  var AUTOSAVE_DEBOUNCE_MS = 800; // 자동 저장 디바운스 (v1.13.0)
+  var DRAFT_PREFIX = 'dot_team_draft_v1:'; // 슬롯별 임시 저장 키 (v1.14.0)
+  var DRAFT_DEBOUNCE_MS = 500; // 임시 저장 디바운스 — 서버/TV 로는 아무것도 보내지 않는다
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
@@ -640,7 +720,10 @@
     resetCancelBtn: $('resetCancelBtn'), resetConfirmBtn: $('resetConfirmBtn'), resetDeleteSavedBtn: $('resetDeleteSavedBtn'),
     saveHint: $('saveHint'), savedStatus: $('savedStatus'), savedChips: $('savedChips'),
     addNamesBtn: $('addNamesBtn'), nameChips: $('nameChips'), emptyNames: $('emptyNames'), dupWarn: $('dupWarn'),
-    ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
+    ocrDetails: $('ocrDetails'), ocrBtn: $('ocrBtn'), ocrFileInput: $('ocrFileInput'), ocrStatus: $('ocrStatus'),
+    rosterLoadBtn: $('rosterLoadBtn'), rosterConfirm: $('rosterConfirm'), rosterConfirmText: $('rosterConfirmText'),
+    rosterCancelBtn: $('rosterCancelBtn'), rosterConfirmBtn: $('rosterConfirmBtn'), rosterStatus: $('rosterStatus'),
+    draftBar: $('draftBar'), draftTag: $('draftTag'), draftDiscardBtn: $('draftDiscardBtn'),
     teamSummary: $('teamSummary'), sizeBtns: document.querySelectorAll('.size-btn'),
     ttDay: $('ttDay'), slotChips: $('slotChips'), slotClosed: $('slotClosed'), slotNote: $('slotNote'), slotWarn: $('slotWarn'),
     shuffleBtn: $('shuffleBtn'), priorityBtn: $('priorityBtn'), saveBtn: $('saveBtn'), saveMsg: $('saveMsg'), saveWarn: $('saveWarn'), savedBox: $('savedBox'),
@@ -679,14 +762,17 @@
     drag: null,
     dragJustEndedAt: 0,
     ocrPending: false,
-    // v1.13.0 — 팀별 시작 구역과 자동 저장
+    // v1.14.0 — 팀별 시작 구역 · 슬롯별 로컬 임시 저장(초안) + 'TV에 반영' 분리
     zones: { enabled: false, count: 0, labels: {}, assign: [] },
     zoneSwap: null,
     zoneDrag: null,
-    autoSave: { timer: null, inFlight: false, pending: false, status: 'idle', switchTo: '', keepaliveAfter: false, gen: 0 }
+    trials: {},
+    rosterPending: false,
+    autoRosterTried: {},
+    draft: { timer: null, active: false, status: 'idle', errorMsg: '' },
+    publish: { inFlight: false, queued: false, gen: 0 }
   };
   var toastTimer = null;
-  var autosave = state.autoSave;
 
   /* ───── 테마 ───── */
   function currentTheme() {
@@ -1235,9 +1321,20 @@
     state.dragJustEndedAt = 0;
     state.zones = emptyZones();
     state.zoneSwap = null;
+    state.trials = {};
+    state.rosterPending = false;
+    state.autoRosterTried = {};
     cancelDrag();
     cancelZoneDrag();
-    cancelAutosave();
+    cancelDraftTimer();
+    state.draft.active = false;
+    state.draft.status = 'idle';
+    state.draft.errorMsg = '';
+    state.publish.inFlight = false;
+    state.publish.queued = false;
+    state.publish.gen += 1;
+    if (el.rosterConfirm) el.rosterConfirm.hidden = true;
+    rosterStatusShow('');
     el.namesInput.value = '';
     namesErrorShow('');
     setOcrBusy(false);
@@ -1253,12 +1350,20 @@
     el.conflictBox.hidden = true;
     hideResetConfirm();
     renderAll();
-    saveStatusSet('idle', '자동 저장');
+    draftStatusSet('idle');
+    renderDraftBar();
   }
 
   /* ───── 렌더 ───── */
   function currentDuplicates() {
     return findDuplicates(flatten(state.teams));
+  }
+  /** 바디코디 네이버 예약(체험)으로 불러온 이름인가 — 작은 '체험' 칩 표시용 */
+  function isTrialName(name) {
+    return !!(state.trials && Object.prototype.hasOwnProperty.call(state.trials, String(name)));
+  }
+  function trialCount() {
+    return Object.keys(state.trials || {}).length;
   }
   function renderNames() {
     el.nameChips.textContent = '';
@@ -1271,6 +1376,12 @@
       span.className = 'chip-name';
       span.textContent = shown;
       chip.appendChild(span);
+      if (isTrialName(name)) {
+        var tr = document.createElement('span');
+        tr.className = 'chip-trial';
+        tr.textContent = '체험';
+        chip.appendChild(tr);
+      }
       var x = document.createElement('button');
       x.type = 'button';
       x.className = 'chip-x';
@@ -1326,14 +1437,42 @@
       var card = document.createElement('div');
       card.className = 'team-card';
       card.setAttribute('data-team-index', String(ti));
+      // v1.14.0 위계 뒤집기 — 구역이 켜져 있고 이 팀에 구역이 있으면
+      // 카드 맨 위 큰 구역 배지 → 그 아래 'TEAM A · 3명' → 이름. 구역이 없으면 예전처럼 TEAM A 헤더.
+      var zid = '';
+      if (zonesActive()) {
+        var zraw = (state.zones.assign && state.zones.assign[ti]) || '';
+        if (/^[1-8]$/.test(zraw) && Number(zraw) <= state.zones.count) zid = zraw;
+      }
+      var hasZone = !!zid;
+      if (hasZone) {
+        var zl = zoneLabelFor(zid);
+        var zb = document.createElement('button');
+        zb.type = 'button';
+        zb.className = 'zone-badge zone-top' + (state.zoneSwap === ti ? ' is-sel' : '');
+        zb.setAttribute('data-team', String(ti));
+        zb.setAttribute('data-zone-id', zid);
+        zb.setAttribute('aria-pressed', state.zoneSwap === ti ? 'true' : 'false');
+        zb.setAttribute('aria-label', teamLabel(ti) + ' 시작 구역 ' + zl + ' — 탭하거나 드래그해서 바꾸기');
+        var zoneK = document.createElement('span');
+        zoneK.className = 'zone-k';
+        zoneK.textContent = '시작';
+        var zoneV = document.createElement('span');
+        zoneV.className = 'zone-v';
+        zoneV.textContent = zl; // 구역 이름도 textContent 로만 (XSS 차단)
+        zb.appendChild(zoneK);
+        zb.appendChild(zoneV);
+        card.appendChild(zb);
+      }
       var head = document.createElement('div');
-      head.className = 'tc-head';
+      head.className = 'tc-head' + (hasZone ? ' tc-head-zone' : '');
       var label = document.createElement('span');
       label.className = 'tc-name';
-      label.textContent = teamLabel(ti);
+      label.textContent = hasZone ? (teamLabel(ti) + ' · ' + team.length + '명') : teamLabel(ti);
       var count = document.createElement('span');
       count.className = 'tc-count';
       count.textContent = team.length + '명';
+      if (hasZone) count.hidden = true;
       var del = document.createElement('button');
       del.type = 'button';
       del.className = 'team-del';
@@ -1341,32 +1480,9 @@
       del.setAttribute('aria-label', teamLabel(ti) + ' 삭제');
       del.textContent = '×';
       head.appendChild(label);
-      head.appendChild(count);
+      if (!hasZone) head.appendChild(count);
       head.appendChild(del);
       card.appendChild(head);
-      // 팀별 시작 구역 배지 — 탭-탭 또는 드래그로 서로 바꾼다
-      if (zonesActive()) {
-        var zid = (state.zones.assign && state.zones.assign[ti]) || '';
-        if (/^[1-8]$/.test(zid) && Number(zid) <= state.zones.count) {
-          var zl = zoneLabelFor(zid);
-          var zb = document.createElement('button');
-          zb.type = 'button';
-          zb.className = 'zone-badge' + (state.zoneSwap === ti ? ' is-sel' : '');
-          zb.setAttribute('data-team', String(ti));
-          zb.setAttribute('data-zone-id', zid);
-          zb.setAttribute('aria-pressed', state.zoneSwap === ti ? 'true' : 'false');
-          zb.setAttribute('aria-label', teamLabel(ti) + ' 시작 구역 ' + zl + ' — 탭하거나 드래그해서 바꾸기');
-          var zoneK = document.createElement('span');
-          zoneK.className = 'zone-k';
-          zoneK.textContent = '시작';
-          var zoneV = document.createElement('span');
-          zoneV.className = 'zone-v';
-          zoneV.textContent = zl; // 구역 이름도 textContent 로만 (XSS 차단)
-          zb.appendChild(zoneK);
-          zb.appendChild(zoneV);
-          card.appendChild(zb);
-        }
-      }
       var list = document.createElement('div');
       list.className = 'tc-members';
       if (!team.length) {
@@ -1392,7 +1508,18 @@
           var nm = document.createElement('span');
           nm.className = 'member-name';
           nm.textContent = shown; // 이름은 textContent 로만 그린다 (XSS 차단)
-          btn.appendChild(nm);
+          if (isTrialName(name)) {
+            var nmWrap = document.createElement('span');
+            nmWrap.className = 'member-name-wrap';
+            nmWrap.appendChild(nm);
+            var tbadge = document.createElement('span');
+            tbadge.className = 'member-trial';
+            tbadge.textContent = '체험';
+            nmWrap.appendChild(tbadge);
+            btn.appendChild(nmWrap);
+          } else {
+            btn.appendChild(nm);
+          }
           var x = document.createElement('button');
           x.type = 'button';
           x.className = 'member-x';
@@ -1416,15 +1543,23 @@
     renderTeams();
     renderResetButton();
     renderSaveArea();
+    renderDraftBar();
+    renderRosterButton();
   }
   function renderDirty() {
     if (!el.dirtyNote) return;
     el.dirtyNote.hidden = !state.dirty;
   }
+  /** 편집 표시 — v1.14.0: 서버/TV 로 아무것도 보내지 않고 이 기기 localStorage 초안으로만 0.5초 뒤 저장한다. */
   function markDirty() {
     state.dirty = true;
     renderDirty();
-    scheduleAutosave();
+    if (!state.authed) return;
+    if (state.draft.status !== 'saving') {
+      state.draft.errorMsg = '';
+      draftStatusSet('draft');
+    }
+    scheduleDraftSave();
   }
   function clearDirty() {
     if (!state.dirty) return;
@@ -1725,7 +1860,8 @@
     showToast('시작 구역을 바꿨어요');
   }
 
-  /** 슬롯을 편집 화면에 불러온다 — 동명이인 역정규화(민수 A·B → 민수) · teamSize · classTime · zones 복원 · dirty 해제. */
+  /** 슬롯을 편집 화면에 불러온다 — 동명이인 역정규화(민수 A·B → 민수) · teamSize · classTime · zones 복원.
+   *  v1.14.0: 이 슬롯에 이 기기 초안(localStorage)이 서버 슬롯과 다르게 남아 있으면 서버 슬롯 위에 초안을 복원한다. */
   function applySlotToEditor(slot, opts) {
     opts = opts || {};
     if (!slot || !Array.isArray(slot.teams) || !slot.teams.length) return false;
@@ -1734,11 +1870,12 @@
     if (!members.length) return false;
     cancelDrag();
     cancelZoneDrag();
-    cancelAutosave();
+    cancelDraftTimer();
     state.teams = teams.map(function (t) { return t.slice(); });
     state.members = members;
     state.swap = null;
     state.zoneSwap = null;
+    state.trials = {};
     state.size = TEAM_SIZES.indexOf(Number(slot.teamSize)) >= 0 ? Number(slot.teamSize) : state.size;
     state.version = Number(slot.version) || 0;
     state.savedTeam = slot;
@@ -1755,30 +1892,39 @@
     saveMsgShow('');
     if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
     el.conflictBox.hidden = true;
+    var draft = opts.noDraft ? null : readDraftFor(state.classDate || todayKstStr(), state.classTime);
+    if (draft && draftSig(draft) !== serverSlotSig(slot)) {
+      applyDraftToEditor(draft, slot);
+      if (!opts.silent) showToast(slot.classTime + ' 수업 · 임시 저장본을 불러왔어요');
+      return true;
+    }
+    state.draft.active = false;
     clearDirty();
     renderAll();
     refreshTimetable();
     syncSlotSavedMarks();
     renderSlotsSummary();
-    saveStatusSet('saved', '저장됨 ✓');
+    draftStatusSet('saved');
     if (!opts.silent) showToast(slot.classTime + ' 수업 · 저장된 팀을 불러왔어요');
     return true;
   }
 
-  /** 편집 화면만 비운다 (저장돼 있던 슬롯·TV 화면은 그대로). */
+  /** 편집 화면만 비운다 (저장돼 있던 슬롯·TV 화면은 그대로 · 이 기기 초안은 호출쪽이 필요할 때만 지운다). */
   function clearEditor(opts) {
     opts = opts || {};
     cancelDrag();
     cancelZoneDrag();
-    cancelAutosave();
+    cancelDraftTimer();
     state.members = [];
     state.teams = [];
     state.swap = null;
     state.zoneSwap = null;
+    state.trials = {};
     state.zones = emptyZones();
     state.version = 0;
     state.savedTeam = null;
     state.pendingSlot = null;
+    state.draft.active = false;
     namesErrorShow('');
     saveMsgShow('');
     el.conflictBox.hidden = true;
@@ -1788,7 +1934,8 @@
     renderDirty();
     renderAll();
     if (!opts.keepConfirm) hideResetConfirm();
-    saveStatusSet('idle', '자동 저장');
+    state.draft.status = 'idle';
+    renderDraftBar();
   }
 
   function hideResetConfirm() {
@@ -1799,36 +1946,51 @@
     el.resetBtn.hidden = !(state.members.length > 0 || state.teams.length > 0);
   }
 
-  /** 수업 시간 버튼 클릭 — 저장 안 한 변경이 있으면 지금 슬롯을 즉시 저장한 뒤 이동한다 (v1.13.0 자동 저장). */
+  /** 수업 시간 버튼 클릭 — v1.14.0: 이동 전에 지금 슬롯의 편집 내용을 이 기기 초안으로 먼저 저장한다 (서버 전송·확인창 없음). */
   function requestSlotSwitch(slot) {
     if (!slot || !isFinite(hmToMin(slot))) return;
     if (slot === state.classTime) return;
-    if (state.dirty && canAutosave()) {
-      if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
-      autosave.switchTo = slot;
-      autosave.pending = true;
-      if (!autosave.inFlight) runAutosave(false);
-      return;
-    }
+    flushDraftNow();
+    state.publish.queued = false;
+    if (el.rosterConfirm) el.rosterConfirm.hidden = true;
     performSwitch(slot);
   }
-  /** 해당 시간에 저장된 슬롯이 있으면 바로 복원, 없으면 깨끗한 빈 화면. */
+  /** 해당 시간에 저장된 슬롯·이 기기 초안이 있으면 복원, 없으면 깨끗한 빈 화면. */
   function performSwitch(slot) {
     state.pendingSlot = null;
+    rosterStatusShow('');
+    if (el.rosterConfirm) el.rosterConfirm.hidden = true;
     if (state.classTime !== slot) state.classTimeRestored = false;
     state.classTimeTouched = true;
     state.classTime = slot;
     state.legacyBanner = '';
     var saved = state.slots[slotKeyFor(state.classDate, slot)] || null;
+    var draft = readDraftFor(state.classDate, slot);
     if (saved) {
-      applySlotToEditor(saved);
+      applySlotToEditor(saved, { silent: true, noDraft: true });
+      if (draft && draftSig(draft) !== serverSlotSig(saved)) {
+        applyDraftToEditor(draft, saved);
+        showToast(slot + ' 수업 · 임시 저장본을 불러왔어요');
+        maybeAutoLoadRoster();
+        return;
+      }
+      if (!state.draft.active) { clearDirty(); draftStatusSet('saved'); }
+      showToast(slot + ' 수업 · 저장된 팀을 불러왔어요');
+      maybeAutoLoadRoster();
       return;
     }
     clearEditor();
     refreshTimetable();
     syncSlotSavedMarks();
     renderSlotsSummary();
+    if (draft) {
+      applyDraftToEditor(draft, null);
+      showToast(slot + ' 수업 · 임시 저장본을 불러왔어요');
+      maybeAutoLoadRoster();
+      return;
+    }
     showToast(slot + '은 저장된 팀이 없어요 — 새로 편성해요');
+    maybeAutoLoadRoster();
   }
 
   function resetSavedSlot() {
@@ -1848,6 +2010,7 @@
   }
   /** 화면만 비우기 / 초기화 확인 — dirty=false 유지 · savedBox(지금 TV에 표시 중)는 그대로 둔다. */
   function confirmResetClearOnly() {
+    if (state.classTime) removeDraftFor(state.classDate || todayKstStr(), state.classTime);
     clearEditor();
     refreshTimetable();
     renderSlotsSummary();
@@ -1858,8 +2021,9 @@
   /** 저장분도 삭제 — 이 시간대 슬롯만 서버에서 지운다 (POST action=delete_slot · 다른 시간대 유지). */
   function confirmResetDeleteSaved() {
     if (state.deleting || !state.classTime) return;
-    if (autosave.inFlight) { setTimeout(confirmResetDeleteSaved, 150); return; } // 진행 중 저장이 끝난 뒤 삭제
-    cancelAutosave();
+    if (state.publish.inFlight) { setTimeout(confirmResetDeleteSaved, 150); return; } // 진행 중 반영이 끝난 뒤 삭제
+    cancelDraftTimer();
+    state.publish.gen += 1;
     var date = state.classDate;
     var slot = state.classTime;
     state.deleting = true;
@@ -1871,6 +2035,7 @@
         if (res.body && res.body.slots) state.slots = normalizeClientSlots(res.body.slots);
         else delete state.slots[slotKeyFor(date, slot)];
         state.legacyBanner = '';
+        removeDraftFor(date, slot);
         clearEditor();
         refreshTimetable();
         renderSlotsSummary();
@@ -2521,12 +2686,20 @@
     }
     if (saved) {
       applySlotToEditor(saved, { silent: true });
+      maybeAutoLoadRoster();
       return;
     }
     clearEditor();
     refreshTimetable();
     syncSlotSavedMarks();
     renderSlotsSummary();
+    // 저장된 슬롯은 없어도 이 기기 초안이 있으면 복원한다
+    var draft = state.classTime ? readDraftFor(state.classDate, state.classTime) : null;
+    if (draft) {
+      applyDraftToEditor(draft, null);
+      return;
+    }
+    maybeAutoLoadRoster();
   }
   function saveMsgShow(text) {
     el.saveMsg.textContent = text || '';
@@ -2542,53 +2715,195 @@
     });
     return out;
   }
-  /* ───── 자동 저장 (v1.13.0) — 0.8s 디바운스 + 직렬 저장 큐
-   *  · 팀·멤버·팀 크기·팀 추가/삭제·시작 구역이 바뀌면 markDirty() → scheduleAutosave()
-   *  · 한 번에 하나만 저장(inFlight) · 저장 중 또 바뀌면 pending 으로 표시해 응답 뒤 이어서 저장
-   *  · 페이지를 떠날 때(pagehide · hidden) 대기 중인 저장을 fetch keepalive 로 즉시 보낸다
-   *  · 상태 배지: 자동 저장 / 저장 중… / 저장됨 ✓ / 저장 실패 — 재시도(누르면 즉시 재시도) */
-  function saveStatusSet(kind, text) {
-    autosave.status = kind;
-    if (!el.saveBtn) return;
-    el.saveBtn.textContent = text;
-    el.saveBtn.setAttribute('data-status', kind);
-    el.saveBtn.disabled = (kind !== 'error');
+  /* ───── 임시 저장(초안 · localStorage 전용) + 'TV에 반영' (v1.14.0)
+   *  · 편집 중에는 이 기기의 localStorage (dot_team_draft_v1:<date>:<time>)에만 0.5초 디바운스로 저장한다.
+   *    페이지를 떠날 때(pagehide · hidden) 대기 중인 초안을 즉시 쓴다. — 편집 중 서버/TV 요청은 0건.
+   *  · 서버 슬롯과 달라진 초안이 있으면 상태 바: '임시 저장됨 · TV 미반영' + 되돌리기 + TV에 반영.
+   *  · 'TV에 반영'을 누를 때만 POST /api/team (action=save · 버전 확인 · 직렬 큐 · 409 충돌 상자).
+   *  · 성공하면 그 슬롯 초안을 지우고 'TV 반영됨 ✓'. 슬롯을 옮겨도 초안은 숨은 채 보존된다. */
+  function draftKeyFor(dateStr, time) {
+    return DRAFT_PREFIX + String(dateStr || '') + ':' + String(time || '');
   }
-  function canAutosave() {
-    return !!(state.authed && state.members.length > 0 && state.classTime);
+  function draftStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function draftStorageSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function draftStorageRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  function zoneLabelsCanon(labels) {
+    var out = {};
+    Object.keys(labels || {}).sort().forEach(function (k) { out[k] = labels[k]; });
+    return out;
   }
-  function cancelAutosave() {
-    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
-    autosave.pending = false;
-    autosave.switchTo = '';
-    autosave.keepaliveAfter = false;
-    autosave.gen += 1; // 진행 중인 예전 저장 응답은 무시 (force reload·슬롯 이동)
+  /** 지금 편집 상태의 비교 서명 — 빈 팀 제외 · 동명이인은 원래 이름 그대로 · zones 는 저장 형태와 같게 */
+  function currentSnapshotSig() {
+    var teams = [];
+    state.teams.forEach(function (t) { if (t && t.length) teams.push(t.slice()); });
+    var z = serializeZonesForSave();
+    var zsig = null;
+    if (z && z.count >= 1) zsig = { en: !!z.enabled, c: z.count, l: zoneLabelsCanon(z.labels), a: (z.assign || []).slice() };
+    return JSON.stringify({ size: state.size, teams: teams, zones: zsig });
   }
-  function scheduleAutosave() {
+  function serverSlotSig(slot) {
+    if (!slot || !Array.isArray(slot.teams) || !slot.teams.length) return '';
+    var teams = restoreBaseNames(slot.teams).filter(function (t) { return t && t.length; });
+    var zn = slot.zones ? normalizeZonesClient(slot.zones, teams.length) : null;
+    var zsig = null;
+    if (zn && zn.count >= 1) zsig = { en: !!zn.enabled, c: zn.count, l: zoneLabelsCanon(zn.labels), a: (zn.assign || []).slice() };
+    return JSON.stringify({ size: Number(slot.teamSize) || 3, teams: teams, zones: zsig });
+  }
+  function draftSig(d) {
+    if (!d || !Array.isArray(d.teams)) return '';
+    var teams = d.teams.filter(function (t) { return Array.isArray(t) && t.length; }).map(function (t) { return t.slice(); });
+    var sz = TEAM_SIZES.indexOf(Number(d.teamSize)) >= 0 ? Number(d.teamSize) : 3;
+    var zn = d.zones && typeof d.zones === 'object' ? normalizeZonesClient(d.zones, teams.length) : emptyZones();
+    var zsig = null;
+    if (zn && zn.count >= 1) zsig = { en: !!zn.enabled, c: zn.count, l: zoneLabelsCanon(zn.labels), a: (zn.assign || []).slice() };
+    return JSON.stringify({ size: sz, teams: teams, zones: zsig });
+  }
+  function localDraftPayload() {
+    var z = state.zones || emptyZones();
+    var teams = [];
+    state.teams.forEach(function (t) { if (t && t.length) teams.push(t.slice()); });
+    return {
+      v: 1, teamSize: state.size, teams: teams,
+      zones: { enabled: !!z.enabled, count: Number(z.count) || 0, labels: Object.assign({}, z.labels || {}), assign: (z.assign || []).slice() },
+      trials: Object.assign({}, state.trials || {}),
+      savedAt: new Date().toISOString()
+    };
+  }
+  function readDraftFor(dateStr, time) {
+    var key = draftKeyFor(dateStr, time);
+    var raw = draftStorageGet(key);
+    if (!raw) return null;
+    var d;
+    try { d = JSON.parse(raw); } catch (e) { draftStorageRemove(key); return null; }
+    if (!d || typeof d !== 'object' || !Array.isArray(d.teams)) return null;
+    var teams = d.teams.filter(function (t) { return Array.isArray(t) && t.length; }).map(function (t) { return t.map(String); });
+    if (!teams.length) return null;
+    var sz = Number(d.teamSize);
+    return {
+      teamSize: TEAM_SIZES.indexOf(sz) >= 0 ? sz : 3,
+      teams: teams,
+      zones: d.zones && typeof d.zones === 'object' ? d.zones : null,
+      trials: d.trials && typeof d.trials === 'object' && !Array.isArray(d.trials) ? d.trials : {},
+      savedAt: d.savedAt || ''
+    };
+  }
+  function removeDraftFor(dateStr, time) { draftStorageRemove(draftKeyFor(dateStr, time)); }
+  function draftDiffersFromServer(dateStr, time) {
+    var slot = state.slots[slotKeyFor(dateStr, time)] || null;
+    var serverSig = serverSlotSig(slot);
+    if (!serverSig) return flatten(state.teams).length > 0;
+    return currentSnapshotSig() !== serverSig;
+  }
+
+  var DRAFT_TAGS = { draft: '임시 저장됨 · TV 미반영', saving: 'TV에 반영 중…', saved: 'TV 반영됨 ✓', error: '반영 실패 — 다시 시도', idle: '' };
+  function canPublish() {
+    return !!(state.authed && state.classTime && state.members.length > 0);
+  }
+  function renderDraftBar() {
+    if (!el.draftBar) return;
+    var kind = state.draft.status;
+    if (kind === 'idle') { el.draftBar.hidden = true; if (el.draftTag) el.draftTag.textContent = ''; return; }
+    el.draftBar.hidden = false;
+    el.draftBar.setAttribute('data-status', kind);
+    if (el.draftTag) el.draftTag.textContent = DRAFT_TAGS[kind] || '';
+    var showDiscard = (kind === 'draft' || kind === 'error');
+    if (el.draftDiscardBtn) el.draftDiscardBtn.hidden = !showDiscard;
+    if (el.saveBtn) {
+      el.saveBtn.disabled = !(canPublish() && showDiscard);
+      el.saveBtn.textContent = (kind === 'saving') ? '반영 중…' : 'TV에 반영';
+    }
+  }
+  function draftStatusSet(kind, msg) {
+    state.draft.status = kind;
+    if (kind !== 'error') state.draft.errorMsg = '';
+    if (kind === 'error' && msg) state.draft.errorMsg = String(msg);
+    renderDraftBar();
+  }
+  function cancelDraftTimer() {
+    if (state.draft.timer) { clearTimeout(state.draft.timer); state.draft.timer = null; }
+  }
+  /** 지금 편집 상태를 이 기기 초안으로 저장한다 — 서버 요청은 전혀 하지 않는다. 서버 슬롯과 같아지면 초안을 지운다. */
+  function flushDraftNow() {
+    cancelDraftTimer();
+    if (!state.authed || !state.classTime) return;
+    var date = state.classDate || todayKstStr();
+    var time = state.classTime;
+    var key = draftKeyFor(date, time);
+    var slot = state.slots[slotKeyFor(date, time)] || null;
+    if (!flatten(state.teams).length) {
+      draftStorageRemove(key);
+      state.draft.active = false;
+      if (state.draft.status !== 'saving') draftStatusSet(slot ? 'saved' : 'idle');
+      renderDraftBar();
+      return;
+    }
+    if (draftDiffersFromServer(date, time)) {
+      var ok = draftStorageSet(key, JSON.stringify(localDraftPayload()));
+      state.draft.active = ok;
+      if (state.draft.status !== 'saving') draftStatusSet('draft');
+    } else {
+      draftStorageRemove(key);
+      state.draft.active = false;
+      if (state.draft.status !== 'saving') draftStatusSet('saved');
+    }
+    renderDraftBar();
+  }
+  function scheduleDraftSave() {
     if (!state.authed) return;
-    if (!canAutosave()) { saveStatusSet('idle', '자동 저장'); return; }
-    if (autosave.timer) clearTimeout(autosave.timer);
-    autosave.pending = true;
-    saveStatusSet('saving', '저장 중…');
-    autosave.timer = setTimeout(function () {
-      autosave.timer = null;
-      runAutosave(false);
-    }, AUTOSAVE_DEBOUNCE_MS);
+    cancelDraftTimer();
+    state.draft.timer = setTimeout(function () { state.draft.timer = null; flushDraftNow(); }, DRAFT_DEBOUNCE_MS);
   }
-  function retryAutosave() {
-    if (autosave.inFlight || !canAutosave()) return;
+  /** pagehide · hidden 순간: 대기 중인 초안을 localStorage 에 즉시 쓴다 (서버 전송 없음) */
+  function flushDraftForUnload() {
+    if (state.draft.timer) { cancelDraftTimer(); flushDraftNow(); }
+  }
+
+  /** 서버 슬롯 위에 이 기기 초안을 복원한다 (동명이인·zones·체험 표시 포함) */
+  function applyDraftToEditor(draft, slot) {
+    cancelDrag();
+    cancelZoneDrag();
+    cancelDraftTimer();
+    var teams = draft.teams.map(function (t) { return t.slice(); });
+    state.teams = teams;
+    state.members = flatten(teams);
+    state.swap = null;
+    state.zoneSwap = null;
+    state.size = TEAM_SIZES.indexOf(Number(draft.teamSize)) >= 0 ? Number(draft.teamSize) : state.size;
+    state.version = slot ? (Number(slot.version) || 0) : 0;
+    state.savedTeam = slot || null;
+    state.legacyBanner = '';
+    state.trials = Object.assign({}, draft.trials || {});
+    state.zones = draft.zones ? normalizeZonesClient(draft.zones, state.teams.length) : emptyZones();
+    syncZonesWithTeams();
+    namesErrorShow('');
     saveMsgShow('');
-    if (el.conflictBox) el.conflictBox.hidden = true;
-    runAutosave(false);
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
+    el.conflictBox.hidden = true;
+    state.dirty = true;
+    state.draft.active = true;
+    renderAll();
+    refreshTimetable();
+    syncSlotSavedMarks();
+    renderSlotsSummary();
+    draftStatusSet('draft');
+    return true;
   }
-  function runAutosave(keepalive) {
+
+  /** 'TV에 반영' — 지금 편집 상태를 서버에 저장하고 TV를 갱신한다 (버전 포함 · 한 번에 하나 직렬 큐). */
+  function publishToTv() {
     if (!state.authed) return;
-    if (!canAutosave()) { autosave.pending = false; saveStatusSet('idle', '자동 저장'); return; }
-    if (autosave.inFlight) { autosave.pending = true; return; }
-    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
-    autosave.inFlight = true;
-    autosave.pending = false;
-    state.saving = true;
+    if (state.publish.inFlight) { state.publish.queued = true; renderDraftBar(); return; }
+    if (!state.classTime) { saveMsgShow('오늘은 저장할 수 있는 수업 시간이 없어요.'); return; }
+    if (!state.members.length) { saveMsgShow('명단을 먼저 채워 주세요.'); return; }
+    cancelDraftTimer();
+    var date = state.classDate || todayKstStr();
+    if (draftDiffersFromServer(date, state.classTime)) {
+      if (draftStorageSet(draftKeyFor(date, state.classTime), JSON.stringify(localDraftPayload()))) state.draft.active = true;
+    }
+    publishSend(false);
+  }
+  function publishSend() {
+    if (!canPublish()) { draftStatusSet('idle'); return; }
     var key = slotKeyFor(state.classDate, state.classTime);
     var curSlot = state.slots[key] || null;
     var payload = {
@@ -2601,26 +2916,26 @@
     };
     var z = serializeZonesForSave();
     if (z) payload.zones = z;
-    var targetKey = key, targetDate = state.classDate, targetTime = state.classTime;
-    var gen = autosave.gen;
-    saveStatusSet('saving', '저장 중…');
+    var ctx = { key: key, date: state.classDate, time: state.classTime, sentSig: currentSnapshotSig(), gen: state.publish.gen };
+    state.publish.inFlight = true;
+    state.saving = true;
+    draftStatusSet('saving');
+    saveMsgShow('');
     if (el.conflictBox) el.conflictBox.hidden = true;
     if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
-    var opts = {
+    fetch(API, {
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload)
-    };
-    if (keepalive) opts.keepalive = true;
-    fetch(API, opts).then(parseRes).catch(function () { return { status: 0, ok: false, body: {} }; }).then(function (res) {
-      autosave.inFlight = false;
+    }).then(parseRes).catch(function () { return { status: 0, ok: false, body: {} }; }).then(function (res) {
+      state.publish.inFlight = false;
       state.saving = false;
-      if (gen !== autosave.gen) return; // 취소된 저장(다른 슬롯으로 이동·force reload) 응답은 버린다
-      handleAutosaveResult(res, targetKey, targetDate, targetTime);
+      if (ctx.gen !== state.publish.gen) return; // 다른 슬롯 이동·초기화 뒤 도착한 응답은 버린다
+      handlePublishResult(res, ctx);
     });
   }
-  function handleAutosaveResult(res, targetKey, targetDate, targetTime) {
-    var stillSame = !!(state.authed && state.classTime === targetTime && state.classDate === targetDate);
+  function handlePublishResult(res, ctx) {
+    var stillSame = !!(state.authed && state.classTime === ctx.time && state.classDate === ctx.date);
     if (res.status === 200 && res.ok && res.body && res.body.team) {
       var body = res.body;
       var team = body.team;
@@ -2629,11 +2944,11 @@
         state.slots = normalizeClientSlots(body.slots);
       }
       if (Array.isArray(body.pairs)) state.pairs = normalizePairsClient(body.pairs);
-      if (!state.slots[targetKey] && Array.isArray(team.teams) && !savedExpired) {
+      if (!state.slots[ctx.key] && Array.isArray(team.teams) && !savedExpired) {
         var added = slotFromLegacyTeam(team);
-        if (added && added.classTime) state.slots[slotKeyFor(added.classDate || targetDate, added.classTime)] = added;
+        if (added && added.classTime) state.slots[slotKeyFor(added.classDate || ctx.date, added.classTime)] = added;
       }
-      var savedSlot = state.slots[targetKey] || null;
+      var savedSlot = state.slots[ctx.key] || null;
       state.version = savedSlot ? (Number(savedSlot.version) || state.version + 1) : (Number(team.version) || state.version + 1);
       var duplicates = Array.isArray(body.duplicates) ? body.duplicates : [];
       var warnings = Array.isArray(body.warnings) ? body.warnings : [];
@@ -2648,54 +2963,182 @@
         if (warnings.length) {
           // M4: 팀기록 시트 저장은 실패했지만 팀(TV)은 저장된 상태 — 코치에게 보이게 알린다
           if (el.saveWarn) { el.saveWarn.textContent = '팀은 저장됐지만 팀기록 시트 저장에 실패했어요'; el.saveWarn.hidden = false; }
-          showToast('팀은 저장됐지만 팀기록 시트 저장에 실패했어요');
         } else if (el.saveWarn) {
           el.saveWarn.hidden = true;
           el.saveWarn.textContent = '';
         }
-        if (!savedExpired) clearDirty();
+        if (currentSnapshotSig() === ctx.sentSig) {
+          removeDraftFor(ctx.date, ctx.time);
+          state.draft.active = false;
+          clearDirty();
+          draftStatusSet('saved');
+          showToast(warnings.length ? '팀은 저장됐지만 팀기록 시트 저장에 실패했어요' : (savedExpired ? 'TV에 반영했어요 (이미 끝난 수업)' : 'TV에 반영했어요'));
+        } else {
+          // 반영 중에 또 편집됐다 — 그 변경은 이 기기 초안으로 남겨 두고 새 상태를 보여 준다
+          state.draft.active = true;
+          draftStatusSet('draft');
+          scheduleDraftSave();
+        }
+      } else if (savedSlot && !savedExpired) {
+        removeDraftFor(ctx.date, ctx.time);
       }
-      // 저장 중 또 바뀌었으면 이어서 저장 (직렬 큐)
-      if (autosave.pending || autosave.timer) {
-        if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
-        if (canAutosave()) { runAutosave(!!autosave.keepaliveAfter && !!document.hidden); return; }
-      }
-      var pendingSwitch = autosave.switchTo;
-      autosave.switchTo = '';
-      autosave.keepaliveAfter = false;
-      if (stillSame) saveStatusSet('saved', '저장됨 ✓');
-      if (pendingSwitch && stillSame) performSwitch(pendingSwitch);
+      if (state.publish.queued) { state.publish.queued = false; publishSend(); }
       return;
     }
-    autosave.pending = false;
-    autosave.switchTo = '';
-    autosave.keepaliveAfter = false;
+    state.publish.queued = false;
     if (res.status === 401) {
       state.authed = false;
-      saveStatusSet('error', '저장 실패 — 재시도');
+      draftStatusSet('error', '로그인이 만료됐어요');
       showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.');
       return;
     }
     if (res.status === 409) {
-      saveStatusSet('error', '저장 실패 — 재시도');
+      draftStatusSet('error');
       if (el.conflictBox) el.conflictBox.hidden = false;
       return;
     }
-    saveStatusSet('error', '저장 실패 — 재시도');
+    draftStatusSet('error');
     if (res.status === 403) { saveMsgShow('저장할 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.'); return; }
     if (res.status === 413) { saveMsgShow((res.body && res.body.message) || '저장할 내용이 너무 커요. 지난 시간대 저장분을 삭제한 뒤 다시 시도해 주세요.'); return; }
     if (res.status === 503) { saveMsgShow('지금은 저장할 수 없어요. (' + ((res.body && res.body.missing_env) || '설정') + ' 확인 필요)'); return; }
     if (res.status === 400) { saveMsgShow((res.body && res.body.message) || '저장하지 못했어요. 입력값을 확인해 주세요.'); return; }
     saveMsgShow((res.body && res.body.message) || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
-  /** pagehide · hidden 순간: 대기 중인 저장을 keepalive 로 즉시 보낸다 (유실 방지) */
-  function flushAutosaveForUnload() {
-    if (!state.authed || !canAutosave()) return;
-    if (autosave.timer) { clearTimeout(autosave.timer); autosave.timer = null; }
-    if (!state.dirty && !autosave.pending && !autosave.inFlight) return;
-    if (autosave.inFlight) { autosave.pending = true; autosave.keepaliveAfter = true; return; }
-    runAutosave(true);
+  /** 되돌리기 — 이 슬롯의 이 기기 초안을 버리고 서버 슬롯(TV에 떠 있는 내용)으로 돌아간다. */
+  function discardDraft() {
+    if (!state.classTime) return;
+    cancelDraftTimer();
+    var date = state.classDate || todayKstStr();
+    var time = state.classTime;
+    removeDraftFor(date, time);
+    state.draft.active = false;
+    state.draft.errorMsg = '';
+    if (el.conflictBox) el.conflictBox.hidden = true;
+    saveMsgShow('');
+    if (el.saveWarn) { el.saveWarn.hidden = true; el.saveWarn.textContent = ''; }
+    var saved = state.slots[slotKeyFor(date, time)] || null;
+    if (saved) {
+      applySlotToEditor(saved, { silent: true, noDraft: true });
+      draftStatusSet('saved');
+    } else {
+      clearEditor();
+      refreshTimetable();
+      syncSlotSavedMarks();
+      renderSlotsSummary();
+      draftStatusSet('idle');
+    }
+    showToast('초안을 버렸어요');
   }
+
+  /* ───── 바디코디 자동 명단 불러오기 (v1.14.0 · 읽기 전용 API) ─────
+   *  · '불러오기' 버튼: 지금 고른 수업 시간의 명단(+체험)을 /api/team load_roster 로 가져온다.
+   *  · 저장된 슬롯·초안이 이미 있는 슬롯은 절대 자동으로 덮지 않는다 — '명단 다시 불러오기' → 인라인 확인.
+   *  · 빈 슬롯만 페이지당 슬롯 1회 자동으로 불러온다 (조용히). 불러오면 기본 '단짝 우선' 조 편성. */
+  function rosterStatusShow(msg, isErr) {
+    if (!el.rosterStatus) return;
+    el.rosterStatus.textContent = msg || '';
+    el.rosterStatus.hidden = !msg;
+    el.rosterStatus.classList.toggle('is-err', !!isErr);
+  }
+  function renderRosterButton() {
+    if (!el.rosterLoadBtn) return;
+    var has = state.members.length > 0 || state.teams.length > 0;
+    el.rosterLoadBtn.textContent = state.rosterPending ? '불러오는 중…' : (has ? '명단 다시 불러오기' : '불러오기');
+    el.rosterLoadBtn.disabled = !!state.rosterPending || !state.classTime;
+  }
+  function maybeAutoLoadRoster() {
+    if (!state.authed || !state.classTime || state.rosterPending) return;
+    if (state.members.length > 0 || state.teams.length > 0) return;
+    var date = state.classDate || todayKstStr();
+    if (state.slots[slotKeyFor(date, state.classTime)]) return;
+    var key = date + ' ' + state.classTime;
+    if (!state.autoRosterTried) state.autoRosterTried = {};
+    if (state.autoRosterTried[key]) return;
+    state.autoRosterTried[key] = true;
+    loadRoster(true);
+  }
+  function applyRosterMembers(roster) {
+    var names = [];
+    var trials = {};
+    (roster.members || []).forEach(function (m) {
+      if (!m || typeof m.name !== 'string') return;
+      var n = m.name.trim();
+      if (!n) return;
+      names.push(n);
+      if (m.isTrial === true) trials[n] = true;
+    });
+    if (!names.length) return 0;
+    cancelDrag();
+    cancelZoneDrag();
+    state.trials = trials;
+    state.members = names;
+    state.swap = null;
+    state.teams = distribute(names, state.size);
+    // 기본값: 단짝 우선 조 편성 (최근 56일 pairs) — 기록이 없으면 기본 분배 그대로
+    var arranged = arrangeWithPairs(names, state.size, state.pairs || []);
+    if (arranged.satisfied > 0) {
+      state.teams = arranged.teams;
+      state.members = arranged.members;
+    }
+    syncZonesWithTeams();
+    renderAll();
+    markDirty();
+    return names.length;
+  }
+  function loadRoster(auto) {
+    if (!state.authed || state.rosterPending) return;
+    var time = state.classTime;
+    var date = state.classDate || todayKstStr();
+    if (!time) { if (!auto) showToast('수업 시간이 없어 명단을 불러올 수 없어요'); return; }
+    state.rosterPending = true;
+    renderRosterButton();
+    if (!auto) rosterStatusShow('바디코디에서 명단을 불러오는 중…', false);
+    apiPost({ action: 'load_roster', date: date, time: time }).then(function (res) {
+      state.rosterPending = false;
+      renderRosterButton();
+      if (state.classDate !== date || state.classTime !== time) return; // 응답 전에 슬롯이 바뀌었으면 버린다
+      if (res.status === 200 && res.ok && res.body && res.body.ok) {
+        var body = res.body;
+        if (!body.found) {
+          if (!auto) rosterStatusShow(time + ' 수업이 바디코디에 없어요', false);
+          return;
+        }
+        var members = Array.isArray(body.members) ? body.members : [];
+        if (!members.length) {
+          rosterStatusShow(time + ' 수업 명단이 비어 있어요', false);
+          if (!auto) showToast('불러온 이름이 없어요');
+          return;
+        }
+        if (auto && (state.members.length > 0 || state.teams.length > 0)) return;
+        var n = applyRosterMembers(body);
+        var tc = trialCount();
+        var title = body.title ? body.title + ' · ' : '';
+        rosterStatusShow(time + ' ' + title + n + '명 불러왔어요' + (tc ? ' (체험 ' + tc + '명)' : ''), false);
+        showToast(n + '명 불러왔어요' + (tc ? ' · 체험 ' + tc + '명' : ''));
+        return;
+      }
+      if (res.status === 401) { state.authed = false; showLogin('로그인이 만료됐어요. 다시 PIN 을 입력해 주세요.'); return; }
+      if (auto) return; // 자동 호출 실패는 조용히 넘어간다
+      if (res.status === 403) { rosterStatusShow('명단을 불러올 권한이 없어요. 코치 PIN 으로 다시 로그인해 주세요.', true); return; }
+      if (res.status === 503) { rosterStatusShow((res.body && res.body.message) || '바디코디 연동 설정이 아직 안 돼 있어요', true); return; }
+      rosterStatusShow((res.body && res.body.message) || '명단을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.', true);
+    });
+  }
+  function requestRosterLoad() {
+    if (state.rosterPending) return;
+    if (!state.classTime) { showToast('수업 시간을 먼저 골라 주세요'); return; }
+    if (el.rosterConfirm) el.rosterConfirm.hidden = true;
+    if (state.members.length > 0 || state.teams.length > 0) {
+      if (el.rosterConfirm) el.rosterConfirm.hidden = false;
+      return;
+    }
+    loadRoster(false);
+  }
+  function confirmRosterLoad() {
+    if (el.rosterConfirm) el.rosterConfirm.hidden = true;
+    loadRoster(false);
+  }
+
 
   /* ───── 이벤트 ───── */
   el.loginForm.addEventListener('submit', function (ev) {
@@ -2765,11 +3208,16 @@
     requestSlotSwitch(slot);
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { flushAutosaveForUnload(); return; }
+    if (document.hidden) { flushDraftForUnload(); return; }
     refreshTimetable();
-    if (autosave.pending && !autosave.inFlight) { runAutosave(false); }
   });
-  window.addEventListener('pagehide', flushAutosaveForUnload);
+  window.addEventListener('pagehide', flushDraftForUnload);
+  // 임시 저장(초안)의 되돌리기 · TV에 반영
+  if (el.draftDiscardBtn) el.draftDiscardBtn.addEventListener('click', discardDraft);
+  // 바디코디 자동 명단 — 불러오기(수동) · 다시 불러오기 확인 바
+  if (el.rosterLoadBtn) el.rosterLoadBtn.addEventListener('click', requestRosterLoad);
+  if (el.rosterConfirmBtn) el.rosterConfirmBtn.addEventListener('click', confirmRosterLoad);
+  if (el.rosterCancelBtn) el.rosterCancelBtn.addEventListener('click', function () { if (el.rosterConfirm) el.rosterConfirm.hidden = true; });
   setInterval(function () { refreshTimetable(); }, 30000);
   el.namesInput.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
@@ -2795,10 +3243,8 @@
 
   el.shuffleBtn.addEventListener('click', shuffle);
   if (el.priorityBtn) el.priorityBtn.addEventListener('click', priorityShuffle);
-  // 자동 저장 상태 배지 — 저장 실패 상태일 때만 눌러서 즉시 재시도
-  el.saveBtn.addEventListener('click', function () {
-    if (autosave.status === 'error') retryAutosave();
-  });
+  // 'TV에 반영' 버튼 — 누를 때만 서버 저장 + TV 갱신 (편집 중에는 이 기기 초안으로만 저장)
+  el.saveBtn.addEventListener('click', publishToTv);
 
   /* 시작 구역 컨트롤 */
   if (el.zonesToggle) el.zonesToggle.addEventListener('click', function () { setZonesEnabled(!zonesActive()); });
@@ -2824,7 +3270,7 @@
       if (!clean || clean === id) delete state.zones.labels[id];
       else state.zones.labels[id] = clean;
       renderTeams(); // 팀 카드의 배지 글자를 바로 갱신
-      markDirty(); // 0.8s 디바운스 자동 저장
+      markDirty(); // 이 기기 초안에만 0.5s 디바운스 저장
     });
     el.zoneLabels.addEventListener('focusout', function (ev) {
       var inp = ev.target && ev.target.closest ? ev.target.closest('.zone-input') : null;
@@ -2993,6 +3439,10 @@
 
   el.conflictReloadBtn.addEventListener('click', function () {
     el.conflictBox.hidden = true;
+    // 최신 불러오기 — 이 슬롯의 이 기기 초안을 버리고 서버의 최신 저장본으로 되돌아간다
+    cancelDraftTimer();
+    if (state.classTime) removeDraftFor(state.classDate || todayKstStr(), state.classTime);
+    state.draft.active = false;
     loadCurrentTeam({ force: true }).then(function () { showToast('최신 상태를 불러왔어요'); });
   });
 
@@ -3071,9 +3521,21 @@
         dirtyHidden: el.dirtyNote ? el.dirtyNote.hidden : true,
         zones: { enabled: !!z.enabled, count: Number(z.count) || 0, labels: Object.assign({}, z.labels || {}), assign: (z.assign || []).slice() },
         zoneSwap: state.zoneSwap, zoneDragging: !!(state.zoneDrag && state.zoneDrag.active),
-        saveStatus: el.saveBtn ? el.saveBtn.textContent : '', saveStatusKind: autosave.status,
+        saveStatus: el.draftTag ? el.draftTag.textContent : '', saveStatusKind: state.draft.status,
         saveDisabled: el.saveBtn ? el.saveBtn.disabled : true,
-        autoSaving: autosave.inFlight, autoPending: autosave.pending, autoTimer: !!autosave.timer
+        publishText: el.saveBtn ? el.saveBtn.textContent : '',
+        autoSaving: state.publish.inFlight, autoPending: state.publish.queued, autoTimer: !!state.draft.timer,
+        draftActive: !!state.draft.active, draftBarHidden: el.draftBar ? el.draftBar.hidden : true,
+        draftDiscardHidden: el.draftDiscardBtn ? el.draftDiscardBtn.hidden : true,
+        trials: Object.keys(state.trials || {}),
+        rosterPending: !!state.rosterPending,
+        rosterStatus: el.rosterStatus ? el.rosterStatus.textContent : '',
+        rosterBtn: el.rosterLoadBtn ? el.rosterLoadBtn.textContent : '',
+        rosterBtnDisabled: el.rosterLoadBtn ? el.rosterLoadBtn.disabled : true,
+        rosterConfirmHidden: el.rosterConfirm ? el.rosterConfirm.hidden : true,
+        ocrDetailsOpen: !!(el.ocrDetails && el.ocrDetails.open),
+        draftStoredKeys: (function () { var out = []; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('dot_team_draft_v1:') === 0) out.push(k); } } catch (e) {} return out.sort(); })(),
+        autoLoadCalls: state.autoRosterTried ? Object.keys(state.autoRosterTried).sort() : []
       };
     }
   };

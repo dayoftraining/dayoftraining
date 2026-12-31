@@ -978,7 +978,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.8.4', 'VERSION is 1.8.4');
+  eq(M.VERSION, '1.9.0', 'VERSION is 1.9.0');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1317,6 +1317,49 @@
   ok(trailingWs.indexOf('or Rest\n─────────────\n※') > 0, 'v1.8.0 trailing spaces/newlines trimmed before separator', JSON.stringify(trailingWs.slice(-70)));
   ok(M.hasOrRestNote('※ OR REST 선택 가능') === true, 'v1.8.0 existing note detection is case-insensitive');
   ok(M.hasOrRestNote('※ Rest or Hanging Hollow') === false, 'v1.8.0 Rest or note line is not treated as an or Rest note');
+
+  /* ── 30. v1.9.0 WOD 구조/용어 자동완성 — CATALOG 와 분리 (장비·주기표 통계 무영향) ── */
+  var wantTerms = ['Cash-in', 'Cash-out', 'Buy-in', 'Buy-out', 'EMOM', 'AMRAP', 'For Time', 'E2MOM', 'E3MOM', 'Every', 'Rest', 'Synchro', 'I go, you go', 'Tabata', 'Chipper', 'Ladder', 'Partner', 'Team of', 'Rounds', 'Reps', 'Min', 'Sec', 'Cal', 'Unbroken', 'YGIG'];
+  ok(Array.isArray(M.STRUCTURE_TERMS) && wantTerms.every(function (t) { return M.STRUCTURE_TERMS.indexOf(t) >= 0; }),
+    'v1.9.0 STRUCTURE_TERMS has all 25 structure terms', M.STRUCTURE_TERMS);
+  ok(wantTerms.every(function (t) { return !M.CATALOG.some(function (e) { return e.name === t; }); }),
+    'v1.9.0 structure terms never pollute CATALOG (movement stats untouched)');
+  ok(M.detectMovements('AMRAP 10min\n1. 10 Burpee\nCash-out: 100cal Row').map(function (x) { return x.name; }).sort().join(',') === 'Burpee,Row',
+    'v1.9.0 detectMovements ignores EMOM/AMRAP/Cash-in/Cash-out structure words', M.detectMovements('AMRAP 10min\n1. 10 Burpee\nCash-out: 100cal Row').map(function (x) { return x.name; }));
+  function candNames(q, n) { return M.suggest(q, q.length, { limit: 8 }).items.slice(0, n || 8).map(function (i) { return i.name; }); }
+  ok(candNames('Cash').indexOf('Cash-in') >= 0 && candNames('Cash').indexOf('Cash-out') >= 0, 'v1.9.0 autocomplete Cash → Cash-in / Cash-out', candNames('Cash'));
+  ok(candNames('AMRA')[0] === 'AMRAP' && candNames('EMO')[0] === 'EMOM' && candNames('EM2')[0] === 'E2MOM' || candNames('E2M')[0] === 'E2MOM', 'v1.9.0 autocomplete AMRA→AMRAP · EMO→EMOM · E2M→E2MOM', [candNames('AMRA'), candNames('EMO'), candNames('E2M')]);
+  ok(candNames('Tea').indexOf('Team of') >= 0 && candNames('For t').indexOf('For Time') >= 0 && candNames('I go').indexOf('I go, you go') >= 0,
+    'v1.9.0 autocomplete multi-word terms Team of · For Time · I go, you go', [candNames('Tea'), candNames('For t'), candNames('I go')]);
+  ok(candNames('Chi')[0] === 'Chipper' && candNames('Tab')[0] === 'Tabata' && candNames('Unbr')[0] === 'Unbroken' && candNames('Lad')[0] === 'Ladder',
+    'v1.9.0 autocomplete Chipper · Tabata · Unbroken · Ladder', [candNames('Chi'), candNames('Tab'), candNames('Unbr'), candNames('Lad')]);
+  var cashItem = M.suggest('Cash', 4, { limit: 8 }).items.filter(function (i) { return i.name === 'Cash-in'; })[0];
+  ok(!!cashItem && cashItem.isTerm === true && cashItem.group === 'term', 'v1.9.0 term candidates carry isTerm/group=term');
+  var cashRep = M.replacementFor('Cash', 4, 'Cash-in');
+  ok(cashRep && cashRep.start === 0 && cashRep.end === 4 && cashRep.insert === 'Cash-in', 'v1.9.0 replacementFor replaces typed Cash with Cash-in', cashRep);
+  // 동작 자동완성은 그대로
+  ok(candNames('Burp')[0] === 'Burpee' && candNames('Sled P').indexOf('Sled Push') >= 0, 'v1.9.0 movement autocomplete still works (Burp→Burpee · Sled P→Sled Push)');
+
+  /* ── 31. v1.9.0 오타 1탭 제안 — 4글자 이상 영문 · 편집 거리 1~2 · 자동 교체 없음 ── */
+  var ty1 = M.typoSuggestions('1. 10 Burpe\n2. 5 Thruser\n3. 20 Burpee');
+  ok(ty1.length === 2 && ty1[0].word === 'Burpe' && ty1[0].suggestion === 'Burpee' && ty1[0].distance === 1 && ty1[0].start === 6 && ty1[0].end === 11,
+    'v1.9.0 typo Burpe → Burpee? (distance 1, exact offsets)', ty1);
+  ok(ty1[1].word === 'Thruser' && ty1[1].suggestion === 'Thruster', 'v1.9.0 typo Thruser → Thruster?', ty1[1]);
+  var ty2 = M.typoSuggestions('5. 12 Deadlfit');
+  ok(ty2.length === 1 && ty2[0].suggestion === 'Deadlift' && ty2[0].distance === 2, 'v1.9.0 typo distance 2 Deadlfit → Deadlift?', ty2);
+  ok(M.typoSuggestions('1. 10 Burpee\n2. 5 Thruster\n3. 20 Burpees\n4. AMRAP 10\n5. 12 DB Thruster\n6. Cash-in').length === 0,
+    'v1.9.0 exact movements / aliases / plurals / abbreviations / terms are never suggested');
+  ok(M.typoSuggestions('1. Bur\n2. Row\n3. WBS\n4. Ski').length === 0, 'v1.9.0 words shorter than 4 letters are not scanned');
+  ok(M.typoSuggestions('※ Burpe note\n[Thruser memo]\n1. Burpee').length === 0, 'v1.9.0 ※ note lines and [memo] lines are skipped');
+  ok(M.typoSuggestions('Team of 3: 10 DB Thruster, 10 Box Jump, Rest 1min\nTime Cap: 20min\nRemain Time: MAX Cal Erg').length === 0,
+    'v1.9.0 normal WOD prose/structure words produce no false typo chips');
+  var ty3 = M.typoSuggestions('Burpe and Burpe');
+  ok(ty3.length === 1 && ty3[0].word === 'Burpe', 'v1.9.0 duplicate typo word shows one chip (deduped)', ty3);
+  ok(typeof M.editDistance === 'function' && M.editDistance('burpe', 'burpee', 2) === 1 && M.editDistance('abc', 'xyz', 2) === 3,
+    'v1.9.0 editDistance helper (maxD early exit)');
+  ok(M.typoSuggestions('Cash').length === 0 && M.typoSuggestions('AMRA').length === 0, 'v1.9.0 prefixes of structure terms (Cash, AMRA) are not flagged as typos');
+  ok(M.typoSuggestions('1. Burpe\n2. Burpe Broad Jump').some(function (s) { return s.suggestion === 'Burpee'; }),
+    'v1.9.0 typo inside multi-word line still detected');
 
   finish();
 

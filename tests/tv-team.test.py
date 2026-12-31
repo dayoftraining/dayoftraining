@@ -1051,17 +1051,28 @@ def main():
         pv.wait_for_timeout(500)
         zv = pv.evaluate("""() => {
             const cards = [...document.querySelectorAll('.team-card')];
-            const zb = cards.map(c => { const z = c.querySelector('.tc-zone'); return z ? { k: z.querySelector('.tc-zone-k').textContent, v: z.querySelector('.tc-zone-v').textContent } : null; });
+            const zb = cards.map(c => { const z = c.querySelector('.tc-zone'); if (!z) return null;
+                const sub = c.querySelector('.tc-sub'); const v = c.querySelector('.tc-zone-v');
+                return { v: v.textContent, sub: sub ? sub.textContent : '', children: [...c.children].map(x => x.className),
+                    zFont: parseFloat(getComputedStyle(v).fontSize), subFont: sub ? parseFloat(getComputedStyle(sub).fontSize) : 0 }; });
             const first = cards[0].querySelector('.tc-zone'); const cs = getComputedStyle(first);
             const fv = getComputedStyle(first.querySelector('.tc-zone-v'));
+            const nozone = cards[4];
             return { cards: cards.length, zb: zb, bg: cs.backgroundColor, fg: cs.color, fontSize: parseFloat(fv.fontSize), fontWeight: fv.fontWeight,
                 tcFont: parseFloat(getComputedStyle(cards[0].querySelector('.tc-member')).fontSize), imgs: document.querySelectorAll('.tc-zone img').length,
-                overflow: document.documentElement.scrollWidth > window.innerWidth };
+                overflow: document.documentElement.scrollWidth > window.innerWidth,
+                fallback: { name: (nozone.querySelector('.tc-name') || {}).textContent || '', num: (nozone.querySelector('.tc-num') || {}).textContent || '',
+                    zone: !!nozone.querySelector('.tc-zone'), head: !!nozone.querySelector('.tc-head') } };
         }""")
-        check('ZV1: /tv Team View renders each team\'s starting zone as a big badge (assigned 4: 로잉·2·박스·4 · E/F none) with 시작 prefix',
-              zv['cards'] == 6 and zv['zb'] == [{'k': '시작', 'v': '로잉'}, {'k': '시작', 'v': '2'}, {'k': '시작', 'v': '박스'}, {'k': '시작', 'v': '4'}, None, None], zv['zb'])
-        check('ZV2: zone badge is high-contrast ivory-on-charcoal (#e6d5b8 bg · #141311 text) with large bold text readable from afar',
-              zv['bg'] == 'rgb(230, 213, 184)' and zv['fg'] == 'rgb(20, 19, 17)' and zv['fontSize'] >= 24 and int(zv['fontWeight']) >= 800
+        check('ZV1: /tv Team View flipped hierarchy — assigned teams show zone on top (로잉·2·박스·4) then sub TEAM A · 3명 then names; E/F fallback plain',
+              zv['cards'] == 6 and [x['v'] if x else None for x in zv['zb']] == ['로잉', '2', '박스', '4', None, None]
+              and [x['sub'] if x else None for x in zv['zb']] == ['TEAM A · 3명', 'TEAM B · 3명', 'TEAM C · 3명', 'TEAM D · 3명', None, None]
+              and zv['zb'][0]['children'] == ['tc-zone', 'tc-sub', 'tc-list']
+              and zv['zb'][0]['zFont'] > zv['zb'][0]['subFont'], zv['zb'])
+        check('ZV1b: teams without a zone keep the old TEAM E/F header exactly (tc-head · tc-name TEAM E · tc-num 2명)',
+              zv['fallback'] == {'name': 'TEAM E', 'num': '2명', 'zone': False, 'head': True}, zv['fallback'])
+        check('ZV2: zone header is high-contrast ivory-on-charcoal (#e6d5b8 bg · #141311 text) with large bold text readable from afar (≥ 26px at 1280)',
+              zv['bg'] == 'rgb(230, 213, 184)' and zv['fg'] == 'rgb(20, 19, 17)' and zv['fontSize'] >= 26 and int(zv['fontWeight']) >= 800
               and zv['fontSize'] >= zv['tcFont'] * 0.7 and not zv['overflow'],
               (zv['bg'], zv['fg'], zv['fontSize'], zv['tcFont'], zv['fontWeight'], zv['overflow']))
         pv.screenshot(path=os.path.join(SHOT_DIR, 'tv_team_zones_1280.png'))

@@ -1059,6 +1059,162 @@
     await handler(ocrReq(), res);
     restoreFetch();
     ok(res.statusCode === 504 && res.body.error === 'gemini_timeout', 'aborted Gemini fetch → 504 gemini_timeout (20s timeout)', [res.statusCode, res.body]);
+
+    /* ── 12. 바디코디 자동 명단 (load_roster → Open API 읽기 전용 GET 2종 병렬 · PII 제거) ── */
+    var BC_KEY = 'test-bodycodi-key-xyz-987';
+    var BC_ENV = Object.assign({}, GOOD_ENV, { BODYCODI_API_KEY: BC_KEY });
+    var ROSTER_DATE = '2026-12-31';
+    function rosterReq(extra) {
+      return fakeReq(Object.assign({
+        method: 'POST',
+        headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_coach_session=' + renewedCoach.value },
+        body: JSON.stringify({ action: 'load_roster', date: ROSTER_DATE, time: '10:00' })
+      }, extra || {}));
+    }
+    ok(I.BODYCODI_BASE_URL === 'https://openapi.bodycodi.com/open-api/v1' && I.BODYCODI_TIMEOUT_MS === 8000,
+      'Bodycodi constants: base URL + 8s timeout', [I.BODYCODI_BASE_URL, I.BODYCODI_TIMEOUT_MS]);
+    var lvOk = I.validateLoadRosterInput({ date: '2026-12-31', time: '9:05' });
+    ok(lvOk.ok === true && lvOk.date === '2026-12-31' && lvOk.time === '09:05' &&
+      I.validateLoadRosterInput({ date: '2026-13-01', time: '10:00' }).field === 'date' &&
+      I.validateLoadRosterInput({ date: '2026-12-31', time: '25:00' }).field === 'time',
+      'validateLoadRosterInput: YYYY-MM-DD + zero-padded HH:MM, rejects bad date/time');
+
+    // 순수 함수 — 수업 매칭(CLASS · KST HH:MM) · CANCELED 제외 · 네이버 CONFIRMED 합치기(중복 이름 제외 · headcount>1 · 체험) · PII 미포함
+    var bcSchedules = [
+      { scheduleId: 'S1', type: 'APPOINTMENT', title: 'PT', startAt: '2026-12-31T10:00:00+09:00', attendeeCount: 1, capacity: 1, attendees: [{ memberId: 'M0', name: '피티', status: 'RESERVED' }] },
+      { scheduleId: 'S2', type: 'CLASS', title: '모닝 크로스핏', startAt: '2026-12-31T10:00:00+09:00', attendeeCount: 4, capacity: 12,
+        attendees: [
+          { memberId: 'M1', name: '김민수', status: 'ATTENDED' },
+          { memberId: 'M2', name: '이지연', status: 'RESERVED' },
+          { memberId: 'M3', name: '박취소', status: 'CANCELED' },
+          { memberId: 'M4', name: '최대기', status: 'WAITING' }
+        ] },
+      { scheduleId: 'S3', type: 'CLASS', title: '다른 시간', startAt: '2026-12-31T18:30:00+09:00', attendeeCount: 1, capacity: 12, attendees: [{ memberId: 'M9', name: '저녁', status: 'RESERVED' }] }
+    ];
+    var bcBookings = [
+      { bookingId: 'B1', scheduleId: 'S2', status: 'CONFIRMED', attendanceStatus: null, customerName: '김민수', customerPhone: '010-1111-2222', headcount: 1 }, // 회원 중복 이름 → 제외
+      { bookingId: 'B2', scheduleId: 'S2', status: 'CONFIRMED', attendanceStatus: 'ATTENDED', customerName: '박민지', customerPhone: '010-3333-4444', headcount: 1 },
+      { bookingId: 'B3', scheduleId: 'S2', status: 'CONFIRMED', attendanceStatus: null, customerName: '정두명', customerPhone: '010-5555-6666', headcount: 2 },
+      { bookingId: 'B4', scheduleId: 'S2', status: 'CANCELED', attendanceStatus: null, customerName: '취소손님', customerPhone: '010-7777-8888', headcount: 1 },
+      { bookingId: 'B5', scheduleId: 'S3', status: 'CONFIRMED', attendanceStatus: null, customerName: '다른수업', customerPhone: '010-9999-0000', headcount: 1 }
+    ];
+    var built = I.buildRosterFromBodycodi(bcSchedules, bcBookings, '2026-12-31', '10:00', '2026-12-31T01:00:00.000Z');
+    ok(built.ok === true && built.found === true && built.title === '모닝 크로스핏' && built.capacity === 12 && built.headcount === 6 &&
+      built.fetchedAt === '2026-12-31T01:00:00.000Z', 'buildRoster: picks CLASS at KST 10:00 → title/capacity/headcount/fetchedAt', built);
+    var builtNames = built.members.map(function (m) { return m.name; });
+    eq(builtNames, ['김민수', '이지연', '최대기', '박민지', '정두명', '정두명 외 1명'],
+      'buildRoster: skips CANCELED, merges CONFIRMED naver bookings (dedupe by name, headcount>1 → 외 1명), ignores other schedule');
+    ok(built.members[0].isTrial === false && built.members[2].status === 'WAITING' &&
+      built.members[3].isTrial === true && built.members[3].status === 'ATTENDED' && built.members[4].isTrial === true && built.members[4].status === 'RESERVED',
+      'buildRoster: member isTrial:false · naver-only isTrial:true (attendanceStatus → status, null → RESERVED)', built.members);
+    var builtJson = JSON.stringify(built);
+    ok(builtJson.indexOf('010-') < 0 && builtJson.indexOf('customerPhone') < 0 && builtJson.indexOf('memberId') < 0 &&
+      builtJson.indexOf('bookingId') < 0 && builtJson.indexOf('partnerId') < 0 && builtJson.indexOf('scheduleId') < 0,
+      'buildRoster strips all PII (phone/memberId/bookingId/partnerId/scheduleId never returned)', builtJson.slice(0, 200));
+    var builtNone = I.buildRosterFromBodycodi(bcSchedules, bcBookings, '2026-12-31', '19:30');
+    ok(builtNone.ok === true && builtNone.found === false && builtNone.headcount === 0 && builtNone.members.length === 0 && builtNone.title === '',
+      'buildRoster: no CLASS at that time → found:false, empty members');
+    var builtKst = I.kstDateHmFromIso('2026-12-31T10:00:00+09:00');
+    ok(builtKst && builtKst.date === '2026-12-31' && builtKst.hm === '10:00' && I.kstDateHmFromIso('not-a-date') === null,
+      'kstDateHmFromIso: converts +09:00 startAt to KST date/HH:MM');
+
+    // 인증: 미인증 401 · TV 읽기 전용 403 · cross-origin 403 bad_origin (호출 없음)
+    window.process.env = BC_ENV;
+    calls = mockFetch(function () { return { status: 200, payload: { data: [] } }; });
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app' }, body: JSON.stringify({ action: 'load_roster', date: ROSTER_DATE, time: '10:00' }) }), res);
+    ok(res.statusCode === 401 && res.body.error === 'unauthorized' && calls.length === 0, 'load_roster without cookie → 401 (no Bodycodi call)', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(fakeReq({ method: 'POST', headers: { host: 'dayoftraining.vercel.app', cookie: 'dot_team_read=' + tvCookie.value }, body: JSON.stringify({ action: 'load_roster', date: ROSTER_DATE, time: '10:00' }) }), res);
+    ok(res.statusCode === 403 && res.body.error === 'forbidden' && calls.length === 0, 'load_roster with TV read-only cookie → 403 forbidden (no Bodycodi call)', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(rosterReq({ headers: { host: 'dayoftraining.vercel.app', origin: 'https://evil.example', cookie: 'dot_coach_session=' + renewedCoach.value } }), res);
+    ok(res.statusCode === 403 && res.body.error === 'bad_origin' && calls.length === 0, 'load_roster cross-origin → 403 bad_origin without Bodycodi call', [res.statusCode, res.body]);
+    res = fakeRes();
+    await handler(rosterReq({ body: JSON.stringify({ action: 'load_roster', date: '2026-12-31', time: '99:99' }) }), res);
+    ok(res.statusCode === 400 && res.body.field === 'time' && calls.length === 0, 'load_roster bad time → 400 field:time without Bodycodi call', [res.statusCode, res.body]);
+    restoreFetch();
+
+    // BODYCODI_API_KEY 미설정 → 503 not_configured
+    window.process.env = Object.assign({}, GOOD_ENV, { BODYCODI_API_KEY: '' });
+    calls = mockFetch(function () { return { status: 200, payload: { data: [] } }; });
+    res = fakeRes();
+    await handler(rosterReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 503 && res.body.error === 'not_configured' && /바디코디/.test(res.body.message) && calls.length === 0,
+      'load_roster without BODYCODI_API_KEY → 503 not_configured (no call)', [res.statusCode, res.body]);
+    window.process.env = BC_ENV;
+
+    // 정상: /schedules + /naver/bookings 병렬 2회 · Authorization Bearer 헤더 · 키는 URL 에 없음 · 200 요약
+    calls = mockFetch(function (u) {
+      if (u.indexOf('/schedules') >= 0) {
+        return { status: 200, payload: { data: [bcSchedules[1], bcSchedules[2]], hasMore: false } };
+      }
+      if (u.indexOf('/naver/bookings') >= 0) return { status: 200, payload: { data: bcBookings, hasMore: false } };
+      return { status: 404, payload: {} };
+    });
+    res = fakeRes();
+    await handler(rosterReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.found === true && res.body.title === '모닝 크로스핏' &&
+      res.body.headcount === 6 && res.body.members.length === 6, 'load_roster normal → 200 { ok, found, title, capacity, headcount, members, fetchedAt }', [res.statusCode, res.body]);
+    ok(calls.length === 2, 'load_roster calls exactly 2 Bodycodi GETs in parallel', calls.map(function (c) { return c.url; }));
+    var schedCall = calls.filter(function (c) { return c.url.indexOf('/schedules') >= 0; })[0];
+    var naverCall = calls.filter(function (c) { return c.url.indexOf('/naver/bookings') >= 0; })[0];
+    ok(schedCall && /from=2026-12-31/.test(schedCall.url) && /to=2026-12-31/.test(schedCall.url) && /type=CLASS/.test(schedCall.url) && /size=100/.test(schedCall.url) &&
+      schedCall.init.method === 'GET' && schedCall.init.headers.Authorization === 'Bearer ' + BC_KEY,
+      'schedules call: GET · from/to/type=CLASS/size=100 · Authorization Bearer header', schedCall && [schedCall.url, schedCall.init.headers]);
+    ok(naverCall && /from=2026-12-31/.test(naverCall.url) && /to=2026-12-31/.test(naverCall.url) && /size=100/.test(naverCall.url) &&
+      naverCall.init.method === 'GET' && naverCall.init.headers.Authorization === 'Bearer ' + BC_KEY,
+      'naver bookings call: GET · from/to/size=100 · Authorization Bearer header', naverCall && [naverCall.url, naverCall.init.headers]);
+    ok(calls.every(function (c) { return c.url.indexOf(BC_KEY) < 0; }), 'BODYCODI_API_KEY is NOT in any URL query');
+    ok(calls.every(function (c) { return c.init.method === 'GET'; }), 'load_roster only issues GET requests (never POST /members)');
+    var rosterJson = JSON.stringify(res.body);
+    ok(rosterJson.indexOf('010-') < 0 && rosterJson.indexOf('customerPhone') < 0 && rosterJson.indexOf('memberId') < 0 &&
+      rosterJson.indexOf('bookingId') < 0 && rosterJson.indexOf('partnerId') < 0 && rosterJson.indexOf(BC_KEY) < 0 &&
+      res.headers['x-robots-tag'] === 'noindex, nofollow' && /no-store/.test(res.headers['cache-control'] || ''),
+      'load_roster response: no PII, no API key, no-store/noindex headers');
+    ok(/Max-Age=34560000/.test((findCookie(res, 'dot_coach_session') || {}).full || ''), 'load_roster renews 400-day coach cookie');
+
+    // hasMore 페이지 순회 — schedules 2페이지
+    calls = mockFetch(function (u) {
+      if (u.indexOf('/schedules') >= 0) {
+        if (/page=1/.test(u)) return { status: 200, payload: { data: [bcSchedules[2]], hasMore: true } };
+        return { status: 200, payload: { data: [bcSchedules[1]], hasMore: false } };
+      }
+      return { status: 200, payload: { data: [], hasMore: false } };
+    });
+    res = fakeRes();
+    await handler(rosterReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.found === true && calls.filter(function (c) { return /\/schedules/.test(c.url); }).length === 2 &&
+      calls.filter(function (c) { return /\/schedules/.test(c.url); }).some(function (c) { return /page=2/.test(c.url); }),
+      'load_roster follows hasMore (schedules page 2 requested)', [res.statusCode, res.body && res.body.title, calls.length]);
+
+    // found:false
+    calls = mockFetch(function (u) {
+      if (u.indexOf('/schedules') >= 0) return { status: 200, payload: { data: [], hasMore: false } };
+      return { status: 200, payload: { data: bcBookings, hasMore: false } };
+    });
+    res = fakeRes();
+    await handler(rosterReq({ body: JSON.stringify({ action: 'load_roster', date: ROSTER_DATE, time: '19:30' }) }), res);
+    restoreFetch();
+    ok(res.statusCode === 200 && res.body.ok === true && res.body.found === false && res.body.members.length === 0 && res.body.headcount === 0,
+      'load_roster no matching class → 200 found:false empty members', [res.statusCode, res.body]);
+
+    // Bodycodi 오류 → 502 안전 메시지 (원문·키 노출 없음) · 타임아웃 → 504
+    calls = mockFetch(function () { return { status: 401, payload: { code: 'UNAUTHORIZED', message: 'bad key ' + BC_KEY } }; });
+    res = fakeRes();
+    await handler(rosterReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 502 && res.body.error === 'bodycodi_auth' && JSON.stringify(res.body).indexOf(BC_KEY) < 0 && JSON.stringify(res.body).indexOf('bad key') < 0,
+      'Bodycodi 401 → 502 bodycodi_auth without leaking upstream body/key', [res.statusCode, res.body]);
+    calls = mockFetch(function () { var e = new Error('aborted'); e.name = 'AbortError'; throw e; });
+    res = fakeRes();
+    await handler(rosterReq(), res);
+    restoreFetch();
+    ok(res.statusCode === 504 && res.body.error === 'bodycodi_timeout', 'aborted Bodycodi fetch → 504 bodycodi_timeout (8s timeout)', [res.statusCode, res.body]);
+    window.process.env = GOOD_ENV;
   }
 
   function finish() {

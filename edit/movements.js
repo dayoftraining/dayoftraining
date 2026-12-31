@@ -25,7 +25,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.8.4';
+  var VERSION = '1.9.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -656,6 +656,129 @@
   var CATALOG_BY_NAME = {};
   CATALOG.forEach(function (e) { CATALOG_BY_NAME[e.name] = e; });
 
+  /* ───────────────────────── 구조/용어 자동완성 (v1.9.0) ─────────────────────────
+   * WOD 상단에 자주 쓰는 구조 키워드 — CATALOG(동작 사전)과 분리한다.
+   * 장비 세팅·월간 동작 주기표·전후 이력 통계에는 절대 섞이지 않는다. */
+  var STRUCTURE_TERMS = [
+    'Cash-in', 'Cash-out', 'Buy-in', 'Buy-out', 'EMOM', 'AMRAP', 'For Time', 'E2MOM', 'E3MOM', 'Every',
+    'Rest', 'Synchro', 'I go, you go', 'Tabata', 'Chipper', 'Ladder', 'Partner', 'Team of', 'Rounds',
+    'Reps', 'Min', 'Sec', 'Cal', 'Unbroken', 'YGIG'
+  ];
+
+  /* ───────────────────────── 오타 1탭 제안 (v1.9.0) ─────────────────────────
+   * 4글자 이상 영문 단어가 사전 동작/용어와 편집 거리 1~2 일 때만 제안한다 (자동 교체 금지).
+   * 정확한 동작·별칭·약어·흔한 구조 단어는 제안하지 않는다. */
+  var TYPO_EXTRA_WORDS = ['time', 'cap', 'max', 'remain', 'target', 'round', 'rounds', 'rep', 'reps', 'set', 'sets',
+    'each', 'hold', 'on', 'off', 'for', 'and', 'the', 'with', 'from', 'this', 'that', 'then', 'than', 'they',
+    'have', 'will', 'your', 'you', 'can', 'are', 'was', 'were', 'when', 'into', 'over', 'under', 'work',
+    'minute', 'minutes', 'second', 'seconds', 'body', 'weight', 'scale', 'rx', 'scaled', 'beginner',
+    'advanced', 'interval', 'station', 'stations', 'movement', 'wod', 'note', 'notes', 'option', 'options',
+    'choice', 'level', 'score', 'sprint', 'tempo', 'start', 'finish', 'split', 'total', 'left', 'right',
+    'side', 'alternate', 'alternating', 'repeat', 'complete', 'completed', 'attempt', 'every', 'igyg', 'yg', 'ig'];
+  function typoCompact(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z]/g, ''); }
+  var TYPO_INDEX = null;
+  function buildTypoIndex() {
+    if (TYPO_INDEX) return TYPO_INDEX;
+    var known = {}, targets = {}, keys = [];
+    function addToken(tok) {
+      var disp = String(tok == null ? '' : tok).replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+      if (!disp) return;
+      var c = typoCompact(disp);
+      if (!c) return;
+      known[c] = true;
+      if (c.length >= 4 && !targets[c]) { targets[c] = disp; keys.push(c); }
+    }
+    CATALOG.forEach(function (e) {
+      [e.name].concat(e.aliases || []).forEach(function (p) {
+        String(p).split(/[\s\/&,()]+/).forEach(function (tok) {
+          if (!tok) return;
+          addToken(tok);
+          String(tok).split(/[-\u2013\u2014]/).forEach(function (seg) { addToken(seg); });
+        });
+      });
+    });
+    STRUCTURE_TERMS.forEach(function (t) {
+      String(t).split(/[\s,]+/).forEach(function (tok) { if (tok) addToken(tok); });
+    });
+    TYPO_EXTRA_WORDS.forEach(function (w) { known[typoCompact(w)] = true; });
+    TYPO_INDEX = { known: known, targets: targets, keys: keys };
+    return TYPO_INDEX;
+  }
+  function editDistance(a, b, maxD) {
+    a = String(a); b = String(b);
+    var la = a.length, lb = b.length;
+    if (maxD != null && Math.abs(la - lb) > maxD) return maxD + 1;
+    var prev = [], cur = [], i, j;
+    for (j = 0; j <= lb; j++) prev[j] = j;
+    for (i = 1; i <= la; i++) {
+      cur[0] = i;
+      var rowMin = cur[0];
+      for (j = 1; j <= lb; j++) {
+        var cost = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+        var v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        cur[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (maxD != null && rowMin > maxD) return maxD + 1;
+      var tmp = prev; prev = cur; cur = tmp;
+    }
+    return prev[lb];
+  }
+  /** 본문에서 사전 동작/용어와 1~2글자 차이나는 4글자 이상 영문 단어를 찾는다 (자동 교체 X · 누를 때만 교체). */
+  function typoSuggestions(text, opts) {
+    text = String(text == null ? '' : text);
+    var idx = buildTypoIndex();
+    var out = [];
+    var seen = {};
+    var limit = opts && opts.limit ? opts.limit : 6;
+    var lines = text.split('\n');
+    var offset = 0;
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li];
+      var lineStart = offset;
+      offset += line.length + 1;
+      if (/^\s*※/.test(line)) continue; // ※ 안내줄 제외
+      if (/^\s*\[/.test(line)) continue; // 대괄호 메모 제외
+      var re = /[A-Za-z][A-Za-z'\u2019\-]*/g, m;
+      while ((m = re.exec(line))) {
+        var word = m[0].replace(/['\u2019\-]+$/g, '');
+        if (word.length < 4) continue;
+        if (!/^[A-Za-z]+(?:['\u2019\-][A-Za-z]+)*$/.test(word)) continue;
+        var comp = typoCompact(word);
+        if (comp.length < 4) continue;
+        if (idx.known[comp]) continue; // 정확한 동작·별칭·약어·구조 용어
+        // 구조 용어를 입력 중인 접두어(Cash → Cash-in, AMRA → AMRAP)는 오타로 보지 않는다
+        var isTermPrefix = false;
+        for (var tp = 0; tp < STRUCTURE_TERMS.length; tp++) {
+          var tcomp = typoCompact(STRUCTURE_TERMS[tp]);
+          if (tcomp.length > comp.length && tcomp.indexOf(comp) === 0) { isTermPrefix = true; break; }
+        }
+        if (isTermPrefix) continue;
+        var bestC = '', bestD = 3;
+        for (var k = 0; k < idx.keys.length; k++) {
+          var key = idx.keys[k];
+          if (Math.abs(key.length - comp.length) > 2) continue;
+          var d = editDistance(comp, key, 2);
+          if (d < 1 || d > 2) continue;
+          if (d < bestD || (d === bestD && (key.length < bestC.length || (key.length === bestC.length && key < bestC)))) {
+            bestD = d; bestC = key;
+          }
+        }
+        if (!bestC) continue;
+        var suggestion = idx.targets[bestC];
+        if (!suggestion || suggestion.toLowerCase() === word.toLowerCase()) continue;
+        var start = lineStart + m.index;
+        var end = start + word.length;
+        var dedupe = word.toLowerCase() + '>' + suggestion;
+        if (seen[dedupe]) continue;
+        seen[dedupe] = true;
+        out.push({ word: word, suggestion: suggestion, start: start, end: end, distance: bestD });
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  }
+
   /* ───────────────────────── 정규식 만들기 ─────────────────────────
    * 'BB T-bar Row' 처럼 하이픈·어퍼스트로피·마침표가 있는 이름도
    * 하이픈 유무·공백 유무를 유연하게 받아 준다.
@@ -909,7 +1032,7 @@
   var HARD_SEP_RE = /<->|->|[|→↔•▪◦●/&]/g;
 
   // 줄 맨 앞에 붙는 형식(헤더) — 이런 줄에서는 자동완성을 띄우지 않는다
-  var HEADER_LINE_RE = /^\s*(?:Team\s+of\s+\d|Each\s+Round\b|Time\s*Cap\b|AMRAP\b|EMOM\b|E\d+M(?:OM)?\b|Buy[\s-]?in\b|Cash[\s-]?(?:in|out)\b|Block\s+\d|BLOCK\s+\d|Rotate\s*:?\s*$|Rest\b|Score\s*point\b|Break\s*Penalty\b|IG\s+\d|YG\s+\d|포맷\s*:)/i;
+  var HEADER_LINE_RE = /^\s*(?:Team\s+of\s+\d|Each\s+Round\b|Time\s*Cap\b|AMRAP\b|EMOM\b|E\d+MOM\b|E\d+M\s*:|Buy[\s-]?in\b|Cash[\s-]?(?:in|out)\b|Block\s+\d|BLOCK\s+\d|Rotate\s*:?\s*$|Rest\b|Score\s*point\b|Break\s*Penalty\b|IG\s+\d|YG\s+\d|포맷\s*:)/i;
   var LIST_MARK_RE = /^\s*(?:\d+[.)]|[A-Za-z][.)]|[-–—•*·▪◦●])\s+/;
   var ROLE_RE = /^\s*[A-D](?:\s*[&,/]\s*[A-D])*\s*:\s*/;
 
@@ -1048,6 +1171,16 @@
         }
       }
       if (best > 0) out.push({ name: e.name, group: e.group, score: best, fromAlias: fromAlias, alias: fromAlias ? aliasText : '', w: e.w, order: e.order });
+    }
+    // 구조/용어 자동완성 (v1.9.0) — CATALOG 와 분리 · 영문 입력에만
+    if (!hangul) {
+      for (var st = 0; st < STRUCTURE_TERMS.length; st++) {
+        var term = STRUCTURE_TERMS[st];
+        var scoreT = scoreName(qw, qc, wordList(term), compact(term));
+        if (scoreT > 0) {
+          out.push({ name: term, group: 'term', score: scoreT === 1000 ? 1000 : scoreT - 10, fromAlias: false, alias: '', w: 0, order: 10000 + st, isTerm: true });
+        }
+      }
     }
     out.sort(function (a, b) {
       if (b.score !== a.score) return b.score - a.score;
@@ -1574,6 +1707,9 @@
     WARN_DAYS: WARN_DAYS,
     RANGE_MAX_DAYS: RANGE_MAX_DAYS,
     CATALOG: CATALOG,
+    STRUCTURE_TERMS: STRUCTURE_TERMS,
+    typoSuggestions: typoSuggestions,
+    editDistance: editDistance,
     groupMovementName: groupMovementName,
     groupMovementNames: groupMovementNames,
     normalizeText: normalizeText,
