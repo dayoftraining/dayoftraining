@@ -374,8 +374,8 @@
     hyphens: none;
   }
   .wod-lines .ln-title .title-line { display: block; text-wrap: pretty; text-wrap: balance; }
-  .wod-lines .ln-format { margin-bottom: 0.45em; }
-  .wod-lines .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; }
+  .wod-lines .ln-format { margin-bottom: 0.45em; font-size: 0.78em; font-weight: 800; color: var(--accent); }
+  .wod-lines .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; color: var(--accent); }
   .wod-lines .ln-p .seg.aside { font-size: 0.72em; font-weight: 800; color: var(--accent); margin-top: 0.15em; }
   .wod-lines .ln-p { margin: 0 0 0.50em; }
   .wod-lines .ln-sub { margin: 0 0 0.30em; padding-left: 1.234em; font-size: 0.94em; }
@@ -972,3 +972,55 @@
   /* 편집 화면 위 '← 월간 보기' 복귀 버튼 — 월간 보기에서 날짜/배지를 눌러 들어왔을 때만 보인다 */
   .back-cycle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin: 0; min-height: 36px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   .back-cycle:active { transform: scale(0.97); }
+
+/* WOD 유형(접힘) — 기본은 본문만 보이고 하단 토글을 눌렀을 때만 펼친다 */
+.wodtype-details summary.wodtype-summary {
+  cursor: pointer; font-size: 13px; font-weight: 800; color: var(--muted);
+  min-height: 32px; display: flex; align-items: center; list-style: none;
+}
+.wodtype-details summary.wodtype-summary::-webkit-details-marker { display: none; }
+.wodtype-details[open] summary.wodtype-summary { color: var(--text); margin-bottom: 8px; }
+.wodtype-body { display: flex; flex-direction: column; gap: 8px; }
+.wodtype-details:not([open]) > .wodtype-body { display: none; }
+.draft-warn { display: block; width: 100%; font-size: 12px; font-weight: 800; color: var(--danger-fg, #ffb3a1); line-height: 1.4; }
+.draft-warn[hidden] { display: none; }
+
+/* PC 넓은 화면 월간 보기 = 엑셀 대체형 — 달력 칸 안에 WOD 본문 전체 표시 + 칸 클릭 인라인 수정 */
+@media (min-width: 900px) {
+  .cycle-mode .col-main { display: none; }
+  .cycle-mode .col-side { display: none; }
+  #cyGridWrap .cy-cal-inline { width: 100%; }
+}
+
+/* PC 넓은 화면(>=1024px) 월간 보기 = 엑셀 대체형: 본문 전체 표시 · 셀 클릭 인라인 편집 (모바일/태블릿은 기존 콤팩트 유지) */
+@media (min-width: 1024px) {
+  #cycleView .cy-cell { overflow: visible; min-height: 0; }
+  #cycleView .cy-cell .cy-body { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; }
+  #cycleView .cy-cell .cy-snip { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans KR', monospace; font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
+  #cycleView .cy-cell .cy-ctitle { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; font-size: 12px; color: var(--muted); }
+  #cycleView .cy-row { align-items: stretch; }
+  #cycleView .cy-cell.is-editing { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--text); }
+  .cy-inline { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+  .cy-inline-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 800; color: var(--muted); }
+  .cy-inline-title { width: 100%; min-width: 0; min-height: 32px; padding: 4px 7px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 11.5px; font-weight: 800; }
+  .cy-inline-ta { width: 100%; min-width: 0; min-height: 150px; padding: 6px 7px; border-radius: 8px; border: 1px solid var(--text); background: var(--surface-2); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans KR', monospace; font-size: 11.5px; line-height: 1.5; resize: vertical; }
+  .cy-inline-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .cy-inline-hint { font-size: 10px; color: var(--muted); font-weight: 700; }
+  .cy-inline-btn { min-height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 11.5px; font-weight: 800; cursor: pointer; }
+  .cy-inline-btn.pub { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .cy-inline-msg { font-size: 11px; font-weight: 800; color: var(--danger-fg); }
+  .cy-inline-msg[hidden] { display: none; }
+}
+
+  .cy-more { display: none; }
+  .cy-cell.is-editing .cy-more { display: none !important; }
+  @media (min-width: 1024px) {
+    .cy-cell > .cy-more {
+      display: inline-flex; align-items: center; justify-content: center;
+      position: absolute; top: 4px; right: 4px; z-index: 2;
+      width: 26px; height: 26px; padding: 0; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+      font-size: 15px; font-weight: 900; line-height: 1; cursor: pointer;
+    }
+    .cy-cell > .cy-more:hover { color: var(--text); border-color: var(--text); }
+  }

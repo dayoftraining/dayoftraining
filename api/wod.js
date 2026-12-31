@@ -451,6 +451,16 @@ function dateCellMatches(parsed, want) {
   return true;
 }
 
+// 본문 안의 포맷(형식) 줄 — 회원 화면에서 베이지·살짝 작게 강조한다 (예: Team of 3 · E15M 30min, For Time (Time Cap 20 min), 10 min AMRAP)
+const FORMAT_LINE_RE = /(team\s+of\s*\d|for\s*time|for\s*reps|\bEMOM\b|\bE\d+M(?:OM)?\b|\bAMRAP\b|time\s*cap|\d+\s*min(?:ute)?s?\s*on\b|\bEvery\s+\d|\d+\s*(?:min|m)\s*on\s*\/|\bTabata\b|\bChipper\b|\bRounds?\b\s*\d|on\s+the\s+minute|\d+\s*min(?:ute)?s?\s*AMRAP)/i;
+
+function isWodFormatLine(text) {
+  const t = String(text == null ? '' : text).trim();
+  if (!t) return false;
+  if (/^(?:\d+|[A-Z])[.)]\s+/.test(t)) return false;
+  return FORMAT_LINE_RE.test(t);
+}
+
 function sheetBodyToLines(bodyText) {
   const raw = cellValueText(bodyText).replace(/\r\n?/g, '\n');
   const lines = [];
@@ -485,6 +495,10 @@ function sheetBodyToLines(bodyText) {
     }
     if (/^\s{2,}/.test(line)) {
       lines.push({ kind: 'subline', text: t });
+      continue;
+    }
+    if (isWodFormatLine(t)) {
+      lines.push({ kind: 'paragraph', text: t, fmt: true });
       continue;
     }
     lines.push({ kind: 'paragraph', text: t });
@@ -1083,6 +1097,7 @@ module.exports._internals = {
   sheetSourceFromEnv,
   normalizeClassType,
   linesToBody,
+  isWodFormatLine,
   diffDays,
   listDates,
   isFreshFlag,

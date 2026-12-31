@@ -176,6 +176,8 @@ class MockBackend:
         self.lose_next_api_response = False
         self.fail_next_save = False
         self.hold_next_get = False
+        self.hold_next_save = False
+        self.held_save = None
         self.seq = 0
 
     def handle(self, method, url, body_text):
@@ -920,6 +922,10 @@ def main():
                 req = route.request
                 url = req.url
                 if url.startswith(ORIGIN + '/api/care'):
+                    if req.method == 'POST' and be.hold_next_save and '"save_care"' in (req.post_data or ''):
+                        be.hold_next_save = False
+                        be.held_save = {'route': route, 'post': req.post_data, 'url': url}
+                        return  # 응답을 붙잡아 둔다 (H1 stale generation 테스트)
                     status, data = be.handle(req.method, url, req.post_data)
                     route.fulfill(status=status, content_type='application/json; charset=utf-8',
                                   headers={'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow'},
@@ -1989,6 +1995,85 @@ def main():
                 c2.close()
 
         followup_declined_scenario()
+
+        # ── 13. 2027-01-01 care 수정: H1 세대 가드 · M4 keepalive · 노쇼+등록 거절 다중선택 · 컴팩트 한 화면 ──
+        fixture_j = [
+            row(id='C20261229-JN0001', visitDate=TODAY, visitTime='10:00', name='박민지', phone='01000000071',
+                kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1),
+            row(id='C20261229-JN0002', visitDate=TODAY, visitTime='11:00', name='이준호', phone='01000000072',
+                kind='체험', source='인스타', memo='두 번째 사람', status='예정', outcome='미정', version=1),
+        ]
+        cJ, pJ, beJ, errsJ = new_care_page(390, 844, fixture_j)
+        try:
+            # H1: 이전 카드의 늦은 저장 응답이 새로 연 카드를 덮지 않는다
+            beJ.hold_next_save = True
+            pJ.locator('.care-card[data-id="C20261229-JN0001"] .card-open').click()
+            pJ.wait_for_selector('#editSheet:not([hidden])')
+            pJ.select_option('#editStatus', '방문')  # 즉시 자동 저장 → POST held
+            pJ.wait_for_timeout(120)
+            check(beJ.held_save is not None, 'H1 setup: first card save_care request is held in flight')
+            held = beJ.held_save
+            beJ.held_save = None
+            # 시트를 강제로 내리고 다른 카드를 연다 (새 세대 editGen++)
+            pJ.evaluate("() => { document.getElementById('editSheet').hidden = true; document.getElementById('sheetBackdrop').hidden = true; document.body.classList.remove('sheet-open'); }")
+            pJ.locator('.care-card[data-id="C20261229-JN0002"] .card-open').click()
+            pJ.wait_for_selector('#editSheet:not([hidden])')
+            check(pJ.input_value('#editName') == '이준호', 'H1 setup: second card (이준호) is open', pJ.input_value('#editName'))
+            # 이제 붙잡아 둔 1번 카드 응답을 뒤늦게 도착시킨다
+            status, data = beJ.handle('POST', held['url'], held['post'])
+            held['route'].fulfill(status=status, content_type='application/json; charset=utf-8',
+                                  headers={'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow'},
+                                  body=json.dumps(data, ensure_ascii=False))
+            pJ.wait_for_timeout(250)
+            h1 = pJ.evaluate("""() => ({sheetHidden: document.getElementById('editSheet').hidden, name: document.getElementById('editName').value,
+                statusVal: document.getElementById('editStatus').value, origName: document.getElementById('editSheetTitle').textContent})""")
+            check(h1['sheetHidden'] is False and h1['name'] == '이준호' and h1['statusVal'] == '예정' and h1['origName'] == '이준호',
+                  'H1: stale save response from previous card updates the list row only — never overwrites the currently open card', h1)
+            check(next(r for r in beJ.rows if r['id'] == 'C20261229-JN0001')['status'] == '방문',
+                  'H1: stale response still updated the previous row in the list (박민지 방문)', [r['status'] for r in beJ.rows])
+            pJ.keyboard.press('Escape'); pJ.wait_for_timeout(150)
+
+            # 노쇼 + 등록 거절 다중선택 (박민지 사례: status 노쇼 · outcome 등록 거절)
+            pJ.locator('.care-card[data-id="C20261229-JN0001"] .card-open').click()
+            pJ.wait_for_selector('#editSheet:not([hidden])')
+            pJ.click('#editQuick .sq[data-sq="노쇼"]')
+            pJ.click('#editQuick .sq[data-sq="등록 거절"]')
+            ms = pJ.evaluate("""() => ({status: document.getElementById('editStatus').value, outcome: document.getElementById('editOutcome').value,
+                on: [...document.querySelectorAll('#editQuick .sq.is-on')].map(b => b.getAttribute('data-sq')),
+                pressed: [...document.querySelectorAll('#editQuick .sq')].map(b => b.getAttribute('aria-pressed'))})""")
+            check(ms['status'] == '노쇼' and ms['outcome'] == '등록 거절' and set(ms['on']) == {'노쇼', '등록 거절'} and sum(1 for v in ms['pressed'] if v == 'true') == 2,
+                  'care quick-select allows 노쇼 + 등록 거절 multi-select together', ms)
+            wait_edit_idle(pJ)
+            saved_ms_all = [c['body'] for c in beJ.calls if c['action'] == 'save_care' and c['body'].get('id') == 'C20261229-JN0001']
+            row_ms = next(r for r in beJ.rows if r['id'] == 'C20261229-JN0001')
+            check(row_ms['status'] == '노쇼' and row_ms['outcome'] == '등록 거절' and any(b.get('outcome') == '등록 거절' for b in saved_ms_all) and any(b.get('status') == '노쇼' for b in saved_ms_all),
+                  'care backend accepts status=노쇼 + outcome=등록 거절 together and saves both', (saved_ms_all, row_ms['status'], row_ms['outcome']))
+            # 컴팩트 한 화면(390×844) — 시트 본문 세로 스크롤 없음 · 가로 넘침 없음
+            comp = pJ.evaluate("""() => { const b = document.querySelector('.sheet-body'); const s = document.getElementById('editSheet'); const r = s.getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, iw: window.innerWidth, bodyScrollH: b.scrollHeight, bodyClientH: b.clientHeight, sheetTop: r.top, sheetBottom: r.bottom, vh: window.innerHeight, cols: document.querySelectorAll('.field-grid').length}; }""")
+            check(comp['bodyScrollH'] <= comp['bodyClientH'] + 1 and comp['sw'] <= comp['iw'] and comp['sheetTop'] >= 0 and comp['sheetBottom'] <= comp['vh'] + 1 and comp['cols'] >= 2,
+                  'care compact sheet (390×844): fits on one screen with no vertical scroll and no horizontal overflow', comp)
+            # 스크린샷 저장
+            pJ.wait_for_timeout(300)
+            shot_care = os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads', 'verify_jan01_care_sheet_390.png'))
+            pJ.screenshot(path=shot_care, full_page=False)
+            # M4: 페이지가 숨겨지는 순간 대기 중(디바운스) 입력도 keepalive 로 즉시 전송
+            pJ.evaluate("""() => { const of = window.fetch; window.__kaCount = 0; window.fetch = function (u, o) { if (o && o.keepalive) window.__kaCount += 1; return of.apply(this, arguments); }; }""")
+            before_m4 = len(beJ.calls)
+            pJ.fill('#editMemo', '페이지 숨김 직전 메모')
+            pJ.wait_for_timeout(60)  # 아직 600ms 디바운스 전
+            pJ.evaluate("() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }")
+            pJ.wait_for_timeout(350)
+            ka = pJ.evaluate("() => window.__kaCount")
+            memo_saves = [c for c in beJ.calls[before_m4:] if c['action'] == 'save_care' and c['body'].get('memo') == '페이지 숨김 직전 메모']
+            check(ka >= 1 and len(memo_saves) == 1 and next(r for r in beJ.rows if r['id'] == 'C20261229-JN0001')['memo'] == '페이지 숨김 직전 메모',
+                  'M4: visibilitychange hidden flushes pending debounced edit immediately with keepalive fetch', (ka, len(memo_saves)))
+            # 복귀 시 version 충돌 없이 계속 편집 가능
+            pJ.evaluate("() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }")
+            pJ.wait_for_timeout(200)
+            check(pJ.is_hidden('#editConflictBox'), 'M4: next edit after keepalive save does not hit a 409 conflict box')
+            check(not errsJ, 'jan01 care fixes: no uncaught page errors', errsJ)
+        finally:
+            cJ.close()
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         js_console = [e for e in console_errors

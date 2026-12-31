@@ -495,8 +495,8 @@
     hyphens: none;
   }
   .ln-title .title-line { display: block; text-wrap: pretty; text-wrap: balance; }
-  .ln-format { margin-bottom: 0.45em; }
-  .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; }
+  .ln-format { margin-bottom: 0.45em; font-size: 0.78em; font-weight: 800; color: var(--lime); }
+  .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; color: var(--lime); }
   .ln-p .seg.aside { font-size: 0.72em; font-weight: 800; color: var(--lime); margin-top: 0.15em; }
   .ln-p { margin: 0 0 0.50em; }
   .ln-sub { margin: 0 0 0.30em; padding-left: 1.234em; font-size: 0.94em; }
@@ -629,6 +629,36 @@
   .cal-foot { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.5; padding: 6px 4px 0; word-break: keep-all; }
 
   .wod-actions { display: grid; gap: 8px; }
+
+  /* 주간·월간 접힘 요약 보기 + 동작 필터 칩 (에르그·버피 제외) */
+  .wod-summary-toggle {
+    width: 100%; min-height: 44px; border-radius: 14px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font-family: var(--font-body); font-size: 13.5px; font-weight: 800; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .wod-summary-toggle[hidden] { display: none; }
+  .wod-summary-toggle:active { transform: scale(0.995); }
+  .wod-summary {
+    display: flex; flex-direction: column; gap: 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px;
+  }
+  .wod-summary[hidden] { display: none; }
+  .wod-summary-block { display: flex; flex-direction: column; gap: 7px; }
+  .wod-summary-label { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: var(--lime); }
+  .wod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .wod-chip {
+    min-height: 34px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    font-family: var(--font-body); font-size: 12.5px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .wod-chip .n { font-size: 11px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wod-chip.is-on { background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+  .wod-chip.is-on .n { color: var(--lime-ink); opacity: 0.72; }
+  .wod-chip-empty { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .wk-day.is-hit { border-color: var(--lime); box-shadow: inset 0 0 0 2px var(--lime); }
+  .cal-cell.is-hit { border-color: var(--lime); box-shadow: inset 0 0 0 2px var(--lime); }
 
   /* 빈 화면·설정 대기·로딩 */
   .empty-card, .setup-card {
@@ -882,6 +912,17 @@
       </div>
       <button type="button" class="date-arrow" id="navNext" aria-label="다음">›</button>
     </div>
+    <button type="button" id="wodSummaryToggle" class="wod-summary-toggle" aria-expanded="false" aria-controls="wodSummary" hidden>요약 보기</button>
+    <div id="wodSummary" class="wod-summary" hidden>
+      <div class="wod-summary-block">
+        <div class="wod-summary-label">수업 종류별 일수</div>
+        <div id="wodTypeChips" class="wod-chips" role="group" aria-label="수업 종류별 일수 (누르면 강조)"></div>
+      </div>
+      <div class="wod-summary-block">
+        <div class="wod-summary-label">주요 동작 (일수 기준 · 에르그·버피 제외)</div>
+        <div id="wodMoveChips" class="wod-chips" role="group" aria-label="주요 동작 (누르면 해당 동작이 있는 날 강조)"></div>
+      </div>
+    </div>
     <div class="special-row" id="specialRow" hidden>
       <div id="specialToggle" class="seg-toggle" role="group" aria-label="정규 / 스페셜 전환">
         <button type="button" class="seg-btn is-on" data-view="regular" aria-pressed="true">정규</button>
@@ -1032,6 +1073,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
+<script src="/edit/movements.js?v=1.9.0"></script>
 <script>
 (function () {
   'use strict';
@@ -1272,6 +1314,7 @@
     identity: loadIdentity(),
     day: {},                  // date -> { status, data, message, missing_env, statusCode }
     rangeData: {},            // 'from|to' -> { status, days, ... }
+    summaryOpen: false, moveFilter: '', typeFilter: '',
     board: {},
     me: { status: 'idle' }
   };
@@ -1465,7 +1508,8 @@
     return {
       ok: true, date: date, classType: w.classType || '', title: w.title || '',
       holiday: false, special: false, specialTitle: '',
-      hasBody: true, preview: String(first || w.title || '').slice(0, 90)
+      hasBody: true, preview: String(first || w.title || '').slice(0, 90),
+      body: (w.lines || []).map(function (l) { return (l && l.text) || ''; }).join('\n')
     };
   }
 
@@ -2276,7 +2320,8 @@
       center.appendChild(h('div', 'subdate', fmtDate(date || (data && data.date) || '')));
       linesEl.appendChild(center);
     } else {
-      if (title && !GENERIC_TITLES[title] && title !== ct && !isCoachProgramTitle(title)) {
+      // 시트 TITLE 행은 코치 전용 'WOD 유형' — 회원 /wod 에서는 숨긴다 (스페셜 클래스 제목만 표시)
+      if (isSpecial && title && !GENERIC_TITLES[title] && title !== ct && !isCoachProgramTitle(title)) {
         var titleEl = buildTitle(title);
         if (titleEl) linesEl.appendChild(titleEl);
       }
@@ -2295,7 +2340,7 @@
         if (kind === 'subline' && bulletSub) el.className += ' under-bul';
         if (kind === 'bulleted') bulletSub = true;
         else if (kind !== 'subline' && kind !== 'blank') bulletSub = false;
-        if (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || '')) el.className += ' ln-format';
+        if ((line && line.fmt) || (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || ''))) el.className += ' ln-format';
         linesEl.appendChild(el);
       });
     }
@@ -2497,11 +2542,15 @@
 
   function summaryLabel(s) {
     if (!s) return '';
-    var t = String(s.title || '').trim();
-    if (t && !GENERIC_TITLES[t] && !isCoachProgramTitle(t) && !/^휴강$/.test(t)) return t;
-    var p = String(s.preview || t || '').trim();
+    // 시트 TITLE 행(WOD 유형)은 회원 화면에 노출하지 않는다 — 본문 첫 줄(preview)만 사용
+    var p = String(s.preview || '').trim();
     if (isCoachProgramTitle(p)) return '';
-    return p;
+    if (p) return p;
+    if (s.holiday) {
+      var t = String(s.title || '').trim();
+      if (t && !isCoachProgramTitle(t)) return t;
+    }
+    return '';
   }
 
   function ensureRange(from, to, force) {
@@ -2509,7 +2558,7 @@
     var entry = state.rangeData[key];
     if (entry && !force && (entry.status === 'ok' || entry.status === 'loading')) return entry;
     state.rangeData[key] = { status: 'loading', at: Date.now() };
-    request('GET', '/api/wod', { from: from, to: to }).then(function (out) {
+    request('GET', '/api/wod', { from: from, to: to, bodies: 1 }).then(function (out) {
       var d = out.data || {};
       if (out.status === 200 && d.ok) {
         state.rangeData[key] = { status: 'ok', days: d.days || {}, at: Date.now() };
@@ -2521,6 +2570,102 @@
       if (state.range !== 'day') refreshUI();
     });
     return state.rangeData[key];
+  }
+
+  /* ───── 주간·월간 접힘 요약 보기 + 동작 필터 칩 (에르그·버피 제외 · /edit 로직 재사용) ───── */
+  function wodSummaryIndex(days) {
+    var idx = {}, list = [];
+    var MOV = window.DOT_MOVEMENTS;
+    if (!MOV) return { idx: idx, list: [], types: {}, dates: [] };
+    var entries = {};
+    var types = {};
+    Object.keys(days || {}).forEach(function (d) {
+      var s = days[d] || {};
+      if (s.holiday) return;
+      entries[d] = { date: d, classType: s.classType || '', title: s.title || '', body: s.body != null ? s.body : String(s.preview || '') };
+      var ct = String(s.classType || '').trim();
+      if (ct) types[ct] = (types[ct] || 0) + 1;
+      list.push(d);
+    });
+    idx = MOV.buildOccurrenceIndex(entries);
+    return { idx: idx, list: list, types: types };
+  }
+  function summaryMoveChips(days) {
+    var data = wodSummaryIndex(days);
+    var MOV = window.DOT_MOVEMENTS;
+    var names = Object.keys((data.idx && data.idx.byMovement) || {});
+    var moves = [];
+    names.forEach(function (name) {
+      if (!MOV) return;
+      if (MOV.isErgName(name) || MOV.isBurpeeFamilyName(name)) return;
+      var arr = data.idx.byMovement[name] || [];
+      var dates = {};
+      arr.forEach(function (o) { dates[o.date] = true; });
+      var cnt = Object.keys(dates).length;
+      if (cnt > 0) moves.push({ name: name, count: cnt, dates: dates });
+    });
+    moves.sort(function (a, b) { return b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    return { moves: moves, types: data.types, list: data.list };
+  }
+  function summaryHitDates(days) {
+    var out = {};
+    if (!state.moveFilter && !state.typeFilter) return out;
+    var data = summaryMoveChips(days);
+    if (state.moveFilter) {
+      var hit = null;
+      data.moves.forEach(function (m) { if (m.name === state.moveFilter) hit = m; });
+      if (hit) Object.keys(hit.dates).forEach(function (d) { out[d] = true; });
+      return out;
+    }
+    if (state.typeFilter) {
+      Object.keys(days || {}).forEach(function (d) {
+        var s = days[d] || {};
+        if (String(s.classType || '').trim() === state.typeFilter) out[d] = true;
+      });
+    }
+    return out;
+  }
+  function renderWodSummary(days, show) {
+    var btn = $('wodSummaryToggle'), box = $('wodSummary');
+    if (!btn || !box) return;
+    if (!show) { btn.hidden = true; box.hidden = true; return; }
+    btn.hidden = false;
+    btn.textContent = state.summaryOpen ? '요약 접기' : '요약 보기';
+    btn.setAttribute('aria-expanded', state.summaryOpen ? 'true' : 'false');
+    box.hidden = !state.summaryOpen;
+    if (!state.summaryOpen) return;
+    var data = summaryMoveChips(days);
+    var typesBox = $('wodTypeChips'), movesBox = $('wodMoveChips');
+    clear(typesBox); clear(movesBox);
+    var tnames = Object.keys(data.types || {}).sort(function (a, b) { return data.types[b] - data.types[a] || a.localeCompare(b, 'ko'); });
+    if (!tnames.length) typesBox.appendChild(h('span', 'wod-chip-empty', '표시할 수업 종류가 없어요.'));
+    tnames.forEach(function (t) {
+      var b = h('button', 'wod-chip' + (state.typeFilter === t ? ' is-on' : ''));
+      b.type = 'button';
+      b.appendChild(document.createTextNode(t));
+      b.appendChild(h('span', 'n', String(data.types[t])));
+      b.setAttribute('aria-pressed', state.typeFilter === t ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.typeFilter = state.typeFilter === t ? '' : t;
+        if (state.typeFilter) state.moveFilter = '';
+        refreshUI();
+      });
+      typesBox.appendChild(b);
+    });
+    if (!data.moves.length) movesBox.appendChild(h('span', 'wod-chip-empty', '에르그·버피를 뺀 동작이 없어요.'));
+    data.moves.forEach(function (m) {
+      var b = h('button', 'wod-chip' + (state.moveFilter === m.name ? ' is-on' : ''));
+      b.type = 'button';
+      b.appendChild(document.createTextNode(m.name));
+      b.appendChild(h('span', 'n', m.count + '일'));
+      b.setAttribute('aria-pressed', state.moveFilter === m.name ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.moveFilter = state.moveFilter === m.name ? '' : m.name;
+        if (state.moveFilter) state.typeFilter = '';
+        refreshUI();
+      });
+      movesBox.appendChild(b);
+    });
   }
 
   function renderWeekPane() {
@@ -2541,13 +2686,15 @@
       return;
     }
 
+    var hitDates = summaryHitDates(entry.days);
+    renderWodSummary(entry.days, true);
     var list = h('div', 'week-list');
     var today = todayKst();
     for (var i = 0; i < 7; i++) {
       var date = shiftDate(mon, i);
       var s = summaryFor(date, entry.days[date]);
       var dow = dowOf(date);
-      var btn = h('button', 'wk-day' + (date === today ? ' is-today' : '') + (s ? '' : ' is-rest'));
+      var btn = h('button', 'wk-day' + (date === today ? ' is-today' : '') + (s ? '' : ' is-rest') + (hitDates[date] ? ' is-hit' : ''));
       btn.type = 'button';
       btn.setAttribute('data-date', date);
 
@@ -2610,6 +2757,8 @@
     }
     wrap.appendChild(headRow);
 
+    var hitDates = summaryHitDates(entry.days);
+    renderWodSummary(entry.days, true);
     var grid = h('div', 'cal-grid');
     var today = todayKst();
     var monthKey = p[0] + '-' + pad2(p[1]);
@@ -2618,7 +2767,7 @@
       var s = summaryFor(date, entry.days[date]);
       var dow = dowOf(date);
       var isOut = date.slice(0, 7) !== monthKey;
-      var cell = h('button', 'cal-cell' + (isOut ? ' is-out' : '') + (date === today ? ' is-today' : '') + (dow === 0 ? ' is-sun' : dow === 6 ? ' is-sat' : ''));
+      var cell = h('button', 'cal-cell' + (isOut ? ' is-out' : '') + (date === today ? ' is-today' : '') + (dow === 0 ? ' is-sun' : dow === 6 ? ' is-sat' : '') + (hitDates[date] ? ' is-hit' : ''));
       cell.type = 'button';
       cell.setAttribute('data-date', date);
       cell.appendChild(h('span', 'cal-num', String(Number(date.slice(8, 10)))));
@@ -2669,6 +2818,7 @@
     applySeason();
     updateViewSeg();
     updateNav();
+    if (state.range === 'day') renderWodSummary(null, false);
     var bod = $('wodBody'), wk = $('weekPane'), mo = $('monthPane');
     if (bod) bod.hidden = state.range !== 'day';
     if (wk) wk.hidden = state.range !== 'week';
@@ -2710,6 +2860,7 @@
   function setView(v) {
     if (RECORDS) v = 'day';
     if (VIEWS.indexOf(v) < 0) v = 'day';
+    if (v !== state.range) { state.summaryOpen = false; state.moveFilter = ''; state.typeFilter = ''; }
     state.range = v;
     if (v === 'week') { state.weekAnchor = state.dayDate; state.specialView = false; }
     if (v === 'month') { state.monthAnchor = state.dayDate; state.specialView = false; }
@@ -3320,6 +3471,8 @@
     state.specialView = state.range === 'day' && params.get('view') === 'special';
 
     // 보기 전환 (일간 · 주간 · 월간)
+    var sumT = $('wodSummaryToggle');
+    if (sumT) sumT.addEventListener('click', function () { state.summaryOpen = !state.summaryOpen; refreshUI(); });
     var seg = $('viewSeg');
     if (seg) {
       Array.prototype.forEach.call(seg.querySelectorAll('.view-btn'), function (b) {

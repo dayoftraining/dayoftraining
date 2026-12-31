@@ -279,9 +279,9 @@
   .tag.is-repeat { background: var(--ok-bg); color: var(--ok-fg); }
 
   /* 편집 시트 빠른 선택 — 4개 1줄 (등록 완료 · 고민 중 · 등록 거절 · 노쇼) */
-  .sheet-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .sheet-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: 0; max-width: 100%; }
   .sq {
-    min-height: 44px; padding: 0 4px; border-radius: 12px;
+    min-height: 42px; padding: 0 4px; border-radius: 12px; min-width: 0; max-width: 100%;
     border: 1px solid var(--border); background: var(--surface-2);
     color: var(--text); font-size: 13.5px; font-weight: 900; cursor: pointer; white-space: nowrap;
   }
@@ -297,7 +297,8 @@
     position: fixed; left: 50%; bottom: 0; z-index: 50;
     transform: translateX(-50%);
     display: flex; flex-direction: column;
-    width: 100%; max-width: 480px; max-height: 90dvh; overflow: hidden;
+    width: 100%; max-width: min(480px, 100vw); max-height: 90dvh; overflow: hidden;
+    overflow-x: hidden;
     padding: 4px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--surface); color: var(--text);
     border: 1px solid var(--border); border-bottom: 0;
@@ -353,41 +354,52 @@
   .auto-status.is-warn { color: var(--hold-fg); border-color: var(--hold-border); background: var(--hold-bg); }
   /* 손잡이·제목 머리와 하단 안내는 고정, 본문만 가운데 스크롤된다 (본문에는 touch-action 제한을 두지 않는다) */
   .sheet-body {
-    flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    display: flex; flex-direction: column; gap: 12px;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    display: flex; flex-direction: column; gap: 8px;
+    min-width: 0; max-width: 100%;
     overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     touch-action: auto;
   }
+  .sheet-body > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 
   .phone-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    min-height: 50px; padding: 5px 8px 5px 14px;
-    border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+    min-height: 42px; padding: 3px 6px 3px 12px;
+    border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    min-width: 0;
   }
-  .phone-text { font-size: 17px; font-weight: 900; letter-spacing: 0.01em; }
+  .phone-text { font-size: 16px; font-weight: 900; letter-spacing: 0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip-btn {
     min-height: 40px; padding: 0 12px; border-radius: 10px;
     border: 1px solid var(--border-strong); background: var(--surface);
     color: var(--text); font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;
+    flex: 0 0 auto;
   }
+  .phone-row .chip-btn { min-height: 36px; padding: 0 10px; font-size: 12.5px; }
 
-  .field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; max-width: 100%; }
+  .field-grid > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; }
+  .field > span, .field > label { font-size: 11.5px; line-height: 1.25; }
   .field input, .field select, .field textarea {
     display: block;
     width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
-    min-height: 46px; padding: 10px 12px;
-    border-radius: 12px; border: 1px solid var(--border);
+    min-height: 44px; padding: 8px 10px;
+    border-radius: 11px; border: 1px solid var(--border);
     background: var(--surface-2); color: var(--text);
     font-size: 16px; font-weight: 700;
   }
-  .field input[type="date"], .field input[type="time"] { min-width: 0; }
-  .field textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
-  .field select { appearance: none; -webkit-appearance: none; }
-  .date-clear { display: flex; gap: 6px; min-width: 0; }
-  .date-clear input { flex: 1 1 auto; min-width: 0; }
-  .date-clear .chip-btn { flex: 0 0 auto; }
-  .hint { margin: -4px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+  .field input[type="date"], .field input[type="time"] {
+    min-width: 0; max-width: 100%; width: 100%;
+    -webkit-appearance: none; appearance: none;
+    overflow: hidden;
+  }
+  .field textarea { min-height: 62px; resize: vertical; line-height: 1.4; }
+  .field select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+  .date-clear { display: flex; align-items: stretch; gap: 5px; min-width: 0; max-width: 100%; }
+  .date-clear input { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+  .date-clear .chip-btn { flex: 0 0 auto; padding: 0 8px; font-size: 12.5px; min-width: 34px; }
+  .hint { margin: -2px 0 0; font-size: 11px; font-weight: 600; color: var(--muted); line-height: 1.4; }
 
   /* 409 충돌 — 바텀시트 안에서 최신값 안내 + 새로고침 버튼 */
   .conflict-box {
@@ -426,9 +438,21 @@
     .sheet-close { width: 32px; height: 32px; font-size: 18px; }
     .sheet-quick { gap: 4px; }
     .sq { font-size: 12px; padding: 0 2px; }
-    .field-grid { gap: 8px; }
-    .field input, .field select { padding: 10px 8px; font-size: 15px; }
-    .field input[type="date"], .field input[type="time"] { font-size: 14.5px; }
+    .field-grid { gap: 6px; }
+    .field input, .field select { padding: 8px 6px; font-size: 15px; }
+    .field input[type="date"], .field input[type="time"] { font-size: 13.5px; }
+    .field textarea { font-size: 15px; padding: 8px 6px; }
+    .date-clear { gap: 4px; }
+    .date-clear .chip-btn { padding: 0 6px; font-size: 12px; min-width: 30px; }
+    .sheet-body { gap: 6px; }
+  }
+  @media (max-height: 640px) {
+    .sheet-body { gap: 5px; }
+    .field input, .field select { min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+    .field textarea { min-height: 46px; }
+    .sq { min-height: 40px; }
+    .sheet-grip { height: 16px; }
+    .sheet-head { padding-bottom: 4px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -526,10 +550,21 @@
       </div>
     </div>
 
-    <label class="field" for="editName">
-      <span>이름</span>
-      <input id="editName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
-    </label>
+    <div class="field-grid">
+      <label class="field" for="editName">
+        <span>이름</span>
+        <input id="editName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="이름">
+      </label>
+      <label class="field" for="editKind">
+        <span>구분</span>
+        <select id="editKind">
+          <option value="체험">체험</option>
+          <option value="드랍인">드랍인</option>
+          <option value="리드">잠재고객</option>
+        </select>
+      </label>
+    </div>
+
     <div class="field-grid">
       <label class="field" for="editPhoneInput">
         <span>휴대폰 번호</span>
@@ -540,21 +575,12 @@
         <input id="editVisitDate" type="date">
       </label>
     </div>
-    <label class="field" for="editVisitTime">
-      <span>방문 시간</span>
-      <input id="editVisitTime" type="time" step="300">
-    </label>
-
-    <label class="field" for="editKind">
-      <span>구분</span>
-      <select id="editKind">
-        <option value="체험">체험</option>
-        <option value="드랍인">드랍인</option>
-        <option value="리드">잠재고객</option>
-      </select>
-    </label>
 
     <div class="field-grid">
+      <label class="field" for="editVisitTime">
+        <span>방문 시간</span>
+        <input id="editVisitTime" type="time" step="300">
+      </label>
       <label class="field">
         <span>상태</span>
         <select id="editStatus">
@@ -564,6 +590,9 @@
           <option value="취소">취소</option>
         </select>
       </label>
+    </div>
+
+    <div class="field-grid">
       <label class="field">
         <span>결과</span>
         <select id="editOutcome">
@@ -573,21 +602,20 @@
           <option value="보류">고민 중</option>
         </select>
       </label>
+      <div class="field">
+        <label for="editFollowUp">후속 연락일</label>
+        <div class="date-clear">
+          <input id="editFollowUp" type="date">
+          <button type="button" id="editFollowUpClear" class="chip-btn" aria-label="후속 연락일 지우기" title="후속 연락일 지우기">×</button>
+        </div>
+      </div>
     </div>
 
-    <label class="field">
-      <span>후속 연락일</span>
-      <div class="date-clear">
-        <input id="editFollowUp" type="date">
-        <button type="button" id="editFollowUpClear" class="chip-btn">지우기</button>
-      </div>
-    </label>
-
-    <label class="field">
+    <label class="field" for="editMemo">
       <span>메모</span>
       <textarea id="editMemo" rows="2" maxlength="300" placeholder="코칭 메모만 (예: 점프 주의, 어깨 부담)"></textarea>
     </label>
-    <p class="hint">진단명 같은 건강 정보는 적지 마세요. 수업 진행에 필요한 코칭 메모만 남겨요.</p>
+    <p class="hint">진단명 같은 건강 정보는 적지 마세요. 코칭 메모만 남겨요.</p>
 
     <p id="editMsg" class="form-msg" role="alert" hidden></p>
 
@@ -654,12 +682,15 @@
     logoutPending: false,
     editId: null,
     editOrig: null,
+    editGen: 0,
     editConflictRow: null,
     editTimer: null,
     editStatusTimer: null,
     editSaving: false,
     editQueued: false,
     editClosePending: false,
+    editSaveSeq: 0,
+    editConflictDeferred: false,
     lastFocus: null,
     toastTimer: null,
     authEpoch: 0,
@@ -1065,7 +1096,13 @@
   }
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') { flushPendingForUnload(); return; }
-    if (document.visibilityState === 'visible') maybeAutoRefresh();
+    if (document.visibilityState === 'visible') {
+      if (state.editConflictDeferred && state.editOrig && !$('editSheet').hidden) {
+        state.editConflictDeferred = false;
+        autoSaveNow();
+      }
+      maybeAutoRefresh();
+    }
   }
   /** M2: aria-modal 편집 시트 안에서 Tab / Shift+Tab 이 시트 밖으로 나가지 않게 순환시킨다 */
   function trapEditFocus(ev) {
@@ -1205,6 +1242,7 @@
     }
   }
   function closeSheets(skipFocusRestore) {
+    state.editGen += 1; // H1: 닫은 세대의 늦은 저장 응답이 다음 카드를 덮지 않게
     hideCloseBar();
     hideSheetsDom();
     clearEditAuto();
@@ -1256,6 +1294,8 @@
     state.editSaving = false;
     state.editQueued = false;
     state.editClosePending = false;
+    state.editConflictDeferred = false;
+    state.editSaveSeq += 1;
     setAutoStatus('', '');
   }
   function markEditSaved() {
@@ -1329,10 +1369,12 @@
   function flushPendingForUnload() {
     if (!state.editOrig || $('editSheet').hidden) return;
     if (state.editTimer) { clearTimeout(state.editTimer); state.editTimer = null; }
+    // M4: 저장이 진행 중이어도 아직 서버에 반영 못 한 대기분(진행 중 patch + 이후 입력)을
+    // editOrig 기준 전체 diff 로 합쳐 keepalive 로 보낸다. 서버가 이미 앞 요청을 반영해 version 이
+    // 달라졌다면 409 로 거절되어 덮어쓰지 않는다(안전).
     var r = buildEditPatch();
     if (r.error || !Object.keys(r.patch).length) return;
-    if (state.editSaving) { state.editQueued = true; return; }
-    sendEditPatch(r.patch, { keepalive: true });
+    sendEditPatch(r.patch, { keepalive: true, unload: true });
   }
   function autoSaveNow() {
     clearTimeout(state.editTimer); state.editTimer = null;
@@ -1355,14 +1397,50 @@
    *  opts.keepalive: 페이지가 떠나는 순간에도 전송이 살아남도록 fetch keepalive 로 보낸다 (M1). */
   function sendEditPatch(patch, opts) {
     var orig = state.editOrig;
+    var gen = state.editGen;
+    var seq = (state.editSaveSeq += 1);
+    var unload = !!(opts && opts.unload);
+    var sentVersion = orig.version;
     state.editSaving = true;
     setAutoStatus('saving', '저장 중…');
     apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch), opts && opts.keepalive ? { keepalive: true } : null).then(function (res) {
-      if (isStale(res)) { state.editSaving = false; return; }
+      if (isStale(res)) { if (gen === state.editGen && seq === state.editSaveSeq) state.editSaving = false; return; }
+      var hasRow = !!(res.ok && res.body && res.body.row);
+      if (gen !== state.editGen) {
+        // H1: 이전 세대(닫힘/다른 카드)의 늦은 응답 — 목록 행만 갱신하고 현재 열린 카드는 절대 건드리지 않는다
+        if (res.status === 401) { showLogin(); return; }
+        if (hasRow) { upsertRow(res.body.row, orig); renderList(); }
+        return;
+      }
+      if (seq !== state.editSaveSeq) {
+        // M4: 화면을 떠나는 사이 새 keepalive 요청이 이 요청을 대신했다 — 늦은 응답은 목록/원본 version 만 맞춘다
+        if (hasRow) {
+          upsertRow(res.body.row, orig);
+          renderList();
+          if (state.editOrig && state.editOrig.id === res.body.row.id && res.body.row.version > state.editOrig.version) {
+            state.editOrig = Object.assign({}, res.body.row);
+          }
+        }
+        return;
+      }
       state.editSaving = false;
       if (res.status === 409) {
         state.editQueued = false;
         state.editClosePending = false;
+        if (unload && (document.visibilityState !== 'visible' || (state.editOrig && state.editOrig.version !== sentVersion))) {
+          // M4: 떠나는 순간의 keepalive 가 version 충돌 — 덮어쓰지 않고 보류한다.
+          // 다른 저장이 먼저 반영돼 version 이 올라갔으면 돌아왔을 때 최신 version 으로 나머지를 다시 저장한다.
+          state.editConflictDeferred = true;
+          if (document.visibilityState === 'visible') {
+            setTimeout(function () {
+              if (state.editConflictDeferred && state.editOrig && !$('editSheet').hidden) {
+                state.editConflictDeferred = false;
+                autoSaveNow();
+              }
+            }, 0);
+          }
+          return;
+        }
         setAutoStatus('error', '저장 실패 · 다시 시도');
         showEditConflict(orig);
         showCloseBar('다른 기기에서 먼저 수정됐어요 — 최신값을 불러오거나, 저장 안 하고 닫을 수 있어요.', 'conflict');
@@ -1487,7 +1565,7 @@
       var now = (typeof ev.timeStamp === 'number' && ev.timeStamp > 0) ? ev.timeStamp : Date.now();
       drag = { id: ev.pointerId, y: ev.clientY, dy: 0, t0: now, lastT: now, lastY: ev.clientY };
       sheet.style.transition = 'none';
-      try { if (ev.currentTarget.setPointerCapture) ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {}
+      try { ev.preventDefault(); } catch (e) {}
     }
     function onMove(ev) {
       if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
@@ -1514,9 +1592,10 @@
     }
     if (chrome) {
       chrome.addEventListener('pointerdown', onDown);
-      chrome.addEventListener('pointermove', onMove);
-      chrome.addEventListener('pointerup', onUp);
-      chrome.addEventListener('pointercancel', onCancel);
+      // Pointer capture 없이 window 에서 추적 — 요소가 transform 으로 움직여도(320px 등) pointercancel 로 끊기지 않는다
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
     }
   }
 
@@ -1533,18 +1612,28 @@
     $('editPhone').textContent = fmtPhone(d);
     $('copyPhoneBtn').setAttribute('data-copy', d);
   }
-  /* 빠른 선택 칩 4개 — 등록 완료 · 고민 중 · 등록 거절 · 노쇼 (취소·예정은 아래 상태 드롭다운으로) */
+  /* 빠른 선택 칩 4개 — 등록 완료 · 고민 중 · 등록 거절 · 노쇼 (취소·예정은 아래 상태 드롭다운으로)
+     노쇼 + 등록 거절은 함께 선택 가능(예: 노쇼이면서 후속 케어 안 함 · status 노쇼 + outcome 등록 거절).
+     등록 완료·고민 중은 상태를 방문으로 되돌리고 결과를 덮어쓴다. */
   var SHEET_QUICK = {
     '등록': { status: '방문', outcome: '등록' },
     '보류': { status: '방문', outcome: '보류' },
-    '등록 거절': { status: '방문', outcome: '등록 거절' },
-    '노쇼': { status: '노쇼', outcome: '미정' }
+    '등록 거절': { outcome: '등록 거절' },
+    '노쇼': { status: '노쇼' }
   };
   function applyEditQuick(kind) {
     var q = SHEET_QUICK[kind];
     if (!q) return;
-    if (q.status) $('editStatus').value = q.status;
-    if (q.outcome) $('editOutcome').value = q.outcome;
+    if (kind === '등록 거절') {
+      $('editOutcome').value = '등록 거절';
+      if ($('editStatus').value !== '노쇼') $('editStatus').value = '방문';
+    } else if (kind === '노쇼') {
+      $('editStatus').value = '노쇼';
+      if ($('editOutcome').value === '등록') $('editOutcome').value = '미정';
+    } else {
+      if (q.status) $('editStatus').value = q.status;
+      if (q.outcome) $('editOutcome').value = q.outcome;
+    }
     syncEditQuick();
   }
   function syncEditQuick() {
@@ -1553,7 +1642,8 @@
     for (var i = 0; i < btns.length; i++) {
       var k = btns[i].getAttribute('data-sq');
       var on = false;
-      if (k === '등록' || k === '보류' || k === '등록 거절') on = (st === '방문' && oc === k);
+      if (k === '등록' || k === '보류') on = (st === '방문' && oc === k);
+      else if (k === '등록 거절') on = (oc === '등록 거절');
       else if (k === '노쇼') on = (st === '노쇼');
       btns[i].classList.toggle('is-on', on);
       btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1638,6 +1728,7 @@
   function openEdit(id) {
     var row = findRow(id);
     if (!row) return;
+    state.editGen += 1; // H1: 새로 여는 카드의 세대 — 이전 세대의 늦은 저장 응답은 목록만 갱신
     clearEditAuto();
     state.editId = id;
     state.editOrig = Object.assign({}, row);

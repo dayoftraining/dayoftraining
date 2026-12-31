@@ -155,6 +155,7 @@
       <!-- 임시 자동 저장(초안) 배지 (v1.8.5) — 편집 내용은 이 기기 localStorage 에만 저장되고, 게시를 눌러야 서버에 반영된다 -->
       <div id="draftBar" class="draft-bar" role="status" aria-live="polite" hidden>
         <span class="draft-tag">임시 저장됨 · 미게시</span>
+        <span id="draftStorageWarn" class="draft-warn" role="alert" hidden>이 브라우저에 임시 저장할 수 없어요 — 날짜를 옮기기 전에 게시해 주세요.</span>
         <span class="draft-actions">
           <button type="button" id="draftDiscardBtn" class="draft-btn">초안 버리기</button>
           <button type="button" id="draftPublishBtn" class="draft-btn draft-publish">게시</button>
@@ -172,11 +173,6 @@
           <button type="button" class="chip" data-type="휴강">휴강</button>
         </div>
         <p class="hint">고치지 않으려면 그대로 두세요. 비워 두면 시트의 기존 수업 종류를 유지해요. ‘휴강’을 고르면 그 날짜 수업이 휴강으로 바뀌어요.</p>
-      </div>
-
-      <div class="card field-card" id="titleCard">
-        <label class="field-label" for="titleInput" id="titleLabel">제목 / 시간</label>
-        <input id="titleInput" type="text" autocomplete="off" spellcheck="false" placeholder="예: Team of 3 · 8min on / 1min off x 4">
       </div>
 
       <div class="card field-card" id="bodyCard">
@@ -230,6 +226,16 @@
         <pre id="autoNotePreview" class="autonote-preview"></pre>
         <p id="autoNoteWarn" class="autonote-warn" role="alert" hidden></p>
       </div>
+
+      <!-- WOD 유형(시트 TITLE 행 · 코치 전용 · TV 안 나옴) — 기본 접힘, 필요할 때만 펼쳐 수정 -->
+      <details class="card field-card wodtype-details" id="titleCard">
+        <summary id="wodTypeSummary" class="wodtype-summary">▸ WOD 유형 (TV 안 나옴)</summary>
+        <div class="wodtype-body">
+          <label class="field-label" for="titleInput" id="titleLabel">WOD 유형</label>
+          <input id="titleInput" type="text" autocomplete="off" spellcheck="false" placeholder="예: Team of 3 · 8min on / 1min off x 4">
+          <p class="hint" id="titleHint">코치 전용 메모예요. TV·회원 화면에는 나오지 않아요.</p>
+        </div>
+      </details>
 
       <p id="saveMsg" class="form-msg" role="alert" hidden></p>
 

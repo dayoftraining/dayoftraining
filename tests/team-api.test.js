@@ -306,7 +306,7 @@
     ok(I.validateZones(null, 3).zones === null && I.validateZones(undefined, 3).zones === null, 'zones absent → null (slot keeps no zones key)');
     var z1 = I.validateZones({ enabled: true, count: 4, labels: { '1': '로잉', '2': '2', '5': '범위밖' }, assign: ['1', '2', '1', '9', '3'] }, 3);
     ok(z1.ok === true && z1.zones.enabled === true && z1.zones.count === 4 && z1.zones.labels['1'] === '로잉' && !('2' in z1.zones.labels) && !('5' in z1.zones.labels)
-      && JSON.stringify(z1.zones.assign) === JSON.stringify(['1', '2', '']), 'zones: labels drop default number & out-of-range id; assign trimmed to teamCount, dupe/out-of-range cleared', z1);
+      && JSON.stringify(z1.zones.assign) === JSON.stringify(['1', '2', '1']), 'zones: labels drop default number & out-of-range id; assign trimmed to teamCount, duplicates allowed (multi-team zone), out-of-range cleared', z1);
     ok(I.validateZones({ enabled: true, count: 0, labels: {}, assign: [] }, 2).field === 'zones', 'zones count 0 rejected');
     ok(I.validateZones({ enabled: true, count: 9, labels: {}, assign: [] }, 2).field === 'zones', 'zones count 9 rejected (max 8)');
     var zLong = I.validateZones({ enabled: true, count: 2, labels: { '1': '가나다라마바사아자차카타파' }, assign: ['1'] }, 1);
@@ -807,8 +807,8 @@
     var coachKeys = Object.keys(res.body.slots || {});
     ok(calls.length === 1 && !/[?&]forTv=/.test(calls[0].url),
       'L1: coach GET does not send forTv (upstream still returns pairs for /team)', calls[0] && calls[0].url);
-    ok(res.statusCode === 200 && coachKeys.length === 2 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')] && res.body.slots[I.slotKeyOf(slot1930.classDate, '19:30')] &&
-      !res.body.slots[I.slotKeyOf(slotPast.classDate, '10:00')], 'GET slots (coach cookie): slots has live 18:30 + 19:30, expired 10:00 filtered out', coachKeys);
+    ok(res.statusCode === 200 && coachKeys.length === 3 && res.body.slots[I.slotKeyOf(slot1830.classDate, '18:30')] && res.body.slots[I.slotKeyOf(slot1930.classDate, '19:30')] &&
+      !!res.body.slots[I.slotKeyOf(slotPast.classDate, '10:00')], 'GET slots (coach cookie): slots include live 18:30 + 19:30 and expired 10:00 (past slot restore)', coachKeys);
     ok(res.body.team && res.body.team.classTime === '18:30' && res.body.nextSlot && res.body.nextSlot.classTime === '19:30' && res.body.expired === false,
       'coach GET slots: team = active 18:30 + nextSlot 19:30');
     eq(res.body.pairs, [{ a: '가온', b: '나래', count: 3 }, { a: 'L', b: 'R', count: 4 }],

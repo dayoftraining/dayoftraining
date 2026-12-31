@@ -701,9 +701,9 @@
     hyphens: none;
   }
   .ln-title .title-line { display: block; text-wrap: pretty; text-wrap: balance; }
-  .ln-format { margin-bottom: 0.45em; }
-  /* 첫 형식 줄('Team of 3 | 8min ON / 1min OFF × 4R')도 제목과 같은 균형 줄바꿈 */
-  .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; }
+  .ln-format { margin-bottom: 0.45em; font-size: 0.78em; font-weight: 800; color: var(--accent); }
+  /* 형식 줄('Team of 3 | 8min ON / 1min OFF × 4R')은 제목처럼 베이지(--accent)로 살짝 작게 — 균형 줄바꿈 */
+  .ln-format .seg { line-height: 1.28; text-wrap: pretty; text-wrap: balance; color: var(--accent); }
   .ln-p .seg.aside { font-size: 0.70em; font-weight: 800; color: var(--accent); margin-top: 0.15em; }
   .ln-p { margin: 0 0 0.50em; }
   /* 하위 줄은 번호 목록 본문 시작선(1.16em)에 맞춘다. 불릿(•) 아래 하위 줄(.under-bul)은 불릿 본문 시작선(1.30em)에 맞춘다 */
@@ -2740,7 +2740,8 @@
       return;
     }
 
-    if (title && !GENERIC_TITLES[title] && title !== data.classType && !isCoachProgramTitle(title)) {
+    // 시트 TITLE 행(r+1)은 코치 전용 'WOD 유형' — 회원이 보는 /tv 에서는 보여 주지 않는다 (스페셜 클래스 제목만 표시)
+    if (isSpecial && title && !GENERIC_TITLES[title] && title !== data.classType && !isCoachProgramTitle(title)) {
       var titleEl = buildTitle(title);
       if (titleEl) contentEl.appendChild(titleEl);
     }
@@ -2760,7 +2761,7 @@
       if (kind === 'subline' && bulletSub) el.className += ' under-bul';
       if (kind === 'bulleted') bulletSub = true;
       else if (kind !== 'subline' && kind !== 'blank') bulletSub = false;
-      if (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || '')) el.className += ' ln-format';
+      if ((line && line.fmt) || (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || ''))) el.className += ' ln-format';
       contentEl.appendChild(el);
     });
     refit();
