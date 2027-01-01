@@ -121,10 +121,12 @@ window.DOT_ANALYTICS = { ga4: 'G-3KX049M051', clarity: 'znn656iyqh' };
 [hidden]{display:none!important}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:#D9D3C7;font-family:'Noto Sans KR',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink)}
+body{margin:0;background:#D9D3C7;font-family:'Noto Sans KR',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);word-break:keep-all;overflow-wrap:break-word}
 a{text-decoration:none;color:inherit}
 img{display:block;max-width:100%}
 h1,h2,h3,p{margin:0}
+h1,h2,h3,.sub,.lead-sub{text-wrap:balance}
+.nw{white-space:nowrap}
 h2{font-weight:900;font-size:24px;line-height:1.3;letter-spacing:-.02em}
 details>summary{list-style:none;cursor:pointer}
 details>summary::-webkit-details-marker{display:none}
@@ -397,10 +399,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   <div class="ticker-wrap" aria-hidden="true">
     <div class="ticker">
-      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · 1월 31일까지 · 최대 10만원</span>
-      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · 1월 31일까지 · 최대 10만원</span>
-      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · 1월 31일까지 · 최대 10만원</span>
-      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · 1월 31일까지 · 최대 10만원</span>
+      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · <span class="nw">1월 31일까지</span> · 최대 10만원</span>
+      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · <span class="nw">1월 31일까지</span> · 최대 10만원</span>
+      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · <span class="nw">1월 31일까지</span> · 최대 10만원</span>
+      <span>2027 새해 시작 혜택 · 신규 선착순 10명 · <span class="nw">1월 31일까지</span> · 최대 10만원</span>
     </div>
   </div>
 
@@ -415,14 +417,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <span class="badge rise">1회 무료 체험 · 모란역 2번 출구 1분</span>
     <h1 class="rise d1">스트렝스 &amp; 컨디셔닝<br><span class="h">하이브리드</span> <span class="a">트레이닝</span></h1>
     <p>근력과 체력을 8주 주기로 키우는 그룹 수업이에요.</p>
-    <div class="deal rise d2">2027 새해 시작 혜택 · 신규 선착순 10명 · 1월 31일까지 · 최대 10만원 혜택</div>
+    <div class="deal rise d2">2027 새해 시작 혜택 · 신규 선착순 10명 · <span class="nw">1월 31일까지</span> · 최대 10만원 혜택</div>
     <a class="btn btn-main breathe shine" href="#lead" data-cta="hero_form" data-ga-cta="hero_form">간편 신청하기 · 이름·연락처만</a>
     <div class="hero-alt">
       <a class="btn btn-sub" href="https://booking.naver.com/booking/12/bizes/1641073/items/7618015" data-cta="hero_booking" data-ga-cta="hero" target="_blank" rel="noopener">네이버 예약</a>
     </div>
     <div class="trust">
-      <div><b><span data-count="160">160</span>+</b>네이버 후기</div>
-      <div><b><span data-count="4.94" data-dec="2">4.94</span>+</b>네이버 별점</div>
+      <div><b><span data-count="180">180</span>+</b>네이버 후기</div>
+      <div><b><span data-count="4.95" data-dec="2">4.95</span>+</b>네이버 별점</div>
       <div><b>0원</b>1회 체험</div>
     </div>
   </header>
@@ -432,7 +434,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <h2>로그인 없이 10초면 신청 끝</h2>
     <p class="lead-sub">이름과 연락처만 남기면 <b>선착순 무료체험 자리를 먼저 잡아두고</b>, 편한 일정은 연락드려서 같이 정해요.</p>
     <div class="spots breathe2">
-      <i class="live"></i>신규 선착순 10명 · 남은 자리 <span class="n"><b data-spots>2</b>명</span>
+      <i class="live"></i>신규 선착순 10명 · 남은 자리 <span class="n"><b data-spots>10</b>명</span>
       <span class="until"><span>1월 31일까지</span></span>
     </div>
     <form id="lead-form" class="form" novalidate autocomplete="on" onsubmit="return false">
@@ -489,17 +491,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="big">최대 10만원 혜택</div>
     <ul>
       <li>체험 당일 등록 · 50,000원 즉시할인</li>
-      <li>친구 추천·동반 가입 (각) · 50,000P 적립</li>
+      <li>친구 <span class="nw">추천·동반</span> 가입 (각) · 50,000P 적립</li>
       <li>한정판 웰컴 기프트 · 신규 선착순 10명</li>
     </ul>
     <div class="bar reveal"><div style="flex:1 1 0;background:#111">체험 당일 5만</div><div style="flex:1 1 0;background:var(--hot)">친구·동반 5만</div></div>
-    <p class="fine">체험 당일 등록하면 50,000원 즉시할인, 친구 추천·동반 가입하면 각 50,000P를 적립해 드려요. 즉시할인과 포인트는 중복 적용돼요.</p>
+    <p class="fine">체험 당일 등록하면 50,000원 즉시할인, 친구 <span class="nw">추천·동반</span> 가입하면 각 50,000P를 적립해 드려요. 즉시할인과 포인트는 중복 적용돼요.</p>
     <div class="price">
       <span class="l">5개월권 정가</span><span class="v"><s>889,000원</s></span>
       <span class="l">당일 할인가</span><span class="v">839,000원</span>
       <span class="l m">포인트 최대 적용 체감</span><span class="v m"><span class="glow" style="display:inline-block;padding:2px 8px;border-radius:8px">789,000원</span></span>
     </div>
-    <p class="fine">정가보다 100,000원 낮아요. (당일 즉시할인 + 추천·동반 포인트 적립 기준, 월 환산 157,800원)</p>
+    <p class="fine">정가보다 100,000원 낮아요. (당일 즉시할인 + <span class="nw">추천·동반</span> 포인트 적립 기준, <span class="nw">월 환산 157,800원</span>)</p>
   </section>
 
   <!-- 5. 핵심 후기 -->
@@ -603,14 +605,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <!-- 9. 혜택 상세 (접기) -->
   <section class="sec on-sand" id="benefit-detail">
     <h2>혜택 자세히 보기</h2>
-    <p class="sub">2027 새해 시작 혜택 · 신규 등록 선착순 10명 · 1월 31일까지</p>
+    <p class="sub">2027 새해 시작 혜택 · 신규 등록 선착순 10명 · <span class="nw">1월 31일까지</span></p>
     <div class="stack" style="margin-top:14px">
       <details class="acc">
         <summary>5개월권 · 3개월권 가격표</summary>
         <div class="in">
-          <b>5개월권</b> 정가 889,000원 · 당일 할인가 839,000원<br>추천·동반 50,000P 적립 시 체감 <b>789,000원</b> (월 환산 157,800원)<br><br>
-          <b>3개월권</b> 정가 629,000원 · 당일 할인가 599,000원<br>추천·동반 30,000P 적립 시 체감 <b>569,000원</b> (월 환산 189,667원)<br>24회권 599,000원 가격으로 3개월 무제한!<br><br>
-          체험 당일 즉시할인은 당일 결제 시에만 적용되고, 추천·동반 포인트와 중복 적용돼요.
+          <b>5개월권</b> 정가 889,000원 · 당일 할인가 839,000원<br><span class="nw">추천·동반</span> 50,000P 적립 시 체감 <b>789,000원</b> <span class="nw">(월 환산 157,800원)</span><br><br>
+          <b>3개월권</b> 정가 629,000원 · 당일 할인가 599,000원<br><span class="nw">추천·동반</span> 30,000P 적립 시 체감 <b>569,000원</b> <span class="nw">(월 환산 189,667원)</span><br><br>
+          체험 당일 즉시할인은 당일 결제 시에만 적용되고, <span class="nw">추천·동반</span> 포인트와 중복 적용돼요.
         </div>
       </details>
       <details class="acc">
@@ -618,7 +620,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="in">체험 당일 결제하면 바로 할인돼요.<ul class="pt"><li><span>무제한 3개월권</span><b>30,000원</b></li><li><span>무제한 5개월권</span><b>50,000원</b></li></ul>당일 즉시할인은 당일 결제 시에만 적용돼요.</div>
       </details>
       <details class="acc">
-        <summary>친구 추천·동반 가입하면 두 분 모두</summary>
+        <summary>친구 <span class="nw">추천·동반</span> 가입하면 두 분 모두</summary>
         <div class="in"><ul class="pt"><li><span>무제한 3개월 등록 시 각</span><b>30,000P</b></li><li><span>무제한 5개월 등록 시 각</span><b>50,000P</b></li></ul>친구와 함께 체험하고 등록하면 두 분 모두 포인트가 적립돼요. 체험 당일 즉시할인과도 중복 적용돼요. 친구 추천은 등록 후 코치에게 말씀해 주세요.</div>
       </details>
       <details class="acc">
@@ -656,7 +658,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   <div class="fnote">
     ※ 선착순 10명은 신규 등록 기준이며, 마감되면 혜택이 조기 종료돼요. 한정판 웰컴 기프트도 선착순 10명께 드려요.<br>
-    ※ 체험 당일 즉시할인은 당일 결제 시에만 적용되며, 추천·동반 포인트와 중복 적용돼요.
+    ※ 체험 당일 즉시할인은 당일 결제 시에만 적용되며, <span class="nw">추천·동반</span> 포인트와 중복 적용돼요.
   </div>
   <footer class="foot">
     <img src="/images/logo-light.png" width="130" height="20" loading="lazy" alt="DAY OF (TRAINING)"><br>
@@ -673,7 +675,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- 하단 고정 CTA: 첫 화면에서는 숨기고, 스크롤하면 나타나며, 폼이 보이면 다시 숨겨요 -->
 <div class="sticky" id="sticky" aria-hidden="true">
   <div class="sticky-in">
-    <div class="sp"><i class="live"></i>신규 선착순 남은 자리<br><b data-spots>2</b>/ 10명</div>
+    <div class="sp"><i class="live"></i>신규 선착순 남은 자리<br><b data-spots>10</b>/ 10명</div>
     <a class="go breathe shine" href="#lead" data-cta="sticky_form" tabindex="-1">간편 신청하기</a>
   </div>
 </div>
@@ -682,7 +684,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 (function () {
   /* ===== Apps Script (v5) 연동: 기존 코드 그대로 이식 ===== */
   var DOT_GAS = 'https://script.google.com/macros/s/AKfycbzFq48w83ZLqq54e4nT6x92Bdrl9IJcHOL28r9NPXKCcRXpd5xLNIaVQJDKxPtBY_Q/exec';
-  var DEFAULT_SPOTS = 2; /* 시트(등록현황!B1)를 못 읽을 때만 쓰는 값 — 실제 남은 자리와 맞춰 주세요 */
+  var DEFAULT_SPOTS = 10; /* 시트(등록현황!B1)를 못 읽을 때만 쓰는 값 — 실제 남은 자리와 맞춰 주세요 */
   var state = { busy: false, sent: false };
   var $ = function (id) { return document.getElementById(id); };
 

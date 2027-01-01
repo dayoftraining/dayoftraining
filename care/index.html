@@ -61,7 +61,7 @@
     overflow-x: hidden;
     -webkit-text-size-adjust: 100%;
   }
-  body.sheet-open { overflow: hidden; }
+  body.sheet-open { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; overscroll-behavior: none; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button, a, input, select, textarea { font-family: inherit; }
 
@@ -292,7 +292,7 @@
   .sq.is-on.q-노쇼 { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
 
   /* 바텀시트 */
-  .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); }
+  .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); touch-action: none; }
   .sheet {
     position: fixed; left: 50%; bottom: 0; z-index: 50;
     transform: translateX(-50%);
@@ -316,8 +316,8 @@
   .sheet-grip::before { content: ''; width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); }
   .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 0 8px; }
   .sheet-title-wrap { min-width: 0; flex: 1 1 auto; }
-  .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
-  .sheet-sub { margin-top: 2px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet-sub { margin-top: 2px; font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sheet-head-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
   /* 작은 × 닫기 버튼 — 차콜·아이보리 브랜드 톤의 조용한 원형 버튼 (PC·모바일 공통) */
   .sheet-close {
@@ -361,6 +361,12 @@
     touch-action: auto;
   }
   .sheet-body > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  /* H4: 본문이 넘치지 않으면 touch-action:none + 본문에서도 끌어 닫기 (스크롤이 없으니 배경으로 전달되지 않게) */
+  .sheet-body.no-scroll { touch-action: none; }
+  .sheet-body.no-scroll textarea, .sheet-body.no-scroll input, .sheet-body.no-scroll select { touch-action: manipulation; }
+  /* L1: 오류 문구가 나타나도 시트 높이·상단이 움직이지 않게 한 줄 자리를 항상 비워 둔다 */
+  #editMsg { min-height: calc(13px * 1.4); }
+  #editMsg[hidden] { display: block !important; visibility: hidden; }
 
   .phone-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -615,7 +621,6 @@
       <span>메모</span>
       <textarea id="editMemo" rows="2" maxlength="300" placeholder="코칭 메모만 (예: 점프 주의, 어깨 부담)"></textarea>
     </label>
-    <p class="hint">진단명 같은 건강 정보는 적지 마세요. 코칭 메모만 남겨요.</p>
 
     <p id="editMsg" class="form-msg" role="alert" hidden></p>
 
@@ -692,6 +697,7 @@
     editSaveSeq: 0,
     editConflictDeferred: false,
     lastFocus: null,
+    scrollLockY: 0,
     toastTimer: null,
     authEpoch: 0,
     ctrl: (typeof AbortController === 'function') ? new AbortController() : null,
@@ -1218,11 +1224,28 @@
     }
   }
 
-  /* ── 바텀시트 열기/닫기 ── */
+  /* ── 바텀시트 열기/닫기 ──
+     H4: iOS 에서도 배경이 스크롤되지 않게 시트가 열린 동안 body 를 position:fixed + top:-scrollY 로 잠그고,
+     닫을 때 원래 스크롤 위치로 되돌린다. */
+  function lockBodyScroll() {
+    if (document.body.classList.contains('sheet-open')) return;
+    var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    state.scrollLockY = y;
+    document.body.style.top = (-y) + 'px';
+    document.body.classList.add('sheet-open');
+  }
+  function unlockBodyScroll() {
+    if (!document.body.classList.contains('sheet-open')) return;
+    var y = state.scrollLockY || 0;
+    document.body.classList.remove('sheet-open');
+    document.body.style.top = '';
+    state.scrollLockY = 0;
+    try { window.scrollTo(0, y); } catch (e) {}
+  }
   function hideSheetsDom() {
     $('editSheet').hidden = true;
     $('sheetBackdrop').hidden = true;
-    document.body.classList.remove('sheet-open');
+    unlockBodyScroll();
   }
   function openSheet(id, focusSel) {
     hideSheetsDom();
@@ -1230,7 +1253,8 @@
     state.lastFocus = document.activeElement;
     $('sheetBackdrop').hidden = false;
     $(id).hidden = false;
-    document.body.classList.add('sheet-open');
+    lockBodyScroll();
+    updateSheetScrollMode();
     if (focusSel) {
       setTimeout(function () {
         try { var f = $(id).querySelector(focusSel); if (f) f.focus(); } catch (e) {}
@@ -1261,6 +1285,14 @@
   var SWIPE_FLICK_PX = 30;         // 빠른 아래 플릭은 30px 이상이면 닫힘
   var SWIPE_FLICK_VELOCITY = 0.5;  // px/ms
 
+  /** H4: 본문(.sheet-body)이 넘치지 않으면 touch-action:none + 본문 끌어 닫기를 허용한다 (넘치면 본문 스크롤 우선) */
+  function updateSheetScrollMode() {
+    var body = document.querySelector('#editSheet .sheet-body');
+    if (!body) return;
+    var overflow = body.scrollHeight > body.clientHeight + 1;
+    body.classList.toggle('no-scroll', !overflow);
+  }
+
   /** 닫기가 저장 실패·입력 오류로 막혔을 때 보이는 하단 안내 — '저장 안 하고 닫기' 출구를 항상 둔다 (H1) */
   function showCloseBar(msg, kind) {
     var bar = $('editCloseBar');
@@ -1268,12 +1300,14 @@
     $('editCloseBarMsg').textContent = msg || '';
     $('editCloseRetryBtn').hidden = (kind !== 'save');
     bar.hidden = false;
+    updateSheetScrollMode();
   }
   function hideCloseBar() {
     var bar = $('editCloseBar');
     if (!bar) return;
     bar.hidden = true;
     $('editCloseBarMsg').textContent = '';
+    updateSheetScrollMode();
   }
 
   /** 제목 줄 오른쪽 작은 상태 배지: 저장 중… / 저장됨 ✓ / 저장 실패 · 다시 시도(클릭 재시도) / 입력 확인 */
@@ -1374,7 +1408,9 @@
     // 달라졌다면 409 로 거절되어 덮어쓰지 않는다(안전).
     var r = buildEditPatch();
     if (r.error || !Object.keys(r.patch).length) return;
-    sendEditPatch(r.patch, { keepalive: true, unload: true });
+    // M4: 저장이 이미 진행 중이면 그 요청이 서버 version 을 +1 올린다 — keepalive 를 같은 version 으로 보내면
+    //     409 로 거절되어 마지막 입력이 사라진다. 진행 중일 때만 version+1 로 보내 최선의 안전장치를 둔다.
+    sendEditPatch(r.patch, { keepalive: true, unload: true, versionBump: state.editSaving ? 1 : 0 });
   }
   function autoSaveNow() {
     clearTimeout(state.editTimer); state.editTimer = null;
@@ -1401,9 +1437,10 @@
     var seq = (state.editSaveSeq += 1);
     var unload = !!(opts && opts.unload);
     var sentVersion = orig.version;
+    var baseVersion = orig.version + ((opts && opts.versionBump) ? Number(opts.versionBump) : 0);
     state.editSaving = true;
     setAutoStatus('saving', '저장 중…');
-    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: orig.version }, patch), opts && opts.keepalive ? { keepalive: true } : null).then(function (res) {
+    apiPost(Object.assign({ action: 'save_care', id: orig.id, version: baseVersion }, patch), opts && opts.keepalive ? { keepalive: true } : null).then(function (res) {
       if (isStale(res)) { if (gen === state.editGen && seq === state.editSaveSeq) state.editSaving = false; return; }
       var hasRow = !!(res.ok && res.body && res.body.row);
       if (gen !== state.editGen) {
@@ -1537,11 +1574,12 @@
     closeSheets();
   }
 
-  /* ── 고정 머리(손잡이+제목)에서만 스와이프 다운 닫기 — 100px 이상 또는 빠른 플릭(30px 이상·0.5px/ms 이상) ──
-      본문(.sheet-body)에는 끌기를 붙이지 않아 스크롤이 막히거나 실수로 닫히지 않는다. */
+  /* ── 고정 머리(손잡이+제목)에서 스와이프 다운 닫기 — 100px 이상 또는 빠른 플릭(30px 이상·0.5px/ms 이상)
+      H4: 본문(.sheet-body)이 넘치지 않을 때는 본문에서도 끌어 닫을 수 있고, 넘칠 때는 본문 스크롤을 우선한다. ── */
   function bindSheetSwipe() {
     var sheet = $('editSheet');
     var chrome = sheet.querySelector('.sheet-chrome');
+    var bodyEl = sheet.querySelector('.sheet-body');
     var drag = null;
     function reset(animate) {
       drag = null;
@@ -1562,6 +1600,8 @@
       if (ev.button != null && ev.button !== 0) return;
       // × 버튼·상태 배지 같은 조작 요소를 누를 때는 스와이프를 시작하지 않는다
       if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea')) return;
+      // H4: 본문에서 시작한 끌기는 본문이 넘치지 않을 때만 (스크롤과 충돌하지 않게)
+      if (bodyEl && bodyEl.contains(ev.target) && bodyEl.scrollHeight > bodyEl.clientHeight + 1) return;
       var now = (typeof ev.timeStamp === 'number' && ev.timeStamp > 0) ? ev.timeStamp : Date.now();
       drag = { id: ev.pointerId, y: ev.clientY, dy: 0, t0: now, lastT: now, lastY: ev.clientY };
       sheet.style.transition = 'none';
@@ -1590,12 +1630,19 @@
       if (!drag || (drag.id != null && ev.pointerId !== drag.id)) return;
       reset(true);
     }
-    if (chrome) {
-      chrome.addEventListener('pointerdown', onDown);
-      // Pointer capture 없이 window 에서 추적 — 요소가 transform 으로 움직여도(320px 등) pointercancel 로 끊기지 않는다
-      window.addEventListener('pointermove', onMove, { passive: false });
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onCancel);
+    if (chrome) chrome.addEventListener('pointerdown', onDown);
+    if (bodyEl) bodyEl.addEventListener('pointerdown', onDown);
+    // Pointer capture 없이 window 에서 추적 — 요소가 transform 으로 움직여도(320px 등) pointercancel 로 끊기지 않는다
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('resize', updateSheetScrollMode);
+    if (typeof ResizeObserver === 'function' && bodyEl) {
+      try {
+        var ro = new ResizeObserver(function () { updateSheetScrollMode(); });
+        ro.observe(bodyEl);
+        ro.observe(sheet);
+      } catch (e) {}
     }
   }
 
@@ -1736,6 +1783,7 @@
     fillEditForm(row);
     editError('');
     openSheet('editSheet');
+    setTimeout(updateSheetScrollMode, 0);
   }
 
   /* ── 409 충돌: 시트 유지 + 작성 중 메모 보존 + 최신값 안내 (M6) ── */
@@ -1751,6 +1799,7 @@
   function showEditConflict(orig) {
     state.editConflictRow = null;
     $('editConflictBox').hidden = false;
+    updateSheetScrollMode();
     $('editConflictDetail').textContent = '최신 서버 값을 불러오는 중…';
     $('editConflictReloadBtn').disabled = true;
     editError('');

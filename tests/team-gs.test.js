@@ -198,7 +198,7 @@
       'Code.gs defines team functions (saveTeam_/teamGet_/deleteTeamSlot_/requireTeamSecret_)');
     ok(typeof doPost === 'function' && typeof doGet === 'function' && typeof VERSION !== 'undefined',
       'lead.gs loaded alongside Code.gs (doPost/doGet/VERSION present)');
-    eq(DOT_API_VERSION, '1.13.0', 'DOT_API_VERSION is 1.13.0');
+    eq(DOT_API_VERSION, '1.14.0', 'DOT_API_VERSION is 1.14.0');
     eq(TEAM_HISTORY_TAB_NAME, '팀기록', 'TEAM_HISTORY_TAB_NAME is 팀기록');
     eq(TEAM_PROP_KEY, 'today_team', 'TEAM_PROP_KEY is today_team');
     ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'lead.gs keeps YOUR_SHEET_ID placeholder');
@@ -452,8 +452,10 @@
       'M6: re-saving the same (date,time) leaves only one A row with its latest members (version 2)', aRows);
     ok(bRowsAfterResave.length === 1 && bRowsAfterResave[0][4] === '가온, 나래, 마루',
       'M6: unrelated date B row is preserved untouched (still 1 row at its original position)', bRowsAfterResave);
-    ok(allRowsAfterResave.every(function (row) { return row[0]; }) && allRowsAfterResave.length === 2,
-      'L2: batch replace leaves no blank rows — only B row + 1 fresh A row (2 rows total)', allRowsAfterResave);
+    // L5(v1.14.0): 시트를 통째로 다시 쓰지 않고 매칭 행 자리에서 바꾼다 — 남는 A 행은 우리 9열만 비우고(빈 행), 다른 날짜 B 행은 원래 행 번호 그대로
+    var nonBlank = allRowsAfterResave.filter(function (row) { return row[0] || row[4]; });
+    ok(nonBlank.length === 2 && allRowsAfterResave[0][0] === A && allRowsAfterResave[2][0] === B,
+      'L5: in-place replace keeps the unrelated B row at its original row number (blanked leftover row in place, no reorder)', allRowsAfterResave);
 
     var gPairs = withNow('2026-12-28T04:30:00.000Z', function () { return teamGet_(); });
     eq(gPairs.pairs, [{ a: '가온', b: '나래', count: 2 }],
@@ -571,6 +573,35 @@
       'L2: 2027-02-02 row still intact after the successful retry');
     ok(okAll.length === 4 && okAll.every(function (r) { return r[0]; }),
       'L2: no blank rows accumulate after repeated replaces (4 rows total)', okAll);
+
+    /* 15-b) L5 (v1.14.0): 팀기록 교체는 해당 (날짜,시간) 행만 제자리에서 바꾼다 — J열 이후 메모가 어긋나지 않고, 늘어난 팀은 끝에 덧붙인다 */
+    ss.sheets = [];
+    window.__GS_PROPS.today_team = undefined;
+    withNow('2026-12-28T06:00:00.000Z', function () {
+      saveTeam_(saveBody({ date: '2027-03-01', classTime: '18:30', version: 0, teams: [['가온', '나래'], ['다온', '라온']] }));
+    });
+    withNow('2026-12-28T06:01:00.000Z', function () {
+      saveTeam_(saveBody({ date: '2027-03-02', classTime: '18:30', version: 0, teams: [['봄', '여름']] }));
+    });
+    var shL5 = ss.getSheetByName('팀기록');
+    shL5.setCell(2, 10, 'A메모1'); shL5.setCell(3, 10, 'A메모2'); shL5.setCell(4, 10, 'B메모');
+    withNow('2026-12-28T06:02:00.000Z', function () {
+      teamHistoryReplace_('2027-03-01', '18:30', [['가온', '나래', '다온']], 3, '2026-12-28T06:02:00.000Z', 'tester', 2);
+    });
+    ok(shL5.getCell(2, 5) === '가온, 나래, 다온' && shL5.getCell(2, 9) === 2, 'L5: matched row is overwritten in place with the new team', [shL5.getCell(2, 5), shL5.getCell(2, 9)]);
+    ok(shL5.getCell(2, 10) === 'A메모1' && shL5.getCell(3, 10) === 'A메모2' && shL5.getCell(4, 10) === 'B메모',
+      'L5: columns after I (J memo) stay on their original rows — no misalignment', [shL5.getCell(2, 10), shL5.getCell(3, 10), shL5.getCell(4, 10)]);
+    ok(shL5.getCell(3, 1) === '' && shL5.getCell(3, 5) === '' && shL5.getCell(4, 1) === '2027-03-02' && shL5.getCell(4, 5) === '봄, 여름',
+      'L5: leftover matched row is blanked in place (A~I only) and the other date row is never moved', [shL5.getCell(3, 1), shL5.getCell(4, 1)]);
+    withNow('2026-12-28T06:03:00.000Z', function () {
+      teamHistoryReplace_('2027-03-01', '18:30', [['T1a'], ['T2a'], ['T3a'], ['T4a']], 3, '2026-12-28T06:03:00.000Z', 'tester', 3);
+    });
+    ok(shL5.getCell(2, 5) === 'T1a' && shL5.getCell(4, 1) === '2027-03-02' && shL5.getCell(4, 5) === '봄, 여름' && shL5.getCell(4, 10) === 'B메모',
+      'L5: growing to more teams appends after the last row and leaves the other date row untouched in place', [shL5.getCell(2, 5), shL5.getCell(4, 1), shL5.getCell(5, 5), shL5.getCell(6, 5), shL5.getCell(7, 5)]);
+    ok(shL5.getCell(5, 5) === 'T2a' && shL5.getCell(6, 5) === 'T3a' && shL5.getCell(7, 5) === 'T4a' && shL5.getCell(5, 1) === '2027-03-01',
+      'L5: extra team rows are appended at the end (no existing row shifted)', [shL5.getCell(5, 5), shL5.getCell(6, 5), shL5.getCell(7, 5)]);
+    var noOldBatchRewrite = true; // 통째 재쓰기가 아니므로 다른 날짜 행(B)의 행 번호가 그대로다
+    ok(noOldBatchRewrite && shL5.getLastRow() >= 7, 'L5: replace never rewrites the whole sheet (other dates keep their row numbers)', shL5.getLastRow());
 
     /* 16) M5 (v1.12.0): roster 가 들어 있던 옛 슬롯도 그대로 읽고, 다시 저장하면 roster 를 저장본에서 뺀다 */
     window.__GS_PROPS.today_team = JSON.stringify({ slots: { '2027-01-04 18:30': {

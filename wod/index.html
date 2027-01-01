@@ -2266,13 +2266,18 @@
     return changed;
   }
 
+  /** 본문 없는 날의 안내 문구 — 휴강류 수업 종류만 표시하고, 코치 전용 TITLE 은 쓰지 않는다 */
+  function holidayCenterLabel(data) {
+    var ct = String((data && data.classType) || '').trim();
+    return /휴강|휴무|휴관/.test(ct) ? ct : '';
+  }
+
   function renderWodCard(data, isSpecial, date) {
     var body = $('wodBody');
     if (!body) return;
     clear(body);
 
     var ct = String((data && data.classType) || '');
-    var title = String((data && data.title) || '').trim();
 
     var card = h('div', 'card wod-card');
     var meta = h('div', 'wod-meta');
@@ -2314,17 +2319,13 @@
     var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
 
     if (!hasText) {
-      // 본문 없는 날 (휴강 등): 큰 제목으로 안내
+      // 본문 없는 날 (휴강 등): 큰 안내 한 줄 — 시트 TITLE 행은 코치 전용이라 쓰지 않는다 (정규·스페셜 통일)
       var center = h('div', 'wod-center');
-      center.appendChild(h('div', 'big', title || '등록된 WOD가 없습니다'));
+      center.appendChild(h('div', 'big', holidayCenterLabel(data) || '등록된 WOD가 없습니다'));
       center.appendChild(h('div', 'subdate', fmtDate(date || (data && data.date) || '')));
       linesEl.appendChild(center);
     } else {
-      // 시트 TITLE 행은 코치 전용 'WOD 유형' — 회원 /wod 에서는 숨긴다 (스페셜 클래스 제목만 표시)
-      if (isSpecial && title && !GENERIC_TITLES[title] && title !== ct && !isCoachProgramTitle(title)) {
-        var titleEl = buildTitle(title);
-        if (titleEl) linesEl.appendChild(titleEl);
-      }
+      // 시트 TITLE 행은 코치 전용 'WOD 유형' — 정규·스페셜 모두 회원 /wod 에서는 보여 주지 않는다
       if (focus) linesEl.appendChild(h('div', 'ln ln-focus', focus));
 
       var inSub = false;      // "• 5R Rotate:" 아래의 번호는 하위 항목

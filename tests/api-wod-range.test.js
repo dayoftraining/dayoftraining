@@ -65,7 +65,7 @@
     });
   };
 
-  async function call(env, url) {
+  async function call(env, url, headers) {
     window.process.env = env;
     var res = {
       statusCode: 0,
@@ -73,10 +73,24 @@
       setHeader: function (k, v) { this.headers[k] = v; },
       end: function (b) { this.body = b; }
     };
-    await handler({ method: 'GET', url: url }, res);
+    await handler({ method: 'GET', url: url, headers: headers || {} }, res);
     var parsed = null;
     try { parsed = JSON.parse(res.body); } catch (e) {}
     return { status: res.statusCode, json: parsed, headers: res.headers };
+  }
+
+  /* L4: 코치 세션 쿠키 — /api/wod-edit 과 같은 서명 키(HMAC-SHA256(SESSION_SECRET, 'dot-coach-session-v1:' + PIN)) */
+  var COACH_PIN = 'test-pin-4321';
+  var COACH_SECRET = 'test-session-secret-0123456789abcdef';
+  var ENV_COACH = { RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t', COACH_EDIT_PIN: COACH_PIN, SESSION_SECRET: COACH_SECRET };
+  function coachToken(expMs, nonceHex, secret, pin) {
+    var shim = window.__DOT_CARE_SHIM;
+    var key = shim.hmacHex(secret || COACH_SECRET, 'dot-coach-session-v1:' + (pin || COACH_PIN));
+    var payload = 'v1.' + expMs + '.' + (nonceHex || '0123456789abcdef01234567');
+    return payload + '.' + shim.hmacHex(key, payload);
+  }
+  function coachCookie(expMs, secret, pin) {
+    return { cookie: 'foo=bar; dot_coach_session=' + coachToken(expMs || (Date.now() + 86400000), null, secret, pin) };
   }
 
   var ENV = { RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t' };
@@ -91,6 +105,7 @@
     ok(calls1.length >= 1 && calls1[0].indexOf('mode=wod_all') >= 0, 'long range uses wod_all once', calls1.join(' | '));
     var d22 = r1.json.days['2026-12-22'];
     ok(d22 && d22.hasBody === true && typeof d22.preview === 'string' && d22.preview.length > 0, 'summary keeps hasBody/preview');
+    ok(!('title' in d22), 'L4: public range response omits coach TITLE (title) from each day', Object.keys(d22 || {}));
     ok(!('body' in d22), 'range without bodies omits body field');
     ok(r1.json.days['2026-12-25'] && r1.json.days['2026-12-25'].holiday === true, 'holiday day flagged');
     ok(r1.json.days['2026-12-25'] && !('body' in r1.json.days['2026-12-25']), 'holiday day has no body field without bodies');
@@ -101,7 +116,7 @@
     ok(r2.status === 200 && r2.json && r2.json.ok === true, 'range with bodies=1 → 200 ok');
     var b22 = r2.json.days['2026-12-22'];
     eq(b22.body, ALL_ENTRIES[0].body, 'bodies=1 returns full raw body for 12/22');
-    ok(b22.preview === d22.preview && b22.hasBody === true && b22.classType === '컨디셔닝' && b22.title === d22.title, 'bodies=1 keeps preview/classType/title fields identical');
+    ok(b22.preview === d22.preview && b22.hasBody === true && b22.classType === '컨디셔닝' && !('title' in b22), 'bodies=1 keeps preview/classType and still omits coach TITLE for the public');
     ok(r2.json.days['2026-12-29'].body.indexOf('Row\nBike') >= 0, 'bodies=1 body keeps newlines');
     ok(r2.json.days['2026-12-25'] && r2.json.days['2026-12-25'].holiday === true && r2.json.days['2026-12-25'].body === '', 'bodies=1 holiday day has empty body');
     ok(/^s-maxage=120/.test(r2.headers['Cache-Control'] || ''), 'bodies=1 keeps range cache header');
@@ -220,19 +235,19 @@
     ok(calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }), 'specials: long range uses wod_all', calls.join(' | '));
     ok(!calls.some(function (c) { return c.indexOf('mode=wod&') >= 0 && c.indexOf('date=') >= 0; }), 'specials: new wod_all.specials skips per-day fallback probes', calls.join(' | '));
     var d29 = rSp.json.days['2026-12-29'];
-    ok(d29 && d29.special === true && d29.specialTitle === '불금 스페셜', 'overlap day: special + specialTitle merged', JSON.stringify(d29).slice(0, 300));
-    ok(d29 && d29.classType === '컨디셔닝' && d29.title === ALL_ENTRIES[2].title && d29.body === ALL_ENTRIES[2].body && d29.specialInfo && d29.specialInfo.title === '불금 스페셜' && d29.specialInfo.hasBody === true, 'overlap day keeps regular WOD body + gets specialInfo {title, hasBody}');
+    ok(d29 && d29.special === true && !('specialTitle' in d29) && !('title' in d29), 'L4: public overlap day has special flag but no specialTitle/title', JSON.stringify(d29).slice(0, 300));
+    ok(d29 && d29.classType === '컨디셔닝' && d29.body === ALL_ENTRIES[2].body && d29.specialInfo && !('title' in d29.specialInfo) && d29.specialInfo.hasBody === true, 'L4: public overlap day keeps body + specialInfo{hasBody} without the coach title');
     ok(d29 && d29.specialBody === '1. 10 KB Swing\n2. 20 Burpee', 'bodies=1 includes specialBody for special');
     var dJan1 = rSp.json.days['2027-01-01'];
-    ok(dJan1 && dJan1.special === true && dJan1.classType === '' && dJan1.title === '' && dJan1.hasBody === false && dJan1.body === '' && dJan1.specialTitle === '신정 스페셜' && dJan1.specialInfo && dJan1.specialInfo.hasBody === true, 'special-only day becomes a summary entry (no regular WOD)', JSON.stringify(dJan1));
-    ok(dJan1 && dJan1.specialTitle === '신정 스페셜', 'duplicate special date keeps the first row');
+    ok(dJan1 && dJan1.special === true && dJan1.classType === '' && !('title' in dJan1) && dJan1.hasBody === false && dJan1.body === '' && !('specialTitle' in dJan1) && dJan1.specialInfo && dJan1.specialInfo.hasBody === true && !('title' in dJan1.specialInfo), 'special-only day becomes a summary entry without coach titles (public)', JSON.stringify(dJan1));
+    ok(dJan1 && dJan1.preview === '신정 스페셜', 'L4: calendar preview (달력용 제목) stays even for the public', dJan1 && dJan1.preview);
     var dJan2 = rSp.json.days['2027-01-02'];
-    ok(dJan2 && dJan2.special === true && dJan2.specialTitle === '제목만 있는 스페셜' && dJan2.specialInfo && dJan2.specialInfo.hasBody === false && !('specialBody' in dJan2), 'title-only special: hasBody false and no specialBody (body "(-)" ignored)');
+    ok(dJan2 && dJan2.special === true && !('specialTitle' in dJan2) && dJan2.specialInfo && dJan2.specialInfo.hasBody === false && !('specialBody' in dJan2), 'title-only special: hasBody false and no specialBody (body "(-)" ignored)');
     ok(rSp.json.days['2027-01-10'] === undefined && rSp.json.days['not-a-date'] === undefined, 'out-of-range / invalid special rows ignored');
     eq(rSp.json.count, 5, 'range count includes special-only day (4 regular + 1 special-only)');
     // ?bodies 없이도 specialInfo 는 오고 원문(body·specialBody)은 빠진다
     var rSpNoBody = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&fresh=1');
-    ok(rSpNoBody.json.days['2026-12-29'] && rSpNoBody.json.days['2026-12-29'].specialInfo && rSpNoBody.json.days['2026-12-29'].specialInfo.title === '불금 스페셜' && !('specialBody' in rSpNoBody.json.days['2026-12-29']) && !('body' in rSpNoBody.json.days['2026-12-29']), 'without bodies: specialInfo kept, body/specialBody omitted');
+    ok(rSpNoBody.json.days['2026-12-29'] && rSpNoBody.json.days['2026-12-29'].specialInfo && rSpNoBody.json.days['2026-12-29'].specialInfo.hasBody === true && !('specialBody' in rSpNoBody.json.days['2026-12-29']) && !('body' in rSpNoBody.json.days['2026-12-29']), 'without bodies: specialInfo kept, body/specialBody omitted');
     ok(rSpNoBody.json.days['2027-01-01'] && rSpNoBody.json.days['2027-01-01'].special === true && !('body' in rSpNoBody.json.days['2027-01-01']), 'special-only day without bodies has no body field');
     // 10) 하위호환 — specials 없는 구버전 wod_all 이면 기존처럼 빠진 날짜 일부를 날짜별로 확인한다
     ALL_SPECIALS = null;
@@ -244,7 +259,33 @@
     // 11) 짧은 범위(≤10일) 날짜별 조회 — 정규 없이 스페셜만 있는 날에도 specialInfo 가 붙는다
     var rShortSp = await call(ENV, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1&fresh=1');
     var d07 = rShortSp.json.days['2027-01-07'];
-    ok(d07 && d07.special === true && d07.specialTitle === '수요일 스페셜' && d07.specialInfo && d07.specialInfo.hasBody === true && !d07.classType, 'short range per-day probe: specialInfo added (special-only day)', JSON.stringify(d07));
+    ok(d07 && d07.special === true && !('specialTitle' in d07) && d07.specialInfo && d07.specialInfo.hasBody === true && !d07.classType, 'short range per-day probe: specialInfo added (special-only day, no coach title)', JSON.stringify(d07));
+
+    // 12) L4: 코치 세션 쿠키(dot_coach_session)로 인증된 요청만 TITLE(와드 유형·스페셜 제목)을 받는다 — /edit 월간 보기·검색용
+    ALL_SPECIALS = null; // 구버전 경로(날짜별 probe)에서도 확인
+    var rCoach = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', coachCookie());
+    var cd22 = rCoach.json && rCoach.json.days && rCoach.json.days['2026-12-22'];
+    ok(rCoach.status === 200 && cd22 && cd22.title === 'Team of 3 · 8min on / 1min off x 4', 'L4: coach-authenticated range keeps the coach TITLE for /edit', cd22 && cd22.title);
+    ok(rCoach.headers['Cache-Control'] === 'no-store', 'L4: coach-authenticated response is never CDN-cached (no-store)', rCoach.headers['Cache-Control']);
+    var rCoachSp = await call(ENV_COACH, '/api/wod?from=2027-01-04&to=2027-01-08&bodies=1&fresh=1', coachCookie());
+    var cs07 = rCoachSp.json && rCoachSp.json.days && rCoachSp.json.days['2027-01-07'];
+    ok(cs07 && cs07.specialTitle === '수요일 스페셜' && cs07.specialInfo && cs07.specialInfo.title === '수요일 스페셜', 'L4: coach-authenticated special day keeps specialTitle/specialInfo.title', cs07 && cs07.specialTitle);
+    var rNoSecret = await call({ RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t' }, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1', coachCookie());
+    ok(rNoSecret.json.days['2026-12-22'] && !('title' in rNoSecret.json.days['2026-12-22']) && rNoSecret.headers['Cache-Control'] !== 'no-store', 'L4: without COACH_EDIT_PIN/SESSION_SECRET the cookie never unlocks titles (fail closed)');
+    var rBadCookie = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', { cookie: 'dot_coach_session=v1.9999999999999.0123456789abcdef01234567.' + '0'.repeat(64) });
+    ok(rBadCookie.json.days['2026-12-22'] && !('title' in rBadCookie.json.days['2026-12-22']), 'L4: forged coach cookie is rejected — titles stay stripped');
+    var rWrongSecret = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', coachCookie(null, 'x'.repeat(32)));
+    ok(rWrongSecret.json.days['2026-12-22'] && !('title' in rWrongSecret.json.days['2026-12-22']), 'L4: cookie signed with another secret is rejected');
+    var rExpired = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', coachCookie(Date.now() - 1000));
+    ok(rExpired.json.days['2026-12-22'] && !('title' in rExpired.json.days['2026-12-22']), 'L4: expired coach cookie is rejected');
+
+    // 단건 조회: 공개는 title·special.title 없음, 코치는 그대로
+    ALL_SPECIALS = null;
+    var rPubOne = await call(ENV, '/api/wod?date=2026-12-22');
+    ok(rPubOne.status === 200 && !('title' in rPubOne.json) && Array.isArray(rPubOne.json.lines) && rPubOne.json.classType === '컨디셔닝', 'L4: public single-date /api/wod has no title but keeps classType/lines', Object.keys(rPubOne.json || {}));
+    ok(/^s-maxage=60/.test(rPubOne.headers['Cache-Control'] || ''), 'L4: public single-date response keeps its CDN cache header');
+    var rCoachOne = await call(ENV_COACH, '/api/wod?date=2026-12-22&fresh=1', coachCookie());
+    ok(rCoachOne.status === 200 && rCoachOne.json.title === 'Team of 3 · 8min on / 1min off x 4' && rCoachOne.headers['Cache-Control'] === 'no-store', 'L4: coach single-date response keeps title (no-store)', rCoachOne.json && rCoachOne.json.title);
 
     finish();
   })().catch(function (e) {

@@ -194,6 +194,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/team':
             if not self._coach():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
+            qs0 = urllib.parse.parse_qs(u.query)
+            if (qs0.get('slotDate') or [''])[0] and (qs0.get('slotTime') or [''])[0]:
+                if getattr(self.server, 'history_delay', 0):
+                    time.sleep(self.server.history_delay)
+                if getattr(self.server, 'history_fail', False):
+                    return self._json(500, {'ok': False, 'error': 'internal_error', 'message': 'mock history fail'})
             now_ms = self.server.now_ms if self.server.now_ms is not None else time.time() * 1000
             live = slot_live(self.server.slots, now_ms)
             active, nxt = slot_active_next(live, now_ms)
@@ -406,6 +412,8 @@ def main():
     srv.ocr_status = 200
     srv.ocr_message = ''
     srv.ocr_delay = 0
+    srv.history_delay = 0
+    srv.history_fail = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -414,6 +422,9 @@ def main():
 
     def reset_server(now_ms=NOW):
         srv.now_ms = now_ms
+        srv.history_delay = 0
+        srv.history_fail = False
+        srv.save_delay = 0
         srv.slots = {}
         srv.history_slots = {}
         srv.pairs = []
@@ -604,8 +615,13 @@ def main():
         check('L3: short tap 140ms after drag still swaps (600ms suppression removed)', snap(page)['teams'][0][0] == b and snap(page)['teams'][1][0] == a, snap(page)['teams'])
         flush(page)
         # 멤버 × 삭제 · + 팀 추가 · 빈 팀 삭제
-        page.locator('.team-card[data-team-index="0"] .member-x').first.click(); page.wait_for_timeout(80)
-        check('member × removes member immediately', sum(len(t) for t in snap(page)['teams']) == 5, snap(page)['teams'])
+        # L6: 팀 카드 멤버 × 는 오터치 방지 확인창 — 취소하면 그대로, 확인하면 삭제
+        page.once('dialog', lambda d: d.dismiss())
+        page.locator('.team-card[data-team-index="0"] .member-x').first.click(); page.wait_for_timeout(120)
+        check('L6: member × asks for confirmation — dismissing keeps the member', sum(len(t) for t in snap(page)['teams']) == 6, snap(page)['teams'])
+        page.once('dialog', lambda d: d.accept())
+        page.locator('.team-card[data-team-index="0"] .member-x').first.click(); page.wait_for_timeout(120)
+        check('L6: member × removes the member after confirming', sum(len(t) for t in snap(page)['teams']) == 5, snap(page)['teams'])
         page.click('#addTeamBtn'); page.wait_for_timeout(100)
         check('+ 팀 추가 adds empty team card', any(len(t) == 0 for t in snap(page)['teams']))
         page.locator('.team-card .team-del').last.click(); page.wait_for_timeout(100)
@@ -756,20 +772,35 @@ def main():
         page.wait_for_timeout(700)
         st = snap(page)
         check('auto-load roster on open calls load_roster once for current 10:00 slot', any(c.get('time') == '10:00' for c in srv.roster_calls), srv.roster_calls)
-        check('roster diff: existing members keep team/position; absent (마루) removed', st['teams'][0] == ['가은', '나윤', '다현'] and st['teams'][1] == ['라온', '바다'], st['teams'])
-        check('roster diff: new members (새봄·여름) land in a new trailing team', len(st['teams']) >= 3 and st['teams'][-1] == ['새봄', '여름'], st['teams'])
+        check('H3: auto-load adds only — existing members keep team/position AND roster-absent walk-in (마루) stays', st['teams'][0] == ['가은', '나윤', '다현'] and st['teams'][1] == ['라온', '마루', '바다'], st['teams'])
+        check('H3: roster diff: new members (새봄·여름) land in a new trailing team', len(st['teams']) >= 3 and st['teams'][-1] == ['새봄', '여름'], st['teams'])
+        check('H3: status line notes the kept walk-in (명단 외 1명 유지)', '명단 외 1명 유지' in st['rosterStatus'], st['rosterStatus'])
         check('roster diff: trailing new team is unassigned; existing zones kept', st['zones']['assign'][:2] == ['1', '2'] and st['zones']['assign'][-1] == '' and st['zones']['labels'].get('1') == '로잉', st['zones'])
         check('trial member flagged (새봄)', '새봄' in st['trials'], st['trials'])
         flush(page)
         saved = srv.slots.get(TODAY + ' 10:00')
         check('roster diff auto-saves to server (new trailing team in saved teams)', saved and ['새봄', '여름'] in saved.get('teams', []), saved.get('teams') if saved else None)
         check('roster status line reports count', '7명' in st['rosterStatus'] and '결석 1명' in st['rosterStatus'], st['rosterStatus'])
-        # 수동 새로고침 ↻ → 다른 명단 반영
+        # 수동 새로고침 ↻ → 다른 명단 반영 (H3: 빠진 이름은 확인창에서 '확인'을 눌러야 뺀다)
         srv.roster['members'] = [m for m in srv.roster['members'] if m['name'] != '여름'] + [{'name': '보리', 'isTrial': False}]
         n_before = len([c for c in srv.roster_calls if c.get('time') == '10:00'])
-        page.click('#rosterLoadBtn'); page.wait_for_timeout(400)
-        check('tiny ↻ refresh button manually re-checks roster and applies diff',
-              len([c for c in srv.roster_calls if c.get('time') == '10:00']) == n_before + 1 and '보리' in snap(page)['members'] and '여름' not in snap(page)['members'], snap(page)['teams'])
+        asked = []
+        def _decline(d):
+            asked.append(d.message); d.dismiss()
+        page.once('dialog', _decline)
+        page.click('#rosterLoadBtn'); page.wait_for_timeout(500)
+        st_decl = snap(page)
+        check('H3: manual ↻ asks before removing members missing from Bodycodi — cancel keeps them and still adds new (보리)',
+              len(asked) == 1 and '마루' in asked[0] and '여름' in asked[0] and '보리' in st_decl['members'] and '여름' in st_decl['members'] and '마루' in st_decl['members'],
+              [asked, st_decl['teams']])
+        flush(page)
+        n_before = len([c for c in srv.roster_calls if c.get('time') == '10:00'])
+        page.once('dialog', lambda d: d.accept())
+        page.click('#rosterLoadBtn'); page.wait_for_timeout(500)
+        st_man = snap(page)
+        check('H3: manual ↻ with confirm removes roster-absent members (마루·여름) and keeps additions',
+              len([c for c in srv.roster_calls if c.get('time') == '10:00']) == n_before + 1 and '보리' in st_man['members'] and '여름' not in st_man['members'] and '마루' not in st_man['members'], st_man['teams'])
+        check('tiny ↻ refresh button manually re-checks roster and applies diff', '보리' in st_man['members'], st_man['teams'])
         flush(page)
         # 지난 수업 슬롯: 저장된 슬롯은 그대로 복원, 자동 명단 덮어쓰기 없음
         reset_server(kst_epoch_ms(2027, 1, 1, 19, 25))  # 금 19:25 — 18:30 끝남 · 19:30 활성
@@ -801,6 +832,189 @@ def main():
         check('past slot missing from slots is fetched from 팀기록 via slotDate/slotTime and restored',
               snap(page)['teams'] == [['기록A', '기록B', '기록C'], ['기록D', '기록E']], snap(page)['teams'])
         check('history-restored past slot is not auto-saved/overwritten', len(srv.saves) == saves_before, len(srv.saves) - saves_before)
+        ctx.close()
+
+        # ── 6-b) PR #91: M3 ⋯ 단짝 우선+확인 · M1 마지막 1명 삭제 · H1 과거 기록 로딩/실패 · H2 저장 중 전환 대기/실패 확인 · M2 자동 동기화 · L6 정리 ──
+        reset_server()
+        ctx, page = new_page()
+        login(page)
+        check('M3: 단짝 우선 is not a visible main-toolbar button — it lives inside the ⋯ more menu',
+              page.is_visible('#teamMoreBtn') and page.is_hidden('#priorityBtn') and not page.is_visible('#priorityBtn'),
+              [page.is_visible('#teamMoreBtn'), page.is_visible('#priorityBtn')])
+        add_names(page, '\n'.join(NAMES_16[:6]))
+        flush(page)
+        before_teams = snap(page)['teams']
+        page.click('#teamMoreBtn'); page.wait_for_timeout(100)
+        check('M3: ⋯ opens the more menu showing 단짝 우선', snap(page)['moreOpen'] and page.is_visible('#priorityBtn') and '단짝' in page.inner_text('#priorityBtn'))
+        dlg_m3 = []
+        page.once('dialog', lambda d: (dlg_m3.append(d.message), d.dismiss()))
+        page.click('#priorityBtn'); page.wait_for_timeout(150)
+        check('M3: 단짝 우선 asks for confirmation first — cancel leaves the teams unchanged and closes the menu',
+              len(dlg_m3) == 1 and '랜덤' in dlg_m3[0] and snap(page)['teams'] == before_teams and not snap(page)['moreOpen'], dlg_m3)
+        page.click('#teamMoreBtn'); page.wait_for_timeout(80)
+        acc_m3 = []
+        page.once('dialog', lambda d: (acc_m3.append(d.message), d.accept()))
+        page.click('#priorityBtn'); page.wait_for_timeout(250)
+        check('M3: confirming 단짝 우선 runs the priority reshuffle and closes the menu', len(acc_m3) == 1 and snap(page)['moreOpen'] is False, acc_m3)
+        flush(page)
+        dead = page.evaluate("""() => ({ ocr: !!document.getElementById('ocrBtn') || !!document.getElementById('ocrDetails'),
+            draftKeys: (() => { try { return Object.keys(localStorage).filter(k => k.indexOf('dot_team_draft_v1:') === 0).length; } catch (e) { return -1; } })() })""")
+        check('L6: capture/draft/TV-apply dead UI is gone and editing writes no draft keys to localStorage', not dead['ocr'] and dead['draftKeys'] == 0, dead)
+        ctx.close()
+
+        # M1: 마지막 한 명을 지우면 저장된 슬롯도 delete_slot
+        reset_server()
+        ctx, page = new_page()
+        login(page)
+        add_names(page, '혼자')
+        flush(page)
+        check('M1 setup: single-member team saved to the 10:00 slot', (TODAY + ' 10:00') in srv.slots and snap(page)['teams'] == [['혼자']], [list(srv.slots.keys()), snap(page)['teams']])
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(350)
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().slots.length === 0", timeout=3000)
+        except Exception:
+            pass
+        check('M1: deleting the last remaining member also deletes the saved slot (delete_slot) so TV keeps no name',
+              (TODAY + ' 10:00') not in srv.slots and snap(page)['slots'] == [] and snap(page)['members'] == [], [list(srv.slots.keys()), snap(page)['slots'], snap(page)['members']])
+        ctx.close()
+
+        # H1: 과거 수업을 불러오는 동안 편집·저장이 이전 팀으로 과거 기록을 덮지 않는다
+        reset_server(now_ms=kst_epoch_ms(2027, 1, 1, 19, 25))
+        srv.slots[TODAY + ' 19:30'] = make_slot(TODAY, '19:30', [['오늘A', '오늘B', '오늘C']], 3, 1)
+        srv.history_slots[TODAY + ' 18:30'] = make_slot(TODAY, '18:30', [['기록A', '기록B', '기록C']], 3, 0)
+        srv.history_delay = 1.0
+        ctx, page = new_page(now_ms=kst_epoch_ms(2027, 1, 1, 19, 25))
+        login(page)
+        page.wait_for_timeout(500)
+        check('H1 setup: active 19:30 team is shown', snap(page)['teams'] == [['오늘A', '오늘B', '오늘C']], snap(page)['teams'])
+        saves_before = len(srv.saves)
+        page.click('#slotChips .slot-chip[data-slot="18:30"]')
+        page.wait_for_timeout(120)
+        st_load = snap(page)
+        check('H1: switching to a past history slot clears the previous team BEFORE loading (editor empty, loading flagged)',
+              st_load['historyLoading'] != '' and st_load['members'] == [] and st_load['teams'] == [], [st_load['historyLoading'], st_load['teams']])
+        # 로딩 중 +사람 추가 → 저장 차단 (과거 기록에 덮어쓰지 않는다)
+        if page.is_hidden('#addPersonBox'):
+            page.click('#addPersonBtn')
+            page.wait_for_timeout(40)
+        page.fill('#namesInput', '중간추가')
+        page.click('#addNamesBtn'); page.wait_for_timeout(250)
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().historyLoading === ''", timeout=5000)
+        except Exception:
+            pass
+        page.wait_for_timeout(200)
+        st_done = snap(page)
+        hist_now = srv.history_slots.get(TODAY + ' 18:30', {}).get('teams')
+        check('H1: edits made while history loads are NOT saved — the history team is restored intact',
+              st_done['teams'] == [['기록A', '기록B', '기록C']] and len(srv.saves) == saves_before and hist_now == [['기록A', '기록B', '기록C']] and (TODAY + ' 18:30') not in srv.slots,
+              [st_done['teams'], len(srv.saves) - saves_before, hist_now, list(srv.slots.keys())])
+        ctx.close()
+
+        # H1-b: 과거 기록 불러오기 실패 → 빈 화면 + 저장 잠금 · 다시 눌러 재시도 성공 · 탭 복귀해도 화면이 비지 않는다
+        reset_server(now_ms=kst_epoch_ms(2027, 1, 1, 19, 25))
+        srv.slots[TODAY + ' 19:30'] = make_slot(TODAY, '19:30', [['오늘A', '오늘B', '오늘C']], 3, 1)
+        srv.history_slots[TODAY + ' 18:30'] = make_slot(TODAY, '18:30', [['기록A', '기록B', '기록C'], ['기록D', '기록E']], 3, 0)
+        srv.history_fail = True
+        ctx, page = new_page(now_ms=kst_epoch_ms(2027, 1, 1, 19, 25))
+        login(page)
+        page.wait_for_timeout(400)
+        saves_before = len(srv.saves)
+        page.click('#slotChips .slot-chip[data-slot="18:30"]')
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().historyFailed !== ''", timeout=4000)
+        except Exception:
+            pass
+        st_fail = snap(page)
+        check('H1: history load failure leaves the editor empty and flags the slot as failed',
+              st_fail['historyFailed'] != '' and st_fail['teams'] == [] and st_fail['members'] == [], [st_fail['historyFailed'], st_fail['teams']])
+        add_names(page, '실패중추가')
+        page.wait_for_timeout(950)  # 자동 저장 디바운스(700ms)가 지나도 저장 요청이 없어야 한다
+        check('H1: after a history load failure saves are blocked — the failed past slot is never overwritten',
+              len(srv.saves) == saves_before and (TODAY + ' 18:30') not in srv.slots and srv.history_slots[TODAY + ' 18:30']['teams'] == [['기록A', '기록B', '기록C'], ['기록D', '기록E']],
+              [len(srv.saves) - saves_before, list(srv.slots.keys())])
+        # 다시 같은 시간대를 누르면 재시도 → 성공하면 잠금 해제
+        srv.history_fail = False
+        page.click('#slotChips .slot-chip[data-slot="18:30"]')
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().historyFailed === '' && window.__DOT_TEAM.snapshot().teams.length === 2", timeout=5000)
+        except Exception:
+            pass
+        st_retry = snap(page)
+        check('H1: tapping the same slot again retries the history load and restores the past team (lock released)',
+              st_retry['historyFailed'] == '' and st_retry['teams'] == [['기록A', '기록B', '기록C'], ['기록D', '기록E']], [st_retry['historyFailed'], st_retry['teams']])
+        # 탭 복귀(visibilitychange) — 과거 기록 화면이 비지 않는다
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(500)
+        check('H1: returning to the tab on a history-restored past slot keeps the team visible (no blank screen)',
+              snap(page)['teams'] == [['기록A', '기록B', '기록C'], ['기록D', '기록E']], snap(page)['teams'])
+        ctx.close()
+
+        # H2: 저장 지연 중 추가 수정 → 시간대를 바꿔도 응답을 기다렸다 저장한 뒤 전환 (마지막 수정 유실 없음)
+        reset_server()
+        ctx, page = new_page()
+        login(page)
+        add_names(page, '가, 나, 다')
+        flush(page)
+        check('H2 setup: 10:00 slot saved', (TODAY + ' 10:00') in srv.slots and snap(page)['dirty'] is False)
+        srv.save_delay = 1.2
+        add_names(page, '라')
+        page.wait_for_function("() => window.__DOT_TEAM.snapshot().autoSaving === true", timeout=5000)
+        add_names(page, '마')
+        st_h2 = snap(page)
+        check('H2 setup: a save is in flight while another edit is pending (inFlight && dirty)', st_h2['autoSaving'] and st_h2['dirty'], [st_h2['autoSaving'], st_h2['dirty']])
+        page.click('#slotChips .slot-chip[data-slot="18:30"]'); page.wait_for_timeout(200)
+        check('H2: slot switch waits for the in-flight save (stays on the slot while pending)', snap(page)['classTime'] == '10:00' and snap(page)['pendingSwitch'] == '18:30', [snap(page)['classTime'], snap(page)['pendingSwitch']])
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().classTime === '18:30'", timeout=12000)
+        except Exception:
+            pass
+        saved10 = srv.slots.get(TODAY + ' 10:00') or {}
+        flat10 = [n for t in saved10.get('teams', []) for n in t]
+        check('H2: after the save settles the switch happens and the last edit (마) was saved — nothing lost',
+              snap(page)['classTime'] == '18:30' and '라' in flat10 and '마' in flat10, [snap(page)['classTime'], saved10.get('teams')])
+        srv.save_delay = 0
+        ctx.close()
+
+        # H2-b: 저장 실패(error) 상태에서 시간대를 바꾸면 확인창 — 취소하면 유지, 확인하면 전환
+        reset_server()
+        ctx, page = new_page()
+        login(page)
+        add_names(page, '가, 나, 다')
+        flush(page)
+        srv.save_fail_status = 500
+        srv.save_fail_message = '저장 실패 테스트'
+        add_names(page, '라')
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().saveStatusKind === 'error'", timeout=5000)
+        except Exception:
+            pass
+        dlg_h2 = []
+        page.once('dialog', lambda d: (dlg_h2.append(d.message), d.dismiss()))
+        page.click('#slotChips .slot-chip[data-slot="18:30"]'); page.wait_for_timeout(250)
+        check('H2: switching away while the save is in error asks for confirmation — cancel stays with edits kept',
+              len(dlg_h2) == 1 and snap(page)['classTime'] == '10:00' and '라' in snap(page)['members'], [dlg_h2, snap(page)['classTime']])
+        page.once('dialog', lambda d: d.accept())
+        page.click('#slotChips .slot-chip[data-slot="18:30"]'); page.wait_for_timeout(300)
+        check('H2: accepting the confirmation switches to the chosen slot', snap(page)['classTime'] == '18:30', snap(page)['classTime'])
+        ctx.close()
+
+        # M2: 화면을 켜 둔 채 조용하면(깨끗하면) 다른 기기의 추가를 10~15초 안에 자동으로 받아온다
+        reset_server()
+        ctx, page = new_page()
+        login(page)
+        add_names(page, '가, 나, 다')
+        flush(page)
+        page.wait_for_function("() => window.__DOT_TEAM.snapshot().dirty === false && window.__DOT_TEAM.snapshot().autoSaving === false", timeout=4000)
+        rec10 = srv.slots[TODAY + ' 10:00']
+        rec10['teams'] = [['가', '나', '다'], ['폰추가']]
+        rec10['version'] = rec10.get('version', 1) + 1
+        try:
+            page.wait_for_function("() => JSON.stringify(window.__DOT_TEAM.snapshot().teams) === JSON.stringify([['가','나','다'],['폰추가']])", timeout=16000)
+        except Exception:
+            pass
+        check('M2: a clean visible page polls and picks up another device addition within ~12s (no focus/visibility event)',
+              snap(page)['teams'] == [['가', '나', '다'], ['폰추가']], snap(page)['teams'])
         ctx.close()
 
         # ── 7) 시간표 · 슬롯 전환 · 초기화 · 320px · 테마 · XSS · 스크린샷 ──
