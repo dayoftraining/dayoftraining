@@ -68,6 +68,15 @@ def _first_line(body):
     return ''
 
 
+# PR #91 M6: 프로덕션 /api/wod 범위 응답은 본문을 4000자에서 자른다 (편집 상한 5000자) — 이 날짜만 그렇게 흉내
+TRUNCATE_RANGE = {'2027-01-13'}
+# PR #91 B1: 스페셜 클래스 데이터 (제목은 회원 화면에서 숨겨야 한다)
+SPECIAL_DAYS = {
+    '2027-01-08': {'title': '스페셜 제목 숨김 테스트', 'body': '10 Wall Ball\n5 Burpee',
+                   'lines': [{'kind': 'numbered', 'number': 1, 'text': '10 Wall Ball'}, {'kind': 'numbered', 'number': 2, 'text': '5 Burpee'}]},
+}
+
+
 def day_summary(d, with_body, source=None):
     x = (source or DAYS)[d]
     out = {
@@ -77,6 +86,8 @@ def day_summary(d, with_body, source=None):
     }
     if with_body:
         out['body'] = x['body']
+        if d in TRUNCATE_RANGE and len(out['body']) > 4000:
+            out['body'] = out['body'][:4000]
     return out
 
 
@@ -155,8 +166,12 @@ class Handler(BaseHTTPRequestHandler):
             if date not in DAYS:
                 return self._json(404, {'ok': False, 'error': 'no_wod', 'date': date})
             x = DAYS[date]
+            sp = None
+            if date in SPECIAL_DAYS:
+                sp = dict(SPECIAL_DAYS[date], tab='스페셜 클래스', row=4)
             return self._json(200, {'ok': True, 'source': 'mock', 'date': date, 'classType': x['classType'], 'title': x['title'],
-                                    'body': x['body'], 'lines': [], 'updatedAt': None, 'meta': {'tab': '12월 임시 스케줄'}, 'special': None})
+                                    'body': x['body'], 'lines': [{'kind': 'paragraph', 'text': ln} for ln in x['body'].split('\n') if ln.strip()],
+                                    'updatedAt': None, 'meta': {'tab': '12월 임시 스케줄'}, 'special': sp})
         if u.path == '/api/wod-edit':
             if not self._wod_edit_auth():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 필요합니다.'})
@@ -164,6 +179,10 @@ class Handler(BaseHTTPRequestHandler):
             if (q.get('kind') or [''])[0] == 'rules':
                 return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'exists': True, 'count': 0, 'rules': []})
             if (q.get('kind') or [''])[0] == 'special':
+                sp = SPECIAL_DAYS.get(date)
+                if sp:
+                    return self._json(200, {'ok': True, 'kind': 'special', 'date': date, 'tab': '스페셜 클래스', 'exists': True, 'row': 4,
+                                            'title': sp['title'], 'body': sp['body'], 'cleared': False, 'updatedAt': None})
                 return self._json(200, {'ok': True, 'kind': 'special', 'date': date, 'tab': '스페셜 클래스', 'exists': False, 'row': None, 'title': '', 'body': '', 'cleared': False, 'updatedAt': None})
             if date not in DAYS:
                 return self._json(404, {'ok': False, 'error': 'no_wod', 'message': date + ' 에는 등록된 WOD가 없어요.'})
@@ -1210,8 +1229,8 @@ def main():
             fmtColor: (() => { const e = document.querySelector('.wod-lines .ln-format'); return e ? getComputedStyle(e).color : ''; })(),
             fmtSize: (() => { const e = document.querySelector('.wod-lines .ln-format'); const n = document.querySelector('.wod-lines .ln-p:not(.ln-format) .seg'); return e && n ? [parseFloat(getComputedStyle(e).fontSize), parseFloat(getComputedStyle(n).fontSize)] : null; })()
         })""")
-        check('WOD 유형(시트 TITLE) is collapsed by default inside <details> with ▸ WOD 유형 (TV 안 나옴) summary',
-              wt['detailsTag'] == 'DETAILS' and wt['open'] is False and wt['summary'] == '▸ WOD 유형 (TV 안 나옴)' and wt['bodyVisible'] and not wt['titleVisible'], wt)
+        check('WOD 유형(시트 TITLE) is collapsed by default inside <details> with tiny ▸ WOD 유형 summary',
+              wt['detailsTag'] == 'DETAILS' and wt['open'] is False and wt['summary'].strip() == '▸ WOD 유형' and wt['bodyVisible'] and not wt['titleVisible'], wt)
         check('preview hides regular WOD TITLE (WOD 유형) from member-facing preview', 'WOD 유형 테스트 제목' not in wt['previewText'], wt['previewText'][:80])
         check('BODY format line auto-detected & beige smaller (.ln-format)', wt['fmtCount'] >= 1 and wt['fmtColor'] == 'rgb(230, 213, 184)' and wt['fmtSize'] and wt['fmtSize'][0] < wt['fmtSize'][1], wt)
         # 펼치면 TITLE 입력이 보이고 편집 가능
@@ -1274,8 +1293,9 @@ def main():
         px.wait_for_timeout(900)
         px.wait_for_selector('#formFields:not([hidden])')
         m1 = px.evaluate("() => ({body: document.getElementById('bodyInput').value, draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-12'); } catch(e){ return null; } })(), updated: document.getElementById('updated').textContent})")
-        check('M1: server changed since draft started → warns before overwriting; dismiss keeps latest server value & drops stale draft',
-              len(seen_dialog) == 1 and '다른 기기' in seen_dialog[0] and 'OTHER-DEVICE-CHANGE' in m1['body'] and 'DRAFT-LOCAL' not in m1['body'] and m1['draft'] is None, (seen_dialog, m1))
+        check('M1/L3: server changed since draft started → warns before overwriting; dismiss (취소) keeps the latest server value AND keeps the local draft (not deleted)',
+              len(seen_dialog) == 1 and '다른 기기' in seen_dialog[0] and 'OTHER-DEVICE-CHANGE' in m1['body'] and 'DRAFT-LOCAL' not in m1['body']
+              and m1['draft'] is not None and 'DRAFT-LOCAL' in m1['draft'], (seen_dialog, m1))
         # 다시 초안 → 경고에서 승인하면 초안 복원
         px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nDRAFT-LOCAL-2'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
         px.wait_for_timeout(700)
@@ -1384,6 +1404,126 @@ def main():
         pw2.click('#wodSummaryToggle'); pw2.wait_for_timeout(250)
         pw2.screenshot(path=os.path.join(os.path.abspath(os.path.join(ROOT, '..', '..', 'downloads')), 'verify_jan01_wod_summary_390.png'), full_page=True)
         ctxW.close()
+
+        # ── 22) PR #91: B1 스페셜 TITLE 도 회원 화면에서 숨김 · B2 WOD 유형 초소형 토글 · M5/M6 PC 인라인 fresh 재조회·게시 중 readOnly ──
+        DAYS['2027-01-08'] = {'classType': '컨디셔닝', 'title': '정규 TITLE 숨김 테스트', 'body': '본문 1\n10 Burpee'}
+        DAYS['2027-01-09'] = {'classType': '스트렝스', 'title': '기존 제목', 'body': '5x5 BB Back Squat'}
+        long_body = 'AMRAP 20min\n' + '\n'.join('10 BB Bench Press %d' % i for i in range(1, 230)) + '\nTAIL-END-MARKER'
+        DAYS['2027-01-13'] = {'classType': '컨디셔닝', 'title': '긴 와드', 'body': long_body}
+        ctxP = browser.new_context(viewport={'width': 1280, 'height': 900})
+        ctxP.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        pv = ctxP.new_page()
+        perrs = []
+        pv.on('pageerror', lambda e: perrs.append(str(e)))
+        pv.route('**/*', route)
+        # B1: /edit 스페셜 탭 — 미리보기에서 제목 숨김 · 안내 문구 갱신 · 토글 기본 접힘
+        pv.goto(base + '/edit?date=2027-01-08#special=2027-01-08', wait_until='domcontentloaded')
+        pv.wait_for_timeout(900)
+        pv.wait_for_selector('#formFields:not([hidden])', timeout=5000)
+        spv = pv.evaluate("""() => ({ open: document.getElementById('titleCard').open, summary: document.getElementById('wodTypeSummary').textContent.trim(),
+            hint: document.getElementById('titleHint').textContent, preview: document.querySelector('.wod-lines').innerText.replace(/\u00a0/g, ' '),
+            tabSpecial: document.getElementById('tabSpecialBtn').getAttribute('aria-selected') })""")
+        check('B1: /edit special tab preview hides the special TITLE (only the body is previewed)',
+              spv['tabSpecial'] == 'true' and '스페셜 제목 숨김 테스트' not in spv['preview'] and '10 Wall Ball' in spv['preview'], spv['preview'][:120])
+        check('B1: /edit special helper text no longer promises the title is shown on TV·회원 화면',
+              '표시돼요' not in spv['hint'] and 'TV·회원 화면에는 나오지 않아요' in spv['hint'], spv['hint'])
+        check('B2: WOD 유형 toggle is collapsed by default on the special tab too (tiny link ▸ 제목)', spv['open'] is False and spv['summary'] == '▸ 제목', [spv['open'], spv['summary']])
+        tiny = pv.evaluate("""() => { const s = document.getElementById('wodTypeSummary'); const cs = getComputedStyle(s); const card = document.getElementById('titleCard');
+            return { fs: parseFloat(cs.fontSize), opacity: parseFloat(cs.opacity), isCardClass: card.classList.contains('card'), h: s.getBoundingClientRect().height }; }""")
+        check('B2: the WOD 유형 toggle is an ultra-compact unobtrusive link (≤12px, muted/translucent, not a card)',
+              tiny['fs'] <= 12 and tiny['opacity'] < 0.8 and tiny['isCardClass'] is False and tiny['h'] <= 26, tiny)
+        pv.click('#wodTypeSummary'); pv.wait_for_timeout(120)
+        check('B2: tapping the tiny toggle expands the intact WOD 유형 input', pv.evaluate("() => document.getElementById('titleCard').open") is True and pv.is_visible('#titleInput'))
+        pv.click('#wodTypeSummary'); pv.wait_for_timeout(100)
+        # B2: 유형(title)만 바뀐 초안을 복원하면 숨은 토글이 자동으로 펼쳐진다
+        pv.goto(base + '/edit?date=2027-01-09', wait_until='domcontentloaded')
+        pv.wait_for_timeout(900)
+        pv.wait_for_selector('#formFields:not([hidden])', timeout=5000)
+        b2d = pv.evaluate("() => ({ open: document.getElementById('titleCard').open, summary: document.getElementById('wodTypeSummary').textContent.trim() })")
+        check('B2: regular tab toggle collapsed by default (▸ WOD 유형)', b2d['open'] is False and b2d['summary'] == '▸ WOD 유형', b2d)
+        pv.click('#wodTypeSummary'); pv.wait_for_timeout(100)
+        pv.fill('#titleInput', '바뀐 유형 제목')
+        pv.wait_for_function("() => { try { return !!localStorage.getItem('dot_wod_draft_v1:2027-01-09'); } catch (e) { return false; } }", timeout=4000)
+        pv.wait_for_timeout(120)
+        pv.reload(wait_until='domcontentloaded')
+        pv.wait_for_timeout(900)
+        pv.wait_for_selector('#formFields:not([hidden])', timeout=5000)
+        d2 = pv.evaluate("() => ({ open: document.getElementById('titleCard').open, val: document.getElementById('titleInput').value })")
+        check('B2: a draft that changed the title auto-expands the hidden WOD 유형 toggle on restore', d2['open'] is True and d2['val'] == '바뀐 유형 제목', d2)
+        pv.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-09'); } catch(e){} }")
+        # B1: /wod 스페셜·정규 모두 TITLE 미노출 (본문은 그대로)
+        pv.goto(base + '/wod?date=2027-01-08&view=special', wait_until='domcontentloaded')
+        pv.wait_for_timeout(900)
+        wd = pv.evaluate("() => document.getElementById('wodBody').innerText.replace(/\u00a0/g, ' ')")
+        check('B1: /wod special day hides the special TITLE and still shows the body',
+              '스페셜 제목 숨김 테스트' not in wd and '10 Wall Ball' in wd and '5 Burpee' in wd, wd[:120])
+        pv.goto(base + '/wod?date=2027-01-08', wait_until='domcontentloaded')
+        pv.wait_for_timeout(800)
+        wr = pv.evaluate("() => document.getElementById('wodBody').innerText.replace(/\u00a0/g, ' ')")
+        check('B1: /wod regular day hides the sheet TITLE', '정규 TITLE 숨김 테스트' not in wr and '본문 1' in wr, wr[:80])
+        # M5/M6: PC 인라인 — 월간 캐시(4000자 잘림) 대신 그 날짜를 fresh 재조회(전체 5000자) · 게시 중 readOnly
+        pv.goto(base + '/edit?date=2027-01-13', wait_until='domcontentloaded')
+        pv.wait_for_timeout(800)
+        pv.click('#tabCycleBtn')
+        pv.wait_for_function("() => !document.getElementById('cyGridWrap').hidden", timeout=8000)
+        pv.wait_for_timeout(200)
+        cell13 = pv.evaluate("() => { const c = document.querySelector('#cyGrid .cy-cell[data-date=\"2027-01-13\"]'); return c ? c.innerText.replace(/\u00a0/g, ' ') : ''; }")
+        check('M6 setup: the monthly range body is truncated at 4000 chars (TAIL-END-MARKER missing from the cached cell)', 'TAIL-END-MARKER' not in cell13 and len(long_body) > 4500, len(long_body))
+        pv.click('#cyGrid .cy-cell[data-date=\"2027-01-13\"] .cy-main')
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(120)
+        inl13 = pv.evaluate("() => { const v = document.querySelector('.cy-inline-ta').value; return { hasTail: v.indexOf('TAIL-END-MARKER') >= 0, len: v.length }; }")
+        check('M5/M6: starting the inline edit fresh-fetches that date — full body with TAIL-END-MARKER (not the 4000-char cache)',
+              inl13['hasTail'] and inl13['len'] > 4500, inl13)
+        srv.save_delay = 0.7
+        n_saved = len(srv.saved)
+        pv.evaluate("""() => { const ta = document.querySelector('.cy-inline-ta'); ta.value = ta.value + '\\nINLINE-LONG-EDIT'; ta.dispatchEvent(new Event('input', {bubbles:true})); }""")
+        pv.click('.cy-inline-btn.pub')
+        pv.wait_for_timeout(120)
+        ro = pv.evaluate("""() => ({ taRo: document.querySelector('.cy-inline-ta') ? document.querySelector('.cy-inline-ta').readOnly : null,
+            titleRo: document.querySelector('.cy-inline-title') ? document.querySelector('.cy-inline-title').readOnly : null })""")
+        check('M5: while publishing, the inline title/body inputs are readOnly (typed edits cannot disappear on close)', ro['taRo'] is True and ro['titleRo'] is True, ro)
+        pv.keyboard.type('SHOULD-NOT-ENTER')
+        pv.wait_for_function("() => !document.querySelector('.cy-inline')", timeout=9000)
+        srv.save_delay = 0
+        pv.wait_for_timeout(300)
+        saved13 = DAYS['2027-01-13']['body']
+        check('M5/M6: publishing from the fresh-fetched inline editor saves the complete body (no truncation, no lost keystrokes)',
+              len(srv.saved) == n_saved + 1 and 'TAIL-END-MARKER' in saved13 and 'INLINE-LONG-EDIT' in saved13 and 'SHOULD-NOT-ENTER' not in saved13 and len(saved13) > 4500,
+              [len(srv.saved) - n_saved, len(saved13), 'TAIL-END-MARKER' in saved13, 'SHOULD-NOT-ENTER' in saved13])
+        cell13_after = pv.evaluate("() => document.querySelector('#cyGrid .cy-cell[data-date=\"2027-01-13\"]').innerText.replace(/\u00a0/g, ' ')")
+        # 셀은 PC 넓은 화면에서도 앞 40줄만 보여 준다 — 다시 열면 서버의 전체 본문이 보여야 한다
+        pv.click('#cyGrid .cy-cell[data-date=\"2027-01-13\"] .cy-main')
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(120)
+        re13 = pv.evaluate("() => document.querySelector('.cy-inline-ta').value")
+        check('M5: the cell re-renders from the saved body and reopening fresh-fetches the full body with both markers',
+              'AMRAP 20min' in cell13_after and 'INLINE-LONG-EDIT' in re13 and 'TAIL-END-MARKER' in re13, [len(cell13_after), len(re13)])
+        pv.keyboard.press('Escape'); pv.wait_for_timeout(200)
+        # L3: PC 인라인 편집의 초안 충돌 확인창에서 '취소'를 누르면 초안을 지우지 않고 최신 서버 원문을 연다
+        DAYS['2027-01-14'] = {'classType': '스트렝스', 'title': '', 'body': '5x5 Deadlift'}
+        SEL14 = "[...document.querySelectorAll('#cyGrid .cy-cell')].find(c => c.getAttribute('data-date') === '2027-01-14')"
+        pv.evaluate("() => { (" + SEL14 + ").querySelector('.cy-main').click(); }")
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(100)
+        pv.evaluate("() => { const ta = document.querySelector('.cy-inline-ta'); ta.value = ta.value + String.fromCharCode(10) + 'INLINE-DRAFT-L3'; ta.dispatchEvent(new Event('input', {bubbles:true})); }")
+        pv.wait_for_timeout(150)
+        pv.keyboard.press('Escape'); pv.wait_for_timeout(250)
+        DAYS['2027-01-14']['body'] = 'OTHER-DEVICE-CHANGE\n5x5 Deadlift'
+        dlg3 = []
+        pv.once('dialog', lambda d: (dlg3.append(d.message), d.dismiss()))
+        pv.evaluate("() => { (" + SEL14 + ").querySelector('.cy-main').click(); }")
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(150)
+        l3 = pv.evaluate("() => ({ val: document.querySelector('.cy-inline-ta') ? document.querySelector('.cy-inline-ta').value : '', draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-14'); } catch (e) { return null; } })() })")
+        check('L3: inline conflict dialog cancel keeps the local draft (not deleted) and opens the latest server text',
+              len(dlg3) == 1 and '다른 기기' in dlg3[0] and 'OTHER-DEVICE-CHANGE' in l3['val'] and 'INLINE-DRAFT-L3' not in l3['val']
+              and l3['draft'] is not None and 'INLINE-DRAFT-L3' in l3['draft'], (dlg3, l3['val'][:60], (l3['draft'] or '')[:60]))
+        pv.keyboard.press('Escape'); pv.wait_for_timeout(200)
+        pv.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-14'); } catch(e){} }")
+
+        check('no page errors (PR #91 edit/wod checks)', len(perrs) == 0, perrs[:3])
+        ctxP.close()
 
         check('no page errors', len(errors) == 0 and len(xerrs) == 0, (errors[:3], xerrs[:3]))
         browser.close()

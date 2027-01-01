@@ -52,6 +52,7 @@ def run_api_suite(browser):
       window.module = { exports: {} };
       window.process = { env: {} };
     }""")
+    page.add_script_tag(content=read('tests/care-crypto-shim.js'))
     page.add_script_tag(content=read('api/wod.js'))
     page.add_script_tag(content=read('tests/api-wod-range.test.js'))
     try:
@@ -103,7 +104,7 @@ def run_code_gs_suite(browser):
         rec('H2: Code.gs defines dotApiGet_/dotApiPost_ and leaves doGet/doPost/VERSION to lead.gs',
             typeof dotApiGet_ === 'function' && typeof dotApiPost_ === 'function' && typeof doGet === 'undefined' && typeof doPost === 'undefined' && typeof VERSION === 'undefined',
             [typeof dotApiGet_, typeof dotApiPost_, typeof doGet, typeof doPost, typeof VERSION]);
-        rec('H2: DOT_API_VERSION is 1.13.0', DOT_API_VERSION === '1.13.0', DOT_API_VERSION);
+        rec('H2: DOT_API_VERSION is 1.14.0', DOT_API_VERSION === '1.14.0', DOT_API_VERSION);
         rec('M4: escapeFormula_ prefixes a single quote for =, +, -, @ (and leading spaces)',
             escapeFormula_('=1+1') === "'=1+1" && escapeFormula_('+A1') === "'+A1" && escapeFormula_('-cmd') === "'-cmd" && escapeFormula_('@sum') === "'@sum" && escapeFormula_('  =x') === "'  =x" && escapeFormula_('Wall Ball') === 'Wall Ball',
             [escapeFormula_('=1+1'), escapeFormula_('Wall Ball')]);

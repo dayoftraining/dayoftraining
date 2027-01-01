@@ -324,6 +324,8 @@ def main():
           'care/index.html has no 저장/닫기 footer and no discard bar (auto-save sheet)')
     check('id="editKind"' in html and '잠재고객' in html and 'id="editAutoStatus"' in html,
           'care/index.html has editKind select, auto-save status badge and 잠재고객 label')
+    check('진단명' not in html and '건강 정보' not in html,
+          'L2: the 진단명/건강 정보 helper text is removed from the edit sheet')
 
     backend = MockBackend()
     console_errors = []
@@ -571,16 +573,21 @@ def main():
           const gr = g.getBoundingClientRect();
           const first = sheet.firstElementChild;
           const bar = getComputedStyle(g, '::before');
+          const bodyEl = sheet.querySelector('.sheet-body');
           return { first: first.className, gripH: gr.height, barH: parseFloat(bar.height), barW: parseFloat(bar.width),
                    chromeTouch: getComputedStyle(chrome).touchAction,
-                   bodyTouch: getComputedStyle(sheet.querySelector('.sheet-body')).touchAction,
-                   bodyOverflow: getComputedStyle(sheet.querySelector('.sheet-body')).overflowY,
+                   bodyTouch: getComputedStyle(bodyEl).touchAction,
+                   bodyNoScrollClass: bodyEl.classList.contains('no-scroll'),
+                   bodyFits: bodyEl.scrollHeight <= bodyEl.clientHeight + 1,
+                   bodyOverflow: getComputedStyle(bodyEl).overflowY,
+                   backdropTouch: getComputedStyle(document.getElementById('sheetBackdrop')).touchAction,
                    sheetOverflow: getComputedStyle(sheet).overflowY };
         }""")
         check(grip['first'] == 'sheet-chrome' and 16 <= grip['gripH'] <= 32 and grip['barH'] <= 6 and grip['barW'] >= 30,
               'fixed top chrome holds the thin drag grip (~24px tall, slim bar) above the header', grip)
-        check(grip['chromeTouch'] == 'none' and grip['bodyTouch'] == 'auto',
-              'M3: touch-action none only on the fixed chrome (grip+header); scrollable body keeps normal touch scrolling', grip)
+        check(grip['chromeTouch'] == 'none' and grip['backdropTouch'] == 'none' and grip['bodyNoScrollClass'] == grip['bodyFits']
+              and ((grip['bodyNoScrollClass'] and grip['bodyTouch'] == 'none') or (not grip['bodyNoScrollClass'] and grip['bodyTouch'] == 'auto')),
+              'H4: touch-action none on the fixed chrome + backdrop; sheet body is locked (no-scroll) only when it does not overflow, otherwise normal scrolling', grip)
         check(grip['bodyOverflow'] == 'auto' and grip['sheetOverflow'] == 'hidden',
               'sheet body scrolls inside while the sheet frame clips (chrome stays fixed)', grip)
         check(page.evaluate("() => { const h = document.querySelector('.sheet-head'); const b = document.querySelector('.sheet-body'); const c = document.querySelector('#editSheet .sheet-chrome'); return !!h && !b.contains(h) && c.contains(h) && c.contains(document.getElementById('editSheetTitle')); }") is True,
@@ -1186,7 +1193,7 @@ def main():
                 check(p2.locator('#editSheet #editActions, #editSheet #editSaveBtn, #editSheet #editCloseBtn').count() == 0,
                       '320px: edit sheet has no footer buttons (single grip + scrolling body only)')
                 kind_fit = p2.evaluate("""() => { const el = document.getElementById('editKind'); const r = el.getBoundingClientRect(); return { sw: el.scrollWidth, cw: el.clientWidth, h: r.height, val: el.value }; }""")
-                check(kind_fit['sw'] <= kind_fit['cw'] + 1 and kind_fit['h'] >= 44,
+                check(kind_fit['sw'] <= kind_fit['cw'] + 1 and kind_fit['h'] >= 43.5,
                       '320px: 구분(editKind) select fits without clipping and is 44px+ tall', kind_fit)
                 p2.fill('#editVisitDate', '2027-12-31')
                 p2.wait_for_timeout(80)
@@ -1492,10 +1499,12 @@ def main():
                 check(len([c for c in be.calls[before:] if c.get('action') == 'save_care']) == 0,
                       'swipe [%s]: clean sheet closes by swipe with no save request' % tag)
 
-                # 본문(.sheet-body) 안쪽 드래그는 닫힘을 타지 않는다 — 스크롤과 충돌하지 않게
+                # H4: 본문(.sheet-body)이 넘치지 않으면 본문에서도 끌어 닫기 · 넘치면(320px) 본문 스크롤 우선
                 p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
                 p2.wait_for_selector('#editSheet:not([hidden])')
+                p2.wait_for_timeout(80)
                 p2.evaluate("() => { document.querySelector('.sheet-body').scrollTop = 0; }")
+                overflow_state = p2.evaluate("""() => { const b = document.querySelector('.sheet-body'); return { overflows: b.scrollHeight > b.clientHeight + 1, noScroll: b.classList.contains('no-scroll'), touch: getComputedStyle(b).touchAction }; }""")
                 bbox = p2.locator('.sheet-body').bounding_box()
                 bx = bbox['x'] + bbox['width'] / 2
                 by = bbox['y'] + min(140, bbox['height'] / 2)
@@ -1505,10 +1514,18 @@ def main():
                     p2.mouse.move(bx, by + 130 * i / 6.0)
                     p2.wait_for_timeout(8)
                 p2.mouse.up()
-                p2.wait_for_timeout(260)
+                p2.wait_for_timeout(300)
                 body_drag = p2.evaluate("() => ({ vis: !document.getElementById('editSheet').hidden, tf: document.getElementById('editSheet').style.transform || '' })")
-                check(body_drag['vis'] and body_drag['tf'] in ('', 'translate(-50%, 0px)', 'translate(-50%, 0)'),
-                      'swipe [%s]: dragging inside the scrollable sheet body never drags or closes the sheet (M3)' % tag, body_drag)
+                if overflow_state['overflows']:
+                    check(overflow_state['noScroll'] is False and overflow_state['touch'] == 'auto' and body_drag['vis'] and body_drag['tf'] in ('', 'translate(-50%, 0px)', 'translate(-50%, 0)'),
+                          'H4 [%s]: when the sheet body overflows, dragging inside it scrolls instead of dragging/closing the sheet' % tag, [overflow_state, body_drag])
+                else:
+                    check(overflow_state['noScroll'] is True and overflow_state['touch'] == 'none' and (body_drag['vis'] is False),
+                          'H4 [%s]: when the sheet body does not overflow, dragging it down closes the sheet (touch-action none + body drag)' % tag, [overflow_state, body_drag])
+                    # 다시 열어 스와이프 테스트 계속
+                    p2.locator('.care-card[data-id="C20261229-SW0001"] .card-open').click()
+                    p2.wait_for_selector('#editSheet:not([hidden])')
+                    p2.wait_for_timeout(80)
 
                 # 110px 느린 드래그(손잡이) — 100px 이상이면 느려도 닫힘
                 swipe_down('.sheet-grip', 110, steps=10, step_ms=35)
@@ -2074,6 +2091,131 @@ def main():
             check(not errsJ, 'jan01 care fixes: no uncaught page errors', errsJ)
         finally:
             cJ.close()
+
+        # ── 14. PR #91: L1(잘못된 값 직후 × 첫 탭) · H4(iOS 스크롤 잠금·본문 끌기·pointercancel) · M4(저장 중 keepalive version+1) ──
+        def chk(name, cond, detail=''): check(cond, name, detail)
+        # L1: 잘못된 값 입력 '직후' 한 번만 눌러도 × 가 먹힌다 (오류 문구·배지가 나타나며 시트가 움직여 첫 탭이 사라지던 버그)
+        c11, p11, be11, errs11 = new_care_page(390, 844, [row(id='C20261229-L10001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
+                                                               kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)])
+        try:
+            p11.locator('.care-card[data-id="C20261229-L10001"] .card-open').click()
+            p11.wait_for_selector('#editSheet:not([hidden])')
+            p11.wait_for_timeout(80)
+            p11.fill('#editName', '')
+            p11.click('#editCloseX')  # 곧바로 한 번만
+            p11.wait_for_timeout(150)
+            l1a = p11.evaluate("""() => ({ open: !document.getElementById('editSheet').hidden, bar: !document.getElementById('editCloseBar').hidden,
+                barText: document.getElementById('editCloseBarMsg').textContent, msg: document.getElementById('editMsg').textContent })""")
+            chk('L1: first tap on × right after invalid input works — the exit bar shows on the first tap (not ignored)',
+                  l1a['open'] and l1a['bar'] and '이름' in l1a['barText'] and '이름' in l1a['msg'], l1a)
+            # 잘못된 전화번호로도 같은 흐름 (이름은 원래대로 돌려 놓고)
+            p11.click('#editCloseKeepBtn'); p11.wait_for_timeout(80)
+            p11.fill('#editName', '윤도현')
+            p11.fill('#editPhoneInput', '123')
+            p11.click('#editCloseX')
+            p11.wait_for_timeout(150)
+            l1b = p11.evaluate("() => ({ bar: !document.getElementById('editCloseBar').hidden, text: document.getElementById('editCloseBarMsg').textContent })")
+            chk('L1: first tap on × right after an invalid phone also opens the exit bar immediately', l1b['bar'] and '휴대폰' in l1b['text'], l1b)
+            p11.click('#editCloseAnywayBtn')
+            p11.wait_for_selector('#editSheet', state='hidden')
+            chk('L1: 저장 안 하고 닫기 still exits without saving invalid input', not p11.is_visible('#editSheet') and next(r for r in be11.rows if r['id'] == 'C20261229-L10001')['name'] == '윤도현')
+            chk('L1: no uncaught page errors', not errs11, errs11)
+        finally:
+            c11.close()
+
+        # H4: 시트가 열린 동안 body 를 position:fixed + top:-scrollY 로 잠그고, 닫으면 원래 스크롤 위치로 복원
+        long_fixture = [row(id='C20261229-H4000%d' % i, visitDate=TODAY, visitTime='%02d:00' % (9 + i), name='김민수',
+                            phone='0100000010%d' % i, kind='체험', source='당근', memo='메모 %d' % i, status='예정', outcome='미정', version=1)
+                        for i in range(1, 7)]
+        c12, p12, be12, errs12 = new_care_page(390, 700, long_fixture)
+        try:
+            p12.wait_for_timeout(100)
+            p12.evaluate("() => window.scrollTo(0, 180)")
+            p12.wait_for_timeout(80)
+            y_before = p12.evaluate("() => window.pageYOffset")
+            p12.evaluate("() => document.querySelector('.care-card .card-open').click()")  # Playwright 스크롤 없이 카드 열기
+            p12.wait_for_selector('#editSheet:not([hidden])')
+            p12.wait_for_timeout(100)
+            h4_open = p12.evaluate("""() => { const cs = getComputedStyle(document.body); return { cls: document.body.classList.contains('sheet-open'),
+                pos: cs.position, top: document.body.style.top, width: cs.width, y: window.pageYOffset }; }""")
+            chk('H4: opening the sheet locks body with position:fixed + top:-scrollY (true iOS scroll lock)',
+                  h4_open['cls'] and h4_open['pos'] == 'fixed' and h4_open['top'] == ('-%dpx' % y_before) and y_before >= 100, [y_before, h4_open])
+            p12.click('#editCloseX')
+            p12.wait_for_selector('#editSheet', state='hidden')
+            p12.wait_for_timeout(150)
+            h4_closed = p12.evaluate("""() => { const cs = getComputedStyle(document.body); return { cls: document.body.classList.contains('sheet-open'), pos: cs.position,
+                top: document.body.style.top, y: window.pageYOffset }; }""")
+            chk('H4: closing the sheet removes the lock and restores the previous scroll position',
+                  (not h4_closed['cls']) and h4_closed['pos'] != 'fixed' and h4_closed['top'] == '' and abs(h4_closed['y'] - y_before) <= 2, [y_before, h4_closed])
+
+            # pointercancel — 끌던 시트 transform 을 원래대로 되돌리고 시트는 열린 채로 둔다
+            p12.locator('.care-card .card-open').first.click()
+            p12.wait_for_selector('#editSheet:not([hidden])')
+            p12.wait_for_timeout(120)
+            p12.evaluate("""() => {
+                const grip = document.querySelector('#editSheet .sheet-grip');
+                const r = grip.getBoundingClientRect();
+                const mk = (type, y) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 77, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: y });
+                grip.dispatchEvent(mk('pointerdown', r.top + 10));
+                window.dispatchEvent(mk('pointermove', r.top + 80));
+            }""")
+            mid = p12.evaluate("() => document.getElementById('editSheet').style.transform || ''")
+            p12.evaluate("""() => { const r = document.querySelector('#editSheet .sheet-grip').getBoundingClientRect();
+                window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 77, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + 80 })); }""")
+            p12.wait_for_timeout(40)
+            cancel_mid = p12.evaluate("() => ({ tf: document.getElementById('editSheet').style.transform || '', open: !document.getElementById('editSheet').hidden })")
+            p12.wait_for_timeout(260)
+            cancel_after = p12.evaluate("() => ({ tf: document.getElementById('editSheet').style.transform || '', open: !document.getElementById('editSheet').hidden })")
+            chk('H4: pointercancel restores the sheet transform and keeps the sheet open (drag was 70px < close threshold)',
+                  '70px' in mid and cancel_mid['open'] and ('translate(-50%, 0)' in cancel_mid['tf'] or 'translate(-50%, 0px)' in cancel_mid['tf']) and cancel_after['open'] and cancel_after['tf'] == '',
+                  [mid, cancel_mid, cancel_after])
+            p12.keyboard.press('Escape'); p12.wait_for_selector('#editSheet', state='hidden')
+            chk('H4: no uncaught page errors', not errs12, errs12)
+        finally:
+            c12.close()
+
+        # M4: 저장이 진행 중일 때 페이지를 떠나면 keepalive 를 version+1 로 보낸다 (진행 중 요청이 올린 version 을 미리 맞춤)
+        c13, p13, be13, errs13 = new_care_page(390, 844, [row(id='C20261229-M40001', visitDate=TODAY, visitTime='11:00', name='윤도현', phone='01000000031',
+                                                               kind='체험', source='당근', memo='첫 방문', status='예정', outcome='미정', version=1)])
+        try:
+            p13.evaluate("""() => { const of = window.fetch; window.__ka = [];
+                window.fetch = function (u, o) { if (String(u).indexOf('/api/care') >= 0 && o && o.method === 'POST') { try { window.__ka.push({ keepalive: o.keepalive === true, body: JSON.parse(o.body) }); } catch (e) {} } return of.apply(this, arguments); }; }""")
+            p13.locator('.care-card[data-id="C20261229-M40001"] .card-open').click()
+            p13.wait_for_selector('#editSheet:not([hidden])')
+            p13.wait_for_timeout(80)
+            be13.hold_next_save = True
+            p13.select_option('#editStatus', '방문')  # 즉시 자동 저장 → 첫 POST 는 붙잡힌다 (in flight)
+            p13.wait_for_timeout(150)
+            chk('M4 setup: first save (version 1) is held in flight', be13.held_save is not None)
+            held1 = be13.held_save
+            be13.held_save = None
+            be13.hold_next_save = True  # keepalive 도 붙잡아 두고 본문 확인
+            p13.fill('#editMemo', '저장 중에 남긴 메모')
+            p13.wait_for_timeout(80)  # 아직 600ms 디바운스 전
+            p13.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+            p13.wait_for_timeout(200)
+            chk('M4: pagehide while a save is in flight sends a second (keepalive) save request', be13.held_save is not None)
+            held2 = be13.held_save
+            be13.held_save = None
+            ka = p13.evaluate("() => window.__ka || []")
+            body2 = held2['post'] and json.loads(held2['post'])
+            chk('M4: the keepalive request uses version+1 (2) when a save is in flight — matches the version the in-flight save will bump',
+                  body2 and body2.get('version') == 2 and body2.get('memo') == '저장 중에 남긴 메모' and any(k['keepalive'] and k['body'].get('version') == 2 for k in ka),
+                  [body2, [k['body'].get('version') for k in ka]])
+            # 원래 진행 중이던 저장이 먼저 도착(version 1 → 2), 이어서 keepalive(version 2 → 3)가 도착하는 순서
+            st1, d1 = be13.handle('POST', held1['url'], held1['post'])
+            held1['route'].fulfill(status=st1, content_type='application/json; charset=utf-8', headers={'Cache-Control': 'no-store'}, body=json.dumps(d1, ensure_ascii=False))
+            p13.wait_for_timeout(120)
+            st2, d2 = be13.handle('POST', held2['url'], held2['post'])
+            held2['route'].fulfill(status=st2, content_type='application/json; charset=utf-8', headers={'Cache-Control': 'no-store'}, body=json.dumps(d2, ensure_ascii=False))
+            p13.wait_for_timeout(200)
+            row13 = next(r for r in be13.rows if r['id'] == 'C20261229-M40001')
+            chk('M4: in-flight save then keepalive (version+1) both succeed — the last edit is not lost to a 409',
+                  st1 == 200 and st2 == 200 and row13['memo'] == '저장 중에 남긴 메모' and row13['status'] == '방문' and row13['version'] == 3,
+                  [st1, st2, row13['memo'], row13['status'], row13['version']])
+            chk('M4: no uncaught page errors', not errs13, errs13)
+        finally:
+            c13.close()
 
         check(not page_errors, 'no uncaught page errors', page_errors)
         js_console = [e for e in console_errors

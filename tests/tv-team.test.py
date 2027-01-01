@@ -63,6 +63,25 @@ WOD_129 = {
 }
 
 
+# PR #91 B1/L4 — 스페셜 클래스 TITLE 숨김 · title 키가 없는 공개 응답 · 휴강
+WOD_SPECIAL = {
+    'ok': True, 'source': 'sheet', 'date': '2027-01-05', 'classType': '컨디셔닝', 'title': '정규 TITLE 비공개',
+    'body': '본문 첫줄\n10 Burpee', 'updatedAt': None,
+    'lines': [{'kind': 'paragraph', 'text': '본문 첫줄'}, {'kind': 'numbered', 'number': 1, 'text': '10 Burpee'}],
+    'special': {'tab': '스페셜 클래스', 'row': 3, 'title': '스페셜 제목 비공개', 'body': '스페셜 본문 1\n10 Wall Ball',
+                'lines': [{'kind': 'paragraph', 'text': '스페셜 본문 1'}, {'kind': 'numbered', 'number': 1, 'text': '10 Wall Ball'}]},
+}
+WOD_NOTITLE = {
+    'ok': True, 'source': 'sheet', 'date': '2027-01-06', 'classType': '스트렝스',
+    'body': '5x5 Deadlift', 'updatedAt': None,
+    'lines': [{'kind': 'paragraph', 'text': '5x5 Deadlift'}], 'special': None,
+}
+WOD_HOLIDAY = {
+    'ok': True, 'source': 'sheet', 'date': '2027-01-07', 'classType': '휴강',
+    'body': '', 'updatedAt': None, 'lines': [], 'special': None,
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -110,6 +129,12 @@ class Handler(BaseHTTPRequestHandler):
             self.server.wod_dates.append(d)
             if d == TODAY:
                 return self._json(200, WOD_129)
+            if d == '2027-01-05':
+                return self._json(200, WOD_SPECIAL)
+            if d == '2027-01-06':
+                return self._json(200, WOD_NOTITLE)
+            if d == '2027-01-07':
+                return self._json(200, WOD_HOLIDAY)
             return self._json(404, {'ok': False, 'error': 'no_wod', 'message': d + ' 에는 등록된 WOD가 없어요.'})
         return self.static(u.path)
 
@@ -1112,6 +1137,36 @@ def main():
         srv.team = team_payload()
         srv.expired = False
         srv.expires_at = iso_utc(time.time() + 60 * 60)
+
+        # ── 24) PR #91: B1 스페셜 TITLE 도 회원 화면에서 숨김 · L4 title 없는 공개 응답에서도 /tv 정상 ──
+        ctxT = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxT.add_init_script(INTERVAL_INIT)
+        ctxT.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        pt = ctxT.new_page()
+        pt.on('pageerror', lambda e: errors.append('pr91: ' + str(e)))
+        pt.route('**/*', route)
+        pt.goto(base + '/tv?date=2027-01-05&theme=dark&xmas=0&season=off&refresh=120', wait_until='domcontentloaded')
+        pt.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pt.wait_for_timeout(600)
+        reg = pt.evaluate("() => ({ text: document.getElementById('content').innerText.replace(/\\u00a0/g, ' '), toggle: !document.getElementById('specialToggle').hidden, dataSpecial: !!(window.__tvDebug ? true : (document.getElementById('specialToggle') && true)) })")
+        check('B1: /tv regular day hides the sheet TITLE (정규 TITLE 비공개 not shown) and shows the body',
+              '정규 TITLE 비공개' not in reg['text'] and '본문 첫줄' in reg['text'] and reg['toggle'], reg)
+        pt.click('#specialToggle .seg-btn[data-view="special"]')
+        pt.wait_for_timeout(600)
+        sp = pt.evaluate("() => ({ text: document.getElementById('content').innerText.replace(/\\u00a0/g, ' '), view: document.getElementById('screen').dataset.view, titleEls: document.querySelectorAll('#content .ln-title').length })")
+        check('B1: /tv special class ALSO hides TITLE — the special title is never rendered, body lines still show',
+              sp['view'] == 'special' and '스페셜 제목 비공개' not in sp['text'] and '스페셜 본문 1' in sp['text'] and '10 Wall Ball' in sp['text'] and sp['titleEls'] == 0, sp)
+        pt.goto(base + '/tv?date=2027-01-06&theme=dark&xmas=0&season=off&refresh=120', wait_until='domcontentloaded')
+        pt.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pt.wait_for_timeout(500)
+        nt = pt.evaluate("() => document.getElementById('content').innerText")
+        check('L4: /tv renders fine when the public /api/wod response has no title key', '5x5 Deadlift' in nt, nt[:80])
+        pt.goto(base + '/tv?date=2027-01-07&theme=dark&xmas=0&season=off&refresh=120', wait_until='domcontentloaded')
+        pt.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pt.wait_for_timeout(500)
+        hd = pt.evaluate("() => document.getElementById('content').innerText")
+        check('B1/L4: an empty-body holiday day without title shows 휴강 (member-facing, no blank screen)', '휴강' in hd, hd[:80])
+        ctxT.close()
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()

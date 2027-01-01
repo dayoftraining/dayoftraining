@@ -76,7 +76,7 @@ var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value:
 var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.13.0';
+var DOT_API_VERSION = '1.14.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -1980,28 +1980,35 @@ function teamHistoryWriteRow_(sh, rowNo, width, values) {
   range.setValues([values]);
 }
 
+/** 팀기록 행 묶음을 한 번의 배치 쓰기로 쓴다 (서식 '@' 텍스트) */
+function teamHistoryWriteRows_(sh, startRow, rows) {
+  if (!rows || !rows.length) return;
+  var width = TEAM_HISTORY_HEADER.length;
+  var range = sh.getRange(startRow, 1, rows.length, width);
+  try { range.setNumberFormat('@'); } catch (e) {}
+  range.setValues(rows);
+}
+
 /**
- * 같은 (classDate, classTime) 의 행만 교체한다 (M6 — v1.12.0).
- *  시트 전체를 지우고 다시 쓰지 않으므로, 중간에 쓰기가 실패해도 다른 날짜·시간대 기록은 그대로 남는다.
- *   ① 매칭된 기존 행 수만큼은 그 자리에 새 행을 덮어쓴다
- *   ② 새 행이 더 많으면 마지막 매칭 행 바로 뒤의 빈 행부터 채우고, 모자라면 시트 끝에 덧붙인다
- *   ③ 기존 매칭 행이 더 많으면 남는 매칭 행만 비운다
+ * 같은 (classDate, classTime) 의 팀기록 행만 제자리에서 바꾼다 (L5 — v1.14.0).
+ *  · 시트 전체를 다시 쓰거나 다른 행을 옮기지 않는다 — 다른 날짜·시간대 행은 위치까지 그대로라 J열 이후 메모가 어긋나지 않는다.
+ *  · 읽기도 A·B 두 열만, 쓰기도 우리 9열(A~I)만 건드린다.
+ *  · ① 매칭된 기존 행 수만큼은 그 자리에 새 행을 덮어쓴다 (연속된 구간은 한 번의 배치 쓰기)
+ *    ② 새 행이 더 많으면 시트 마지막 행 뒤에 이어 붙인다 (기존 행을 밀지 않는다)
+ *    ③ 기존 매칭 행이 더 많으면 남는 매칭 행의 우리 9열만 비운다 (다른 열 메모는 보존)
  */
 function teamHistoryReplace_(date, classTime, teams, teamSize, updatedAt, updatedBy, version) {
   var sh = teamHistorySheet_(true);
   var width = TEAM_HISTORY_HEADER.length;
   var lastRow = sh.getLastRow();
-  var oldRows = [];
+  var matchRows = [];
   if (lastRow >= 2) {
-    oldRows = sh.getRange(2, 1, lastRow - 1, width).getValues();
-  }
-  // 이 (date, classTime) 행만 빼고 나머지는 순서 그대로 보존한다 (빈 행은 버려 빈 행이 쌓이지 않게 한다).
-  var kept = [];
-  for (var r = 0; r < oldRows.length; r++) {
-    var row = oldRows[r] || [];
-    if (teamHistoryRowBlank_(row)) continue;
-    if (teamHistoryRowMatches_(row, date, classTime)) continue;
-    kept.push(row);
+    var keys = sh.getRange(2, 1, lastRow - 1, 2).getValues();
+    for (var r = 0; r < keys.length; r++) {
+      var row = keys[r] || [];
+      if (!str_(row[0]) && !str_(row[1])) continue;
+      if (teamHistoryRowMatches_(row, date, classTime)) matchRows.push(r + 2);
+    }
   }
   var fresh = [];
   for (var i = 0; i < teams.length; i++) {
@@ -2010,17 +2017,27 @@ function teamHistoryReplace_(date, classTime, teams, teamSize, updatedAt, update
       teams[i].join(', '), teamSize, updatedAt, updatedBy, version
     ]);
   }
-  var all = kept.concat(fresh);
-  // 한 번의 배치 쓰기로 전체를 다시 쓴다 (행 단위 반복 쓰기 중간 실패로 일부만 바뀌는 위험을 줄인다).
-  if (all.length) {
-    teamHistoryEnsureRows_(sh, all.length + 1);
-    var range = sh.getRange(2, 1, all.length, width);
-    try { range.setNumberFormat('@'); } catch (e) {}
-    range.setValues(all);
+  // ① 매칭된 기존 행을 연속 구간별로 한 번에 덮어쓴다
+  var used = 0;
+  var idx = 0;
+  while (idx < matchRows.length && used < fresh.length) {
+    var runStart = idx;
+    while (idx + 1 < matchRows.length && matchRows[idx + 1] === matchRows[idx] + 1 && (used + (idx - runStart + 1)) < fresh.length) idx++;
+    var runLen = idx - runStart + 1;
+    teamHistoryWriteRows_(sh, matchRows[runStart], fresh.slice(used, used + runLen));
+    used += runLen;
+    idx++;
   }
-  // 예전에 더 길었던 꼬리 행은 비워 빈 행이 남지 않게 정리한다.
-  if (oldRows.length > all.length) {
-    sh.getRange(2 + all.length, 1, oldRows.length - all.length, width).clearContent();
+  // ② 남는 새 행은 시트 끝에 덧붙인다
+  if (used < fresh.length) {
+    var extra = fresh.slice(used);
+    var startRow = Math.max(sh.getLastRow(), 1) + 1;
+    teamHistoryEnsureRows_(sh, startRow + extra.length - 2);
+    teamHistoryWriteRows_(sh, startRow, extra);
+  }
+  // ③ 남는 매칭 행은 우리 열만 비운다 (다른 열 메모는 그대로)
+  for (var k = used; k < matchRows.length; k++) {
+    sh.getRange(matchRows[k], 1, 1, width).clearContent();
   }
 }
 

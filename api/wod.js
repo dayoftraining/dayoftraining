@@ -100,6 +100,96 @@ function isFreshFlag(v) {
   return s !== '' && !/^(?:0|false|no|off)$/i.test(s);
 }
 
+/* ───────────────────────── 코치 세션 인식 (L4) ─────────────────────────
+ * 공개 /api/wod 응답에는 시트 TITLE 행(코치 전용 'WOD 유형')과 스페셜 클래스 제목을 싣지 않는다.
+ * /edit(월간 보기·검색)만 dot_coach_session 쿠키(=/api/wod-edit 과 같은 키)로 인증된 요청이라 그대로 받는다.
+ * 인증된 응답은 CDN 캐시에 남지 않도록 항상 Cache-Control: no-store 로 내린다. */
+const COACH_COOKIE = 'dot_coach_session';
+const SESSION_VERSION = 'v1';
+const SESSION_CONTEXT = 'dot-coach-session-v1';
+const SESSION_SECRET_MIN_LEN = 32;
+let nodeCryptoLib;
+
+function getNodeCrypto() {
+  if (nodeCryptoLib !== undefined) return nodeCryptoLib;
+  try {
+    nodeCryptoLib = (typeof require === 'function') ? require('crypto') : null;
+  } catch (e) {
+    nodeCryptoLib = null;
+  }
+  return nodeCryptoLib;
+}
+
+function headerValue(req, name) {
+  const h = req && req.headers;
+  if (!h) return '';
+  const want = String(name).toLowerCase();
+  for (const k of Object.keys(h)) {
+    if (String(k).toLowerCase() === want) {
+      const v = h[k];
+      return Array.isArray(v) ? String(v.join(', ')) : String(v == null ? '' : v);
+    }
+  }
+  return '';
+}
+
+function parseCookieHeader(header) {
+  const out = {};
+  String(header || '').split(';').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i < 0) return;
+    const k = part.slice(0, i).trim();
+    if (!k || Object.prototype.hasOwnProperty.call(out, k)) return;
+    out[k] = part.slice(i + 1).trim();
+  });
+  return out;
+}
+
+/** 요청의 dot_coach_session 쿠키가 유효한 코치 세션인가 (/api/wod-edit 과 같은 서명 키) */
+function isCoachRequest(req, env) {
+  try {
+    const pin = String((env && env.COACH_EDIT_PIN) || '');
+    const secret = String((env && env.SESSION_SECRET) || '');
+    if (!pin || secret.trim().length < SESSION_SECRET_MIN_LEN) return false;
+    const token = parseCookieHeader(headerValue(req, 'cookie'))[COACH_COOKIE] || '';
+    const parts = token.split('.');
+    if (parts.length !== 4) return false;
+    const [ver, expStr, nonce, sig] = parts;
+    if (ver !== SESSION_VERSION) return false;
+    if (!/^\d{10,16}$/.test(expStr)) return false;
+    if (!/^[a-f0-9]{16,64}$/.test(nonce)) return false;
+    if (!/^[a-f0-9]{64}$/.test(sig)) return false;
+    const crypto = getNodeCrypto();
+    if (!crypto) return false;
+    const key = crypto.createHmac('sha256', secret).update(SESSION_CONTEXT + ':' + pin, 'utf8').digest('hex');
+    const expected = crypto.createHmac('sha256', key).update(ver + '.' + expStr + '.' + nonce, 'utf8').digest('hex');
+    const a = crypto.createHash('sha256').update(sig, 'utf8').digest();
+    const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+    if (!crypto.timingSafeEqual(a, b)) return false;
+    const exp = Number(expStr);
+    return isFinite(exp) && exp > Date.now();
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 공개 응답에서만 코치 전용 TITLE(와드 유형·스페셜 제목)을 뺀다 — 시트·검색·달력용 preview 는 그대로 */
+function stripPublicTitles(body) {
+  if (!isPlainObject(body)) return body;
+  delete body.title;
+  if (isPlainObject(body.special)) delete body.special.title;
+  if (isPlainObject(body.days)) {
+    Object.keys(body.days).forEach((d) => {
+      const day = body.days[d];
+      if (!isPlainObject(day)) return;
+      delete day.title;
+      delete day.specialTitle;
+      if (isPlainObject(day.specialInfo)) delete day.specialInfo.title;
+    });
+  }
+  return body;
+}
+
 function send(res, status, body, cacheControl) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -1051,7 +1141,9 @@ module.exports = async function handler(req, res) {
       }
       const withBodies = /^(?:1|true|yes|on)$/i.test(String(q.get('bodies') || '').trim());
       const rangeBody = await fromSheetRange(env, fromQ, toQ, { bodies: withBodies, fresh });
-      return send(res, 200, rangeBody, fresh ? 'no-store' : CACHE_RANGE);
+      const coach = isCoachRequest(req, env);
+      if (!coach) stripPublicTitles(rangeBody);
+      return send(res, 200, rangeBody, (fresh || coach) ? 'no-store' : CACHE_RANGE);
     }
 
     // 2) 날짜 (없으면 한국시간 오늘)
@@ -1063,16 +1155,24 @@ module.exports = async function handler(req, res) {
 
     // 3) 구글 시트 소스 (통합 Apps Script 우선, 없으면 공개 CSV·JSON)
     const body = await fromSheet(env, date);
+    const coach = isCoachRequest(req, env);
+    if (!coach) stripPublicTitles(body);
 
-    return send(res, 200, body, fresh ? 'no-store' : CACHE_OK);
+    return send(res, 200, body, (fresh || coach) ? 'no-store' : CACHE_OK);
   } catch (err) {
     if (err instanceof ApiError) {
       const payload = Object.assign(
         { ok: false, error: err.code, message: err.message },
         err.extra || {}
       );
-      // 없는 날짜/잘못된 날짜는 잠깐 캐시해 시트 호출을 줄인다. 나머지는 캐시하지 않는다.
-      const cache = err.status === 404 ? CACHE_OK : 'no-store';
+      // 404 extra 의 special 에도 코치 전용 제목이 들어 있다 — 공개 요청에는 싣지 않는다
+      let coachReq = false;
+      try {
+        coachReq = isCoachRequest(req, process.env || {});
+        if (!coachReq && payload && isPlainObject(payload.special)) delete payload.special.title;
+      } catch (e2) {}
+      // 없는 날짜/잘못된 날짜는 잠깐 캐시해 시트 호출을 줄인다 (코치 응답은 캐시하지 않는다). 나머지는 캐시하지 않는다.
+      const cache = (err.status === 404 && !coachReq) ? CACHE_OK : 'no-store';
       return send(res, err.status, payload, cache);
     }
     return send(res, 500, { ok: false, error: 'internal_error', message: String((err && err.message) || err) });

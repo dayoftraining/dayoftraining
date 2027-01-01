@@ -2700,6 +2700,12 @@
     if (optionalCode) contentEl.appendChild(mk('div', 'code', optionalCode));
   }
 
+  /** 본문 없는 날의 안내 문구 — 휴강류 수업 종류만 표시하고, 코치 전용 TITLE 은 쓰지 않는다 */
+  function holidayCenterLabel(data) {
+    var ct = String((data && data.classType) || '').trim();
+    return /휴강|휴무|휴관/.test(ct) ? ct : '';
+  }
+
   function renderWod(data, isSpecial) {
     state.mode = 'wod';
     screenEl.dataset.state = 'wod';
@@ -2729,22 +2735,17 @@
     }
 
     var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
-    var title = String(data.title || '').trim();
 
     setLogo(logoFor(data));
 
     if (!hasText) {
-      // 본문 없는 날 (휴강 등): 큰 제목으로 안내
-      centerMessage(title || '등록된 와드가 없습니다', [fmtDate(data.date)]);
+      // 본문 없는 날 (휴강 등): 큰 안내 한 줄 — 시트 TITLE 행은 코치 전용이라 쓰지 않는다 (정규·스페셜 통일)
+      centerMessage(holidayCenterLabel(data) || '등록된 와드가 없습니다', [fmtDate(data.date)]);
       refit();
       return;
     }
 
-    // 시트 TITLE 행(r+1)은 코치 전용 'WOD 유형' — 회원이 보는 /tv 에서는 보여 주지 않는다 (스페셜 클래스 제목만 표시)
-    if (isSpecial && title && !GENERIC_TITLES[title] && title !== data.classType && !isCoachProgramTitle(title)) {
-      var titleEl = buildTitle(title);
-      if (titleEl) contentEl.appendChild(titleEl);
-    }
+    // 시트 TITLE 행(r+1)은 코치 전용 'WOD 유형' — 정규·스페셜 모두 회원이 보는 /tv 에서는 보여 주지 않는다
 
     if (focus) contentEl.appendChild(mk('div', 'ln ln-focus', focus));
 

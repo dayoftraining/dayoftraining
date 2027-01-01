@@ -428,10 +428,10 @@
         var goAhead = false;
         try { goAhead = window.confirm('다른 기기에서 이 날짜를 먼저 수정했어요. 내 초안으로 덮어쓸까요?'); } catch (e) { goAhead = false; }
         if (!goAhead) {
-          draftStorageRemove(draftKey(date, tab));
+          // L3: '취소'는 덮어쓰지 않고 서버 최신값만 보여 준다 — 초안은 지우지 않고 이 기기에 그대로 남긴다
           state.draftActive = false;
           updateDraftBar();
-          el.updated.textContent = '다른 기기의 최신 WOD를 불러왔어요';
+          el.updated.textContent = '다른 기기의 최신 WOD를 불러왔어요 (내 초안은 임시 저장에 남아 있어요)';
           return false;
         }
       }
@@ -444,6 +444,8 @@
       el.titleInput.value = v.title;
       el.bodyInput.value = v.body;
     }
+    // 초안이 유형(title)을 바꿨으면 숨어 있는 WOD 유형 토글을 펼쳐 보여 준다
+    if (el.titleCard && 'open' in el.titleCard && String(v.title || '') !== String(base.title || '')) el.titleCard.open = true;
     state.dirty = true;
     state.draftActive = true;
     updateDraftBar();
@@ -527,13 +529,13 @@
     }
     el.specialNote.hidden = !sp;
     el.typeCard.hidden = sp;
-    // WOD 유형(시트 TITLE)은 기본 접힘 — 스페셜 탭에서는 제목이 핵심이라 펼쳐 둔다
-    if (el.titleCard && 'open' in el.titleCard) el.titleCard.open = !!sp;
+    // WOD 유형(시트 TITLE)은 정규·스페셜 모두 기본 접힘 — 아주 작은 토글 링크 뒤에 숨어 있다 (초안이 유형을 바꿨을 때만 자동 펼침)
+    if (el.titleCard && 'open' in el.titleCard) el.titleCard.open = false;
     el.titleLabel.textContent = sp ? '제목' : 'WOD 유형';
     var wtSummary = $('wodTypeSummary');
-    if (wtSummary) wtSummary.textContent = sp ? '▸ 제목 (스페셜 클래스)' : '▸ WOD 유형 (TV 안 나옴)';
+    if (wtSummary) wtSummary.textContent = sp ? '▸ 제목' : '▸ WOD 유형';
     var wtHint = $('titleHint');
-    if (wtHint) wtHint.textContent = sp ? '스페셜 클래스 제목이에요. TV·회원 화면에 표시돼요.' : '코치 전용 메모예요. TV·회원 화면에는 나오지 않아요.';
+    if (wtHint) wtHint.textContent = sp ? '코치 전용 제목이에요. TV·회원 화면에는 나오지 않아요.' : '코치 전용 메모예요. TV·회원 화면에는 나오지 않아요.';
     el.titleInput.placeholder = sp ? '예: 금요일 20:30 스페셜 클래스' : '예: 팀전 · 치퍼 · BCL 워터폴 (TV 안 나옴)';
     el.bodyHint.textContent = sp
       ? '줄바꿈·번호(1. …)·구분선(────)을 그대로 적으면 TV 스페셜 화면에도 그대로 보여요.'
@@ -1554,24 +1556,20 @@
 
     var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
 
-    if (!hasText && !title) {
+    if (!hasText && !title && !ct) {
       linesEl.appendChild(pvEl('p', 'pv-empty', '제목과 운동 본문을 입력하면 TV·회원 화면 모습으로 여기에 미리 보여요.'));
       return;
     }
     if (!hasText) {
-      // 본문 없는 날 (휴강 등): 큰 제목으로 안내 — /tv·/wod 와 같은 모습
+      // 본문 없는 날 (휴강 등): 큰 안내 한 줄 — 시트 TITLE 은 코치 전용이라 보여 주지 않는다
       var center = pvEl('div', 'pv-center');
-      center.appendChild(pvEl('div', 'big', title || ct || '등록된 WOD가 없습니다'));
+      center.appendChild(pvEl('div', 'big', /휴강|휴무|휴관/.test(ct) ? ct : '등록된 WOD가 없습니다'));
       center.appendChild(pvEl('div', 'subdate', dateLabelText(state.date)));
       linesEl.appendChild(center);
       return;
     }
 
-    // 시트 TITLE 행은 코치 전용 'WOD 유형' — 회원 화면 미리보기에서는 숨긴다 (스페셜 클래스 제목만 표시)
-    if (isSpecial && title && !GENERIC_TITLES[title] && title !== ct && !isCoachProgramTitle(title)) {
-      var titleEl = buildTitle(title);
-      if (titleEl) linesEl.appendChild(titleEl);
-    }
+    // 시트 TITLE 행은 코치 전용 — 정규·스페셜 모두 회원 화면 미리보기에서는 숨긴다
     if (focus) linesEl.appendChild(pvEl('div', 'ln ln-focus', focus));
 
     var inSub = false;      // "• 5R Rotate:" 아래의 번호는 하위 항목
@@ -2400,7 +2398,9 @@
     koCache: null,   // 한국어 검색어 → 날짜 집합 캐시
     index: null,
     model: null,
-    inline: null     // PC 넓은 화면 월간 보기 셀 인라인 편집 상태 { date, title, body, ... }
+    inline: null,    // PC 넓은 화면 월간 보기 셀 인라인 편집 상태 { date, title, body, ... }
+    inlineLoading: '', // M5: 인라인 편집을 열기 전 그 날짜를 fresh 로 다시 읽는 중인 날짜
+    inlineSeq: 0
   };
   /** 스페셜 저장 등으로 주기화 데이터가 바뀌었을 때 메모리 캐시를 비우고 다음 조회를 fresh 로 만든다 */
   function clearCycleCache() {
@@ -3148,8 +3148,37 @@
       if (ta0) { try { ta0.focus(); } catch (e) {} }
       return;
     }
+    if (cycle.inlineLoading === date) return; // 이미 그 날짜를 다시 읽는 중
     if (cycle.inline) cycleInlineClose(false);
-    var base = cycleInlineDayBase(info);
+    // M5·M6: 월간 캐시(범위 응답 · 본문 4000자 상한)가 아니라 그 날짜를 fresh 로 다시 읽어
+    //          최신 원문(최대 5000자)을 기준으로 인라인 편집을 연다 — 다른 기기의 최신 수정을 덮지 않는다.
+    var seq = (cycle.inlineSeq += 1);
+    cycle.inlineLoading = date;
+    renderCycleGrid();
+    fetch('/api/wod-edit?date=' + encodeURIComponent(date) + '&_=' + Date.now(), {
+      method: 'GET', headers: apiHeaders(), cache: 'no-store'
+    }).then(function (res) {
+      if (handleAuthFailure(res)) return null;
+      return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
+    }).then(function (out) {
+      if (seq !== cycle.inlineSeq) return;
+      cycle.inlineLoading = '';
+      if (!out) { renderCycleGrid(); return; }
+      var fresh = null;
+      if (out.status === 200 && out.json && out.json.ok) {
+        var j = out.json;
+        fresh = { type: String(j.type || ''), title: j.title == null ? '' : String(j.title), body: j.body == null ? '' : String(j.body) };
+      }
+      cycleOpenInlineWithBase(date, info, fresh, fresh ? '' : '최신 원문을 불러오지 못해 화면에 보이는 내용으로 열었어요');
+    }).catch(function () {
+      if (seq !== cycle.inlineSeq) return;
+      cycle.inlineLoading = '';
+      cycleOpenInlineWithBase(date, info, null, '최신 원문을 불러오지 못해 화면에 보이는 내용으로 열었어요');
+    });
+  }
+  /** fresh 로 다시 읽은 서버 원문(fresh)을 기준으로 인라인 편집을 연다 — 이 기기 초안이 있으면 복원 */
+  function cycleOpenInlineWithBase(date, info, fresh, notice) {
+    var base = fresh || cycleInlineDayBase(info);
     var title = base.title, body = base.body;
     var draft = readDraftFor(date, 'wod');
     if (draft) {
@@ -3159,19 +3188,33 @@
         try { use = window.confirm('다른 기기에서 이 날짜를 먼저 수정했어요. 내 초안으로 덮어쓸까요?'); } catch (e) { use = false; }
       }
       if (use) { title = draft.title; body = draft.body; }
-      else draftStorageRemove(draftKey(date, 'wod'));
+      // L3: '취소'는 덮어쓰지 않는다 — 초안은 지우지 않고 이 기기에 그대로 남긴다 (최신 서버 원문 사용)
     }
-    cycle.inline = { date: date, title: title, body: body, type: base.type, baseType: base.type, baseTitle: base.title, baseBody: base.body, timer: null, saving: false, storageFailed: false, msgEl: null };
+    cycle.inline = { date: date, title: title, body: body, type: base.type, baseType: base.type, baseTitle: base.title, baseBody: base.body, timer: null, saving: false, storageFailed: false, msgEl: null, inputs: null, notice: notice || '' };
     renderCycleGrid();
     var ta = el.cyGrid && el.cyGrid.querySelector('.cy-inline-ta[data-date="' + date + '"]');
     if (ta) {
       try { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
     }
   }
+  /** M5: 게시 중에는 인라인 입력을 readOnly 로 잠근다 — 게시 중 추가 입력이 응답과 함께 사라지지 않게 */
+  function cycleInlineSetLocked(inl, locked) {
+    if (!inl) return;
+    var ins = inl.inputs;
+    if (ins) {
+      try { ins.tIn.readOnly = !!locked; } catch (e) {}
+      try { ins.ta.readOnly = !!locked; } catch (e) {}
+    }
+    if (el.cyGrid) {
+      var box = el.cyGrid.querySelector('.cy-inline');
+      if (box) box.classList.toggle('is-saving', !!locked);
+    }
+  }
   function cycleInlinePublish() {
     var inl = cycle.inline;
     if (!inl || inl.saving) return;
     inl.saving = true;
+    cycleInlineSetLocked(inl, true); // M5: 게시 중 추가 입력이 사라지지 않게 입력을 잠근다
     if (inl.msgEl) { inl.msgEl.hidden = true; inl.msgEl.textContent = ''; }
     var pubBtn = el.cyGrid && el.cyGrid.querySelector('.cy-inline-btn.pub');
     if (pubBtn) { pubBtn.disabled = true; pubBtn.textContent = '게시 중…'; }
@@ -3187,7 +3230,7 @@
       if (handleAuthFailure(res)) return null;
       return parseJsonSafe(res).then(function (j) { return { status: res.status, json: j }; });
     }).then(function (out) {
-      if (!out) { inl.saving = false; return; }
+      if (!out) { inl.saving = false; cycleInlineSetLocked(inl, false); return; }
       if (out.status === 200 && out.json && out.json.ok) {
         var d = out.json;
         savedBodies[targetDate] = {
@@ -3211,10 +3254,12 @@
         return;
       }
       inl.saving = false;
+      cycleInlineSetLocked(inl, false);
       if (pubBtn) { pubBtn.disabled = false; pubBtn.textContent = '게시'; }
       if (inl.msgEl) { inl.msgEl.textContent = (out.json && out.json.message) || '게시하지 못했어요. 잠시 후 다시 시도해 주세요.'; inl.msgEl.hidden = false; }
     }).catch(function () {
       inl.saving = false;
+      cycleInlineSetLocked(inl, false);
       if (pubBtn) { pubBtn.disabled = false; pubBtn.textContent = '게시'; }
       if (inl.msgEl) { inl.msgEl.textContent = '네트워크 오류로 게시하지 못했어요.'; inl.msgEl.hidden = false; }
     });
@@ -3237,11 +3282,14 @@
     tIn.type = 'text'; tIn.className = 'cy-inline-title'; tIn.placeholder = 'WOD 유형 (TV 안 나옴)'; tIn.value = inl.title || '';
     tIn.setAttribute('aria-label', shortMD(date) + ' WOD 유형 (TV 안 나옴)');
     tIn.autocomplete = 'off'; tIn.spellcheck = false;
+    if (inl.saving) tIn.readOnly = true;
     box.appendChild(tIn);
     var ta = document.createElement('textarea');
     ta.className = 'cy-inline-ta'; ta.setAttribute('data-date', date); ta.value = inl.body || '';
     ta.rows = 8; ta.spellcheck = false; ta.setAttribute('aria-label', shortMD(date) + ' 운동 본문');
+    if (inl.saving) ta.readOnly = true;
     box.appendChild(ta);
+    inl.inputs = { tIn: tIn, ta: ta };
     var foot = pvEl('div', 'cy-inline-foot');
     foot.appendChild(pvEl('span', 'cy-inline-hint', 'Ctrl+Enter 게시 · Esc 닫기'));
     var pub = document.createElement('button');
@@ -3268,6 +3316,16 @@
     box.addEventListener('click', function (ev) { ev.stopPropagation(); });
     cell.appendChild(box);
     if (inl.storageFailed) { msg.textContent = '임시 저장 실패 (용량 초과?)'; msg.hidden = false; }
+    else if (inl.notice && !inl.saving) { msg.textContent = inl.notice; msg.hidden = false; }
+  }
+  /** M5: fresh 재조회 중인 셀에 작은 로딩 표시를 띄운다 */
+  function cycleAttachInlineLoading(cell, date) {
+    cell.classList.add('is-editing');
+    var oldMain = cell.querySelector('.cy-main');
+    if (oldMain) oldMain.hidden = true;
+    var box = pvEl('div', 'cy-inline is-loading');
+    box.appendChild(pvEl('span', 'cy-inline-msg', '최신 본문 불러오는 중…'));
+    cell.appendChild(box);
   }
 
   function buildCycleCell(date, mobile, fi) {
@@ -3396,6 +3454,7 @@
       cell.appendChild(badge);
     }
     if (!mobile && cycle.inline && cycle.inline.date === date) cycleAttachInline(cell, date, info);
+    if (!mobile && cycle.inlineLoading && cycle.inlineLoading === date && !(cycle.inline && cycle.inline.date === date)) cycleAttachInlineLoading(cell, date);
     return cell;
   }
 
@@ -4416,8 +4475,9 @@
     if (p && p.then) p.then(function () {
       if (state.tab !== 'special' || state.date !== date) return;
       if (!el.formFields.hidden) {
-        if (el.titleCard && 'open' in el.titleCard && !el.titleCard.open) el.titleCard.open = true;
-        try { el.titleInput.focus({ preventScroll: true }); } catch (e) { try { el.titleInput.focus(); } catch (e2) {} }
+        // WOD 유형은 정규·스페셜 모두 기본 접힘 — 본문 입력으로 포커스를 옮긴다
+        var sFocus = (el.titleCard && 'open' in el.titleCard && !el.titleCard.open) ? el.bodyInput : el.titleInput;
+        try { sFocus.focus({ preventScroll: true }); } catch (e) { try { sFocus.focus(); } catch (e2) {} }
       } else if (!el.loadMsg.hidden) {
         try { el.loadMsg.focus({ preventScroll: true }); } catch (e) { try { el.loadMsg.focus(); } catch (e2) {} }
       }
