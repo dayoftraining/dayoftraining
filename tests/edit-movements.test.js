@@ -1453,6 +1453,28 @@
   eq(M.detectMovements('8 BB SMDLHP').map(function (x) { return x.name; }), ['BB Sumo DL', 'High Pull'],
     'v1.10.0 SMDLHP alias in CATALOG detects as BB Sumo DL + High Pull');
 
+  /* ── 33. PR #95 H3: × N → × NR 은 바로 앞이 ON/OFF/min/sec/) 일 때만 · L2 Sumo Deadlift High-Pull/Highpull ── */
+  eq(M.normalizeText('Every 3min Back Squat × 5'), 'Every 3min Back Squat × 5',
+    'H3: rep count after a movement (Every 3min Back Squat × 5) stays × 5 (no R)');
+  eq(M.normalizeText('For time: Wall Ball x 50'), 'For time: WBS × 50',
+    'H3: For time: Wall Ball x 50 → WBS × 50 (x→× only, no R)');
+  eq(M.normalizeText('For time: 100 DB Snatch x 10'), 'For time: 100 DB Snatch × 10',
+    'H3: rep count after DB Snatch stays × 10');
+  eq(M.normalizeText('12min ON / 1min OFF × 3'), '12min ON / 1min OFF × 3R',
+    'H3: × N right after OFF → × 3R');
+  eq(M.normalizeText('12min ON / 1min OFF x 3'), '12min ON / 1min OFF × 3R',
+    'H3: on/off x N → ON / OFF × NR');
+  eq(M.normalizeText('12min ON × 2'), '12min ON × 2R', 'H3: × N right after ON → × 2R');
+  eq(M.normalizeText('Every 10min (12min) × 3'), 'Every 10min (12min) × 3R', 'H3: × N right after closing paren → × 3R');
+  eq(M.normalizeText('Team of 2 | 12min × 3'), 'Team of 2 | 12min × 3R', 'H3: × N right after min → × 3R');
+  eq(M.normalizeText('Team of 2 | 50sec × 4'), 'Team of 2 | 50sec × 4R', 'H3: × N right after sec → × 4R');
+  // L2: Sumo Deadlift High-Pull · Highpull 도 DL 로 줄이지 않는다
+  eq(M.normalizeText('8 BB Sumo Deadlift High-Pull'), '8 BB Sumo Deadlift High-Pull', 'L2: Sumo Deadlift High-Pull not reduced to DL');
+  eq(M.normalizeText('8 BB Sumo Deadlift Highpull'), '8 BB Sumo Deadlift Highpull', 'L2: Sumo Deadlift Highpull not reduced to DL');
+  eq(M.normalizeText('Sumo Deadlift High-Pull'), 'Sumo Deadlift High-Pull', 'L2: bare Sumo Deadlift High-Pull kept');
+  eq(M.normalizeText('BB Sumo Deadlift'), 'BB Sumo DL', 'L2: plain BB Sumo Deadlift → BB Sumo DL still works');
+  eq(M.normalizeWithChanges('8 BB Sumo Deadlift High-Pull').count, 0, 'L2: High-Pull phrase has no DL change');
+
   finish();
 
   function finish() {

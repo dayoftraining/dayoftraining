@@ -725,24 +725,35 @@ function locateWodCell_(date, tabHint) {
     return { ok: true, tab: tabHint, sh: hinted, row: hHit.row, col: hHit.col, classType: hHit.classType };
   }
 
+  // B1: 전체 탭에서 내용이 있는 행을 먼저 찾고, 없으면 첫 번째 빈 서식 행을 편집 대상으로 쓴다.
+  var emptyFallback = null;
   for (var t = 0; t < tabs.length; t++) {
     var sh = ss.getSheetByName(tabs[t]);
     if (!sh) continue;
     var hit = findWodRawInSheet_(sh, want);
-    if (hit) {
+    if (!hit) continue;
+    if (!hit.empty) {
       return { ok: true, tab: tabs[t], sh: sh, row: hit.row, col: hit.col, classType: hit.classType };
     }
+    if (!emptyFallback) emptyFallback = { ok: true, tab: tabs[t], sh: sh, row: hit.row, col: hit.col, classType: hit.classType };
   }
+  if (emptyFallback) return emptyFallback;
   return { ok: false };
 }
 
-/** 시트 하나에서 그 날짜의 날짜 셀 위치를 찾는다 (findWodInSheet_ 와 같은 규칙). */
+/**
+ * 편집용 — 시트 하나에서 그 날짜의 날짜 셀 위치를 찾는다 (B1).
+ *  · 내용이 있는 블록을 먼저 찾는다 (findWodInSheet_ 처럼 빈 서식 행을 건너뛰지 않고 채운 행을 우선).
+ *  · 내용 있는 블록이 없으면 첫 번째 빈 서식 행(날짜·수업 종류만 있는 칸)을 반환한다 — 아직 안 쓴 날짜에 게시할 수 있게.
+ *  · 반환값의 empty:true 는 빈 서식 행이라는 표시(같은 시트에 채운 행이 있으면 그쪽을 먼저 쓰라는 신호).
+ */
 function findWodRawInSheet_(sh, want) {
   var lastRow = sh.getLastRow();
   if (lastRow < 1) return null;
   var lastCol = Math.max(sh.getLastColumn(), 1);
   var values = sh.getRange(1, 1, lastRow, lastCol).getValues();
   var headerTypes = columnHeaderTypes_(values);
+  var firstEmpty = null;
 
   for (var r = 0; r < values.length; r++) {
     var row = values[r] || [];
@@ -754,17 +765,20 @@ function findWodRawInSheet_(sh, want) {
       var next2 = values[r + 2] || [];
       var title = cellText_(next1[c]);
       var body = cellText_(next2[c]);
-      if (classType && !isMeaningfulText_(title) && !isMeaningfulText_(body) && !/휴강|휴무|휴관/.test(classType)) {
-        continue; // 빈 서식 행(3-4월 통합 스케줄 등)은 편집 대상이 아니다
+      var hasContent = isMeaningfulText_(title) || isMeaningfulText_(body);
+      if (classType && !hasContent && !/휴강|휴무|휴관/.test(classType)) {
+        // 빈 서식 행(1-2월·3-4월 통합 스케줄의 아직 안 쓴 날짜) — 내용 있는 행이 없을 때만 편집 대상
+        if (!firstEmpty) firstEmpty = { row: r + 1, col: c + 1, classType: classType, empty: true };
+        continue;
       }
       if (!classType) {
         // '(-)' · '-' 처럼 수업 종류가 없는 칸: 아래에 안내 문구(휴강 등)가 있을 때만 편집 대상
-        if (!isMeaningfulText_(title) && !isMeaningfulText_(body)) continue;
+        if (!hasContent) continue;
       }
-      return { row: r + 1, col: c + 1, classType: classType };
+      return { row: r + 1, col: c + 1, classType: classType, empty: false };
     }
   }
-  return null;
+  return firstEmpty;
 }
 
 /** 현재 셀 값 3개(r·r+1·r+2)를 원문 그대로 읽어 응답 모양으로 돌려준다. */

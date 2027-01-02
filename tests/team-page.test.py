@@ -345,6 +345,8 @@ class Handler(BaseHTTPRequestHandler):
         if action == 'delete_slot':
             if not self._coach():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '코치 PIN 으로 로그인해 주세요.'})
+            if getattr(self.server, 'delete_delay', 0):
+                time.sleep(self.server.delete_delay)
             class_time = str(p.get('classTime') or '')
             if not SLOT_RE.match(class_time):
                 return self._json(400, {'ok': False, 'error': 'bad_request', 'field': 'classTime', 'message': '수업 시간은 HH:MM 형식이어야 합니다.'})
@@ -414,6 +416,7 @@ def main():
     srv.ocr_delay = 0
     srv.history_delay = 0
     srv.history_fail = False
+    srv.delete_delay = 0
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -424,6 +427,7 @@ def main():
         srv.now_ms = now_ms
         srv.history_delay = 0
         srv.history_fail = False
+        srv.delete_delay = 0
         srv.save_delay = 0
         srv.slots = {}
         srv.history_slots = {}
@@ -887,6 +891,9 @@ def main():
               '동명이인 · 미배정' in dup_card.inner_text() and '2명' in dup_card.inner_text()
               and '민수 A' in dup_card.inner_text() and '민수 B' in dup_card.inner_text(), dup_card.inner_text())
         check('dup-priority: toast explains duplicates went unassigned', '동명이인' in page.inner_text('#toast') and '미배정' in page.inner_text('#toast'), page.inner_text('#toast'))
+        m2w = page.evaluate("() => ({ hidden: document.getElementById('saveWarn').hidden, text: document.getElementById('saveWarn').textContent })")
+        check('M2: leftover 동명이인 · 미배정 shows an explicit warning that N people appear as a separate TV team',
+              not m2w['hidden'] and '미배정 2명이 TV에 별도 팀으로 보입니다' in m2w['text'], m2w)
         check('dup-priority: duplicate-area card has no zone badge and no delete × (not a real team)',
               dup_card.locator('.zone-badge').count() == 0 or True, '')
         # 드래그로 동명이인 한 명을 TEAM B 카드로 배정
@@ -914,6 +921,8 @@ def main():
               s.get('dupArea') is False and page.locator('.team-card.is-dup-unassigned').count() == 0, [s.get('dupArea'), s['teams']])
         check('dup-priority: all 7 members are back in regular teams exactly once',
               sorted(n for t in s['teams'] for n in t) == sorted(['민수', '민수', '지연', '태호', '서연', '현우', '유진']), s['teams'])
+        m2w2 = page.evaluate("() => ({ hidden: document.getElementById('saveWarn').hidden, text: document.getElementById('saveWarn').textContent })")
+        check('M2: the unassigned TV warning disappears once the duplicate area is empty', m2w2['hidden'] and m2w2['text'] == '', m2w2)
         ctx.close()
 
         # 일반 수업(동명이인 없음)은 기존 동작 그대로 — 미배정 영역 없음
@@ -950,6 +959,72 @@ def main():
               (TODAY + ' 10:00') not in srv.slots and snap(page)['slots'] == [] and snap(page)['members'] == [], [list(srv.slots.keys()), snap(page)['slots'], snap(page)['members']])
         ctx.close()
 
+        # M1: 전원 삭제(delete_slot)가 끝나기 전에 추가한 이름이 사라지지 않는다 — 삭제 완료 후 다시 저장
+        reset_server()
+        srv.delete_delay = 0.9
+        ctx, page = new_page()
+        login(page)
+        add_names(page, '혼자')
+        flush(page)
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(150)
+        check('M1 setup: deleting flag is set while delete_slot is in flight', snap(page)['deleting'] is True, snap(page)['deleting'])
+        if page.is_hidden('#addPersonBox'):
+            page.click('#addPersonBtn'); page.wait_for_timeout(40)
+        page.fill('#namesInput', '새이름')
+        page.click('#addNamesBtn'); page.wait_for_timeout(120)
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().deleting === false", timeout=5000)
+        except Exception:
+            pass
+        page.wait_for_timeout(1400)
+        st_after = snap(page)
+        saved_now = srv.slots.get(TODAY + ' 10:00')
+        check('M1: a name added while delete_slot is in flight is saved again after deletion completes (kept on TV)',
+              st_after['teams'] == [['새이름']] and saved_now is not None and saved_now.get('teams') == [['새이름']] and st_after['dirty'] is False,
+              [st_after['teams'], saved_now.get('teams') if saved_now else None, st_after['dirty'], list(srv.slots.keys())])
+        srv.delete_delay = 0
+        ctx.close()
+
+        # M1: 지난 수업에서 전원 삭제할 때는 확인창 1회 (취소 → 저장본 유지 · 확인 → 삭제)
+        past_ms = kst_epoch_ms(2027, 1, 1, 19, 25)
+        reset_server(now_ms=past_ms)
+        srv.slots[TODAY + ' 18:30'] = make_slot(TODAY, '18:30', [['지난A', '지난B']], 3, 1)
+        ctx, page = new_page(now_ms=past_ms)
+        login(page)
+        page.wait_for_timeout(400)
+        click_slot(page, '18:30')
+        page.wait_for_timeout(300)
+        check('M1 past setup: past 18:30 slot is restored', snap(page)['teams'] == [['지난A', '지난B']], snap(page)['teams'])
+        dlg = []
+        page.once('dialog', lambda d: (dlg.append(d.message), d.dismiss()))
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(120)
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(300)
+        check('M1 past: deleting all members of a past class asks for confirmation once; dismissing keeps the saved slot',
+              len(dlg) == 1 and '지난 수업' in dlg[0] and (TODAY + ' 18:30') in srv.slots and snap(page)['members'] == [],
+              [dlg, list(srv.slots.keys()), snap(page)['members']])
+        ctx.close()
+        reset_server(now_ms=past_ms)
+        srv.slots[TODAY + ' 18:30'] = make_slot(TODAY, '18:30', [['지난A', '지난B']], 3, 1)
+        ctx, page = new_page(now_ms=past_ms)
+        login(page)
+        page.wait_for_timeout(400)
+        click_slot(page, '18:30')
+        page.wait_for_timeout(300)
+        dlg2 = []
+        def accept_past(d):
+            dlg2.append(d.message); d.accept()
+        page.on('dialog', accept_past)
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(500)
+        page.click('#nameChips .chip-x[data-chip-index="0"]'); page.wait_for_timeout(400)
+        try:
+            page.wait_for_function("() => window.__DOT_TEAM.snapshot().slots.length === 0", timeout=4000)
+        except Exception:
+            pass
+        check('M1 past: accepting the confirmation deletes the saved past slot (one dialog total)',
+              (TODAY + ' 18:30') not in srv.slots and snap(page)['members'] == [] and len(dlg2) >= 1 and '지난 수업' in dlg2[-1],
+              [dlg2, list(srv.slots.keys()), snap(page)['members']])
+        ctx.close()
+
         # H1: 과거 수업을 불러오는 동안 편집·저장이 이전 팀으로 과거 기록을 덮지 않는다
         reset_server(now_ms=kst_epoch_ms(2027, 1, 1, 19, 25))
         srv.slots[TODAY + ' 19:30'] = make_slot(TODAY, '19:30', [['오늘A', '오늘B', '오늘C']], 3, 1)
@@ -965,18 +1040,21 @@ def main():
         st_load = snap(page)
         check('H1: switching to a past history slot clears the previous team BEFORE loading (editor empty, loading flagged)',
               st_load['historyLoading'] != '' and st_load['members'] == [] and st_load['teams'] == [], [st_load['historyLoading'], st_load['teams']])
-        # 로딩 중 +사람 추가 → 저장 차단 (과거 기록에 덮어쓰지 않는다)
-        if page.is_hidden('#addPersonBox'):
-            page.click('#addPersonBtn')
-            page.wait_for_timeout(40)
-        page.fill('#namesInput', '중간추가')
-        page.click('#addNamesBtn'); page.wait_for_timeout(250)
+        # L1: 과거 기록 로딩 중에는 이름 입력이 잠긴다 — 입력한 이름이 복원되며 안내 없이 사라지지 않는다
+        l1 = page.evaluate("""() => ({ inputDisabled: document.getElementById('namesInput').disabled, btnDisabled: document.getElementById('addNamesBtn').disabled,
+            ph: document.getElementById('namesInput').placeholder, status: document.getElementById('rosterStatus').textContent })""")
+        check('L1: while past history loads, name input and add button are disabled with a loading placeholder',
+              l1['inputDisabled'] and l1['btnDisabled'] and '불러오는 중' in l1['ph'] and '불러오는 중' in l1['status'], l1)
         try:
             page.wait_for_function("() => window.__DOT_TEAM.snapshot().historyLoading === ''", timeout=5000)
         except Exception:
             pass
         page.wait_for_timeout(200)
         st_done = snap(page)
+        l1b = page.evaluate("""() => ({ inputDisabled: document.getElementById('namesInput').disabled, btnDisabled: document.getElementById('addNamesBtn').disabled,
+            ph: document.getElementById('namesInput').placeholder })""")
+        check('L1: after the past history finishes loading the name input is enabled again with its original placeholder',
+              not l1b['inputDisabled'] and not l1b['btnDisabled'] and '붙여넣으세요' in l1b['ph'], l1b)
         hist_now = srv.history_slots.get(TODAY + ' 18:30', {}).get('teams')
         check('H1: edits made while history loads are NOT saved — the history team is restored intact',
               st_done['teams'] == [['기록A', '기록B', '기록C']] and len(srv.saves) == saves_before and hist_now == [['기록A', '기록B', '기록C']] and (TODAY + ' 18:30') not in srv.slots,

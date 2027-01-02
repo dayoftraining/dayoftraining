@@ -309,6 +309,35 @@
   function draftStorageSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   function draftStorageRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
+  /* L3: 충돌 확인창에서 '취소'를 누르면 보관한 초안을 그대로 둔다 — 그 뒤 입력을 시작해 보관한 초안을
+   *     덮어쓰게 될 때는 한 번 더 확인한다 (조용히 덮어쓰지 않는다). */
+  var keptDraftGuard = {};
+  function draftSigOf(o) {
+    return JSON.stringify([String((o && o.type) || ''), String((o && o.title) || ''), String((o && o.body) || '')]);
+  }
+  function protectKeptDraft(key) {
+    var raw = draftStorageGet(key);
+    if (!raw) return;
+    try { keptDraftGuard[key] = { sig: draftSigOf(JSON.parse(raw)), declined: false }; } catch (e) {}
+  }
+  function clearKeptDraftGuard(key) { delete keptDraftGuard[key]; }
+  /** 보관한 초안을 새 입력으로 덮어써도 되는가 — 필요하면 확인창을 띄운다. false 면 저장하지 않는다. */
+  function allowOverwriteKeptDraft(key, nextSig) {
+    var g = keptDraftGuard[key];
+    if (!g) return true;
+    if (g.declined) return false;
+    if (g.sig === nextSig) return true;
+    var raw = draftStorageGet(key);
+    var curSig = '';
+    try { curSig = draftSigOf(JSON.parse(raw)); } catch (e) {}
+    if (curSig !== g.sig) { delete keptDraftGuard[key]; return true; } // 이미 다른 내용으로 바뀐 경우
+    var go = false;
+    try { go = window.confirm('보관해 둔 초안이 있어요. 새로 입력한 내용으로 덮어쓸까요?'); } catch (e) { go = false; }
+    if (go) { delete keptDraftGuard[key]; return true; }
+    g.declined = true;
+    return false;
+  }
+
   function draftValuesFor(tab) {
     if (tab === 'wod') return { type: el.typeInput.value, title: el.titleInput.value, body: el.bodyInput.value };
     return { title: el.titleInput.value, body: el.bodyInput.value };
@@ -370,6 +399,13 @@
       // M1: 초안을 만들 당시의 서버 기준값을 함께 저장 — 다른 기기가 그 사이 서버를 바꿨으면 복원 전에 경고한다.
       var payload = { v: 1, tab: tgt.tab, date: tgt.date, type: tgt.tab === 'wod' ? String(v.type || '') : '', title: String(v.title || ''), body: String(v.body || ''), savedAt: Date.now(),
         baseType: tgt.tab === 'wod' ? String(base.type || '') : '', baseTitle: String(base.title || ''), baseBody: String(base.body || '') };
+      if (!allowOverwriteKeptDraft(key, draftSigOf(payload))) {
+        // L3: 충돌 '취소'로 보관한 초안을 새 입력으로 조용히 덥지 않는다
+        state.draftActive = false;
+        updateDraftBar();
+        el.updated.textContent = '보관한 초안은 그대로 두었어요 — 덥어쓰려면 초안 버리기를 누른 뒤 다시 편집해 주세요';
+        return;
+      }
       var ok = draftStorageSet(key, JSON.stringify(payload));
       state.draftStorageFailed = !ok;
       if (ok) {
@@ -381,6 +417,13 @@
         updateDraftBar();
       }
     } else {
+      if (keptDraftGuard[key]) {
+        // L3: 입력이 서버 기준과 같아졌어도 보관한 초안은 지우지 않는다
+        state.draftStorageFailed = false;
+        state.dirty = false;
+        updateDraftBar();
+        return;
+      }
       draftStorageRemove(key);
       state.draftActive = false;
       state.draftStorageFailed = false;
@@ -405,6 +448,7 @@
   function clearDraftFor(date, tab) {
     if (draftTarget && draftTarget.date === date && draftTarget.tab === tab) { cancelDraftTimer(); draftTarget = null; }
     draftStorageRemove(draftKey(date, tab));
+    clearKeptDraftGuard(draftKey(date, tab));
     if (state.date === date && state.tab === tab) { state.draftActive = false; updateDraftBar(); }
   }
   /** 서버 응답을 받은 직후, 게시 안 된 초안이 서버 WOD 와 다르면 입력으로 복원한다 */
@@ -428,7 +472,9 @@
         var goAhead = false;
         try { goAhead = window.confirm('다른 기기에서 이 날짜를 먼저 수정했어요. 내 초안으로 덮어쓸까요?'); } catch (e) { goAhead = false; }
         if (!goAhead) {
-          // L3: '취소'는 덮어쓰지 않고 서버 최신값만 보여 준다 — 초안은 지우지 않고 이 기기에 그대로 남긴다
+          // L3: '취소'는 덮어쓰지 않고 서버 최신값만 보여 준다 — 초안은 지우지 않고 이 기기에 그대로 남기며,
+          //     그 뒤 입력으로 보관한 초안을 덮어쓰려 하면 한 번 더 확인한다
+          protectKeptDraft(draftKey(date, tab));
           state.draftActive = false;
           updateDraftBar();
           el.updated.textContent = '다른 기기의 최신 WOD를 불러왔어요 (내 초안은 임시 저장에 남아 있어요)';
@@ -470,6 +516,7 @@
       el.bodyInput.value = base.body;
     }
     draftStorageRemove(draftKey(state.date, tab));
+    clearKeptDraftGuard(draftKey(state.date, tab));
     state.draftActive = false;
     state.dirty = false;
     el.savedBox.hidden = true;
@@ -3169,18 +3216,29 @@
       body: body
     };
   }
-  function cycleInlineClearDraft(date) { draftStorageRemove(draftKey(date, 'wod')); }
+  function cycleInlineClearDraft(date) { draftStorageRemove(draftKey(date, 'wod')); clearKeptDraftGuard(draftKey(date, 'wod')); }
   function cycleInlineSaveDraft(immediate) {
     var inl = cycle.inline;
     if (!inl) return;
     if (inl.timer) { clearTimeout(inl.timer); inl.timer = null; }
     function save() {
       if (!cycle.inline || cycle.inline !== inl) return;
+      var didsKey = draftKey(inl.date, 'wod');
       var changed = String(inl.title || '') !== String(inl.baseTitle || '') || String(inl.body || '') !== String(inl.baseBody || '');
-      if (!changed) { draftStorageRemove(draftKey(inl.date, 'wod')); inl.storageFailed = false; return; }
+      if (!changed) {
+        if (!keptDraftGuard[didsKey]) draftStorageRemove(didsKey); // L3: 보관한 초안은 지우지 않는다
+        inl.storageFailed = false;
+        return;
+      }
       var payload = { v: 1, tab: 'wod', date: inl.date, type: String(inl.type || ''), title: String(inl.title || ''), body: String(inl.body || ''), savedAt: Date.now(),
         baseType: String(inl.baseType || ''), baseTitle: String(inl.baseTitle || ''), baseBody: String(inl.baseBody || '') };
-      var ok = draftStorageSet(draftKey(inl.date, 'wod'), JSON.stringify(payload));
+      if (!allowOverwriteKeptDraft(didsKey, draftSigOf(payload))) {
+        // L3: 충돌 '취소'로 보관한 초안을 새 입력으로 조용히 덥지 않는다
+        inl.storageFailed = false;
+        if (inl.msgEl) { inl.msgEl.textContent = '보관한 초안은 그대로 두었어요 — 새 입력은 임시 저장하지 않았어요'; inl.msgEl.hidden = false; }
+        return;
+      }
+      var ok = draftStorageSet(didsKey, JSON.stringify(payload));
       inl.storageFailed = !ok;
       if (!ok && inl.msgEl) { inl.msgEl.textContent = '임시 저장 실패 (용량 초과?)'; inl.msgEl.hidden = false; }
     }
@@ -3190,6 +3248,7 @@
   function cycleInlineClose(render) {
     var inl = cycle.inline;
     if (!inl) return;
+    if (inl.blocked) { cycle.inline = null; if (render !== false) renderCycleGrid(); return; }
     cycleInlineSaveDraft(true);
     cycle.inline = null;
     if (render !== false) renderCycleGrid();
@@ -3221,12 +3280,19 @@
         var j = out.json;
         fresh = { type: String(j.type || ''), title: j.title == null ? '' : String(j.title), body: j.body == null ? '' : String(j.body) };
       }
-      cycleOpenInlineWithBase(date, info, fresh, fresh ? '' : '최신 원문을 불러오지 못해 화면에 보이는 내용으로 열었어요');
+      if (fresh) cycleOpenInlineWithBase(date, info, fresh, '');
+      else cycleOpenInlineBlocked(date, info, '최신 원문을 불러오지 못했어요. 잠시 후 다시 불러와 주세요.'); // L4: 캐시로 게시 금지
     }).catch(function () {
       if (seq !== cycle.inlineSeq) return;
       cycle.inlineLoading = '';
-      cycleOpenInlineWithBase(date, info, null, '최신 원문을 불러오지 못해 화면에 보이는 내용으로 열었어요');
+      cycleOpenInlineBlocked(date, info, '최신 원문을 불러오지 못했어요. 잠시 후 다시 불러와 주세요.');
     });
+  }
+  /** L4: 최신 원문 조회가 실패하면 4000자 캐시 본문으로 게시하지 못하게 막는다 — 오류 안내 + 다시 불러오기만 */
+  function cycleOpenInlineBlocked(date, info, msg) {
+    cycle.inline = { date: date, blocked: true, notice: msg || '최신 원문을 불러오지 못했어요. 잠시 후 다시 불러와 주세요.',
+      title: '', body: '', type: '', baseType: '', baseTitle: '', baseBody: '', timer: null, saving: false, storageFailed: false, msgEl: null, inputs: null };
+    renderCycleGrid();
   }
   /** fresh 로 다시 읽은 서버 원문(fresh)을 기준으로 인라인 편집을 연다 — 이 기기 초안이 있으면 복원 */
   function cycleOpenInlineWithBase(date, info, fresh, notice) {
@@ -3240,7 +3306,8 @@
         try { use = window.confirm('다른 기기에서 이 날짜를 먼저 수정했어요. 내 초안으로 덮어쓸까요?'); } catch (e) { use = false; }
       }
       if (use) { title = draft.title; body = draft.body; }
-      // L3: '취소'는 덮어쓰지 않는다 — 초안은 지우지 않고 이 기기에 그대로 남긴다 (최신 서버 원문 사용)
+      else { protectKeptDraft(draftKey(date, 'wod')); notice = notice || '내 초안은 보관 중이에요 — 입력하면 덮어쓸지 확인해요'; }
+      // L3: '취소'는 덮어쓰지 않는다 — 초안은 지우지 않고 이 기기에 그대로 남기며, 덮어쓸 때 확인한다
     }
     cycle.inline = { date: date, title: title, body: body, type: base.type, baseType: base.type, baseTitle: base.title, baseBody: base.body, timer: null, saving: false, storageFailed: false, msgEl: null, inputs: null, notice: notice || '' };
     renderCycleGrid();
@@ -3294,6 +3361,7 @@
         invalidateHistoryForDate(targetDate);
         markCycleStale(targetDate);
         draftStorageRemove(draftKey(targetDate, 'wod'));
+        clearKeptDraftGuard(draftKey(targetDate, 'wod'));
         if (cycle.inline === inl) cycle.inline = null;
         cycleBuildModel();
         renderCycleHead();
@@ -3322,6 +3390,27 @@
     cell.classList.add('is-editing');
     var oldMain = cell.querySelector('.cy-main');
     if (oldMain) oldMain.hidden = true;
+    if (inl.blocked) {
+      // L4: 최신 조회 실패 — 본문 편집·게시를 막고 오류 안내 + 다시 불러오기/닫기만 보여 준다
+      var boxB = pvEl('div', 'cy-inline is-blocked');
+      boxB.appendChild(pvEl('span', 'cy-inline-msg', inl.notice || '최신 원문을 불러오지 못했어요. 잠시 후 다시 불러와 주세요.'));
+      var retryB = document.createElement('button');
+      retryB.type = 'button'; retryB.className = 'cy-inline-btn pub'; retryB.textContent = '다시 불러오기';
+      retryB.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (cycle.inline !== inl) return;
+        cycle.inline = null;
+        cycleBeginInline(date, info);
+      });
+      boxB.appendChild(retryB);
+      var closeB = document.createElement('button');
+      closeB.type = 'button'; closeB.className = 'cy-inline-btn'; closeB.textContent = '닫기';
+      closeB.addEventListener('click', function (ev) { ev.stopPropagation(); cycleInlineClose(); });
+      boxB.appendChild(closeB);
+      boxB.addEventListener('click', function (ev) { ev.stopPropagation(); });
+      cell.appendChild(boxB);
+      return;
+    }
     var box = pvEl('div', 'cy-inline');
     var head = pvEl('div', 'cy-inline-head');
     head.appendChild(pvEl('span', 'cy-inline-date', shortMD(date) + ' (' + CYCLE_DOW[dateParts(date).w] + ') 인라인 편집'));

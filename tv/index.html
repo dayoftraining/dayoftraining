@@ -2882,8 +2882,8 @@
       return;
     }
     if (status === 401 || err === 'unauthorized') {
-      setLogo(LOGOS.special);
-      centerMessage('접근 키가 필요합니다', ['주소 끝에 ?key=… 를 붙여 주세요.']);
+      // L5: '?key=' 안내 대신 TV 전용 읽기 코드 입력창(#tvGate)을 다시 띄운다
+      lockTv('다시 코드를 입력해 주세요.');
       refit();
       return;
     }

@@ -1105,7 +1105,7 @@
       </div>
 
       <div class="card" style="margin-top:12px">
-        <label class="check-row" for="addPublic" style="margin-top:0">
+        <label class="check-row" id="addPublicRow" for="addPublic" style="margin-top:0" hidden>
           <input type="checkbox" id="addPublic" checked>
           <span>보드 공개</span>
         </label>
@@ -1239,6 +1239,11 @@
   var TABS = ['wod', 'add', 'me', 'board'];
   var VIEWS = ['day', 'month'];
   var UNITS = ['kg', 'lb', '회', '라운드', '시간', 'm'];
+  // M3: 거리(m) 단위로 추정할 에르그·러닝 이름 — 정확히 일치할 때만 m (웨이트 로우는 kg)
+  var DISTANCE_MOVES = {};
+  ['row', 'row erg', 'rowerg', 'rowing', 'rower', 'ski', 'ski erg', 'skierg', 'run', 'run erg', 'runerg', 'running',
+    'treadmill', 'bike', 'bike erg', 'bikeerg', 'assault bike', 'echo bike', 'air bike', 'erg', 'single erg', 'any erg'
+  ].forEach(function (n) { DISTANCE_MOVES[n] = 1; });
   var EXERCISES = ['Back Squat', 'Deadlift', 'Clean', 'Push Press', 'Bench Press', 'WOD'];
   var LOGOS = {
     strength: '/tv/logos/strength.png',
@@ -1427,6 +1432,7 @@
     boardDate: todayKst(),
     identity: null,           // { name } — /api/records?mode=me (서버가 dot_wod_member 세션에서 꺼내 준다)
     withRecords: true,        // 회원 세션일 때만 기록 탭 표시(코치·TV 읽기 쿠키는 와드 보기만)
+    supportsPrivacy: false,   // H1: 서버(Apps Script v25·1.15.0+)가 보드 공개(비공개 저장)를 지원하는지 — me 응답으로 확인
     monthScroll: false,       // 월간을 열 때 이번 주 카드로 자동 스크롤
     day: {},                  // date -> { status, data, message, missing_env, statusCode }
     rangeData: {},            // 'from|to' -> { status, days, ... }
@@ -1732,7 +1738,7 @@
     var records = mine.map(function (r) {
       return { id: r.id, date: r.date, classType: r.classType, name: r.name, exercise: r.exercise, value: r.value, unit: r.unit, note: r.note, public: r.public !== false, createdAt: r.createdAt };
     });
-    return { ok: true, name: name, nickname: nickname, count: records.length, prs: prs, records: records };
+    return { ok: true, name: name, nickname: nickname, count: records.length, prs: prs, records: records, supportsPrivacy: true };
   }
 
   function demoApi(method, path, query, body) {
@@ -2848,6 +2854,8 @@
     var p = String(anchor).split('-').map(Number);
     var first = p[0] + '-' + pad2(p[1]) + '-01';
     var gridStart = startOfWeek(first);              // 월요일
+    // L6: 1일이 일요일이면(일요일 휴무) 지난달 한 주가 통째로 나오지 않도록 그 달 첫 월요일(2일)부터 시작한다
+    if (dowOf(first) === 0) gridStart = shiftDate(first, 1);
     var dim = daysInMonth(p[0], p[1]);
     var off = dayDiff(gridStart, first);
     var weeks = Math.ceil((off + dim) / 7);
@@ -3217,12 +3225,25 @@
     if (!keepPlaceholder) updateAddHint();
   }
 
+  /* H1: 보드 공개(비공개 저장)는 Apps Script v25 배포 후에만 동작한다.
+   *  지원 전(v24)에는 체크박스를 숨기고 항상 공개로 저장해, 비공개로 알고 쓴 기록이 공개로 새는 일을 막는다. */
+  function applyPrivacyUi(supported) {
+    state.supportsPrivacy = !!supported;
+    var row = $('addPublicRow');
+    if (row) row.hidden = !state.supportsPrivacy;
+    var pub = $('addPublic');
+    if (pub && !state.supportsPrivacy) pub.checked = true;
+    var nick = $('addNickname');
+    if (nick) nick.hidden = !!(state.supportsPrivacy && pub && !pub.checked);
+  }
+
   /** 선택한 동작으로 기본 단위를 고른다 (kg / 회 / m / 라운드 / 시간) */
   function inferUnit(exercise) {
-    var n = String(exercise || '').toLowerCase();
+    var n = String(exercise || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!n) return 'kg';
-    if (/(row|ski|bike|run|shuttle|erg|sprint|treadmill)/i.test(n) && !/(barbell|bb |db |kb |bent|pendlay|renagade|ring|t-bar|gorilla|seesaw)/i.test(n)) return 'm';
-    if (/(squat|deadlift|press|clean|snatch|jerk|thruster|curl|swing|lunge|ohp|rdl|gto|extension|pull-over|good ?morning|hip thrust|carry|\bdl\b)/i.test(n) && !/(air squat|bodyweight only)/i.test(n)) return 'kg';
+    // M3: 에르그·러닝 이름과 정확히 일치할 때만 거리(m)로 본다 — Dumbbell Row · Upright Row 같은 웨이트 로우는 kg.
+    if (DISTANCE_MOVES[n]) return 'm';
+    if (/(squat|deadlift|press|clean|snatch|jerk|thruster|curl|swing|lunge|ohp|rdl|gto|extension|pull-over|good ?morning|hip thrust|carry|\bdl\b|\brow\b)/i.test(n) && !/(air squat|bodyweight only)/i.test(n)) return 'kg';
     if (/(wod|round|amrap)/i.test(n)) return '라운드';
     return '회';
   }
@@ -3332,7 +3353,7 @@
     msg.textContent = '';
 
     var nickname = $('addNickname').value.trim();
-    var isPublic = $('addPublic').checked;
+    var isPublic = state.supportsPrivacy ? $('addPublic').checked : true;
     var date = $('addDate').value;
     var exercise = $('addExercise').value.trim();
     var value = $('addValue').value.trim();
@@ -3495,6 +3516,7 @@
       if (out.status === 200 && d.ok) {
         state.me = { status: 'ok', data: d };
         state.identity = { name: String(d.name || '') };
+        applyPrivacyUi(d.supportsPrivacy === true);
       } else if (out.status === 503) state.me = { status: 'setup', missing_env: d.missing_env || 'RECORDS_SCRIPT_URL', message: d.message || '' };
       else state.me = { status: 'error', statusCode: out.status, message: d.message || '' };
       if (state.tab === 'me') { refreshMeWho(); renderMe(); }
@@ -3852,7 +3874,7 @@
       $('addExercise').addEventListener('input', function () { $('addMsg').hidden = true; syncExerciseChips(); updateAddHint(); });
       $('addExercise').addEventListener('change', onExerciseChanged);
       $('addDate').addEventListener('change', function () { $('addMsg').hidden = true; loadAddDay(true); });
-      $('addPublic').addEventListener('change', function () { $('addNickname').hidden = !$('addPublic').checked; });
+      $('addPublic').addEventListener('change', function () { $('addNickname').hidden = !!(state.supportsPrivacy && !$('addPublic').checked); });
       ['addNickname', 'addValue', 'addNote'].forEach(function (id) {
         var el = $(id);
         if (el) el.addEventListener('input', function () { $('addMsg').hidden = true; });

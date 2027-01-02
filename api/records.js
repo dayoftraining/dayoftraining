@@ -11,27 +11,31 @@
  *   RECORDS_API_SECRET   (선택) Apps Script 스크립트 속성 API_SECRET 과 같은 값
  *
  * 엔드포인트
- *   GET    /api/records?mode=board&date=YYYY-MM-DD
- *   GET    /api/records?mode=me            (dot_wod_member 세션 · 또는 레거시 name&last4)
- *   GET    /api/records?mode=health
- *   POST   /api/records  { action:"add", date, classType?, nickname?, public?, exercise, value, unit, note? }
- *   POST   /api/records  { action:"delete", id }
- *   POST   /api/records  { action:"nickname", nickname }   → 그 회원 기록의 닉네임 열 일괄 변경 (set_nickname)
- *   DELETE /api/records?id=...(&name=...&last4=...)
+ *   GET    /api/records?mode=board&date=YYYY-MM-DD   (dot_wod_member 세션 필수)
+ *   GET    /api/records?mode=me                     (dot_wod_member 세션 필수)
+ *   GET    /api/records?mode=health                 (공개 — 업스트림 상태)
+ *   POST   /api/records  { action:"add", date, classType?, nickname?, public?, exercise, value, unit, note? }  (세션 필수)
+ *   POST   /api/records  { action:"delete", id }                                              (세션 필수)
+ *   POST   /api/records  { action:"nickname", nickname }   → 그 회원 기록의 닉네임 열 일괄 변경 (세션 필수)
+ *   DELETE /api/records?id=...                                                                (세션 필수)
  *
- * 회원 확인(2027-01-02 · /wod 단일 로그인): dot_wod_member 쿠키(AES-256-GCM 최소 세션 · api/wod.js 와 같은 v2 규칙)가
- * 유효하면 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다 — 클라이언트가 다시 이름·뒷4자리를 보낼 필요가 없다.
- * 쿠키가 없을 때만 레거시 name+last4(본문/쿼리) 를 그대로 받는다(구버전 호환).
+ * 회원 확인(2027-01-02 · /wod 단일 로그인 · H2): dot_wod_member 쿠키(AES-256-GCM 최소 세션 · api/wod.js 와 같은 v2 규칙)가
+ * 유효할 때만 board·me·모든 쓰기(add·delete·nickname)를 허용한다. 쿠키가 없거나 만료·변조면 401 unauthorized.
+ * 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다 — 클라이언트가 보내는 name/last4 는 무시한다(레거시 우회 경로 제거).
  *
  * 모든 응답은 Cache-Control: no-store.
  * 보드(mode=board) 응답에는 뒷 4자리와 메모를 넣지 않는다. 대신 회원 구분용 memberKey(비가역 해시),
  * 표시용 nickname·displayName(닉네임 || 실명)을 내려준다. 같은 이름 회원도 memberKey 로 구분한다.
- * 보드 공개: public:false 로 저장된 기록은 보드에서 빠진다(Apps Script v25 board_ 필터 + 여기서도 안전 필터).
+ * 보드 공개(H1): public:false 로 저장된 기록은 보드에서 빠진다(Apps Script v25 board_ 필터 + 여기서도 안전 필터).
+ *   업스트림(Apps Script)이 v25(1.15.0) 이상인지 ping 으로 확인해 me 응답의 supportsPrivacy 로 알려 주고,
+ *   v25 미만(v24)에서는 public:false 저장을 거절(409 privacy_unavailable)해 비공개로 알고 쓴 기록이 공개로 새는 것을 막는다.
  */
 
-const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간'];
+const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간', 'm'];
 const DEFAULT_UNIT = 'kg';
 const MAX_NICKNAME_CHARS = 16;
+const PRIVACY_MIN_VERSION = '1.15.0';
+const CAP_CACHE_TTL_MS = 60 * 1000;
 
 /* ───── /wod 회원 세션 (api/wod.js 와 같은 v2 쿠키 규칙을 이 파일에서도 검증한다) ───── */
 const MEMBER_COOKIE = 'dot_wod_member';
@@ -214,6 +218,27 @@ function memberSessionOf(req, env) {
   return verifyMemberToken(token, secret, Date.now());
 }
 
+/* ───── 업스트림 버전(보드 공개 지원 여부) — ping 결과를 잠시 캐시 ───── */
+let upstreamCapCache = { key: '', at: 0, value: null };
+
+function resetUpstreamCapCache() {
+  upstreamCapCache = { key: '', at: 0, value: null };
+}
+
+/** '1.15.0' 처럼 점으로 구분된 버전 비교 — version >= min 이면 true */
+function versionAtLeast(version, min) {
+  const a = String(version || '').trim().split('.').map((x) => Number(x.replace(/[^0-9]/g, '')) || 0);
+  const b = String(min || '').trim().split('.').map((x) => Number(x.replace(/[^0-9]/g, '')) || 0);
+  if (!a.length || !a[0]) return false;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const av = a[i] || 0;
+    const bv = b[i] || 0;
+    if (av !== bv) return av > bv;
+  }
+  return true;
+}
+
 function kstToday(now) {
   return new Date((now ? now.getTime() : Date.now()) + KST_OFFSET_MS).toISOString().slice(0, 10);
 }
@@ -328,6 +353,27 @@ function ensureConfigured(env) {
     });
   }
   return url;
+}
+
+/** 업스트림 Apps Script 가 보드 공개(v25 · 1.15.0)를 지원하는지 — ping 버전으로 확인, 잠시 캐시. 실패하면 false(안전). */
+async function upstreamSupportsPrivacy(env) {
+  const url = ensureConfigured(env);
+  const key = url + '|' + String(env.RECORDS_API_SECRET || '');
+  const now = Date.now();
+  if (upstreamCapCache.key === key && now - upstreamCapCache.at < CAP_CACHE_TTL_MS && upstreamCapCache.value !== null) {
+    return upstreamCapCache.value;
+  }
+  let supported = false;
+  let ok = false;
+  try {
+    const up = await callUpstream(env, { method: 'GET', params: { mode: 'ping' } });
+    supported = versionAtLeast(cleanText(up.version || ''), PRIVACY_MIN_VERSION);
+    ok = true;
+  } catch (e) {
+    supported = false;
+  }
+  if (ok) upstreamCapCache = { key: key, at: now, value: supported };
+  return supported;
 }
 
 /* ───────────────────────── Apps Script 호출 ───────────────────────── */
@@ -550,6 +596,14 @@ function validateIdentity(src) {
   return { ok: true, name, last4: digits };
 }
 
+/** H2: 회원 세션(dot_wod_member v2)의 이름·뒷4자리만 신원으로 쓴다 — 본문/쿼리의 name·last4 는 받지 않는다. */
+function sessionIdentity(session) {
+  if (!session || !session.name || !/^\d{4}$/.test(String(session.last4 || ''))) {
+    return { ok: false, error: 'unauthorized', field: 'session', message: '회원 확인 후 이용해 주세요.' };
+  }
+  return { ok: true, name: cleanText(session.name), last4: String(session.last4) };
+}
+
 /** 입력의 public(보드 공개) 값 → true(공개)·false(비공개). 없으면 공개. */
 function parsePublicFlag(v) {
   if (v === false || v === 0) return false;
@@ -562,9 +616,7 @@ function validateAdd(input, session) {
   const date = dateRaw || kstToday();
   if (!isValidDate(date)) return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
 
-  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
-    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
-    : validateIdentity(input);
+  const idv = sessionIdentity(session);
   if (!idv.ok) return idv;
 
   const exercise = cleanText(input.exercise);
@@ -579,6 +631,10 @@ function validateAdd(input, session) {
   let unit = cleanText(input.unit);
   if (!unit) unit = DEFAULT_UNIT;
   if (charLen(unit) > 10) return failField('unit', '단위는 10자 이하로 입력해 주세요.');
+  // L7: 허용 단위를 RECORDS_UNITS(kg·lb·회·라운드·시간·m)와 일치시킨다
+  if (RECORDS_UNITS.indexOf(unit) < 0) {
+    return failField('unit', '단위는 ' + RECORDS_UNITS.join(', ') + ' 중 하나여야 합니다.');
+  }
 
   const note = cleanText(input.note);
   if (charLen(note) > 300) return failField('note', '메모는 300자 이하로 입력해 주세요.');
@@ -603,9 +659,7 @@ function validateDelete(input, session) {
   const id = cleanText(input.id);
   if (!id) return failField('id', '기록ID 가 필요합니다.');
   if (charLen(id) > 40) return failField('id', '기록ID 가 올바르지 않습니다.');
-  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
-    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
-    : validateIdentity(input);
+  const idv = sessionIdentity(session);
   if (!idv.ok) return idv;
   return { ok: true, data: { id, name: idv.name, last4: idv.last4 } };
 }
@@ -615,9 +669,7 @@ function validateNickname(input, session) {
   if (charLen(nickname) > MAX_NICKNAME_CHARS) {
     return failField('nickname', '보드 닉네임은 ' + MAX_NICKNAME_CHARS + '자 이하로 입력해 주세요.');
   }
-  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
-    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
-    : validateIdentity(input);
+  const idv = sessionIdentity(session);
   if (!idv.ok) return idv;
   return { ok: true, data: { name: idv.name, last4: idv.last4, nickname: nickname } };
 }
@@ -712,9 +764,8 @@ module.exports = async function handler(req, res) {
     // 1) 환경변수 확인 — 없으면 모든 요청이 503 missing_env
     ensureConfigured(env);
 
-    // 1-b) dot_wod_member 세션(있고 유효할 때만) — 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다
+    // 1-b) H2: dot_wod_member 세션 — health 를 뺀 모든 조회·쓰기에 필수. 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다.
     const session = memberSessionOf(req, env);
-    const memberCookieRaw = parseCookieHeader(headerValue(req, 'cookie'))[MEMBER_COOKIE] || '';
     const unauthorized = { ok: false, error: 'unauthorized', message: '회원 확인 후 이용해 주세요.' };
 
     /* ── 읽기 ── */
@@ -730,7 +781,14 @@ module.exports = async function handler(req, res) {
           rows: typeof up.rows === 'number' ? up.rows : null,
           secretRequired: !!up.secretRequired,
           version: cleanText(up.version || ''),
+          supportsPrivacy: versionAtLeast(cleanText(up.version || ''), PRIVACY_MIN_VERSION),
         });
+        return;
+      }
+
+      // H2: board·me 모두 회원 세션 필수 (무인증 보드 열람 불가)
+      if (!session) {
+        send(res, 401, unauthorized);
         return;
       }
 
@@ -747,19 +805,11 @@ module.exports = async function handler(req, res) {
       }
 
       if (mode === 'me') {
-        if (!session && memberCookieRaw && !cleanText(q.get('name'))) {
-          send(res, 401, unauthorized);
-          return;
-        }
-        const v = session
-          ? { ok: true, name: session.name, last4: session.last4 }
-          : validateIdentity({ name: q.get('name'), last4: q.get('last4') });
-        if (!v.ok) {
-          send(res, 400, failPayload(v.field, v.message));
-          return;
-        }
+        const v = { ok: true, name: cleanText(session.name), last4: String(session.last4) };
         const up = await callUpstream(env, { method: 'GET', params: { mode: 'me', name: v.name, last4: v.last4 } });
         const me = buildMe(up.records);
+        // H1: 업스트림이 v25(1.15.0) 이상일 때만 보드 공개 체크·비공개 저장이 동작한다
+        const supportsPrivacy = await upstreamSupportsPrivacy(env);
         send(res, 200, {
           ok: true,
           name: v.name,
@@ -767,6 +817,7 @@ module.exports = async function handler(req, res) {
           count: me.records.length,
           prs: me.prs,
           records: me.records,
+          supportsPrivacy: supportsPrivacy,
         });
         return;
       }
@@ -782,9 +833,15 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    // H2: 모든 쓰기(add·delete·nickname)는 회원 세션 필수 — name+last4 레거시 경로 없음
+    if (!session) {
+      send(res, 401, unauthorized);
+      return;
+    }
+
     let input = {};
     if (method === 'DELETE') {
-      input = { action: 'delete', id: q.get('id'), name: q.get('name'), last4: q.get('last4') };
+      input = { action: 'delete', id: q.get('id') };
     } else {
       const raw = await readBody(req);
       try {
@@ -800,12 +857,6 @@ module.exports = async function handler(req, res) {
     }
 
     const action = String(input.action || 'add').trim().toLowerCase();
-
-    // 만료·변조된 회원 쿠키가 있고 레거시 이름도 없으면 재로그인 안내(401)
-    if (!session && memberCookieRaw && !cleanText(input.name)) {
-      send(res, 401, unauthorized);
-      return;
-    }
 
     if (action === 'nickname') {
       const v = validateNickname(input, session);
@@ -835,8 +886,21 @@ module.exports = async function handler(req, res) {
         send(res, 400, failPayload(v.field, v.message));
         return;
       }
+      // H1: v25 배포 전(v24)에는 비공개 저장을 받지 않는다 — 공개로 저장된 줄 모르고 노출되는 일 방지
+      if (v.data.public === false) {
+        const canPrivate = await upstreamSupportsPrivacy(env);
+        if (!canPrivate) {
+          send(res, 409, { ok: false, error: 'privacy_unavailable', field: 'public', message: '지금은 비공개 저장을 쓸 수 없어요. 공개로 저장하거나 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+      }
       const up = await callUpstream(env, { method: 'POST', body: Object.assign({ action: 'add' }, v.data) });
-      send(res, 201, { ok: true, record: cleanRecord(up.record || {}) });
+      const rec = cleanRecord(up.record || {});
+      if (v.data.public === false && rec.public !== false) {
+        // 업스트림이 비공개를 확인해 주지 않으면 성공으로 응답하지 않는다
+        throw new ApiError(502, 'privacy_unconfirmed', '비공개 설정이 저장되지 않았어요. 공개로 저장됐을 수 있으니 내 기록을 확인해 주세요.');
+      }
+      send(res, 201, { ok: true, record: rec });
       return;
     }
 
@@ -868,6 +932,10 @@ module.exports._internals = {
   validateDelete,
   validateNickname,
   validateIdentity,
+  sessionIdentity,
+  versionAtLeast,
+  upstreamSupportsPrivacy,
+  resetUpstreamCapCache,
   parsePublicFlag,
   verifyMemberToken,
   memberSessionOf,

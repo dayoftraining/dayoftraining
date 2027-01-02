@@ -91,6 +91,25 @@ def run_wod_member_gate_suite(browser):
 
 
 def run_records_api_suite(browser):
+    # H2 parity: api/wod.js createMemberToken 으로 만든 토큰을 별도 페이지에서 만들어 records.js 페이지로 넘긴다
+    # (두 파일은 전역 const 이름이 겹쳐 한 페이지에 함께 올릴 수 없다)
+    wpage = browser.new_page()
+    wpage.set_content(PAGE_HTML)
+    wpage.evaluate("""() => {
+      window.module = { exports: {} };
+      window.process = { env: {} };
+    }""")
+    wpage.add_script_tag(content=read('tests/care-crypto-shim.js'))
+    wpage.add_script_tag(content=read('api/wod.js'))
+    tokens = wpage.evaluate("""() => {
+      const iv = window.module.exports._internals;
+      const s = 'test-session-secret-0123456789abcdef';
+      return ['김회원', '김 유저', 'A.Name', '박-정지'].map((n) => {
+        const t = iv.createMemberToken(s, Date.now(), { name: n, last4: '4821' });
+        return { name: n, last4: '4821', k: iv.memberKeyOf(s, n, '4821'), token: t && t.token };
+      }).filter((x) => !!x.token);
+    }""")
+    wpage.close()
     page = browser.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -103,6 +122,7 @@ def run_records_api_suite(browser):
         isBuffer: function () { return false; }
       };
     }""")
+    page.evaluate("t => { window.__DOT_WOD_MEMBER_TOKENS = t; }", tokens)
     page.add_script_tag(content=read('tests/care-crypto-shim.js'))
     page.add_script_tag(content=read('api/records.js'))
     page.add_script_tag(content=read('tests/records-api.test.js'))

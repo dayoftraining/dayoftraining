@@ -127,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/wod':
             d = (q.get('date') or [TODAY])[0]
             self.server.wod_dates.append(d)
+            if getattr(self.server, 'wod_401', False):
+                return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '회원 확인 후 이용해 주세요.'})
             if d == TODAY:
                 return self._json(200, WOD_129)
             if d == '2027-01-05':
@@ -259,6 +261,7 @@ def main():
     srv.fail_team = False
     srv.expire_cookie = False
     srv.fail_session = False
+    srv.wod_401 = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
 
@@ -1167,6 +1170,35 @@ def main():
         hd = pt.evaluate("() => document.getElementById('content').innerText")
         check('B1/L4: an empty-body holiday day without title shows 휴강 (member-facing, no blank screen)', '휴강' in hd, hd[:80])
         ctxT.close()
+
+        # ── 25) PR #95 L5: TV 가 401 을 받으면 '?key=' 안내 대신 코드 입력창(#tvGate)을 다시 띄운다 ──
+        ctxL5 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxL5.add_init_script(INTERVAL_INIT)
+        ctxL5.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        pl5 = ctxL5.new_page()
+        pl5.on('pageerror', lambda e: errors.append('l5: ' + str(e)))
+        pl5.route('**/*', route)
+        srv.wod_401 = True
+        pl5.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&refresh=120' % TODAY, wait_until='domcontentloaded')
+        pl5.wait_for_selector('#tvGate:not([hidden])', timeout=8000)
+        pl5.wait_for_timeout(400)
+        l5 = pl5.evaluate("""() => ({ gate: !document.getElementById('tvGate').hidden,
+            lock: document.documentElement.getAttribute('data-tv-lock'),
+            gateMsg: document.getElementById('tvGateMsg').textContent,
+            content: document.getElementById('content').innerText,
+            hasKeyHint: document.getElementById('content').innerText.indexOf('?key') >= 0 || document.getElementById('content').innerText.indexOf('접근 키') >= 0,
+            inputVisible: getComputedStyle(document.getElementById('tvGateInput')).display !== 'none' })""")
+        check('L5: /api/wod 401 brings the TV gate back (code input) instead of the ?key= guidance',
+              l5['gate'] and l5['lock'] == '1' and l5['inputVisible'] and not l5['hasKeyHint'] and '다시 코드' in l5['gateMsg'], l5)
+        # 코드를 다시 넣으면 복구되어 WOD 가 다시 보인다
+        srv.wod_401 = False
+        pl5.fill('#tvGateInput', READ_CODE.lower())
+        pl5.click('#tvGateBtn')
+        pl5.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pl5.wait_for_timeout(400)
+        l5b = pl5.evaluate("""() => ({ gateHidden: document.getElementById('tvGate').hidden, lock: document.documentElement.getAttribute('data-tv-lock'), content: document.getElementById('content').innerText })""")
+        check('L5: re-entering the TV code from the gate recovers the WOD screen', l5b['gateHidden'] and l5b['lock'] == '0' and 'Thruster' in l5b['content'], l5b)
+        ctxL5.close()
 
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
