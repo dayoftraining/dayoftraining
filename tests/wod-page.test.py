@@ -41,6 +41,7 @@ DAYS = {
     '2027-01-18': {'classType': '스트렝스', 'body': 'Back Squat 5-5-5\n5 Deadlift'},
     '2027-01-19': {'classType': '컨디셔닝', 'body': 'AMRAP 15min\n10 Row\n10 Burpee'},
     '2027-01-20': {'classType': '하이브리드', 'body': 'Team of 2 | 10min ON / 1min OFF × 3R\n10 BB Thruster\n10 Pull-up'},
+    '2027-01-21': {'classType': '하이브리드', 'body': 'AMRAP 20min\n1. Run 400m\n2. 10 Burpee\n3. 12 Box Step-up\n4. 15 Air Squat\n5. 8 DB Clean & Jerk\n6. 8 DB Thruster\n7. 10 Row\n8. 10 Ski\n9. 12 Wall Ball'},
 }
 
 
@@ -314,6 +315,24 @@ def main():
     def check(name, cond, detail=''):
         results.append((name, bool(cond), '' if cond else str(detail)[:300]))
 
+    # PR #99: 직접 입력 칸은 기본 숨김 — 필요할 때 직접 입력 칩을 눌러 펼친다
+    def ensure_custom(pg=None, row=1):
+        pg = pg or page
+        sel = '#addRows .add-rec-row:nth-child(%d)' % row
+        inp = pg.locator(sel + ' .add-row-ex')
+        if not inp.is_visible():
+            pg.locator(sel + ' .add-ex-chips .chip.add-chip-custom').click()
+            pg.wait_for_timeout(50)
+        return inp
+
+    def set_ex(name, pg=None, row=1):
+        pg = pg or page
+        row = row or 1
+        inp = ensure_custom(pg, row)
+        inp.fill(name)
+        inp.dispatch_event('change')
+        pg.wait_for_timeout(60)
+
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
@@ -402,11 +421,57 @@ def main():
                 page.goto(base + '/wod', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
 
-                # 7) 기록 추가 — 동작 칩 · 단위 칩(kg·시간 2개) · placeholder/PR 1줄 · 보드 공개/닉네임 · 저장 · PR 갱신
+                # 7) 기록 추가 — 핵심 종목 칩(최대 5 + 직접 입력) · 단위 칩 · placeholder/PR 1줄 · 보드 공개/닉네임 · 저장 · PR 갱신
                 page.click('#tab-add')
                 page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                page.wait_for_timeout(150)
                 chips = page.locator('#addExerciseChips .chip').all_inner_texts()
-                check('movement chips auto-extracted from today WOD', any('Row' == c or 'Row/Ski' in c or c.startswith('Row') for c in chips) or len(chips) >= 3, chips)
+                # PR #99: 별도 상단 종목 카드 제거 · 당일 칩은 최대 5개 + 맨 끝 직접 입력 칩
+                top_exercise_card = page.evaluate("""() => [...document.querySelectorAll('#addForm > .card')].filter(c => !c.classList.contains('add-rec-row') && c.querySelector('.card-label') && [...c.querySelectorAll('.card-label')].some(l => l.textContent.trim() === '종목')).length""")
+                check('PR99: standalone top 종목 card is gone (chips live inside the row card)', top_exercise_card == 0, top_exercise_card)
+                check('PR99: today chips = core ≤5 + trailing 직접 입력 chip', chips and chips[-1] == '직접 입력' and 1 <= len(chips) - 1 <= 5 and chips.count('직접 입력') == 1, chips)
+                check('PR99: today chips keep WOD·DB Thruster·DB Clean & Jerk and drop noise (Burpee/Box Step-up/Air Squat/Run)',
+                      'WOD' in chips and 'DB Thruster' in chips and 'DB Clean & Jerk' in chips
+                      and not any(('Burpee' in c or 'Box Step-up' in c or 'Air Squat' in c or c == 'Run' or c == 'Box Step-over') for c in chips), chips)
+                erg_chips = [c for c in chips if c in ('Row', 'Ski', 'Bike', 'Erg')]
+                check('PR99: at most 1 erg chip on a weight-heavy day (no erg flood)', len(erg_chips) <= 1, chips)
+                in_row_chips = page.evaluate("""() => { const card = document.querySelector('#addRows .add-rec-row'); return { chipsInCard: !!card.querySelector('#addExerciseChips'), rowCount: document.querySelectorAll('#addRows .add-rec-row').length }; }""")
+                check('PR99: chip row sits inside the single row card (1 row default)', in_row_chips['chipsInCard'] and in_row_chips['rowCount'] == 1, in_row_chips)
+                default_ui = page.evaluate("""() => { const row = document.querySelector('#addRows .add-rec-row'); const head = row.querySelector('.add-rec-head');
+                    return { inputHidden: document.getElementById('addExercise').hidden, inputVisible: !!document.getElementById('addExercise').getBoundingClientRect().width,
+                      headHidden: head.hidden, labelHidden: !head.querySelector('.add-rec-no').getBoundingClientRect().width,
+                      delHidden: head.querySelector('.add-row-del').hidden,
+                      active: row.classList.contains('is-active'),
+                      addBtn: document.getElementById('addRowBtn').textContent.trim(), addBtnW: document.getElementById('addRowBtn').getBoundingClientRect().width,
+                      cardW: row.getBoundingClientRect().width,
+                      addBtnBorder: getComputedStyle(document.getElementById('addRowBtn')).borderTopStyle,
+                      addBtnBg: getComputedStyle(document.getElementById('addRowBtn')).backgroundColor }; }""")
+                check('PR99: default 1 row is quiet — 직접 입력 input hidden, 동작 1 label/×/active border hidden',
+                      default_ui['inputHidden'] and not default_ui['inputVisible'] and default_ui['headHidden'] and default_ui['labelHidden']
+                      and default_ui['delHidden'] and not default_ui['active'], default_ui)
+                check('PR99: + 동작 추가 is a small quiet button (no full-width dashed box)',
+                      default_ui['addBtn'] == '+ 동작 추가' and default_ui['addBtnW'] < default_ui['cardW'] * 0.6
+                      and default_ui['addBtnBorder'] == 'none' and default_ui['addBtnBg'] in ('rgba(0, 0, 0, 0)', 'transparent'), default_ui)
+                # 직접 입력 칩 탭 → 입력칸 펼침 + 자동 포커스 / 다른 칩 탭 → 다시 숨김
+                page.locator('#addExerciseChips .chip.add-chip-custom').click()
+                page.wait_for_timeout(120)
+                custom_open = page.evaluate("""() => ({ visible: !!document.getElementById('addExercise').getBoundingClientRect().width,
+                    hidden: document.getElementById('addExercise').hidden, focused: document.activeElement === document.getElementById('addExercise'),
+                    chipActive: [...document.querySelectorAll('#addExerciseChips .chip.active')].map(b => b.textContent),
+                    placeholder: document.getElementById('addExercise').placeholder }) """)
+                check('PR99: tapping 직접 입력 chip reveals the text input, focuses it and marks the chip active',
+                      custom_open['visible'] and not custom_open['hidden'] and custom_open['focused'] and custom_open['chipActive'] == ['직접 입력'], custom_open)
+                page.locator('#addExerciseChips .chip', has_text='DB Thruster').first.click()
+                page.wait_for_timeout(120)
+                chip_pick = page.evaluate("""() => ({ val: document.getElementById('addExercise').value, hidden: document.getElementById('addExercise').hidden,
+                    visible: !!document.getElementById('addExercise').getBoundingClientRect().width,
+                    activeChips: [...document.querySelectorAll('#addExerciseChips .chip.active')].map(b => b.textContent),
+                    unit: [...document.querySelectorAll('#addUnitChips .chip.active')].map(b => b.textContent),
+                    presets: [...document.querySelectorAll('#addPresets .preset-chip')].map(b => b.textContent) }) """)
+                check('PR99: tapping a core chip fills exercise, hides 직접 입력 input, marks chip active (DB Thruster → kg + DB presets)',
+                      chip_pick['val'] == 'DB Thruster' and chip_pick['hidden'] and not chip_pick['visible']
+                      and chip_pick['activeChips'] == ['DB Thruster'] and chip_pick['unit'] == ['kg']
+                      and chip_pick['presets'] == ['5', '7.5', '10', '12.5', '15', '17.5', '20', '22.5', '25', '30'], chip_pick)
                 unit_chips = page.locator('#addUnitChips .chip').all_inner_texts()
                 check('unit chips are kg · 시간 · cal (no lb/회/라운드/m)', unit_chips == ['kg', '시간', 'cal'], unit_chips)
                 check('board-public checkbox default checked', page.is_checked('#addPublic'))
@@ -416,9 +481,9 @@ def main():
                 page.check('#addPublic')
                 check('re-checking shows nickname line again', page.locator('#addNickname').is_visible())
                 check('nickname prefilled from me (데드왕)', page.input_value('#addNickname') == '데드왕', page.input_value('#addNickname'))
-                # Row 칩 선택 → 단위는 cal (예전 m 기록과는 단위가 달라 지난 기록 힌트 없음 · 빠른 무게 프리셋 숨김)
-                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
-                page.wait_for_timeout(150)
+                # 직접 입력 칩으로 'Row' 입력 → 단위는 cal (예전 m 기록과는 단위가 달라 지난 기록 힌트 없음 · 빠른 무게 프리셋 숨김)
+                set_ex('Row')
+                page.wait_for_timeout(100)
                 check('chip click fills exercise input', 'Row' in page.input_value('#addExercise'), page.input_value('#addExercise'))
                 act_unit = page.locator('#addUnitChips .chip.active').all_inner_texts()
                 check('unit auto-selected is cal for Row (erg → cal)', act_unit == ['cal'], act_unit)
@@ -426,9 +491,8 @@ def main():
                       page.get_attribute('#addValue', 'placeholder') == '예: 100' and not page.locator('#addPrevHint').is_visible(), page.get_attribute('#addValue', 'placeholder'))
                 check('quick weight presets hidden when unit is cal', page.locator('#addPresets').is_hidden())
                 # 강도 동작도 kg · 지난 최고 1줄은 같은 단위(kg) 기록에서 나온다
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(150)
+                set_ex('Back Squat')
+                page.wait_for_timeout(90)
                 check('strength move auto-selects kg', page.locator('#addUnitChips .chip.active').all_inner_texts() == ['kg'], page.locator('#addUnitChips .chip.active').all_inner_texts())
                 check('placeholder shows last kg record value (95)', '95' in page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'placeholder'))
                 hint = page.inner_text('#addPrevHint')
@@ -438,16 +502,13 @@ def main():
                       and page.locator('#addPresets .preset-step').all_inner_texts() == ['-5', '+5'],
                       (page.locator('#addPresets .preset-chip').all_inner_texts(), page.locator('#addPresets .preset-step').all_inner_texts()))
                 # 시간 종목(AMRAP)은 시간 단위로
-                page.fill('#addExercise', 'AMRAP 20min')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(150)
+                set_ex('AMRAP 20min')
+                page.wait_for_timeout(90)
                 check('time-type movement selects 시간 unit', page.locator('#addUnitChips .chip.active').all_inner_texts() == ['시간'], page.locator('#addUnitChips .chip.active').all_inner_texts())
                 check('시간 placeholder is 00:00 and inputmode numeric', page.get_attribute('#addValue', 'placeholder') == '00:00' and page.get_attribute('#addValue', 'inputmode') == 'numeric', (page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'inputmode')))
                 check('quick weight presets hidden when unit is 시간', page.locator('#addPresets').is_hidden())
                 # Back Squat 110 kg → PR(100) 갱신
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(100)
+                set_ex('Back Squat')
                 page.fill('#addValue', '110')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
@@ -457,9 +518,7 @@ def main():
                 check('PR 갱신! shown after beating 100kg Back Squat PR', page.locator('#addDonePr').is_visible() and page.inner_text('#addDonePr') == 'PR 갱신!')
                 # 보드 비공개 저장 → public:false · nickname ''
                 page.click('#addDoneMore')
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(100)
+                set_ex('Back Squat')
                 page.uncheck('#addPublic')
                 page.fill('#addValue', '120')
                 page.click('#addSubmit')
@@ -468,18 +527,14 @@ def main():
                 check('unchecked 보드 공개 saves public:false (no nickname)', add_post2.get('public') is False and add_post2.get('nickname') == '', add_post2)
                 # 더 낮은 값(90kg)은 PR 갱신이 아니다
                 page.click('#addDoneMore')
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(100)
+                set_ex('Back Squat')
                 page.fill('#addValue', '90')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
                 check('lower value shows no PR 갱신 badge', not page.locator('#addDonePr').is_visible())
                 # 시간 기록(12:30)은 시간 단위로 저장되고 metricOf 시간 경로도 정상
                 page.click('#addDoneMore')
-                page.fill('#addExercise', 'AMRAP 20min')
-                page.dispatch_event('#addExercise', 'change')
-                page.wait_for_timeout(100)
+                set_ex('AMRAP 20min')
                 page.fill('#addValue', '15:30')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
@@ -525,8 +580,7 @@ def main():
                 h1 = page.evaluate("""() => ({ rowHidden: document.getElementById('addPublicRow').hidden, rowVisible: !document.getElementById('addPublicRow').hidden,
                     checked: document.getElementById('addPublic').checked, nickVisible: !document.getElementById('addNickname').hidden })""")
                 check('H1: v24 (supportsPrivacy false) hides 보드 공개 checkbox and keeps nickname visible', h1['rowHidden'] and not h1['rowVisible'] and h1['checked'] and h1['nickVisible'], h1)
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('Back Squat')
                 page.fill('#addValue', '120')
                 n_posts = len(server.records_posts)
                 page.click('#addSubmit')
@@ -541,8 +595,7 @@ def main():
                 page.click('#tab-add')
                 page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
                 def unit_for(name):
-                    page.fill('#addExercise', name)
-                    page.dispatch_event('#addExercise', 'change')
+                    set_ex(name)
                     page.wait_for_timeout(40)
                     return page.locator('#addUnitChips .chip.active').all_inner_texts()
                 m3_cases = [
@@ -760,14 +813,14 @@ def main():
 
                 r0 = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
                     delHidden: document.querySelector('#addRows .add-row-del').hidden,
+                    headHidden: document.querySelector('#addRows .add-rec-head').hidden,
                     addBtn: document.getElementById('addRowBtn').textContent.trim(),
                     activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')) })""")
-                check('PR97: add form starts with 1 row, × delete hidden, + 동작 추가 button',
-                      r0['rows'] == 1 and r0['delHidden'] and r0['addBtn'] == '+ 동작 추가' and r0['activeIdx'] == 0, r0)
+                check('PR97/PR99: add form starts with 1 row, ×/동작 1 label/active border hidden, + 동작 추가 button',
+                      r0['rows'] == 1 and r0['delHidden'] and r0['headHidden'] and r0['addBtn'] == '+ 동작 추가' and r0['activeIdx'] == -1, r0)
 
                 # 시간 마스크: 1234→12:34 · 840→8:40 · 5→5 · 12345→12:34 · 백스페이스 자연 편집
-                page.fill('#addExercise', 'AMRAP 20min')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('AMRAP 20min')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '1234')
                 page.wait_for_timeout(50)
@@ -810,8 +863,7 @@ def main():
                 check('PR97: 시간 backspace edits naturally (12:34 → 12:3 → +5 = 12:35)', bs1 == '12:3' and bs2 == '12:35', (bs1, bs2))
 
                 # 빠른 무게 프리셋 (kg) — 바벨 계열 / DB 계열 · 1탭 채움 + is-on · 직접 수정
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('Back Squat')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '')
                 presets_bb = page.locator('#addPresets .preset-chip').all_inner_texts()
@@ -824,8 +876,7 @@ def main():
                 page.fill('#addValue', '85')
                 page.wait_for_timeout(50)
                 check('PR97: typing a custom value clears preset is-on', page.locator('#addPresets .preset-chip.is-on').count() == 0)
-                page.fill('#addExercise', 'DB Thruster')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('DB Thruster')
                 page.wait_for_timeout(60)
                 presets_db = page.locator('#addPresets .preset-chip').all_inner_texts()
                 check('PR98: DB presets 5·7.5·10·12.5·15·17.5·20·22.5·25·30 (10 chips, no step buttons)',
@@ -833,23 +884,34 @@ def main():
                       and page.locator('#addPresets .preset-step').count() == 0, presets_db)
 
                 # + 동작 추가: 2줄 동시 저장 (순차 POST) + 전체 성공 토스트 + 1줄 초기화
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('Back Squat')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '130')
                 page.click('#addRowBtn')
                 page.wait_for_timeout(150)
                 r2 = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
                     delsHidden: [...document.querySelectorAll('#addRows .add-row-del')].map(b => b.hidden),
-                    activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')) })""")
-                check('PR97: + 동작 추가 adds a 2nd row, shows both × buttons, makes row 2 active',
-                      r2['rows'] == 2 and r2['delsHidden'] == [False, False] and r2['activeIdx'] == 1, r2)
-                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
+                    headHidden: [...document.querySelectorAll('#addRows .add-rec-head')].map(h => h.hidden),
+                    labels: [...document.querySelectorAll('#addRows .add-rec-no')].map(l => l.textContent.trim()),
+                    labelVisible: [...document.querySelectorAll('#addRows .add-rec-no')].every(l => !!l.getBoundingClientRect().width),
+                    activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')),
+                    activeBorders: [...document.querySelectorAll('#addRows .add-rec-row')].map(e => getComputedStyle(e).borderTopColor) })""")
+                check('PR97/PR99: + 동작 추가 adds a 2nd row, shows 동작 1/동작 2 labels + both × buttons, makes row 2 active with border',
+                      r2['rows'] == 2 and r2['delsHidden'] == [False, False] and r2['headHidden'] == [False, False]
+                      and r2['labels'] == ['동작 1', '동작 2'] and r2['labelVisible'] and r2['activeIdx'] == 1
+                      and r2['activeBorders'][0] != r2['activeBorders'][1], r2)
+                # 각 줄 카드 안의 칩은 그 줄에만 채운다 (row 2 칩 → row 2 · row 1 은 그대로)
+                page.locator('#addRows .add-rec-row:nth-child(2) .add-ex-chips .chip', has_text='DB Thruster').first.click()
                 page.wait_for_timeout(120)
                 row2_ex = page.evaluate("() => document.querySelectorAll('#addRows .add-row-ex')[1].value")
                 row1_ex = page.input_value('#addExercise')
-                check('PR97: top movement chip fills the active row (row 2) without changing row 1',
-                      row2_ex == 'Row' and row1_ex == 'Back Squat', (row1_ex, row2_ex))
+                row2_ui = page.evaluate("""() => { const r2 = document.querySelectorAll('#addRows .add-rec-row')[1]; return {
+                    inputHidden: r2.querySelector('.add-row-ex').hidden,
+                    activeChips: [...r2.querySelectorAll('.add-ex-chips .chip.active')].map(b => b.textContent),
+                    unit: [...r2.querySelectorAll('.add-unit-chips .chip.active')].map(b => b.textContent) }; }""")
+                check('PR97/PR99: row 2 chip fills row 2 only (DB Thruster kg, 직접 입력 hidden) without changing row 1',
+                      row2_ex == 'DB Thruster' and row1_ex == 'Back Squat' and row2_ui['inputHidden']
+                      and row2_ui['activeChips'] == ['DB Thruster'] and row2_ui['unit'] == ['kg'], (row1_ex, row2_ex, row2_ui))
                 page.evaluate("() => { const el = document.querySelectorAll('#addRows .add-row-val')[1]; el.value = '120'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
                 n_before = len(server.records_posts)
                 page.click('#addSubmit')
@@ -858,23 +920,23 @@ def main():
                 toast_txt = page.inner_text('#toast')
                 state_after = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
                     ex: document.getElementById('addExercise').value, val: document.getElementById('addValue').value,
+                    exHidden: document.getElementById('addExercise').hidden,
                     formHidden: document.getElementById('addForm').hidden })""")
-                check('PR97: 2 rows submit sequentially → 2 add POSTs (Back Squat kg 130, Row cal 120)',
+                check('PR97: 2 rows submit sequentially → 2 add POSTs (Back Squat kg 130, DB Thruster kg 120)',
                       len(posted) == 2 and posted[0]['exercise'] == 'Back Squat' and posted[0]['unit'] == 'kg' and posted[0]['value'] == '130'
-                      and posted[1]['exercise'] == 'Row' and posted[1]['unit'] == 'cal' and posted[1]['value'] == '120', posted)
-                check('PR97: multi success shows "2개 기록 저장 완료" toast and resets to 1 blank row',
-                      '2개 기록 저장 완료' in toast_txt and state_after['rows'] == 1 and state_after['ex'] == '' and state_after['val'] == '' and not state_after['formHidden'], (toast_txt, state_after))
+                      and posted[1]['exercise'] == 'DB Thruster' and posted[1]['unit'] == 'kg' and posted[1]['value'] == '120', posted)
+                check('PR97: multi success shows "2개 기록 저장 완료" toast and resets to 1 blank row (직접 입력 hidden again)',
+                      '2개 기록 저장 완료' in toast_txt and state_after['rows'] == 1 and state_after['ex'] == '' and state_after['val'] == ''
+                      and state_after['exHidden'] and not state_after['formHidden'], (toast_txt, state_after))
 
                 # 부분 실패 안전 처리: 1번째 성공 · 2번째 실패 → 성공한 줄 제거·실패한 줄만 남김 · 재시도 시 실패한 줄만 POST
                 server.fail_add_exercise = 'PartialFail'
-                page.fill('#addExercise', 'Deadlift')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('Deadlift')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '160')
                 page.click('#addRowBtn')
                 page.wait_for_timeout(120)
-                page.fill('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'PartialFail')
-                page.dispatch_event('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'change')
+                set_ex('PartialFail', row=2)
                 page.wait_for_timeout(60)
                 page.fill('#addRows .add-rec-row:nth-child(2) .add-row-val', '99')
                 n_before2 = len(server.records_posts)
@@ -904,15 +966,13 @@ def main():
                 page.click('#tab-add')
                 page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
                 page.wait_for_timeout(200)
-                page.fill('#addExercise', 'Back Squat')
-                page.dispatch_event('#addExercise', 'change')
+                set_ex('Back Squat')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '80')
                 page.wait_for_timeout(60)
                 page.click('#addRowBtn')
                 page.wait_for_timeout(120)
-                page.fill('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'Row')
-                page.dispatch_event('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'change')
+                set_ex('Row', row=2)
                 page.wait_for_timeout(60)
                 page.fill('#addNote', '메모 테스트')
                 pre = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
@@ -922,17 +982,20 @@ def main():
                 page.wait_for_timeout(500)
                 post_reset = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
                     ex: document.getElementById('addExercise').value, val: document.getElementById('addValue').value,
+                    exHidden: document.getElementById('addExercise').hidden,
                     note: document.getElementById('addNote').value, msgHidden: document.getElementById('addMsg').hidden,
                     hintHidden: document.getElementById('addPrevHint').hidden,
+                    headHidden: document.querySelector('#addRows .add-rec-head').hidden,
                     presetOn: document.querySelectorAll('#addPresets .preset-chip.is-on').length,
                     title: document.getElementById('addDayWodTitle').textContent,
                     chips: [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent) })""")
-                check('PR97 date change: resets to 1 blank row (exercise/value/note/hint/preset cleared)',
+                check('PR97 date change: resets to 1 blank row (exercise/value/note/hint/preset cleared · 직접 입력 hidden again)',
                       pre['rows'] == 2 and post_reset['rows'] == 1 and post_reset['ex'] == '' and post_reset['val'] == ''
+                      and post_reset['exHidden'] and post_reset['headHidden']
                       and post_reset['note'] == '' and post_reset['msgHidden'] and post_reset['hintHidden'] and post_reset['presetOn'] == 0, (pre, post_reset))
-                check('PR97 date change: collapsed WOD title and movement chips update to the new date (1/5)',
-                      post_reset['title'] == '1/5 (화) WOD 보기' and len(post_reset['chips']) >= 2
-                      and any(('Burpee' in c or 'Wall' in c or 'WBS' in c) for c in post_reset['chips']), (post_reset['title'], post_reset['chips']))
+                check('PR97/PR99 date change: collapsed WOD title and core chips update to the new date (1/5 → WBS + 직접 입력, ≤5)',
+                      post_reset['title'] == '1/5 (화) WOD 보기' and len(post_reset['chips']) >= 2 and post_reset['chips'][-1] == '직접 입력'
+                      and len(post_reset['chips']) <= 6 and any(('Burpee' in c or 'Wall' in c or 'WBS' in c) for c in post_reset['chips']), (post_reset['title'], post_reset['chips']))
 
                 # 접힌 WOD 카드 본문 첫 줄 수업 종류 중복 제거 (1/6: 배지 컨디셔닝 + 본문 '컨디셔닝 · Team of 3' → 'Team of 3')
                 page.fill('#addDate', '2027-01-06')
@@ -969,17 +1032,68 @@ def main():
                 check('PR97 logout sits quietly next to 수정 in 내 기록 who-top',
                       logout_me['visible'] and logout_me['text'] == '로그아웃' and logout_me['inMe'] and logout_me['sameTop'] and logout_me['muted'], logout_me)
 
+                # 10-h4) PR #99 — 9개 동작 날 핵심 칩 추림(≤5 + 직접 입력) · 2줄↔1줄 라벨/×/테두리 · 휴강/무WOD 날 직접 입력 자동 펼침 · 직접 입력 저장
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                page.wait_for_timeout(200)
+                page.fill('#addDate', '2027-01-21')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                nine = page.evaluate(r"""() => { const card = document.querySelector('#addRows .add-rec-row'); return {
+                    chips: [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent),
+                    inputHidden: document.getElementById('addExercise').hidden,
+                    cardText: card.innerText.replace(/[\u00a0\s]+/g, ' ') }; }""")
+                check('PR99 nine-movement day: core chips ≤5 + 직접 입력 only (Run/Burpee/Box Step-up/Air Squat not rendered at all)',
+                      len(nine['chips']) <= 6 and nine['chips'][-1] == '직접 입력' and nine['chips'].count('직접 입력') == 1
+                      and 'Run' not in nine['cardText'] and 'Burpee' not in nine['cardText'] and 'Box Step-up' not in nine['cardText']
+                      and 'Air Squat' not in nine['cardText'], (nine['chips'], nine['cardText'][:160]))
+                check('PR99 nine-movement day: WOD first · DB Clean & Jerk · DB Thruster · WBS kept · no erg flood (Row/Ski/Bike/Erg dropped)',
+                      nine['chips'][0] == 'WOD' and 'DB Thruster' in nine['chips'] and 'DB Clean & Jerk' in nine['chips'] and 'WBS' in nine['chips']
+                      and not any(c in ('Row', 'Ski', 'Bike', 'Erg', 'Run') for c in nine['chips']), nine['chips'])
+                check('PR99 nine-movement day: 직접 입력 input still hidden by default', nine['inputHidden'], nine)
+                # 2줄 → 라벨·×·활성 테두리 표시 / row 2 × 삭제 → 다시 1줄 조용한 카드
+                page.click('#addRowBtn')
+                page.wait_for_timeout(120)
+                two = page.evaluate("""() => ({ labels: [...document.querySelectorAll('#addRows .add-rec-no')].map(l => l.textContent.trim()),
+                    headsHidden: [...document.querySelectorAll('#addRows .add-rec-head')].map(h => h.hidden),
+                    delsHidden: [...document.querySelectorAll('#addRows .add-row-del')].map(b => b.hidden),
+                    activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')) })""")
+                check('PR99: 2 rows show 동작 1/동작 2 labels, both × buttons and active border',
+                      two['labels'] == ['동작 1', '동작 2'] and two['headsHidden'] == [False, False] and two['delsHidden'] == [False, False] and two['activeIdx'] == 1, two)
+                page.locator('#addRows .add-rec-row:nth-child(2) .add-row-del').click()
+                page.wait_for_timeout(120)
+                back1 = page.evaluate("""() => { const row = document.querySelector('#addRows .add-rec-row'); const head = row.querySelector('.add-rec-head'); return {
+                    rows: document.querySelectorAll('#addRows .add-rec-row').length, headHidden: head.hidden,
+                    delHidden: head.querySelector('.add-row-del').hidden, active: row.classList.contains('is-active') }; }""")
+                check('PR99: removing row 2 returns to the quiet 1-row card (label/×/active border hidden again)',
+                      back1['rows'] == 1 and back1['headHidden'] and back1['delHidden'] and not back1['active'], back1)
+                # 휴강(무WOD) 날 → 직접 입력 칸 자동 펼침
+                page.fill('#addDate', '2027-01-01')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                holiday = page.evaluate("""() => ({ chips: [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent),
+                    hidden: document.getElementById('addExercise').hidden,
+                    visible: !!document.getElementById('addExercise').getBoundingClientRect().width,
+                    activeChips: [...document.querySelectorAll('#addExerciseChips .chip.active')].map(b => b.textContent) }) """)
+                check('PR99 holiday/no-WOD day: only 직접 입력 chip (active) and input auto-expanded',
+                      holiday['chips'] == ['직접 입력'] and not holiday['hidden'] and holiday['visible'] and holiday['activeChips'] == ['직접 입력'], holiday)
+                set_ex('Ring Row')
+                page.fill('#addValue', '40')
+                n_before99 = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
+                p99 = [p for p in server.records_posts[n_before99:] if p.get('action') == 'add']
+                check('PR99 direct-input save posts exercise/value/unit (Ring Row 40 kg, date 2027-01-01)',
+                      len(p99) == 1 and p99[0]['exercise'] == 'Ring Row' and p99[0]['value'] == '40' and p99[0]['unit'] == 'kg' and p99[0]['date'] == '2027-01-01', p99)
+
                 # 10-h3) PR #98 — 실제 기구별 무게 프리셋(DB·KB·바벨 + 바벨 -5/+5) · 내 기록 인라인 수정(add→delete)
                 page.goto(base + '/wod', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
                 page.click('#tab-add')
                 page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
                 page.wait_for_timeout(200)
-
-                def set_ex(name):
-                    page.fill('#addExercise', name)
-                    page.dispatch_event('#addExercise', 'change')
-                    page.wait_for_timeout(60)
 
                 set_ex('DB Thruster')
                 db_chips = page.locator('#addPresets .preset-chip').all_inner_texts()
