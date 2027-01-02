@@ -113,6 +113,15 @@ class Handler(BaseHTTPRequestHandler):
     def _member(self):
         return 'dot_wod_member=mock-member-cookie' in (self.headers.get('Cookie') or '')
 
+    def _coach(self):
+        return 'dot_coach_session=mock-coach-cookie' in (self.headers.get('Cookie') or '')
+
+    def _read(self):
+        return 'dot_team_read=mock-team-cookie' in (self.headers.get('Cookie') or '')
+
+    def _wod_viewer(self):
+        return self._member() or self._coach() or self._read()
+
     def _static(self, path):
         rel = path.lstrip('/')
         if path == '/wod' or path == '/wod/':
@@ -137,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         self.server.log.append(('GET', self.path))
         if u.path == '/api/wod':
-            if not self._member():
+            if not self._wod_viewer():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '회원 확인 후 이용해 주세요.'})
             if 'from' in q and 'to' in q:
                 frm, to = q['from'][0], q['to'][0]
@@ -194,8 +203,8 @@ class Handler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             action = ((q.get('action') or [''])[0] or str(p.get('action') or '')).strip().lower()
             if action == 'session':
-                if self._member():
-                    return self._json(200, {'ok': True, 'authenticated': True, 'member': True, 'coach': False, 'read': False})
+                if self._member() or self._coach() or self._read():
+                    return self._json(200, {'ok': True, 'authenticated': True, 'member': self._member(), 'coach': self._coach(), 'read': self._read()})
                 return self._json(200, {'ok': True, 'authenticated': False, 'member': False, 'coach': False, 'read': False})
             if action == 'login':
                 name = str(p.get('name') or '').strip()
@@ -346,11 +355,13 @@ def main():
                 page.goto(base + '/wod', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
 
-                # 7) 기록 추가 — 동작 칩 · 단위 자동 · placeholder/PR 1줄 · 보드 공개/닉네임 · 저장 · PR 갱신
+                # 7) 기록 추가 — 동작 칩 · 단위 칩(kg·시간 2개) · placeholder/PR 1줄 · 보드 공개/닉네임 · 저장 · PR 갱신
                 page.click('#tab-add')
                 page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
                 chips = page.locator('#addExerciseChips .chip').all_inner_texts()
                 check('movement chips auto-extracted from today WOD', any('Row' == c or 'Row/Ski' in c or c.startswith('Row') for c in chips) or len(chips) >= 3, chips)
+                unit_chips = page.locator('#addUnitChips .chip').all_inner_texts()
+                check('unit chips are simplified to kg · 시간 only (no lb/회/라운드/m)', unit_chips == ['kg', '시간'], unit_chips)
                 check('board-public checkbox default checked', page.is_checked('#addPublic'))
                 check('nickname line visible when 공개 checked', page.locator('#addNickname').is_visible())
                 page.uncheck('#addPublic')
@@ -358,47 +369,70 @@ def main():
                 page.check('#addPublic')
                 check('re-checking shows nickname line again', page.locator('#addNickname').is_visible())
                 check('nickname prefilled from me (데드왕)', page.input_value('#addNickname') == '데드왕', page.input_value('#addNickname'))
-                # Row 칩 선택 → m 단위 자동 · 2000 placeholder · 지난 최고 1줄
+                # Row 칩 선택 → 단위는 kg (m 단위 없음 · 예전 m 기록과는 단위가 달라 지난 기록 힌트 없음)
                 page.locator('#addExerciseChips .chip', has_text='Row').first.click()
                 page.wait_for_timeout(150)
                 check('chip click fills exercise input', 'Row' in page.input_value('#addExercise'), page.input_value('#addExercise'))
                 act_unit = page.locator('#addUnitChips .chip.active').all_inner_texts()
-                check('unit auto-selected (m for Row)', act_unit == ['m'], act_unit)
-                check('placeholder shows last record value (2000)', '2000' in page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'placeholder'))
-                hint = page.inner_text('#addPrevHint')
-                check('PR line above input: 지난 최고 2000m (12/30)', '지난 최고: 2000m (12/30)' in hint, hint)
-                # kg 동작 → kg 자동 + 단위 바꾸면 힌트 갱신
-                page.locator('#addExerciseChips .chip', has_text='Sumo DL').first.click()
+                check('unit auto-selected is kg for Row (only kg/시간 exist now)', act_unit == ['kg'], act_unit)
+                check('old m-unit record does not match kg hint (placeholder falls back to 예: 100)',
+                      page.get_attribute('#addValue', 'placeholder') == '예: 100' and not page.locator('#addPrevHint').is_visible(), page.get_attribute('#addValue', 'placeholder'))
+                # 강도 동작도 kg · 지난 최고 1줄은 같은 단위(kg) 기록에서 나온다
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
                 page.wait_for_timeout(150)
                 check('strength move auto-selects kg', page.locator('#addUnitChips .chip.active').all_inner_texts() == ['kg'], page.locator('#addUnitChips .chip.active').all_inner_texts())
-                # 다시 Row → 2500 저장 → PR 갱신
-                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
+                check('placeholder shows last kg record value (95)', '95' in page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'placeholder'))
+                hint = page.inner_text('#addPrevHint')
+                check('PR line above input: 지난 최고 100kg (12/28) · 최근 95kg (12/29)', '지난 최고: 100kg (12/28)' in hint and '95kg (12/29)' in hint, hint)
+                # 시간 종목(AMRAP)은 시간 단위로
+                page.fill('#addExercise', 'AMRAP 20min')
+                page.dispatch_event('#addExercise', 'change')
                 page.wait_for_timeout(150)
-                page.fill('#addValue', '2500')
+                check('time-type movement selects 시간 unit', page.locator('#addUnitChips .chip.active').all_inner_texts() == ['시간'], page.locator('#addUnitChips .chip.active').all_inner_texts())
+                check('시간 placeholder example is 12:30', page.get_attribute('#addValue', 'placeholder') == '예: 12:30', page.get_attribute('#addValue', 'placeholder'))
+                # Back Squat 110 kg → PR(100) 갱신
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(100)
+                page.fill('#addValue', '110')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
                 add_post = [p for p in server.records_posts if p.get('action') == 'add'][-1]
                 check('POST add uses session only (no name/last4)', 'name' not in add_post and 'last4' not in add_post, add_post)
-                check('POST add sends public:true · nickname · classType · unit m', add_post.get('public') is True and add_post.get('nickname') == '데드왕' and add_post.get('unit') == 'm' and add_post.get('classType') == '하이브리드', add_post)
-                check('PR 갱신! shown after beating 2000m', page.locator('#addDonePr').is_visible() and page.inner_text('#addDonePr') == 'PR 갱신!')
+                check('POST add sends public:true · nickname · classType · unit kg', add_post.get('public') is True and add_post.get('nickname') == '데드왕' and add_post.get('unit') == 'kg' and add_post.get('classType') == '하이브리드', add_post)
+                check('PR 갱신! shown after beating 100kg Back Squat PR', page.locator('#addDonePr').is_visible() and page.inner_text('#addDonePr') == 'PR 갱신!')
                 # 보드 비공개 저장 → public:false · nickname ''
                 page.click('#addDoneMore')
-                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
-                page.wait_for_timeout(150)
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(100)
                 page.uncheck('#addPublic')
-                page.fill('#addValue', '2600')
+                page.fill('#addValue', '120')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
                 add_post2 = [p for p in server.records_posts if p.get('action') == 'add'][-1]
                 check('unchecked 보드 공개 saves public:false (no nickname)', add_post2.get('public') is False and add_post2.get('nickname') == '', add_post2)
-                # 더 낮은 값은 PR 갱신이 아니다
+                # 더 낮은 값(90kg)은 PR 갱신이 아니다
                 page.click('#addDoneMore')
-                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
-                page.wait_for_timeout(150)
-                page.fill('#addValue', '1500')
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(100)
+                page.fill('#addValue', '90')
                 page.click('#addSubmit')
                 page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
                 check('lower value shows no PR 갱신 badge', not page.locator('#addDonePr').is_visible())
+                # 시간 기록(12:30)은 시간 단위로 저장되고 metricOf 시간 경로도 정상
+                page.click('#addDoneMore')
+                page.fill('#addExercise', 'AMRAP 20min')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(100)
+                page.fill('#addValue', '15:30')
+                page.click('#addSubmit')
+                page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
+                add_post3 = [p for p in server.records_posts if p.get('action') == 'add'][-1]
+                check('time record saves unit 시간 with value 15:30 and no PR badge',
+                      add_post3.get('unit') == '시간' and add_post3.get('value') == '15:30' and not page.locator('#addDonePr').is_visible(), add_post3)
 
                 # 8) 내 기록 — 이름 옆 수정 → 인라인 닉네임 · 비공개 표시
                 page.click('#tab-me')
@@ -448,7 +482,7 @@ def main():
                 check('H1: v24 add posts public:true with nickname (no hidden private save)', p24.get('public') is True and p24.get('nickname') == '데드왕', p24)
                 server.supports_privacy = True
 
-                # 10-c) M3: inferUnit — 웨이트 로우는 kg, 에르그·러닝 정확 일치만 m
+                # 10-c) 단위 칩 단순화 — inferUnit 은 kg · 시간 2개만 반환 (에르그·러닝도 kg, 시간 종목만 시간)
                 page.goto(base + '/wod', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
                 page.click('#tab-add')
@@ -461,15 +495,18 @@ def main():
                 m3_cases = [
                     ('Dumbbell Row', ['kg']), ('Single Arm Row', ['kg']), ('Upright Row', ['kg']), ('Cable Row', ['kg']),
                     ('Seated Row', ['kg']), ('Barbell Row', ['kg']), ('Bent Over Row', ['kg']), ('Pendlay Row', ['kg']), ('DB Row', ['kg']),
-                    ('Row', ['m']), ('Ski', ['m']), ('Bike', ['m']), ('Bike Erg', ['m']), ('Assault Bike', ['m']), ('Echo Bike', ['m']),
-                    ('Run', ['m']), ('Running', ['m']), ('Erg', ['m']), ('RowErg', ['m']), ('SkiErg', ['m']),
+                    ('Row', ['kg']), ('Ski', ['kg']), ('Bike', ['kg']), ('Bike Erg', ['kg']), ('Assault Bike', ['kg']), ('Echo Bike', ['kg']),
+                    ('Run', ['kg']), ('Running', ['kg']), ('Erg', ['kg']), ('RowErg', ['kg']), ('SkiErg', ['kg']),
+                    ('Back Squat', ['kg']), ('KB Sumo Deadlift', ['kg']), ('Wall Ball', ['kg']), ('Double Under', ['kg']),
+                    ('WOD', ['시간']), ('AMRAP 20min', ['시간']), ('For Time', ['시간']), ('EMOM 10', ['시간']),
+                    ('Time Cap 30', ['시간']), ('12:30', ['시간']), ('20분', ['시간']),
                 ]
                 m3_bad = []
                 for nm, want in m3_cases:
                     got = unit_for(nm)
                     if got != want:
                         m3_bad.append((nm, got, want))
-                check('M3: inferUnit meters only for exact erg/run names; weight rows → kg', not m3_bad, m3_bad)
+                check('inferUnit returns only kg or 시간 (non-time movements → kg, time-type → 시간)', not m3_bad, m3_bad)
 
                 # 10-d) L6: 1일이 일요일인 달(2027-08) 월간은 그 달 첫 월요일(8/2)부터 — 지난달 한 주가 통째로 나오지 않는다
                 page.goto(base + '/wod?date=2027-08-15&range=month', wait_until='domcontentloaded')
@@ -483,8 +520,269 @@ def main():
                 check('L6: month view of a Sunday-start month (2027-08) starts at Mon 8/2 (no full previous-month week)',
                       l6['firstRange'].startswith('8/2 (월)') and l6['prevMonthCards'] == 0 and l6['aug2'] == 1 and l6['weeks'] == 5, l6)
 
+                # 10-e) 요약 보기 — 12/31 본문의 `1. cal Erg` 가 동작 칩에 뜨지 않는다 (ERG_NAMES 대신 wod 필터에서 Erg 제외)
+                page.goto(base + '/wod?date=2026-12-31&range=month&season=off', wait_until='domcontentloaded')
+                page.wait_for_selector('#monthPane .mo-week', timeout=8000)
+                page.click('#wodSummaryToggle')
+                page.wait_for_selector('#wodMoveChips .wod-chip', timeout=8000)
+                sum_chips = page.evaluate("""() => ({ moves: [...document.querySelectorAll('#wodMoveChips .wod-chip')].map(b => b.childNodes[0].textContent),
+                    all: document.getElementById('wodMoveChips').textContent })""")
+                check('summary excludes Erg from movement chips (12/31 cal Erg hidden)',
+                      len(sum_chips['moves']) >= 1 and not any(n == 'Erg' or n.strip() == 'Erg' for n in sum_chips['moves'])
+                      and 'Erg' not in sum_chips['all'], sum_chips['moves'])
+                check('summary still lists other movements from the same period',
+                      any('Row' in n or 'Ski' in n or 'Burpee' in n for n in sum_chips['moves']) or len(sum_chips['moves']) >= 1, sum_chips['moves'])
+
+                # 10-f) 상단 ● 새해(시즌 테마) 배지 탭 → OFF/ON + 새로고침 유지 + 로고 다크/화이트 유지
+                page.goto(base + '/wod?date=2027-01-02&season=newyear', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.wait_for_selector('#seasonChip:not([hidden])', timeout=8000)
+                s0 = page.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+                    tag: c.tagName, type: c.getAttribute('type'), hidden: c.hidden, text: c.textContent.trim(),
+                    pressed: c.getAttribute('aria-pressed'), season: document.documentElement.getAttribute('data-season'),
+                    theme: document.documentElement.getAttribute('data-theme') }; }""")
+                check('season badge is a real <button type=button> labelled 새해 with aria-pressed=true',
+                      s0['tag'] == 'BUTTON' and s0['type'] == 'button' and not s0['hidden'] and s0['text'] == '새해'
+                      and s0['pressed'] == 'true' and s0['season'] == 'newyear', s0)
+                page.click('#seasonChip')
+                page.wait_for_timeout(150)
+                s1 = page.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+                    hidden: c.hidden, visible: !!c.getBoundingClientRect().width, pressed: c.getAttribute('aria-pressed'),
+                    off: c.classList.contains('is-off'), season: document.documentElement.getAttribute('data-season'),
+                    stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('tapping ● 새해 turns the season theme OFF and keeps the badge faintly visible',
+                      s1['season'] == '' and s1['pressed'] == 'false' and s1['off'] and s1['visible'] and not s1['hidden']
+                      and s1['stored'] == '1', s1)
+                page.reload(wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                s2 = page.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+                    hidden: c.hidden, pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+                    season: document.documentElement.getAttribute('data-season'), stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('season OFF persists across reload (faint badge, aria-pressed=false)',
+                      s2['season'] == '' and s2['pressed'] == 'false' and s2['off'] and not s2['hidden'] and s2['stored'] == '1', s2)
+                page.click('#seasonChip')
+                page.wait_for_timeout(150)
+                s3 = page.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+                    pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+                    season: document.documentElement.getAttribute('data-season'),
+                    stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('tapping the faint badge again turns the season theme back ON (storage cleared)',
+                      s3['season'] == 'newyear' and s3['pressed'] == 'true' and not s3['off'] and s3['stored'] is None, s3)
+                # 로고 탭 = 다크/화이트 전환은 그대로 (시즌 테마와 별개로 유지)
+                page.click('#brandLogo')
+                page.wait_for_timeout(150)
+                s4 = page.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), season: document.documentElement.getAttribute('data-season'), pressed: document.getElementById('seasonChip').getAttribute('aria-pressed') })""")
+                check('logo tap still toggles dark→white while season theme stays ON',
+                      s4['theme'] == 'white' and s4['season'] == 'newyear' and s4['pressed'] == 'true', s4)
+                page.click('#brandLogo')
+                page.wait_for_timeout(150)
+                s5 = page.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), season: document.documentElement.getAttribute('data-season') })""")
+                check('logo tap toggles white→dark and season theme is untouched',
+                      s5['theme'] == 'dark' and s5['season'] == 'newyear', s5)
+
+                # 10-g) 오른쪽 위 WOD 기록 버튼 → 하단 4탭 바 OFF/ON + 새로고침 유지 + add 탭에서 끄면 wod 복귀
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                r0 = page.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
+                    tag: b.tagName, type: b.getAttribute('type'), text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'),
+                    tabbarVisible: !document.getElementById('tabbar').hidden }; }""")
+                check('WOD 기록 is a <button type=button> toggle, default ON with 4-tab bar visible',
+                      r0['tag'] == 'BUTTON' and r0['type'] == 'button' and r0['text'] == 'WOD 기록' and r0['pressed'] == 'true' and r0['tabbarVisible'], r0)
+                page.click('#tab-add')
+                page.wait_for_selector('#screen-add:not([hidden])', timeout=8000)
+                page.click('#recordsToggle')
+                page.wait_for_timeout(200)
+                r1 = page.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
+                    tabbarHidden: document.getElementById('tabbar').hidden, wodVisible: !document.getElementById('screen-wod').hidden,
+                    addHidden: document.getElementById('screen-add').hidden, hash: location.hash,
+                    pressed: b.getAttribute('aria-pressed'), off: b.classList.contains('is-off'), text: b.textContent.trim(),
+                    actionsHidden: document.getElementById('wodActions').hidden,
+                    stored: (() => { try { return localStorage.getItem('dot_wod_records_ui'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('tapping WOD 기록 OFF hides the tab bar and switches from add tab back to WOD, button faint + aria-pressed=false',
+                      r1['tabbarHidden'] and r1['wodVisible'] and r1['addHidden'] and r1['hash'] == '#wod'
+                      and r1['pressed'] == 'false' and r1['off'] and r1['text'] == 'WOD 기록' and r1['stored'] == '0', r1)
+                page.wait_for_timeout(300)
+                r1b = page.evaluate("""() => ({ actionsHidden: document.getElementById('wodActions').hidden, memberBarVisible: !document.getElementById('memberBar').hidden })""")
+                check('records-OFF keeps the member session intact (member bar) and hides day record action buttons',
+                      r1b['memberBarVisible'] and r1b['actionsHidden'], r1b)
+                page.reload(wait_until='domcontentloaded')
+                page.wait_for_timeout(300)
+                r2 = page.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
+                    tabbarHidden: document.getElementById('tabbar').hidden, wodVisible: !document.getElementById('screen-wod').hidden,
+                    pressed: b.getAttribute('aria-pressed'), off: b.classList.contains('is-off'),
+                    stored: (() => { try { return localStorage.getItem('dot_wod_records_ui'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('records OFF persists across reload (tab bar stays hidden, WOD view shown)',
+                      r2['tabbarHidden'] and r2['wodVisible'] and r2['pressed'] == 'false' and r2['off'] and r2['stored'] == '0', r2)
+                page.click('#recordsToggle')
+                page.wait_for_timeout(200)
+                r3 = page.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
+                    tabbarVisible: !document.getElementById('tabbar').hidden, pressed: b.getAttribute('aria-pressed'),
+                    off: b.classList.contains('is-off'), stored: (() => { try { return localStorage.getItem('dot_wod_records_ui'); } catch (e) { return 'ERR'; } })() }; }""")
+                check('tapping WOD 기록 again restores the 4-tab bar (ON, storage 1)',
+                      r3['tabbarVisible'] and r3['pressed'] == 'true' and not r3['off'] and r3['stored'] == '1', r3)
+                # off from board tab → back to WOD
+                page.click('#tab-board')
+                page.wait_for_timeout(200)
+                page.click('#recordsToggle')
+                page.wait_for_timeout(200)
+                r4 = page.evaluate("""() => ({ tabbarHidden: document.getElementById('tabbar').hidden, wodVisible: !document.getElementById('screen-wod').hidden, hash: location.hash })""")
+                check('turning records OFF from board tab also returns to WOD view', r4['tabbarHidden'] and r4['wodVisible'] and r4['hash'] == '#wod', r4)
+                page.click('#recordsToggle')
+                page.wait_for_timeout(200)
+                check('restored ON for the following checks', page.evaluate("() => !document.getElementById('tabbar').hidden"))
+
+                # 10-h) 기록 추가 탭 상단 — 선택 날짜의 WOD 접힘 카드 (기본 접힘 → 클릭 펼침/본문 → 재클릭 접힘 · 날짜 변경 연동)
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                page.wait_for_timeout(200)
+                d0 = page.evaluate("""() => { const t = document.getElementById('addDayWodToggle'), b = document.getElementById('addDayWodBody'); return {
+                    visible: !!t.getBoundingClientRect().width, expanded: t.getAttribute('aria-expanded'), bodyHidden: b.hidden,
+                    title: document.getElementById('addDayWodTitle').textContent, text: t.textContent.replace(/\\s+/g, ' ').trim(),
+                    caret: t.querySelector('.day-wod-caret').textContent }; }""")
+                check('기록 추가 top WOD card is collapsed by default: ▸ 오늘 WOD 보기, aria-expanded=false, body hidden',
+                      d0['visible'] and d0['expanded'] == 'false' and d0['bodyHidden'] and d0['title'] == '오늘 WOD 보기'
+                      and d0['text'].startswith('▸') and d0['caret'] == '▸', d0)
+                # iOS Safari date 입력 칸이 카드 오른쪽 밖으로 튀어나오지 않는다 (390px)
+                date_fit = page.evaluate("""() => { const d = document.getElementById('addDate'); const c = d.closest('.card');
+                    const r = d.getBoundingClientRect(), cr = c.getBoundingClientRect(), cs = getComputedStyle(d);
+                    return { dr: r.right, cr: cr.right, dl: r.left, cl: cr.left, w: r.width, cw: cr.width, vw: innerWidth,
+                        display: cs.display, box: cs.boxSizing, maxw: cs.maxWidth }; }""")
+                check('iOS date fit: #addDate stays inside its card (no horizontal overflow) at 390px',
+                      date_fit['dr'] <= date_fit['cr'] + 0.5 and date_fit['dl'] >= date_fit['cl'] - 0.5
+                      and date_fit['dr'] <= date_fit['vw'] and date_fit['display'] == 'block' and date_fit['box'] == 'border-box'
+                      and date_fit['maxw'] == '100%', date_fit)
+                calls_before = len([1 for m, u in list(server.log) if m == 'GET' and u.startswith('/api/wod?date=2027-01-02')])
+                page.click('#addDayWodToggle')
+                page.wait_for_timeout(250)
+                d1 = page.evaluate("""() => { const t = document.getElementById('addDayWodToggle'), b = document.getElementById('addDayWodBody'); return {
+                    expanded: t.getAttribute('aria-expanded'), bodyHidden: b.hidden, caret: t.querySelector('.day-wod-caret').textContent,
+                    bodyText: b.innerText.replace(/\\s+/g, ' '), hasLines: !!b.querySelector('.wod-lines'),
+                    wordBreak: b.querySelector('.wod-lines') ? getComputedStyle(b.querySelector('.wod-lines')).wordBreak : '' }; }""")
+                check('tapping the card expands it and shows today\'s WOD body (lines rendered, keep-all)',
+                      d1['expanded'] == 'true' and not d1['bodyHidden'] and d1['caret'] == '▾' and d1['hasLines']
+                      and 'Remain Time: Max DB Thruster' in d1['bodyText'] and d1['wordBreak'] == 'keep-all', d1)
+                calls_after = len([1 for m, u in list(server.log) if m == 'GET' and u.startswith('/api/wod?date=2027-01-02')])
+                check('expanding reuses the already loaded state.day[date] (no extra /api/wod call)', calls_after == calls_before, (calls_before, calls_after))
+                page.click('#addDayWodToggle')
+                page.wait_for_timeout(200)
+                d2 = page.evaluate("""() => { const t = document.getElementById('addDayWodToggle'), b = document.getElementById('addDayWodBody'); return {
+                    expanded: t.getAttribute('aria-expanded'), bodyHidden: b.hidden, bodyText: b.innerText.trim(), caret: t.querySelector('.day-wod-caret').textContent }; }""")
+                check('tapping again collapses the card (aria-expanded=false, body hidden/cleared)',
+                      d2['expanded'] == 'false' and d2['bodyHidden'] and d2['bodyText'] == '' and d2['caret'] == '▸', d2)
+                # 날짜 변경 → 제목·내용 갱신 (펼친 상태 유지)
+                page.fill('#addDate', '2027-01-05')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(400)
+                d3 = page.evaluate("""() => ({ title: document.getElementById('addDayWodTitle').textContent, hidden: document.getElementById('addDayWodBody').hidden })""")
+                check('changing the record date updates the collapsed card title (1/5 (화) WOD 보기)', d3['title'] == '1/5 (화) WOD 보기', d3)
+                page.click('#addDayWodToggle')
+                page.wait_for_timeout(250)
+                d4 = page.evaluate("""() => document.getElementById('addDayWodBody').innerText.replace(/\\s+/g, ' ')""")
+                check('expanding after a date change shows that date\'s WOD (1/5 Wall Ball)', 'Wall Ball' in d4 and '컨디셔닝' in d4, d4[:120])
+                page.fill('#addDate', '2027-01-01')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(400)
+                d5 = page.evaluate("""() => ({ title: document.getElementById('addDayWodTitle').textContent, text: document.getElementById('addDayWodBody').innerText.replace(/\\s+/g, ' ') })""")
+                check('holiday date shows its state in the expanded card (1/1 (금) WOD 보기 · 휴강)',
+                      d5['title'] == '1/1 (금) WOD 보기' and '휴강' in d5['text'], d5)
+                page.fill('#addDate', '2027-03-01')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(400)
+                d6 = page.evaluate("""() => ({ title: document.getElementById('addDayWodTitle').textContent, text: document.getElementById('addDayWodBody').innerText.replace(/\\s+/g, ' ') })""")
+                check('a date with no WOD shows the empty state (등록된 WOD가 없어요)',
+                      d6['title'] == '3/1 (월) WOD 보기' and '등록된 WOD가 없어요' in d6['text'], d6)
+
                 check('no page errors on mobile session', len(errs) == 0, errs[:3])
                 ctx.close()
+
+                # 10-i) 코치·TV 쿠키만 있는 브라우저 — 시크릿 탭 없이 WOD 기록 버튼 → 회원 로그인 게이트 → 로그인/닫기
+                cctx = browser.new_context(**mobile)
+                cctx.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-coach-cookie', 'url': base}])
+                cp = cctx.new_page()
+                cerrs = []
+                cp.on('pageerror', lambda e: cerrs.append(str(e)))
+                cp.goto(base + '/wod', wait_until='domcontentloaded')
+                cp.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                cp.wait_for_timeout(200)
+                c0 = cp.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
+                    text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, off: b.classList.contains('is-off'),
+                    visible: !!b.getBoundingClientRect().width, tabbarHidden: document.getElementById('tabbar').hidden,
+                    lock: document.documentElement.getAttribute('data-wod-lock'), memberBar: document.getElementById('memberBar').hidden,
+                    gateHidden: document.getElementById('wodGate').hidden }; }""")
+                check('coach-only /wod: WOD 기록 is a clickable faint OFF toggle (not disabled), tab bar hidden, no gate yet',
+                      c0['visible'] and c0['text'] == 'WOD 기록' and c0['pressed'] == 'false' and c0['off'] and not c0['disabled']
+                      and c0['tabbarHidden'] and c0['lock'] is None and c0['memberBar'] and c0['gateHidden'], c0)
+                cp.click('#recordsToggle')
+                cp.wait_for_selector('#wodGate:not([hidden])', timeout=5000)
+                c1 = cp.evaluate("""() => { const c = document.getElementById('wodGateClose'); return {
+                    gateVisible: !document.getElementById('wodGate').hidden, closeVisible: !c.hidden && c.textContent.trim() === '×',
+                    closeLabel: c.getAttribute('aria-label'), lock: document.documentElement.getAttribute('data-wod-lock'),
+                    title: document.getElementById('wodGateTitle').textContent, tabs: document.querySelectorAll('#wodGate input').length }; }""")
+                check('coach-only: tapping WOD 기록 opens the member login gate with a visible × close button',
+                      c1['gateVisible'] and c1['closeVisible'] and c1['closeLabel'] == '닫기' and c1['lock'] == '1'
+                      and c1['title'] == '회원 확인' and c1['tabs'] == 2, c1)
+                cp.click('#wodGateClose')
+                cp.wait_for_timeout(200)
+                c2 = cp.evaluate("""() => ({ gateHidden: document.getElementById('wodGate').hidden, lock: document.documentElement.getAttribute('data-wod-lock'),
+                    wodVisible: !!document.querySelector('#wodBody .wod-card'), pressed: document.getElementById('recordsToggle').getAttribute('aria-pressed'),
+                    tabbarHidden: document.getElementById('tabbar').hidden })""")
+                check('clicking × closes the gate and returns to WOD view (records toggle stays OFF, tabs hidden)',
+                      c2['gateHidden'] and c2['lock'] is None and c2['wodVisible'] and c2['pressed'] == 'false' and c2['tabbarHidden'], c2)
+                # 다시 열어 회원 로그인 → 새로고침으로 4탭 Open · 코치 쿠키 유지
+                cp.click('#recordsToggle')
+                cp.wait_for_selector('#wodGate:not([hidden])', timeout=5000)
+                cp.fill('#wodGateName', '김도윤')
+                cp.fill('#wodGatePhone', '01012344821')
+                cp.click('#wodGateBtn')
+                cp.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                cp.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                c3 = cp.evaluate("""() => ({ tabs: [...document.querySelectorAll('#tabbar .tab-btn span')].map(s => s.textContent),
+                    gateHidden: document.getElementById('wodGate').hidden, pressed: document.getElementById('recordsToggle').getAttribute('aria-pressed'),
+                    text: document.getElementById('recordsToggle').textContent.trim(), off: document.getElementById('recordsToggle').classList.contains('is-off'),
+                    memberBarVisible: !document.getElementById('memberBar').hidden })""")
+                check('member login from coach-only mode reloads into the 4-tab member view (button ON, member bar visible)',
+                      c3['tabs'] == ['오늘 WOD', '기록 추가', '내 기록', '보드'] and c3['gateHidden'] and c3['pressed'] == 'true'
+                      and c3['text'] == 'WOD 기록' and not c3['off'] and c3['memberBarVisible'], c3)
+                ck = {c['name']: c['value'] for c in cctx.cookies()}
+                check('coach cookie is preserved alongside the new member cookie after login',
+                      ck.get('dot_coach_session') == 'mock-coach-cookie' and ck.get('dot_wod_member') == 'mock-member-cookie', ck)
+                # 로그아웃은 dot_wod_member 만 지운다 — 코치 쿠키는 남아 와드 보기는 계속된다
+                cp.click('#wodLogout')
+                cp.wait_for_timeout(600)
+                cp.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                cp.wait_for_function("() => document.documentElement.getAttribute('data-wod-lock') === null", timeout=8000)
+                ck2 = {c['name']: c['value'] for c in cctx.cookies()}
+                c4 = cp.evaluate("""() => ({ pressed: document.getElementById('recordsToggle').getAttribute('aria-pressed'),
+                    text: document.getElementById('recordsToggle').textContent.trim(), tabbarHidden: document.getElementById('tabbar').hidden,
+                    gateHidden: document.getElementById('wodGate').hidden })""")
+                check('logout clears only dot_wod_member; coach cookie keeps WOD view with clickable WOD 기록 toggle',
+                      ck2.get('dot_coach_session') == 'mock-coach-cookie' and not ck2.get('dot_wod_member')
+                      and c4['gateHidden'] and c4['pressed'] == 'false' and c4['text'] == 'WOD 기록' and c4['tabbarHidden'], (ck2, c4))
+                check('no page errors in coach-only session', len(cerrs) == 0, cerrs[:3])
+                cctx.close()
+
+                # TV 읽기 쿠키만 있는 세션도 같은 진입(버튼 클릭 → 게이트 × 닫기)이 동작한다
+                tctx = browser.new_context(**mobile)
+                tctx.add_cookies([{'name': 'dot_team_read', 'value': 'mock-team-cookie', 'url': base}])
+                tp = tctx.new_page()
+                tp.goto(base + '/wod', wait_until='domcontentloaded')
+                tp.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                tp.wait_for_timeout(200)
+                t0 = tp.evaluate("""() => { const b = document.getElementById('recordsToggle'); return { text: b.textContent.trim(),
+                    pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, off: b.classList.contains('is-off'), tabbarHidden: document.getElementById('tabbar').hidden }; }""")
+                tp.click('#recordsToggle')
+                tp.wait_for_selector('#wodGate:not([hidden])', timeout=5000)
+                t1 = tp.evaluate("() => ({ gate: !document.getElementById('wodGate').hidden, close: !document.getElementById('wodGateClose').hidden })")
+                tp.click('#wodGateClose')
+                tp.wait_for_timeout(150)
+                t2 = tp.evaluate("() => ({ gateHidden: document.getElementById('wodGate').hidden, wod: !!document.querySelector('#wodBody .wod-card') })")
+                check('TV read-only session: WOD 기록 button opens the login gate and × closes back to WOD view',
+                      t0['text'] == 'WOD 기록' and t0['pressed'] == 'false' and not t0['disabled'] and t0['off'] and t0['tabbarHidden']
+                      and t1['gate'] and t1['close'] and t2['gateHidden'] and t2['wod'], (t0, t1, t2))
+                tctx.close()
 
                 # 11) PC 넓은 화면 — /edit 엑셀형 6열 전체 본문 (읽기 전용)
                 pctx = browser.new_context(viewport={'width': 1280, 'height': 900})
