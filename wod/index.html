@@ -447,6 +447,12 @@
     -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums;
   }
   .preset-chip.is-on { border-color: var(--lime); background: var(--accent-14); color: var(--lime); }
+  .preset-step {
+    font-family: var(--font-body); font-size: 12px; font-weight: 900;
+    color: var(--lime); background: transparent; border: 1px dashed var(--accent-45);
+    border-radius: 999px; padding: 6px 11px; min-height: 32px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums;
+  }
   .add-row-btn {
     display: block; width: 100%; min-height: 42px; margin-top: 10px;
     border: 1px dashed var(--accent-45); border-radius: 12px; background: transparent;
@@ -885,10 +891,25 @@
   .rec-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; word-break: break-word; }
   .rec-val { font-size: 16px; font-weight: 900; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .rec-val small { font-size: 12px; font-weight: 700; color: var(--muted); margin-left: 2px; }
-  .rec-del {
+  .rec-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .rec-del, .rec-edit {
     flex: 0 0 auto; background: none; border: 1px solid var(--border);
-    color: var(--muted); border-radius: 10px; padding: 7px 10px; min-height: 36px;
+    color: var(--muted); border-radius: 10px; padding: 7px 9px; min-height: 36px;
     font-family: var(--font-body); font-size: 12px; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+  }
+  .rec-edit { color: var(--text); }
+  /* 내 기록 인라인 수정 */
+  .rec-edit-panel {
+    margin: 0 0 12px; padding: 12px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .rec-edit-panel .field-label { margin: 12px 0 6px; }
+  .rec-edit-panel .field-label.first { margin-top: 0; }
+  .rec-edit-panel .form-msg { margin: 10px 0 0; }
+  .rec-edit-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .rec-edit-actions .btn-primary, .rec-edit-actions .btn-soft {
+    flex: 1; width: auto; min-height: 44px; font-size: 14px; margin: 0;
   }
 
   /* 오늘의 보드 */
@@ -1527,8 +1548,13 @@
     summaryOpen: false, moveFilter: '', typeFilter: '',
     recordsUi: true,          // 하단 기록 탭(4탭 바) 표시 여부 — WOD 기록 버튼으로 켜고 끈다(저장값 dot_wod_records_ui)
     board: {},
-    me: { status: 'idle' }
+    me: { status: 'idle' },
+    meNotice: ''            // 내 기록 상단 안내 배너(수정 중 기존 기록 삭제 실패 등)
   };
+
+  /* 내 기록 인라인 수정 상태 — null 이면 편집 중이 아니다 */
+  var meEditState = null;
+  function meEditStateFor(id) { return meEditState && meEditState.id === id ? meEditState : null; }
 
   var addState = {
     classType: '', moves: [], date: '', wodOpen: false,
@@ -3363,13 +3389,22 @@
     if (el.value !== out) el.value = out;
   }
 
-  function presetWeightsFor(exercise) {
+  /* 실제 기구별 무게 프리셋 — 덤벨(DB) · 케틀벨(KB) · 바벨/기본(빈 바 7.5·15·20 포함) */
+  var WEIGHT_PRESETS = {
+    db: [5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30],
+    kb: [4, 6, 8, 12, 16, 20, 24, 28, 32],
+    bb: [7.5, 15, 20, 30, 40, 50, 60, 80, 100]
+  };
+
+  function weightKindFor(exercise) {
     var n = String(exercise || '').toLowerCase();
-    // DB · KB · 월볼 · 메드볼 계열은 가벼운 무게 칩
-    if (/(^|[^a-z])(db|dumbbell|kb|kettlebell|wbs|wall\s*ball|wallball|mb|med\s*ball|medball|slam\s*ball|slam|deadball|dead\s*ball|d[-\s]?ball)(?![a-z])/.test(n)) {
-      return [8, 12, 16, 20, 24, 28, 32];
-    }
-    return [20, 40, 60, 80, 100];
+    if (/dumbbell|덤벨|(^|[^a-z])db(?![a-z])/.test(n)) return 'db';
+    if (/kettlebell|케틀벨|(^|[^a-z])kb(?![a-z])/.test(n)) return 'kb';
+    return 'bb';
+  }
+
+  function presetWeightsFor(exercise) {
+    return WEIGHT_PRESETS[weightKindFor(exercise)].slice();
   }
 
   function updatePresetActive(row) {
@@ -3377,39 +3412,70 @@
     var v = String(row.value || '').trim();
     var num = v !== '' && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : null;
     Array.prototype.forEach.call(row._presets.children, function (b) {
+      if (!b.dataset || !b.dataset.weight) { b.classList.remove('is-on'); return; }
       b.classList.toggle('is-on', num != null && Number(b.dataset.weight) === num);
     });
+  }
+
+  /** 프리셋·증감 버튼이 기록값을 바꿀 때 공통 처리 (기록 추가 줄 · 내 기록 인라인 수정 공용) */
+  function applyPresetValue(row, val) {
+    row.value = String(val);
+    if (row._val) row._val.value = row.value;
+    var am = $('addMsg');
+    if (am && row._isAddRow) { am.hidden = true; am.textContent = ''; }
+    if (row._err) { row._err.hidden = true; row._err.textContent = ''; }
+    updatePresetActive(row);
+    if (typeof row._onValue === 'function') row._onValue();
+    else updateAddHint(row);
+  }
+
+  /** 바벨 -5 / +5 — 빈 칸에서 +5 → 5, -5 → 변화 없음 · 0 미만 방지 · 소수 오차 방지 */
+  function stepWeight(row, delta) {
+    var raw = String(row.value == null ? '' : row.value).trim().replace(/,/g, '');
+    var cur = /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : null;
+    if (cur == null) {
+      if (delta < 0) return;
+      cur = 0;
+    }
+    var next = Math.round((cur + delta) * 10) / 10;
+    if (next < 0) next = 0;
+    applyPresetValue(row, String(next));
   }
 
   function updatePresetsFor(row) {
     if (!row || !row._presets) return;
     var rowEl = row._presets;
     rowEl.hidden = row.unit !== 'kg';
-    var weights = presetWeightsFor(row.exercise);
-    var key = weights.join(',');
+    var kind = weightKindFor(row.exercise);
+    var weights = WEIGHT_PRESETS[kind];
+    var key = kind + ':' + weights.join(',');
     if (row._presetKey !== key) {
       row._presetKey = key;
       clear(rowEl);
       weights.forEach(function (w) {
         var b = makeButton('preset-chip', String(w), function () {
-          row.value = String(w);
-          if (row._val) row._val.value = row.value;
-          $('addMsg').hidden = true;
-          updatePresetActive(row);
-          updateAddHint(row);
+          applyPresetValue(row, String(w));
         });
-        b.type = 'button';
         b.dataset.weight = String(w);
         b.setAttribute('aria-label', w + ' kg');
         rowEl.appendChild(b);
       });
+      if (kind === 'bb') {
+        [['-5', -5], ['+5', 5]].forEach(function (pair) {
+          var sb = makeButton('preset-step', pair[0], function () { stepWeight(row, pair[1]); });
+          sb.dataset.step = String(pair[1]);
+          sb.setAttribute('aria-label', '5 kg ' + (pair[1] < 0 ? '빼기' : '더하기'));
+          rowEl.appendChild(sb);
+        });
+      }
     }
     updatePresetActive(row);
   }
 
   function setUnitFor(row, u) {
     if (!row) return;
-    if (UNITS.indexOf(u) < 0) u = 'kg';
+    var list = row._unitList || UNITS;
+    if (list.indexOf(u) < 0) u = list[0] || 'kg';
     row.unit = u;
     if (row._units) {
       Array.prototype.forEach.call(row._units.children, function (b) {
@@ -3432,8 +3498,12 @@
 
   function buildUnitChips(row, container) {
     clear(container);
-    UNITS.forEach(function (u) {
-      var b = makeButton('chip', u, function () { setUnitFor(row, u); });
+    var list = row._unitList || UNITS;
+    list.forEach(function (u) {
+      var b = makeButton('chip', u, function () {
+        setUnitFor(row, u);
+        if (typeof row._onUnit === 'function') row._onUnit(row.unit);
+      });
       b.type = 'button';
       b.dataset.unit = u;
       container.appendChild(b);
@@ -3516,6 +3586,7 @@
 
     row._el = el; row._ex = ex; row._val = val; row._hint = hint; row._units = units; row._presets = presets;
     row._presetKey = '';
+    row._isAddRow = true;
     buildUnitChips(row, units);
 
     el.addEventListener('focusin', function () { if (addState.active !== idx) setActiveRow(idx); });
@@ -4145,18 +4216,267 @@
       var d = out.data || {};
       if (out.status === 200 && d.ok) {
         toast('기록을 삭제했어요');
+        state.meNotice = '';
         delete state.board[rec.date];
         loadMe(true);
         return;
       }
       if (out.status === 404) {
         toast('이미 삭제된 기록이에요');
+        state.meNotice = '';
         delete state.board[rec.date];
         loadMe(true);
         return;
       }
       if (out.status === 503) { toast('설정 대기 중이에요'); return; }
       toast(d.message || '삭제하지 못했어요');
+    });
+  }
+
+  /* ───── 내 기록: 저장된 기록 인라인 수정 ───── */
+
+  function startMeEdit(rec) {
+    state.meNotice = '';
+    var unit = rec.unit ? String(rec.unit) : 'kg';
+    meEditState = {
+      id: rec.id, rec: rec,
+      exercise: String(rec.exercise || ''),
+      value: String(rec.value == null ? '' : rec.value),
+      unit: unit,
+      note: String(rec.note || ''),
+      isPublic: rec.public !== false,
+      saving: false, error: '',
+      row: {
+        exercise: String(rec.exercise || ''), value: String(rec.value == null ? '' : rec.value),
+        unit: unit, _presetKey: '', _isAddRow: false
+      }
+    };
+    renderMe();
+    var ex = $('meEditExercise');
+    if (ex && ex.focus) { try { ex.focus(); } catch (e) {} }
+    var panel = $('meEditPanel');
+    if (panel && panel.scrollIntoView) { try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }
+
+  function buildMeEditPanel(ed) {
+    var rec = ed.rec;
+    var panel = h('div', 'rec-edit-panel');
+    panel.id = 'meEditPanel';
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', rec.exercise + ' 기록 수정');
+
+    var msg = h('div', 'form-msg');
+    msg.id = 'meEditMsg';
+    msg.setAttribute('role', 'alert');
+    msg.hidden = !ed.error;
+    if (ed.error) msg.textContent = ed.error;
+    function hideErr() { ed.error = ''; msg.hidden = true; msg.textContent = ''; }
+
+    var exLabel = h('label', 'field-label first', '종목');
+    exLabel.setAttribute('for', 'meEditExercise');
+    panel.appendChild(exLabel);
+    var ex = document.createElement('input');
+    ex.className = 'field';
+    ex.id = 'meEditExercise';
+    ex.type = 'text';
+    ex.maxLength = 40;
+    ex.autocomplete = 'off';
+    ex.placeholder = '종목';
+    ex.setAttribute('aria-label', '종목');
+    ex.value = ed.exercise;
+    panel.appendChild(ex);
+
+    var valLabel = h('label', 'field-label', '기록값');
+    valLabel.setAttribute('for', 'meEditValue');
+    panel.appendChild(valLabel);
+    var rv = h('div', 'row-value');
+    var val = document.createElement('input');
+    val.className = 'field';
+    val.id = 'meEditValue';
+    val.type = 'text';
+    val.maxLength = 30;
+    val.autocomplete = 'off';
+    val.placeholder = ed.unit === '시간' ? '00:00' : '기록값';
+    val.setAttribute('aria-label', '기록값');
+    val.value = ed.value;
+    rv.appendChild(val);
+    var presets = h('div', 'preset-row');
+    presets.id = 'meEditPresets';
+    presets.setAttribute('role', 'group');
+    presets.setAttribute('aria-label', '빠른 무게');
+    rv.appendChild(presets);
+    var units = h('div', 'chips unit-chips');
+    units.id = 'meEditUnitChips';
+    units.setAttribute('role', 'group');
+    units.setAttribute('aria-label', '단위');
+    rv.appendChild(units);
+    panel.appendChild(rv);
+
+    var noteLabel = h('label', 'field-label', '메모');
+    noteLabel.setAttribute('for', 'meEditNote');
+    noteLabel.appendChild(h('span', 'opt', ' (선택)'));
+    panel.appendChild(noteLabel);
+    var note = document.createElement('textarea');
+    note.className = 'field textarea';
+    note.id = 'meEditNote';
+    note.rows = 2;
+    note.maxLength = 300;
+    note.placeholder = '메모';
+    note.setAttribute('aria-label', '메모');
+    note.value = ed.note;
+    panel.appendChild(note);
+
+    var pubRow = h('label', 'check-row');
+    pubRow.id = 'meEditPublicRow';
+    pubRow.setAttribute('for', 'meEditPublic');
+    pubRow.hidden = !state.supportsPrivacy;
+    var pub = document.createElement('input');
+    pub.type = 'checkbox';
+    pub.id = 'meEditPublic';
+    pub.checked = ed.isPublic;
+    pubRow.appendChild(pub);
+    pubRow.appendChild(h('span', null, '보드 공개'));
+    panel.appendChild(pubRow);
+
+    panel.appendChild(msg);
+
+    var acts = h('div', 'rec-edit-actions');
+    var cancel = makeButton('btn-soft', '취소', function () {
+      if (ed.saving) return;
+      meEditState = null;
+      renderMe();
+    });
+    cancel.id = 'meEditCancel';
+    var save = makeButton('btn-primary', '저장', function () { submitMeEdit(); });
+    save.id = 'meEditSave';
+    if (ed.saving) { save.disabled = true; save.textContent = '저장 중…'; cancel.disabled = true; }
+    acts.appendChild(cancel);
+    acts.appendChild(save);
+    panel.appendChild(acts);
+
+    // 무게 프리셋 · 단위 칩 — 기록 추가와 같은 헬퍼 재사용 (레거시 단위는 임시 유지해 유실 방지)
+    var row = ed.row;
+    row._val = val; row._presets = presets; row._units = units; row._err = msg;
+    row._presetKey = '';
+    row._onValue = function () {
+      ed.value = row.value;
+      hideErr();
+    };
+    row._onUnit = function (u) {
+      ed.unit = row.unit;
+      val.placeholder = row.unit === '시간' ? '00:00' : '기록값';
+      hideErr();
+    };
+    var unitList = UNITS.slice();
+    if (ed.unit && unitList.indexOf(ed.unit) < 0) unitList.push(ed.unit);
+    row._unitList = unitList;
+    buildUnitChips(row, units);
+    setUnitFor(row, ed.unit);
+    if (row.unit === '시간') val.placeholder = '00:00';
+
+    ex.addEventListener('input', function () {
+      ed.exercise = ex.value;
+      row.exercise = ex.value;
+      hideErr();
+      updatePresetsFor(row);
+    });
+    val.addEventListener('input', function (ev) {
+      if (row.unit === '시간') maskTimeInput(val, /^delete/i.test(String((ev && ev.inputType) || '')));
+      ed.value = val.value;
+      row.value = val.value;
+      hideErr();
+      updatePresetActive(row);
+    });
+    note.addEventListener('input', function () { ed.note = note.value; hideErr(); });
+    pub.addEventListener('change', function () { ed.isPublic = pub.checked; hideErr(); });
+
+    return panel;
+  }
+
+  function submitMeEdit() {
+    var ed = meEditState;
+    if (!ed || ed.saving) return;
+    var rec = ed.rec;
+    var exEl = $('meEditExercise'), valEl = $('meEditValue'), noteEl = $('meEditNote'), pubEl = $('meEditPublic');
+    var exercise = String(exEl ? exEl.value : ed.exercise).trim();
+    var value = String(valEl ? valEl.value : ed.value).trim();
+    var unit = ed.row.unit || 'kg';
+    var note = String(noteEl ? noteEl.value : ed.note).trim();
+    var origPublic = rec.public !== false;
+    var isPublic = state.supportsPrivacy ? !!(pubEl && pubEl.checked) : origPublic;
+
+    function showErr(text) {
+      ed.error = text;
+      var m = $('meEditMsg');
+      if (m) { m.textContent = text; m.hidden = false; }
+    }
+
+    if (!exercise) { showErr('종목을 입력해 주세요.'); if (exEl && exEl.focus) { try { exEl.focus(); } catch (e) {} } return; }
+    if (!value) { showErr('기록값을 입력해 주세요.'); if (valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} } return; }
+    if (unit === '시간' && (!TIME_VALUE_RE.test(value) || isZeroTimeValue(value))) {
+      showErr('시간은 00:00 형식으로 입력해 주세요. 예: 18:40');
+      if (valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} }
+      return;
+    }
+
+    // 아무것도 바뀌지 않았으면 서버 호출 없이 편집만 닫는다
+    var same = exercise === String(rec.exercise || '').trim()
+      && value === String(rec.value == null ? '' : rec.value).trim()
+      && unit === String(rec.unit || 'kg')
+      && note === String(rec.note || '').trim()
+      && (!state.supportsPrivacy || isPublic === origPublic);
+    if (same) { meEditState = null; renderMe(); return; }
+
+    ed.saving = true;
+    var saveBtn = $('meEditSave'), cancelBtn = $('meEditCancel');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중…'; }
+    if (cancelBtn) cancelBtn.disabled = true;
+    function unlock() {
+      ed.saving = false;
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '저장'; }
+      if (cancelBtn) cancelBtn.disabled = false;
+    }
+
+    var meData = state.me && state.me.status === 'ok' ? state.me.data : null;
+    var nick = String((meData && meData.nickname) || '').trim().slice(0, MAX_NICKNAME);
+
+    // 1) 새 기록을 먼저 저장 (기존 date · classType 유지) — 실패하면 기존 기록은 건드리지 않는다
+    request('POST', '/api/records', null, {
+      action: 'add',
+      date: rec.date,
+      classType: rec.classType || '',
+      nickname: isPublic ? nick : '',
+      public: isPublic,
+      exercise: exercise,
+      value: value,
+      unit: unit,
+      note: note
+    }).then(function (out) {
+      var d = (out && out.data) || {};
+      var added = !!(out && (out.status === 201 || (out.ok && d.ok)));
+      if (!added) {
+        unlock();
+        showErr(d.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        if (d.field === 'value' && valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} }
+        else if (d.field === 'exercise' && exEl && exEl.focus) { try { exEl.focus(); } catch (e) {} }
+        return;
+      }
+      // 2) add 성공 후에만 기존 기록 삭제
+      request('POST', '/api/records', null, { action: 'delete', id: rec.id }).then(function (dout) {
+        var dd = (dout && dout.data) || {};
+        var deleted = !!(dout && ((dout.status === 200 && dd.ok) || dout.status === 404));
+        meEditState = null;
+        delete state.board[rec.date];
+        if (!deleted) {
+          // delete 만 실패 — 편집 창을 닫아 중복 재제출을 막고 목록을 다시 불러 안내한다
+          state.meNotice = '새 기록은 저장됐지만 기존 기록 삭제에 실패했어요. 이전 항목을 직접 삭제해 주세요.';
+          loadMe(true);
+          return;
+        }
+        state.meNotice = '';
+        toast('기록 수정 완료');
+        loadMe(true);
+      });
     });
   }
 
@@ -4176,6 +4496,13 @@
     var data = st.data || {};
     var records = Array.isArray(data.records) ? data.records : [];
     var prs = Array.isArray(data.prs) ? data.prs : [];
+
+    if (state.meNotice) {
+      var notice = h('div', 'form-msg', state.meNotice);
+      notice.id = 'meNotice';
+      notice.setAttribute('role', 'alert');
+      body.appendChild(notice);
+    }
 
     if (!records.length) {
       body.appendChild(emptyCard('🏋️', '아직 저장된 기록이 없어요', '', [
@@ -4227,7 +4554,9 @@
       group.appendChild(dateRow);
 
       byDate[date].forEach(function (r) {
+        var editing = meEditStateFor(r.id);
         var row = h('div', 'rec-row');
+        if (editing) row.classList.add('is-editing');
         var main = h('div', 'rec-main');
         var exLine = h('div', 'rec-ex', r.exercise);
         if (r.public === false) exLine.appendChild(h('span', 'rec-priv', '비공개'));
@@ -4239,12 +4568,22 @@
         if (r.unit) val.appendChild(h('small', null, r.unit));
         row.appendChild(val);
 
-        var del = h('button', 'rec-del', '삭제');
-        del.type = 'button';
-        del.setAttribute('aria-label', r.exercise + ' ' + r.value + (r.unit ? ' ' + r.unit : '') + ' 기록 삭제');
-        del.addEventListener('click', function () { askDelete(r); });
-        row.appendChild(del);
+        if (!editing) {
+          var acts = h('div', 'rec-actions');
+          var editBtn = h('button', 'rec-edit', '수정');
+          editBtn.type = 'button';
+          editBtn.setAttribute('aria-label', r.exercise + ' ' + r.value + (r.unit ? ' ' + r.unit : '') + ' 기록 수정');
+          editBtn.addEventListener('click', function () { startMeEdit(r); });
+          acts.appendChild(editBtn);
+          var del = h('button', 'rec-del', '삭제');
+          del.type = 'button';
+          del.setAttribute('aria-label', r.exercise + ' ' + r.value + (r.unit ? ' ' + r.unit : '') + ' 기록 삭제');
+          del.addEventListener('click', function () { askDelete(r); });
+          acts.appendChild(del);
+          row.appendChild(acts);
+        }
         group.appendChild(row);
+        if (editing) group.appendChild(buildMeEditPanel(editing));
       });
       body.appendChild(group);
     });
