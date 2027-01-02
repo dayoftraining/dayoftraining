@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.9.0 — WOD 구조/용어 자동완성 · 오타 1탭 제안 + 임시 자동 저장(초안 · localStorage · 게시 분리) + 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
+  /* 코치 WOD 편집 v1.10.0 — WOD 표기 통일 7규칙+SMDLHP(표기 정리 1탭 제안·메모 ※ 누락 경고 배지) + WOD 구조/용어 자동완성 · 오타 1탭 제안 + 임시 자동 저장(초안 · localStorage · 게시 분리) + 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
@@ -37,7 +37,7 @@
     formFields: $('formFields'), typeCard: $('typeCard'),
     typeInput: $('typeInput'), typeChips: $('typeChips'),
     titleLabel: $('titleLabel'), titleInput: $('titleInput'), bodyInput: $('bodyInput'), bodyHint: $('bodyHint'),
-    acList: $('acList'), typoChips: $('typoChips'),
+    acList: $('acList'), typoChips: $('typoChips'), memoWarn: $('memoWarn'),
     normalizeBanner: $('normalizeBanner'), normSummary: $('normSummary'), normChanges: $('normChanges'),
     normApplyBtn: $('normApplyBtn'), normUndoBtn: $('normUndoBtn'), normDismissBtn: $('normDismissBtn'),
     numberBanner: $('numberBanner'), numSummary: $('numSummary'), numPreview: $('numPreview'),
@@ -775,6 +775,7 @@
         updateNumberBanner();
         updateAutoNoteBanner();
         updateTypoChips();
+        updateMemoWarnings();
         return;
       }
       if (seq !== saveWodSeq) return;
@@ -885,6 +886,7 @@
     updateNormalizeBanner();
     updateAutoNoteBanner();
     updateTypoChips();
+    updateMemoWarnings();
   }
 
   function postSpecial(title, body) {
@@ -1782,6 +1784,7 @@
     updateNumberBanner();
     updateAutoNoteBanner();
     updateTypoChips();
+    updateMemoWarnings();
   }
 
   /* ── 오타 1탭 제안 (v1.9.0) — 4글자 이상 영문 단어가 사전 동작/용어와 1~2글자 차이일 때만 칩으로 제안. 자동 교체 없음 ── */
@@ -1816,6 +1819,55 @@
     var caret = start + suggestion.length;
     try { ta.setRangeText(suggestion, start, end, 'end'); }
     catch (e) { ta.value = text.slice(0, start) + suggestion + text.slice(end); }
+    try { ta.setSelectionRange(caret, caret); } catch (e2) {}
+    state.ac.muted = true;
+    closeAutocomplete();
+    refreshAfterBodyEdit();
+    try { ta.focus(); } catch (e3) {}
+  }
+
+  /* ── 메모 줄 ※ 누락 경고 (v1.10.0 규칙 7) — 자동 삽입 금지 · 누를 때만 그 줄 앞에 ※ 를 붙인다 ── */
+  function updateMemoWarnings() {
+    if (!el.memoWarn || !el.bodyInput) return;
+    var box = el.memoWarn;
+    clearNode(box);
+    if (!MOV || typeof MOV.memoWarnings !== 'function') { box.hidden = true; return; }
+    var list = MOV.memoWarnings(el.bodyInput.value || '');
+    if (!list.length) { box.hidden = true; return; }
+    box.hidden = false;
+    var label = document.createElement('span');
+    label.className = 'memo-warn-label';
+    label.textContent = '※ 누락';
+    box.appendChild(label);
+    var max = 3;
+    list.slice(0, max).forEach(function (w) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'memo-chip';
+      btn.setAttribute('data-start', String(w.start));
+      var shortText = w.text.length > 22 ? w.text.slice(0, 22) + '…' : w.text;
+      btn.setAttribute('aria-label', '메모 줄 앞에 ※ 붙이기: ' + w.text);
+      btn.textContent = '※ ' + shortText;
+      box.appendChild(btn);
+    });
+    if (list.length > max) {
+      var more = document.createElement('span');
+      more.className = 'memo-warn-more';
+      more.textContent = '+' + (list.length - max) + '줄';
+      box.appendChild(more);
+    }
+  }
+  /** 경고 칩을 누를 때만 그 줄 첫 글자 앞에 '※ ' 를 붙인다 (자동 삽입 금지). */
+  function applyMemoPrefix(btn) {
+    if (!btn || !el.bodyInput) return;
+    var start = Number(btn.getAttribute('data-start'));
+    var ta = el.bodyInput;
+    var text = ta.value || '';
+    if (!isFinite(start) || start < 0 || start > text.length || text.slice(start, start + 1) === '※') { updateMemoWarnings(); return; }
+    var ins = '※ ';
+    var caret = start + ins.length;
+    try { ta.setRangeText(ins, start, start, 'end'); }
+    catch (e) { ta.value = text.slice(0, start) + ins + text.slice(start); }
     try { ta.setSelectionRange(caret, caret); } catch (e2) {}
     state.ac.muted = true;
     closeAutocomplete();
@@ -3563,6 +3615,7 @@
     }
     try { updateNormalizeBanner(); } catch (e) {}
     try { updateTypoChips(); } catch (e2) {}
+    try { updateMemoWarnings(); } catch (e3) {}
   }
 
   function loadRules(force) {
@@ -4678,6 +4731,7 @@
     updateNumberBanner();
     updateAutoNoteBanner();
     updateTypoChips();
+    updateMemoWarnings();
     renderHistory();
   }
 
@@ -4745,6 +4799,7 @@
     updateNumberBanner();
     updateAutoNoteBanner();
     updateTypoChips();
+    updateMemoWarnings();
     updateAutocomplete(); // 조합(IME) 중에도 목록만 갱신 — 키보드 가로채기는 아래 keydown 에서 막는다
   });
   el.bodyInput.addEventListener('compositionstart', function () { state.ac.composing = true; });
@@ -4755,6 +4810,7 @@
     updateNumberBanner();
     updateAutoNoteBanner();
     updateTypoChips();
+    updateMemoWarnings();
   });
   el.bodyInput.addEventListener('keydown', function (ev) {
     // 한글 IME 조합 중 Enter·방향키는 조합 확정/커서 이동을 방해하지 않는다
@@ -4852,6 +4908,11 @@
     var btn = ev.target && ev.target.closest ? ev.target.closest('.typo-chip') : null;
     if (!btn) return;
     applyTypoSuggestion(btn);
+  });
+  if (el.memoWarn) el.memoWarn.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.memo-chip') : null;
+    if (!btn) return;
+    applyMemoPrefix(btn);
   });
 
   el.normApplyBtn.addEventListener('click', applyNormalize);
