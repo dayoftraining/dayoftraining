@@ -191,8 +191,8 @@
   ].forEach(function (s) {
     eq(M.normalizeWithChanges(s).count, 0, 'singular stays unchanged: ' + s);
   });
-  // 단위·개수 복수형과 고정 표현은 절대 건드리지 않는다
-  [['20 reps', '20 reps'], ['3 Rounds', '3 Rounds'], ['10 mins', '10 mins'], ['30 secs', '30 secs'],
+  // 단위·개수 복수형과 고정 표현은 절대 건드리지 않는다 (v1.11.0: N Rounds/Parts → NR 은 별도 규칙)
+  [['20 reps', '20 reps'], ['10 mins', '10 mins'], ['30 secs', '30 secs'],
     ['4 sets', '4 sets'], ['200 meters', '200 meters'], ['50 cals', '50 cals'],
     ['10 T2B', '10 T2B'], ["4 Heavy Farmer's Carry", "4 Heavy Farmer's Carry"],
     ['Hands off the bar', 'Hands off the bar'], ['Feet together', 'Feet together'],
@@ -201,7 +201,7 @@
   ].forEach(function (p) {
     eq(M.normalizeText(p[0]), p[1], 'plural guards: ' + p[0] + ' → ' + p[1]);
   });
-  eq(M.normalizeWithChanges('20 reps · 3 Rounds · 10 mins · 30 secs · 4 sets · 200 meters · 50 cals').count, 0,
+  eq(M.normalizeWithChanges('20 reps · 10 mins · 30 secs · 4 sets · 200 meters · 50 cals').count, 0,
     'unit plurals produce zero plural changes');
   // ※ 메모 줄은 복수형도 건드리지 않는다
   eq(M.normalizeText('10 Push-ups\n※ 메모: Burpees · Lunges 참고'), '10 Push-up\n※ 메모: Burpees · Lunges 참고', 'plural rules skip ※ note line');
@@ -978,7 +978,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.10.0', 'VERSION is 1.10.0');
+  eq(M.VERSION, '1.11.0', 'VERSION is 1.11.0');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1381,12 +1381,16 @@
     '2.5min ON / 0.5min OFF × 12R (Team of 2)', 'v1.10.0 R1: × 12 → × 12R');
   eq(M.normalizeText('Team of 3 | 8min ON / 1min OFF × 4R'), 'Team of 3 | 8min ON / 1min OFF × 4R',
     'v1.10.0 R1: already-standard header untouched');
-  // 예외 — 이미 단위가 붙은 × N Parts / Round(s) / Reps
-  ['Team of 2 or 3 | 12min × 3 Parts', 'Team of 3 | 16min × 2 Parts (선 에르그 → 후 근력)',
-    'Team of 3 | 10min × 2 Rounds', 'Team of 3 | 10min × 2 Round', 'Team of 3 | 10min × 2 Reps'
-  ].forEach(function (s) {
-    eq(M.normalizeText(s), s, 'v1.10.0 R1 exception: × N unit stays — ' + s);
+  // v1.11.0: × N Parts / Round(s) 는 N R 로 통일 (Reps 는 그대로)
+  [['Team of 2 or 3 | 12min × 3 Parts', 'Team of 2 or 3 | 12min × 3R'],
+    ['Team of 3 | 16min × 2 Parts (선 에르그 → 후 근력)', 'Team of 3 | 16min × 2R (선 에르그 → 후 근력)'],
+    ['Team of 3 | 10min × 2 Rounds', 'Team of 3 | 10min × 2R'],
+    ['Team of 3 | 10min × 2 Round', 'Team of 3 | 10min × 2R']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'v1.11.0: × N Parts/Rounds → × NR — ' + p[0]);
   });
+  eq(M.normalizeText('Team of 3 | 10min × 2 Reps'), 'Team of 3 | 10min × 2 Reps',
+    'v1.10.0 R1 exception: × N Reps stays');
   // 예외 — 다른 영단어·본문 문장 속 on/off 는 건드리지 않는다
   eq(M.normalizeText('1. 10 Burpee on the Plate'), '1. 10 Burpee to Plate', 'v1.10.0 R1: body on not uppercased (existing Burpee to Plate rule only)');
   eq(M.normalizeText('Synchronized Office · oncoming'), 'Synchronized Office · oncoming', 'v1.10.0 R1: on/off inside other English words untouched');
@@ -1474,6 +1478,29 @@
   eq(M.normalizeText('Sumo Deadlift High-Pull'), 'Sumo Deadlift High-Pull', 'L2: bare Sumo Deadlift High-Pull kept');
   eq(M.normalizeText('BB Sumo Deadlift'), 'BB Sumo DL', 'L2: plain BB Sumo Deadlift → BB Sumo DL still works');
   eq(M.normalizeWithChanges('8 BB Sumo Deadlift High-Pull').count, 0, 'L2: High-Pull phrase has no DL change');
+
+  /* ── 34. v1.11.0 [#44340]: WOD 포맷 Part/Parts/Round/Rounds → R 통일 (반복 횟수만) ── */
+  [['× 3 Rounds', '× 3R'], ['x 3 Rounds', '× 3R'], ['× 3 Round', '× 3R'],
+    ['× 2 Parts', '× 2R'], ['x 2 Parts', '× 2R'], ['× 2 Part', '× 2R'],
+    ['3 Rounds', '3R'], ['2 Parts', '2R'], ['3 Rounds of:', '3R of:'], ['4 Rounds', '4R'],
+    ['Team of 3 | 10min x 2 Rounds', 'Team of 3 | 10min × 2R'],
+    ['5 Rounds: 10 Burpee · 20 WBS', '5R: 10 Burpee · 20 WBS']
+  ].forEach(function (p) {
+    eq(M.normalizeText(p[0]), p[1], 'v1.11.0 R8: ' + p[0] + ' → ' + p[1]);
+  });
+  // 보호 — 섹션 라벨 · 다른 영단어 · 일반 문장
+  ['Part A', 'Part B', 'Part 1', 'Part A:', 'Part B:', 'Part 2 (12m 스트렝스)',
+    'Partner', 'Partner of 2', 'Partial', 'Participants', 'Around', 'Ground', 'Background', 'Surround',
+    'Each Round', 'Round 1', 'Every Round', '※ 바벨 6개 기준 3~4인 1조 / Part B 팀 분할 수행'
+  ].forEach(function (s) {
+    eq(M.normalizeText(s), s, 'v1.11.0 R8 guard: untouched — ' + s);
+  });
+  eq(M.normalizeWithChanges('Partner · Around · Ground · Background · Surround · Partial · Participants · Part A: · Part 1').count, 0,
+    'v1.11.0 R8 guard: protected words/labels produce zero changes');
+  // 멱등성
+  var r8Once = M.normalizeWithChanges('Team of 3 | 4 Rounds of:\n× 2 Parts\n3 Rounds');
+  eq(r8Once.text, 'Team of 3 | 4R of:\n× 2R\n3R', 'v1.11.0 R8 full block normalization');
+  eq(M.normalizeWithChanges(r8Once.text).count, 0, 'v1.11.0 R8 normalization is idempotent');
 
   finish();
 

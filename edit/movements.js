@@ -18,6 +18,8 @@
  *   8) WOD 표기 통일 7규칙 + SMDLHP (v1.10.0 · 2027-01-01 [#42004]·[#41964]) — 헤더 줄 인터벌 on/off→ON / OFF · x→× · × N→× NR (× N Parts/Rounds 예외),
  *      Team of 2~3→Team of 2 or 3 · 연관부위→다부위 · DB Fly→DB Chest Fly (Reverse Fly 제외) · 운동 선택 슬래시 공백 제거 (문장 구분 예외) · 싱크로→Synchro · SMDLHP→Sumo Deadlift High Pull.
  *      메모 줄 ※ 누락은 자동 삽입하지 않고 memoWarnings() 로 경고 배지만 띄운다.
+ *   9) N Rounds/Parts → NR 통일 (v1.11.0 · 2027-01-02 [#44340]) — 반복 횟수를 뜻하는 N Rounds/Round/Parts/Part 만 R 로 (3 Rounds of: → 3R of: · × 3 Rounds → × 3R).
+ *      섹션 라벨(Part A · Part B · Part 1)과 다른 영단어(Partner · Partial · Around · Ground · Background · Surround)는 건드리지 않는다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -28,7 +30,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.10.0';
+  var VERSION = '1.11.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -208,6 +210,13 @@
         if (/^[ \t\u00a0]*(?:[A-Za-z]|라운드|파트|회|세트|번)/.test(rest)) return m; // Parts · Round(s) · Reps 등 이미 단위가 붙음
         return prefix + ' × ' + num + 'R';
       } },
+    { id: 'rounds-x', label: 'x N Rounds/Parts → × NR',
+      re: /(^|[ \t])[xX][ \t]+(\d+(?:\.\d+)?)[ \t\u00a0]*(?:Rounds?|Parts?)\b/g,
+      to: function (m, lead, num) { return lead + '× ' + num + 'R'; } },
+    { id: 'rounds-parts-R', label: 'N Rounds/Parts → NR',
+      // 반복 횟수만 — 'Part A' · 'Part 1' · 'Partner' · 'Partial' · 'Around' · 'Ground' 등은 숫자+단어 경계 조건이라 걸리지 않는다
+      re: /\b(\d+(?:\.\d+)?)[ \t\u00a0]*(?:Rounds?|Parts?)\b/gi,
+      to: '$1R' },
     { id: 'team-of-or', label: 'Team of 2~3 → Team of 2 or 3',
       re: /\bTeam\s+of\s+(\d+)\s*[~～〜]\s*(\d+)\b/gi, to: 'Team of $1 or $2', notes: true },
     { id: 'multi-part-ko', label: '연관부위 → 다부위', re: /연관부위/g, to: '다부위', notes: true },
