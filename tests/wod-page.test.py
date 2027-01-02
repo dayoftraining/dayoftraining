@@ -167,17 +167,47 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '회원 확인 후 이용해 주세요.'})
             mode = (q.get('mode') or ['board'])[0]
             if mode == 'me':
+                recs = sorted(self.server.me_records,
+                              key=lambda r: (str(r.get('date') or ''), str(r.get('createdAt') or '')), reverse=True)
+                prmap = {}
+                for r in recs:
+                    key = (str(r.get('exercise') or '').lower(), str(r.get('unit') or ''))
+                    p = prmap.get(key)
+                    if p is None:
+                        p = {'exercise': r.get('exercise'), 'unit': r.get('unit'), 'count': 0, 'best': None}
+                        prmap[key] = p
+                    p['count'] += 1
+                    metric = None
+                    try:
+                        if r.get('unit') == '시간':
+                            parts = str(r.get('value') or '').split(':')
+                            if len(parts) == 2:
+                                metric = int(parts[0]) * 60 + int(parts[1])
+                            better = metric is not None and (p['best'] is None or metric < p['best'][0])
+                        else:
+                            metric = float(str(r.get('value') or '').replace(',', ''))
+                            better = p['best'] is None or metric > p['best'][0]
+                    except Exception:
+                        better = False
+                    if better:
+                        p['best'] = (metric, r.get('value'), r.get('date'), r.get('id'))
+                prs = []
+                for p in prmap.values():
+                    if p['best'] is None:
+                        continue
+                    prs.append({'exercise': p['exercise'], 'unit': p['unit'], 'value': p['best'][1],
+                                'date': p['best'][2], 'recordId': p['best'][3], 'count': p['count']})
+                prs.sort(key=lambda x: str(x['date']), reverse=True)
                 me = {
-                    'ok': True, 'name': '김도윤', 'nickname': '데드왕', 'count': 2,
+                    'ok': True, 'name': '김도윤', 'nickname': '데드왕', 'count': len(recs),
                     'supportsPrivacy': bool(getattr(self.server, 'supports_privacy', True)),
-                    'prs': [
-                        {'exercise': 'Back Squat', 'unit': 'kg', 'value': '100', 'date': '2026-12-28', 'recordId': 'r1', 'count': 2},
-                        {'exercise': 'Row', 'unit': 'm', 'value': '2000', 'date': '2026-12-30', 'recordId': 'r3', 'count': 1},
-                    ],
+                    'prs': prs,
                     'records': [
-                        {'id': 'r3', 'date': '2026-12-30', 'classType': '하이브리드', 'name': '김도윤', 'exercise': 'Row', 'value': '2000', 'unit': 'm', 'note': '', 'public': True, 'createdAt': '2026-12-30T01:00:00.000Z'},
-                        {'id': 'r1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
-                        {'id': 'r2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '95', 'unit': 'kg', 'note': '비공개 메모', 'public': False, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                        {'id': r.get('id'), 'date': r.get('date'), 'classType': r.get('classType', ''),
+                         'name': r.get('name', '김도윤'), 'exercise': r.get('exercise'),
+                         'value': str(r.get('value')), 'unit': r.get('unit', ''),
+                         'note': r.get('note', ''), 'public': r.get('public', True) is not False,
+                         'createdAt': r.get('createdAt', '')} for r in recs
                     ],
                 }
                 return self._json(200, me)
@@ -225,30 +255,34 @@ class Handler(BaseHTTPRequestHandler):
             self.server.records_posts.append(p)
             action = str(p.get('action') or 'add')
             if action == 'add':
+                if getattr(self.server, 'fail_add', False):
+                    return self._json(500, {'ok': False, 'error': 'upstream_error', 'field': 'value', 'message': '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'})
                 fail_ex = getattr(self.server, 'fail_add_exercise', None)
                 if fail_ex and p.get('exercise') == fail_ex:
                     return self._json(500, {'ok': False, 'error': 'upstream_error', 'field': 'value', 'message': '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'})
+                self.server.seq += 1
                 rec = {
-                    'id': 'new1', 'date': p.get('date'), 'classType': p.get('classType', ''), 'name': '김도윤',
+                    'id': 'n%d' % self.server.seq, 'date': p.get('date'), 'classType': p.get('classType', ''), 'name': '김도윤',
                     'nickname': p.get('nickname', ''), 'exercise': p.get('exercise'), 'value': str(p.get('value')),
                     'unit': p.get('unit', 'kg'), 'note': p.get('note', ''), 'public': p.get('public', True) is not False,
                     'createdAt': '2027-01-02T02:00:00.000Z',
                 }
-                for r in self.server.me_records:
-                    if r['exercise'] == rec['exercise'] and r['unit'] == rec['unit']:
-                        try:
-                            if rec['unit'] == '시간':
-                                pass
-                            elif float(rec['value']) > float(r['value']):
-                                r['value'] = rec['value']
-                        except Exception:
-                            pass
                 self.server.me_records.append(rec)
                 return self._json(201, {'ok': True, 'record': rec})
             if action == 'nickname':
                 self.server.nick = str(p.get('nickname') or '')
                 return self._json(200, {'ok': True, 'nickname': self.server.nick})
             if action == 'delete':
+                if getattr(self.server, 'fail_delete', False):
+                    return self._json(500, {'ok': False, 'error': 'upstream_error', 'message': '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'})
+                hit = None
+                for i, r in enumerate(self.server.me_records):
+                    if r.get('id') == p.get('id'):
+                        hit = i
+                        break
+                if hit is None:
+                    return self._json(404, {'ok': False, 'error': 'not_found', 'message': '해당 기록을 찾을 수 없습니다.'})
+                self.server.me_records.pop(hit)
                 return self._json(200, {'ok': True, 'deleted': True, 'id': p.get('id')})
             return self._json(400, {'ok': False, 'error': 'bad_request', 'message': 'unknown action'})
         return self._json(404, {'ok': False, 'error': 'not_found'})
@@ -260,7 +294,14 @@ def main():
     server.log = []
     server.login_attempts = []
     server.records_posts = []
-    server.me_records = []
+    server.me_records = [
+        {'id': 'r3', 'date': '2026-12-30', 'classType': '하이브리드', 'name': '김도윤', 'exercise': 'Row', 'value': '2000', 'unit': 'm', 'note': '', 'public': True, 'createdAt': '2026-12-30T01:00:00.000Z'},
+        {'id': 'r1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+        {'id': 'r2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '95', 'unit': 'kg', 'note': '비공개 메모', 'public': False, 'createdAt': '2026-12-29T01:00:00.000Z'},
+    ]
+    server.seq = 0
+    server.fail_add = False
+    server.fail_delete = False
     server.nick = '데드왕'
     server.supports_privacy = True
     server.fail_add_exercise = None
@@ -392,8 +433,10 @@ def main():
                 check('placeholder shows last kg record value (95)', '95' in page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'placeholder'))
                 hint = page.inner_text('#addPrevHint')
                 check('PR line above input: 지난 최고 100kg (12/28) · 최근 95kg (12/29)', '지난 최고: 100kg (12/28)' in hint and '95kg (12/29)' in hint, hint)
-                check('quick weight presets visible for kg (Back Squat → 20·40·60·80·100)',
-                      page.locator('#addPresets .preset-chip').all_inner_texts() == ['20', '40', '60', '80', '100'], page.locator('#addPresets .preset-chip').all_inner_texts())
+                check('quick weight presets visible for kg (Back Squat → 7.5·15·20·30·40·50·60·80·100 + -5/+5)',
+                      page.locator('#addPresets .preset-chip').all_inner_texts() == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100']
+                      and page.locator('#addPresets .preset-step').all_inner_texts() == ['-5', '+5'],
+                      (page.locator('#addPresets .preset-chip').all_inner_texts(), page.locator('#addPresets .preset-step').all_inner_texts()))
                 # 시간 종목(AMRAP)은 시간 단위로
                 page.fill('#addExercise', 'AMRAP 20min')
                 page.dispatch_event('#addExercise', 'change')
@@ -776,8 +819,8 @@ def main():
                 page.wait_for_timeout(60)
                 pv = page.input_value('#addValue')
                 pon = page.locator('#addPresets .preset-chip.is-on').all_inner_texts()
-                check('PR97: barbell presets 20·40·60·80·100; tapping 80 fills value and marks is-on',
-                      presets_bb == ['20', '40', '60', '80', '100'] and pv == '80' and pon == ['80'], (presets_bb, pv, pon))
+                check('PR98: barbell presets 7.5·15·20·30·40·50·60·80·100 + -5/+5; tapping 80 fills value and marks is-on',
+                      presets_bb == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100'] and pv == '80' and pon == ['80'], (presets_bb, pv, pon))
                 page.fill('#addValue', '85')
                 page.wait_for_timeout(50)
                 check('PR97: typing a custom value clears preset is-on', page.locator('#addPresets .preset-chip.is-on').count() == 0)
@@ -785,7 +828,9 @@ def main():
                 page.dispatch_event('#addExercise', 'change')
                 page.wait_for_timeout(60)
                 presets_db = page.locator('#addPresets .preset-chip').all_inner_texts()
-                check('PR97: DB presets 8·12·16·20·24·28·32', presets_db == ['8', '12', '16', '20', '24', '28', '32'], presets_db)
+                check('PR98: DB presets 5·7.5·10·12.5·15·17.5·20·22.5·25·30 (10 chips, no step buttons)',
+                      presets_db == ['5', '7.5', '10', '12.5', '15', '17.5', '20', '22.5', '25', '30']
+                      and page.locator('#addPresets .preset-step').count() == 0, presets_db)
 
                 # + 동작 추가: 2줄 동시 저장 (순차 POST) + 전체 성공 토스트 + 1줄 초기화
                 page.fill('#addExercise', 'Back Squat')
@@ -923,6 +968,355 @@ def main():
                       not logout_add['inAdd'] and not logout_add['inForm'] and logout_add['count'] == 1 and not logout_add['memberBar'], logout_add)
                 check('PR97 logout sits quietly next to 수정 in 내 기록 who-top',
                       logout_me['visible'] and logout_me['text'] == '로그아웃' and logout_me['inMe'] and logout_me['sameTop'] and logout_me['muted'], logout_me)
+
+                # 10-h3) PR #98 — 실제 기구별 무게 프리셋(DB·KB·바벨 + 바벨 -5/+5) · 내 기록 인라인 수정(add→delete)
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+
+                def set_ex(name):
+                    page.fill('#addExercise', name)
+                    page.dispatch_event('#addExercise', 'change')
+                    page.wait_for_timeout(60)
+
+                set_ex('DB Thruster')
+                db_chips = page.locator('#addPresets .preset-chip').all_inner_texts()
+                db_steps = page.locator('#addPresets .preset-step').count()
+                check('PR98 add: DB presets = 5·7.5·10·12.5·15·17.5·20·22.5·25·30 (10, no steps)',
+                      db_chips == ['5', '7.5', '10', '12.5', '15', '17.5', '20', '22.5', '25', '30'] and db_steps == 0, (db_chips, db_steps))
+                set_ex('KB Sumo Deadlift')
+                kb_chips = page.locator('#addPresets .preset-chip').all_inner_texts()
+                kb_steps = page.locator('#addPresets .preset-step').count()
+                check('PR98 add: KB presets = 4·6·8·12·16·20·24·28·32 (9, no steps)',
+                      kb_chips == ['4', '6', '8', '12', '16', '20', '24', '28', '32'] and kb_steps == 0, (kb_chips, kb_steps))
+                set_ex('Back Squat')
+                bb_chips = page.locator('#addPresets .preset-chip').all_inner_texts()
+                bb_steps = page.locator('#addPresets .preset-step').all_inner_texts()
+                check('PR98 add: barbell presets 7.5..100 (9) + -5/+5',
+                      bb_chips == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100'] and bb_steps == ['-5', '+5'], (bb_chips, bb_steps))
+                kind_cases = [('DB Row', '5'), ('Dumbbell Thruster', '5'), ('덤벨 스내치', '5'),
+                              ('KB Swing', '4'), ('Kettlebell Clean', '4'), ('케틀벨 스윙', '4'),
+                              ('Deadlift', '7.5'), ('Wall Ball', '7.5'), ('Bench Press', '7.5')]
+                bad_kinds = []
+                for nm, want_first in kind_cases:
+                    set_ex(nm)
+                    got_first = page.locator('#addPresets .preset-chip').first.inner_text()
+                    if got_first != want_first:
+                        bad_kinds.append((nm, got_first, want_first))
+                check('PR98 add: exercise → preset kind (DB Row/Dumbbell/덤벨→DB, KB/Kettlebell/케틀벨→KB, else barbell)', not bad_kinds, bad_kinds)
+
+                set_ex('Back Squat')
+                page.fill('#addValue', '')
+                page.locator('#addPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(40)
+                s_empty_plus = page.input_value('#addValue')
+                page.fill('#addValue', '')
+                page.locator('#addPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(40)
+                s_empty_minus = page.input_value('#addValue')
+                page.fill('#addValue', '7.5')
+                page.locator('#addPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(40)
+                s_75 = page.input_value('#addValue')
+                page.fill('#addValue', '40')
+                page.locator('#addPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(40)
+                s_40p = page.input_value('#addValue')
+                page.fill('#addValue', '40')
+                page.locator('#addPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(40)
+                s_40m = page.input_value('#addValue')
+                page.fill('#addValue', '0')
+                page.locator('#addPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(40)
+                s_zero = page.input_value('#addValue')
+                check('PR98 add: barbell ±5 — empty+5=5, empty-5 unchanged, 7.5+5=12.5, 40+5=45, 40-5=35, 0-5=0',
+                      (s_empty_plus, s_empty_minus, s_75, s_40p, s_40m, s_zero) == ('5', '', '12.5', '45', '35', '0'),
+                      (s_empty_plus, s_empty_minus, s_75, s_40p, s_40m, s_zero))
+                page.fill('#addValue', '')
+                page.locator('#addPresets .preset-chip', has_text='15').first.click()
+                page.wait_for_timeout(40)
+                on15 = page.locator('#addPresets .preset-chip.is-on').all_inner_texts()
+                page.locator('#addPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(40)
+                on_after = page.locator('#addPresets .preset-chip.is-on').all_inner_texts()
+                check('PR98 add: ±5 result re-syncs preset is-on (15 → +5 = 20 → is-on 20)',
+                      page.input_value('#addValue') == '20' and on15 == ['15'] and on_after == ['20'], (on15, on_after))
+                set_ex('AMRAP 20min')
+                check('PR98 add: presets (incl. ±5) hidden for 시간', page.locator('#addPresets').is_hidden())
+                set_ex('Back Squat')
+                fit = page.evaluate("""() => { const row = document.getElementById('addPresets'); const r = row.getBoundingClientRect();
+                    const chips = [...row.children].map(c => c.getBoundingClientRect());
+                    const tops = [...new Set(chips.map(c => Math.round(c.top)))];
+                    return { lines: tops.length, overflow: r.right > innerWidth || document.documentElement.scrollWidth > innerWidth + 0.5, right: r.right, vw: innerWidth }; }""")
+                check('PR98 add 390px: barbell presets (9 + 2 steps) wrap within 2 lines and no horizontal overflow',
+                      fit['lines'] <= 2 and not fit['overflow'], fit)
+
+                # 내 기록 인라인 수정 — 깨끗한 시드로 리셋
+                server.me_records[:] = [
+                    {'id': 'e1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                    {'id': 'e2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '95', 'unit': 'kg', 'note': '비공개 메모', 'public': False, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                    {'id': 'e3', 'date': '2026-12-30', 'classType': '하이브리드', 'name': '김도윤', 'exercise': 'Row', 'value': '2000', 'unit': 'm', 'note': '', 'public': True, 'createdAt': '2026-12-30T01:00:00.000Z'},
+                    {'id': 'e4', 'date': '2026-12-30', 'classType': '컨디셔닝', 'name': '김도윤', 'exercise': 'WOD', 'value': '15:30', 'unit': '시간', 'note': '', 'public': True, 'createdAt': '2026-12-30T02:00:00.000Z'},
+                ]
+                server.fail_add = False
+                server.fail_delete = False
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+
+                rows_info = page.evaluate("""() => { const rows = [...document.querySelectorAll('#meBody .rec-row')];
+                    const card = document.querySelector('#meBody .hist-group').getBoundingClientRect();
+                    return { rows: rows.length,
+                      allHaveEdit: rows.every(r => !!r.querySelector('.rec-edit')),
+                      allHaveDel: rows.every(r => !!r.querySelector('.rec-del')),
+                      editTexts: [...document.querySelectorAll('#meBody .rec-edit')].map(b => b.textContent.trim()),
+                      inCard: rows.every(r => { const a = r.querySelector('.rec-actions'); const b = a.getBoundingClientRect(); return b.right <= card.right + 0.5 && b.left >= card.left - 0.5; }),
+                      sameLine: rows.every(r => { const a = r.querySelector('.rec-edit').getBoundingClientRect(); const b = r.querySelector('.rec-del').getBoundingClientRect(); return Math.abs(a.top - b.top) < 2 && b.left >= a.right - 0.5; }),
+                      overflow: document.documentElement.scrollWidth > innerWidth + 0.5 }; }""")
+                check('PR98 me 390px: every record row has 수정 next to 삭제, aligned within the card with no overflow/wrap',
+                      rows_info['rows'] == 4 and rows_info['allHaveEdit'] and rows_info['allHaveDel']
+                      and rows_info['editTexts'] == ['수정'] * 4 and rows_info['inCard'] and rows_info['sameLine'] and not rows_info['overflow'], rows_info)
+
+                page.locator('#meBody .rec-row').filter(has_text='100').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                ed1 = page.evaluate("""() => { const p = document.getElementById('meEditPanel');
+                    const row = document.querySelector('#meBody .rec-row.is-editing');
+                    return { panelInCard: !!p.closest('.hist-group'), editingRow: !!row,
+                      rowActions: row ? row.querySelectorAll('.rec-actions, .rec-edit, .rec-del').length : -1,
+                      ex: document.getElementById('meEditExercise').value, val: document.getElementById('meEditValue').value,
+                      note: document.getElementById('meEditNote').value, pub: document.getElementById('meEditPublic').checked,
+                      pubVisible: !document.getElementById('meEditPublicRow').hidden,
+                      units: [...document.querySelectorAll('#meEditUnitChips .chip')].map(b => b.textContent),
+                      activeUnit: [...document.querySelectorAll('#meEditUnitChips .chip.active')].map(b => b.textContent),
+                      presets: [...document.querySelectorAll('#meEditPresets .preset-chip')].map(b => b.textContent),
+                      steps: [...document.querySelectorAll('#meEditPresets .preset-step')].map(b => b.textContent),
+                      cancel: document.getElementById('meEditCancel').textContent.trim(), save: document.getElementById('meEditSave').textContent.trim(),
+                      overflow: (() => { const r = p.getBoundingClientRect(); const c = p.closest('.hist-group').getBoundingClientRect(); return r.right > c.right + 0.5 || document.documentElement.scrollWidth > innerWidth + 0.5; })() }; }""")
+                check('PR98 edit: 수정 opens compact inline panel inside the same card; editing row hides 수정/삭제',
+                      ed1['panelInCard'] and ed1['editingRow'] and ed1['rowActions'] == 0, ed1)
+                check('PR98 edit: fields prefilled from record (Back Squat 100 kg, public checked, memo empty, 취소/저장)',
+                      ed1['ex'] == 'Back Squat' and ed1['val'] == '100' and ed1['note'] == '' and ed1['pub'] and ed1['pubVisible']
+                      and ed1['cancel'] == '취소' and ed1['save'] == '저장', ed1)
+                check('PR98 edit: kg unit shows same presets (9 + -5/+5) and 3 unit chips, no overflow at 390px',
+                      ed1['units'] == ['kg', '시간', 'cal'] and ed1['activeUnit'] == ['kg']
+                      and ed1['presets'] == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100'] and ed1['steps'] == ['-5', '+5'] and not ed1['overflow'], ed1)
+
+                page.locator('#meEditPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(50)
+                v_after_plus = page.input_value('#meEditValue')
+                page.locator('#meEditPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(50)
+                v_after_minus = page.input_value('#meEditValue')
+                page.fill('#meEditExercise', 'DB Thruster')
+                page.wait_for_timeout(80)
+                ed_db = page.evaluate("""() => ({ presets: [...document.querySelectorAll('#meEditPresets .preset-chip')].map(b => b.textContent), steps: document.querySelectorAll('#meEditPresets .preset-step').length })""")
+                page.fill('#meEditExercise', 'KB Swing')
+                page.wait_for_timeout(80)
+                ed_kb = page.evaluate("""() => ({ presets: [...document.querySelectorAll('#meEditPresets .preset-chip')].map(b => b.textContent), steps: document.querySelectorAll('#meEditPresets .preset-step').length })""")
+                check('PR98 edit: ±5 works in edit (100+5=105, 105-5=100) and presets follow exercise kind (DB 10 / KB 9, no steps)',
+                      (v_after_plus, v_after_minus) == ('105', '100')
+                      and ed_db['presets'] == ['5', '7.5', '10', '12.5', '15', '17.5', '20', '22.5', '25', '30'] and ed_db['steps'] == 0
+                      and ed_kb['presets'] == ['4', '6', '8', '12', '16', '20', '24', '28', '32'] and ed_kb['steps'] == 0, (v_after_plus, v_after_minus, ed_db, ed_kb))
+                page.fill('#meEditExercise', 'Back Squat')
+                page.wait_for_timeout(50)
+                page.fill('#meEditValue', '110')
+                page.fill('#meEditNote', '수정 메모')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_function("() => document.getElementById('toast').classList.contains('show') && document.getElementById('toast').textContent.indexOf('기록 수정 완료') >= 0", timeout=8000)
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=5000)
+                page.wait_for_timeout(400)
+                edit_posts = server.records_posts[posts_before:]
+                e_add = next((p for p in edit_posts if p.get('action') == 'add'), None)
+                e_del = next((p for p in edit_posts if p.get('action') == 'delete'), None)
+                check('PR98 edit save: calls add BEFORE delete',
+                      len(edit_posts) == 2 and edit_posts[0].get('action') == 'add' and edit_posts[1].get('action') == 'delete', edit_posts)
+                check('PR98 edit save: add keeps date/classType, sends new value/note/unit kg/public true/nickname, session only',
+                      e_add and e_add.get('date') == '2026-12-28' and e_add.get('classType') == '스트렝스' and e_add.get('exercise') == 'Back Squat'
+                      and e_add.get('value') == '110' and e_add.get('unit') == 'kg' and e_add.get('note') == '수정 메모' and e_add.get('public') is True
+                      and e_add.get('nickname') == '데드왕' and 'name' not in e_add and 'last4' not in e_add, e_add)
+                check('PR98 edit save: delete targets the original record id e1', bool(e_del) and e_del.get('id') == 'e1', e_del)
+                me_text = page.inner_text('#meBody')
+                old_100_gone = page.evaluate("""() => ![...document.querySelectorAll('#meBody .rec-row')].some(r => r.querySelector('.rec-val').textContent.replace(/\\s+/g, '') === '100kg')""")
+                pr_bs = page.evaluate("""() => { const c = [...document.querySelectorAll('#meBody .pr-card')].find(c => c.querySelector('.pr-ex').textContent === 'Back Squat'); return c ? c.querySelector('.pr-val').textContent.replace(/\\s+/g, ' ').trim() : ''; }""")
+                check('PR98 edit save: list + 최고기록 refresh immediately (110 shown, old 100 gone, PR Back Squat 110)',
+                      '110' in me_text and '수정 메모' in me_text and old_100_gone and '110' in pr_bs, (me_text[:200], old_100_gone, pr_bs))
+
+                # 변경 없이 저장 → 서버 호출 없이 편집만 닫힘
+                posts_before = len(server.records_posts)
+                page.locator('#meBody .rec-row').filter(has_text='110').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=5000)
+                page.wait_for_timeout(200)
+                check('PR98 edit: saving with no changes closes the panel without any server call',
+                      len(server.records_posts) == posts_before and page.locator('#meEditPanel').count() == 0, len(server.records_posts) - posts_before)
+
+                # 취소 → 서버 호출 없이 닫힘
+                page.locator('#meBody .rec-row').filter(has_text='110').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditValue', '999')
+                page.click('#meEditCancel')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=5000)
+                check('PR98 edit: 취소 discards edits and closes without a server call', len(server.records_posts) == posts_before)
+
+                # add 실패 → 기존 기록 유지 · 인라인 오류 · 편집 유지 · delete 호출 없음
+                server.fail_add = True
+                page.locator('#meBody .rec-row').filter(has_text='110').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditValue', '115')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditMsg:not([hidden])', timeout=5000)
+                page.wait_for_timeout(200)
+                fail_state = page.evaluate("""() => ({ msg: document.getElementById('meEditMsg').textContent,
+                    panelOpen: !!document.getElementById('meEditPanel'), val: document.getElementById('meEditValue').value })""")
+                fail_posts = server.records_posts[posts_before:]
+                check('PR98 edit add-fail: inline error shown, edit stays open with typed value, no delete call, original intact',
+                      fail_state['panelOpen'] and fail_state['val'] == '115' and '저장하지 못했어요' in fail_state['msg']
+                      and len(fail_posts) == 1 and fail_posts[0].get('action') == 'add'
+                      and any(r['id'] != 'e1' and r['value'] == '110' for r in server.me_records), (fail_state, fail_posts))
+                server.fail_add = False
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                check('PR98 edit add-fail retry: save succeeds after failure clears (115 saved, old 110 deleted)',
+                      any(r['value'] == '115' for r in server.me_records) and not any(r['value'] == '110' for r in server.me_records), [r['value'] for r in server.me_records])
+
+                # delete 실패 → add 성공 후 delete 실패: 목록 재조회 + 안내 배너 + 편집 닫힘(중복 재제출 방지)
+                server.fail_delete = True
+                page.locator('#meBody .rec-row').filter(has_text='115').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditNote', '삭제 실패 테스트')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meNotice:not([hidden])', timeout=8000)
+                page.wait_for_timeout(400)
+                df_state = page.evaluate("""() => ({ notice: document.getElementById('meNotice') ? document.getElementById('meNotice').textContent : '',
+                    panelOpen: !!document.getElementById('meEditPanel'),
+                    vals: [...document.querySelectorAll('#meBody .rec-row')].map(r => r.querySelector('.rec-val').textContent.replace(/\\s+/g, ' ').trim()),
+                    notes: [...document.querySelectorAll('#meBody .rec-row')].map(r => r.textContent) })""")
+                df_posts = server.records_posts[posts_before:]
+                check('PR98 edit delete-fail: add then delete tried; notice banner with exact message; edit panel closed',
+                      len(df_posts) == 2 and [p.get('action') for p in df_posts] == ['add', 'delete']
+                      and df_state['notice'] == '새 기록은 저장됐지만 기존 기록 삭제에 실패했어요. 이전 항목을 직접 삭제해 주세요.'
+                      and not df_state['panelOpen'], (df_posts, df_state))
+                check('PR98 edit delete-fail: list reloaded showing both the new record and the old one (for manual delete)',
+                      any('삭제 실패 테스트' in n for n in df_state['notes']) and df_state['vals'].count('115kg') >= 2, df_state['vals'])
+                server.fail_delete = False
+
+                # 비공개 기록 수정 — 체크박스 기본 unchecked · 저장 시 public:false 유지
+                server.me_records[:] = [
+                    {'id': 'p1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                    {'id': 'p2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '95', 'unit': 'kg', 'note': '비공개 메모', 'public': False, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                    {'id': 'p3', 'date': '2026-12-30', 'classType': '하이브리드', 'name': '김도윤', 'exercise': 'Row', 'value': '2000', 'unit': 'm', 'note': '', 'public': True, 'createdAt': '2026-12-30T01:00:00.000Z'},
+                    {'id': 'p4', 'date': '2026-12-30', 'classType': '컨디셔닝', 'name': '김도윤', 'exercise': 'WOD', 'value': '15:30', 'unit': '시간', 'note': '', 'public': True, 'createdAt': '2026-12-30T02:00:00.000Z'},
+                ]
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                page.locator('#meBody .rec-row').filter(has_text='비공개 메모').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                priv0 = page.evaluate("""() => ({ checked: document.getElementById('meEditPublic').checked,
+                    visible: !document.getElementById('meEditPublicRow').hidden, note: document.getElementById('meEditNote').value })""")
+                page.fill('#meEditNote', '비공개 수정')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                pp = server.records_posts[posts_before:]
+                pad = next((p for p in pp if p.get('action') == 'add'), {})
+                pdel = next((p for p in pp if p.get('action') == 'delete'), {})
+                check('PR98 edit private: checkbox shown unchecked (public:false kept as default)',
+                      priv0['visible'] and priv0['checked'] is False and priv0['note'] == '비공개 메모', priv0)
+                check('PR98 edit private: add keeps public:false with empty nickname and deletes old id p2',
+                      pad.get('public') is False and pad.get('nickname') == '' and pad.get('note') == '비공개 수정'
+                      and pad.get('date') == '2026-12-29' and pad.get('classType') == '스트렝스' and pdel.get('id') == 'p2', (pad, pdel))
+
+                # 시간 단위 수정 — 00:00 자동 콜론 + 검증(00:00/12:60 차단) + 12:34 저장
+                page.locator('#meBody .rec-row').filter(has_text='15:30').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                t_edit = page.evaluate("""() => ({ active: [...document.querySelectorAll('#meEditUnitChips .chip.active')].map(b => b.textContent),
+                    placeholder: document.getElementById('meEditValue').placeholder, inputmode: document.getElementById('meEditValue').getAttribute('inputmode'),
+                    presetsHidden: document.getElementById('meEditPresets').hidden })""")
+                check('PR98 edit 시간: active unit 시간, placeholder 00:00, numeric inputmode, presets hidden',
+                      t_edit['active'] == ['시간'] and t_edit['placeholder'] == '00:00' and t_edit['inputmode'] == 'numeric' and t_edit['presetsHidden'], t_edit)
+                page.fill('#meEditValue', '0000')
+                page.wait_for_timeout(50)
+                tv1 = page.input_value('#meEditValue')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_timeout(150)
+                tm1 = page.inner_text('#meEditMsg')
+                page.fill('#meEditValue', '1260')
+                page.wait_for_timeout(50)
+                tv2 = page.input_value('#meEditValue')
+                page.click('#meEditSave')
+                page.wait_for_timeout(150)
+                tm2 = page.inner_text('#meEditMsg')
+                check('PR98 edit 시간: mask 0000→00:00 and 1260→12:60, both blocked with inline message, no POST',
+                      tv1 == '00:00' and tv2 == '12:60' and '시간은 00:00 형식으로 입력해 주세요. 예: 18:40' in tm1 and tm1 == tm2
+                      and len(server.records_posts) == posts_before, (tv1, tv2, tm1, tm2, len(server.records_posts) - posts_before))
+                page.fill('#meEditValue', '1234')
+                page.wait_for_timeout(50)
+                tv3 = page.input_value('#meEditValue')
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                tp = server.records_posts[posts_before:]
+                tadd = next((p for p in tp if p.get('action') == 'add'), {})
+                tdel = next((p for p in tp if p.get('action') == 'delete'), {})
+                check('PR98 edit 시간: 1234 masked to 12:34 and saved with unit 시간, original date/classType kept, old p4 deleted',
+                      tv3 == '12:34' and tadd.get('unit') == '시간' and tadd.get('value') == '12:34' and tadd.get('date') == '2026-12-30'
+                      and tadd.get('classType') == '컨디셔닝' and tdel.get('id') == 'p4', (tv3, tadd, tdel))
+
+                # 레거시 단위(m) 기록 수정 — 기존 단위 칩을 임시 유지해 유실 방지
+                page.locator('#meBody .rec-row').filter(has_text='2000').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                leg = page.evaluate("""() => ({ units: [...document.querySelectorAll('#meEditUnitChips .chip')].map(b => b.textContent),
+                    active: [...document.querySelectorAll('#meEditUnitChips .chip.active')].map(b => b.textContent),
+                    presetsHidden: document.getElementById('meEditPresets').hidden })""")
+                page.fill('#meEditValue', '2500')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                lp = server.records_posts[posts_before:]
+                ladd = next((p for p in lp if p.get('action') == 'add'), {})
+                ldel = next((p for p in lp if p.get('action') == 'delete'), {})
+                check('PR98 edit legacy unit: chips kg·시간·cal + m with m active, presets hidden',
+                      leg['units'] == ['kg', '시간', 'cal', 'm'] and leg['active'] == ['m'] and leg['presetsHidden'], leg)
+                check('PR98 edit legacy unit: saved keeping unit m (2500) and old p3 deleted',
+                      ladd.get('unit') == 'm' and ladd.get('value') == '2500' and ladd.get('date') == '2026-12-30' and ldel.get('id') == 'p3', (ladd, ldel))
+
+                # supportsPrivacy=false → 보드 공개 체크박스 숨김 · 기존 비공개 상태는 그대로 보존
+                server.supports_privacy = False
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                page.locator('#meBody .rec-row').filter(has_text='비공개 수정').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                priv_hidden = page.evaluate("""() => { const row = document.getElementById('meEditPublicRow'); return { hidden: row.hidden,
+                    visible: !!row.getBoundingClientRect().width && !row.hidden }; }""")
+                page.fill('#meEditNote', 'v24 비공개 유지')
+                posts_before = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                vp = server.records_posts[posts_before:]
+                vadd = next((p for p in vp if p.get('action') == 'add'), {})
+                check('PR98 edit supportsPrivacy=false: 보드 공개 checkbox hidden and existing private record still saves public:false',
+                      priv_hidden['hidden'] and not priv_hidden['visible'] and vadd.get('public') is False and vadd.get('nickname') == '', (priv_hidden, vadd))
+                server.supports_privacy = True
 
                 check('no page errors on mobile session', len(errs) == 0, errs[:3])
                 ctx.close()
