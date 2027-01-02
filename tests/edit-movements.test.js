@@ -978,7 +978,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.11.0', 'VERSION is 1.11.0');
+  eq(M.VERSION, '1.12.0', 'VERSION is 1.12.0');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1469,7 +1469,13 @@
   eq(M.normalizeText('12min ON / 1min OFF x 3'), '12min ON / 1min OFF × 3R',
     'H3: on/off x N → ON / OFF × NR');
   eq(M.normalizeText('12min ON × 2'), '12min ON × 2R', 'H3: × N right after ON → × 2R');
-  eq(M.normalizeText('Every 10min (12min) × 3'), 'Every 10min (12min) × 3R', 'H3: × N right after closing paren → × 3R');
+  // H2 (v1.12.0): 닫는 괄호 ')' 뒤의 × N 은 라운드가 아니라 횟수 — R 을 붙이지 않는다
+  eq(M.normalizeText('Every 10min (12min) × 3'), 'Every 10min (12min) × 3', 'H2: × N right after closing paren stays × 3 (no R)');
+  eq(M.normalizeText('Every 3min Deadlift (80kg) × 5'), 'Every 3min DL (80kg) × 5', 'H2: Every 3min DL (80kg) × 5 stays × 5');
+  eq(M.normalizeText('For time: Back Squat (70%) x 5'), 'For time: Back Squat (70%) × 5', 'H2: For time Back Squat (70%) x 5 → × 5 (no R)');
+  eq(M.normalizeText('EMOM 10min : Power Clean (60/40) x 3'), 'EMOM 10min : Power Clean (60/40) × 3', 'H2: EMOM Power Clean (60/40) x 3 → × 3 (no R)');
+  eq(M.normalizeText('12min ON / 1min OFF × 3'), '12min ON / 1min OFF × 3R', 'H2: 12min ON / 1min OFF × 3 → × 3R (OFF prefix still rounds)');
+  eq(M.normalizeText('8min ON / 2min OFF × 4'), '8min ON / 2min OFF × 4R', 'H2: 8min ON / 2min OFF × 4 → × 4R');
   eq(M.normalizeText('Team of 2 | 12min × 3'), 'Team of 2 | 12min × 3R', 'H3: × N right after min → × 3R');
   eq(M.normalizeText('Team of 2 | 50sec × 4'), 'Team of 2 | 50sec × 4R', 'H3: × N right after sec → × 4R');
   // L2: Sumo Deadlift High-Pull · Highpull 도 DL 로 줄이지 않는다
@@ -1497,6 +1503,14 @@
   });
   eq(M.normalizeWithChanges('Partner · Around · Ground · Background · Surround · Partial · Participants · Part A: · Part 1').count, 0,
     'v1.11.0 R8 guard: protected words/labels produce zero changes');
+  // M4·L3 (v1.12.0): 섹션 라벨 · 뒤따르는 숫자 · '1 Part' · 문장형 소문자 보호
+  ['Part 2 Round 1', 'Week 3 Round 2', 'Day 2 Round 1', 'last 2 rounds', 'final 2 rounds', 'next 3 rounds',
+    'Every 3 Rounds', 'first 2 rounds', '1 Part', 'do 2 rounds', 'We do 2 rounds of this'
+  ].forEach(function (s) {
+    eq(M.normalizeText(s), s, 'v1.12.0 M4/L3 guard: untouched — ' + s);
+  });
+  eq(M.normalizeText('× 2 rounds'), '× 2R', 'v1.12.0 M4: × 2 rounds (clear multiplication form) still converts');
+  eq(M.normalizeText('Part 2 Round 1\n3 Rounds of: 5 Squat'), 'Part 2 Round 1\n3R of: 5 Squat', 'v1.12.0 M4: section label kept while real round count converts');
   // 멱등성
   var r8Once = M.normalizeWithChanges('Team of 3 | 4 Rounds of:\n× 2 Parts\n3 Rounds');
   eq(r8Once.text, 'Team of 3 | 4R of:\n× 2R\n3R', 'v1.11.0 R8 full block normalization');

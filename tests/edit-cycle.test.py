@@ -2040,11 +2040,11 @@ def main():
               bool(mv_ver) and ('<script src="/edit/movements.js?v=' + mv_ver + '"></script>') in html
               and html.count('/edit/movements.js?') == 1,
               (mv_ver, re.findall(r'<script src="/edit/movements\.js[^"]*"', html)))
-        check('v1.11.0: movements.js VERSION is 1.11.0 and script tag is ?v=1.11.0',
-              mv_ver == '1.11.0' and '<script src="/edit/movements.js?v=1.11.0"></script>' in html, mv_ver)
-        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.11.0 bundle)',
-              '<link rel="stylesheet" href="/edit/styles.css?v=1.11.0">' in html
-              and '<script src="/edit/app.js?v=1.11.0"></script>' in html
+        check('v1.12.0: movements.js VERSION is 1.12.0 and script tag is ?v=1.12.0',
+              mv_ver == '1.12.0' and '<script src="/edit/movements.js?v=1.12.0"></script>' in html, mv_ver)
+        check('v1.8.1: edit assets split to /edit/styles.css + /edit/app.js with matching ?v= cache-bust (v1.12.0 bundle)',
+              '<link rel="stylesheet" href="/edit/styles.css?v=1.12.0">' in html
+              and '<script src="/edit/app.js?v=1.12.0"></script>' in html
               and html.count('<style') == 0 and '</style>' not in html,
               (mv_ver, re.findall(r'(?:href|src)="/edit/(?:styles\.css|app\.js)[^"]*"', html)))
         check('desktop context: no page errors', len(errors) == 0, errors[:3])
