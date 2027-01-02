@@ -175,6 +175,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/wod-edit':
             if not self._wod_edit_auth():
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': 'PIN 이 필요합니다.'})
+            if getattr(self.server, 'fail_wod_edit', False):
+                return self._json(500, {'ok': False, 'error': 'internal_error', 'message': 'mock fail'})
             date = (q.get('date') or [''])[0]
             if (q.get('kind') or [''])[0] == 'rules':
                 return self._json(200, {'ok': True, 'kind': 'rules', 'tab': '표기 규칙', 'exists': True, 'count': 0, 'rules': []})
@@ -262,6 +264,7 @@ def main():
     srv.log = []
     srv.saved = []
     srv.fail_wod = False
+    srv.fail_wod_edit = False
     srv.login_delay = 0
     srv.stale_ranges = False
     srv.stale_ignore_fresh = False
@@ -1316,8 +1319,16 @@ def main():
               len(seen_dialog) == 1 and '다른 기기' in seen_dialog[0] and 'OTHER-DEVICE-CHANGE' in m1['body'] and 'DRAFT-LOCAL' not in m1['body']
               and m1['draft'] is not None and 'DRAFT-LOCAL' in m1['draft'], (seen_dialog, m1))
         # 다시 초안 → 경고에서 승인하면 초안 복원
+        # L3: 충돌 '취소'로 보관한 초안이 있으므로 새 입력으로 덮어쓰기 전에 한 번 더 확인한다
+        ow = []
+        def on_ow(d):
+            ow.append(d.message); d.accept()
+        px.once('dialog', on_ow)
         px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nDRAFT-LOCAL-2'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
         px.wait_for_timeout(700)
+        ow_draft = px.evaluate("() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-12'); } catch(e){ return null; } }")
+        check('L3: after conflict cancel, typing asks before overwriting the kept draft; accepting replaces it',
+              len(ow) == 1 and '보관' in ow[0] and 'DRAFT-LOCAL-2' in (ow_draft or ''), (ow, (ow_draft or '')[:80]))
         DAYS['2027-01-12'] = dict(DAYS['2027-01-12'], body='5x5 BB Back Squat\nOTHER-DEVICE-CHANGE-2')
         px.once('dialog', lambda d: d.accept())
         px.reload(wait_until='domcontentloaded')
@@ -1325,6 +1336,34 @@ def main():
         px.wait_for_selector('#formFields:not([hidden])')
         m1b = px.evaluate("() => ({body: document.getElementById('bodyInput').value, barHidden: document.getElementById('draftBar').hidden})")
         check('M1: accepting the warning restores the local draft over the newer server value', 'DRAFT-LOCAL-2' in m1b['body'] and m1b['barHidden'] is False, m1b)
+
+        # L3: 보관한 초안 덮어쓰기 확인에서도 취소하면 보관한 초안을 그대로 둔다
+        px.goto(base + '/edit?date=2027-01-12', wait_until='domcontentloaded')
+        px.wait_for_timeout(700)
+        px.wait_for_selector('#formFields:not([hidden])')
+        px.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-12'); } catch(e){} }")
+        px.reload(wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        px.wait_for_selector('#formFields:not([hidden])')
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nKEPT-DRAFT'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(700)
+        DAYS['2027-01-12'] = dict(DAYS['2027-01-12'], body='5x5 BB Back Squat\nOTHER-DEVICE-CHANGE-3')
+        px.once('dialog', lambda d: d.dismiss())
+        px.reload(wait_until='domcontentloaded')
+        px.wait_for_timeout(900)
+        px.wait_for_selector('#formFields:not([hidden])')
+        l3_ow = []
+        px.once('dialog', lambda d: (l3_ow.append(d.message), d.dismiss()))
+        px.evaluate("""() => { const e=document.getElementById('bodyInput'); e.value='5x5 BB Back Squat\\nNEW-TYPING'; e.dispatchEvent(new Event('input',{bubbles:true})); }""")
+        px.wait_for_timeout(800)
+        l3_after = px.evaluate("() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-12'); } catch(e){ return null; } }")
+        check('L3: dismissing the overwrite confirm keeps the protected draft intact (new typing not stored)',
+              len(l3_ow) == 1 and '보관' in l3_ow[0] and 'KEPT-DRAFT' in (l3_after or '') and 'NEW-TYPING' not in (l3_after or ''), (l3_ow, (l3_after or '')[:100]))
+        px.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-12'); } catch(e){} }")
+        DAYS['2027-01-12'] = dict(DAYS['2027-01-12'], body='5x5 BB Back Squat\nOTHER-DEVICE-CHANGE-3')
+        px.reload(wait_until='domcontentloaded')
+        px.wait_for_timeout(800)
+        px.wait_for_selector('#formFields:not([hidden])')
 
         # 21-d) M2: localStorage 실패 시 눈에 보이는 경고 + 날짜 이동 전 확인
         px.evaluate("() => { window.__origSetItemX = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('quota'); }; }")
@@ -1539,7 +1578,41 @@ def main():
               len(dlg3) == 1 and '다른 기기' in dlg3[0] and 'OTHER-DEVICE-CHANGE' in l3['val'] and 'INLINE-DRAFT-L3' not in l3['val']
               and l3['draft'] is not None and 'INLINE-DRAFT-L3' in l3['draft'], (dlg3, l3['val'][:60], (l3['draft'] or '')[:60]))
         pv.keyboard.press('Escape'); pv.wait_for_timeout(200)
+        # L3 후속: 다시 열어 충돌 확인을 취소한 뒤 입력하면 보관한 초안을 덮어쓸지 한 번 더 묻는다
+        pv.once('dialog', lambda d: d.dismiss())
+        pv.evaluate("() => { (" + SEL14 + ").querySelector('.cy-main').click(); }")
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(150)
+        l3b_dlg = []
+        pv.once('dialog', lambda d: (l3b_dlg.append(d.message), d.dismiss()))
+        pv.evaluate("() => { const ta = document.querySelector('.cy-inline-ta'); ta.value = ta.value + String.fromCharCode(10) + 'NEW-INLINE-TYPING'; ta.dispatchEvent(new Event('input', {bubbles:true})); }")
+        pv.wait_for_timeout(800)
+        l3b = pv.evaluate("() => ({ val: document.querySelector('.cy-inline-ta') ? document.querySelector('.cy-inline-ta').value : '', draft: (() => { try { return localStorage.getItem('dot_wod_draft_v1:2027-01-14'); } catch (e) { return null; } })(), msg: document.querySelector('.cy-inline-msg') ? document.querySelector('.cy-inline-msg').textContent : '' })")
+        check('L3 inline: typing after a conflict-cancel asks before overwriting the kept draft; dismissing keeps INLINE-DRAFT-L3',
+              len(l3b_dlg) == 1 and '보관' in l3b_dlg[0] and l3b['draft'] is not None and 'INLINE-DRAFT-L3' in l3b['draft']
+              and 'NEW-INLINE-TYPING' not in l3b['draft'] and '보관' in l3b['msg'], (l3b_dlg, (l3b['draft'] or '')[:80], l3b['msg']))
+        pv.keyboard.press('Escape'); pv.wait_for_timeout(200)
         pv.evaluate("() => { try { localStorage.removeItem('dot_wod_draft_v1:2027-01-14'); } catch(e){} }")
+
+        # ── 23) PR #95 L4: 월간 인라인 최신 조회 실패 → 4000자 캐시로 게시 금지 (오류 안내 + 다시 불러오기) ──
+        srv.fail_wod_edit = True
+        pv.evaluate("() => { document.querySelector('#cyGrid .cy-cell[data-date=\"2027-01-13\"] .cy-main').click(); }")
+        pv.wait_for_selector('.cy-inline.is-blocked', timeout=5000)
+        pv.wait_for_timeout(150)
+        l4 = pv.evaluate("""() => { const box = document.querySelector('.cy-inline.is-blocked'); return {
+            hasTa: !!document.querySelector('.cy-inline-ta'), hasPub: !!box.querySelector('.cy-inline-btn.pub') && box.querySelector('.cy-inline-btn.pub').textContent === '게시',
+            text: box.innerText, btns: [...box.querySelectorAll('.cy-inline-btn')].map(b => b.textContent) }; }""")
+        check('L4: when the fresh fetch fails the inline editor is blocked (no textarea/publish) with an error + 다시 불러오기',
+              not l4['hasTa'] and not l4['hasPub'] and '불러오지 못' in l4['text'] and '다시 불러오기' in l4['btns'] and '닫기' in l4['btns'], l4)
+        n_before_l4 = len(srv.saved)
+        srv.fail_wod_edit = False
+        pv.locator('.cy-inline.is-blocked .cy-inline-btn.pub').click()
+        pv.wait_for_selector('.cy-inline-ta', timeout=5000)
+        pv.wait_for_timeout(150)
+        l4b = pv.evaluate("() => { const ta = document.querySelector('.cy-inline-ta'); return { hasTail: ta.value.indexOf('TAIL-END-MARKER') >= 0, len: ta.value.length }; }")
+        check('L4: 다시 불러오기 retries the fresh fetch and opens the full body (TAIL-END-MARKER, not the truncated cache) without publishing',
+              l4b['hasTail'] and l4b['len'] > 4500 and len(srv.saved) == n_before_l4, (l4b, len(srv.saved) - n_before_l4))
+        pv.keyboard.press('Escape'); pv.wait_for_timeout(200)
 
         check('no page errors (PR #91 edit/wod checks)', len(perrs) == 0, perrs[:3])
         ctxP.close()

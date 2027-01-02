@@ -243,10 +243,41 @@
     ok(dates.indexOf('2027-03-01') < 0 && dates.indexOf('2027-03-02') < 0, 'wodAll_ omits empty 3-4월 template dates', JSON.stringify(dates));
     ok(all.tabs.indexOf('3-4월 통합 스케줄') >= 0, 'wodAll_ scans 3-4월 tab too', JSON.stringify(all.tabs));
 
-    // /edit — wod_raw 는 빈 서식 날짜를 no_wod 로 거절하고, 채워진 날은 정상
-    var raw0301 = null;
-    try { raw0301 = wodRaw_('2027-03-01'); } catch (e) { raw0301 = { err: e && e.code }; }
-    ok(raw0301 && raw0301.err === 'no_wod', 'wodRaw_(2027-03-01) empty template → no_wod for /edit', JSON.stringify(raw0301));
+    // B1: 읽기(wod_/wod_all)는 빈 서식 날짜를 계속 건너뛰지만, 편집(wod_raw/updateWod_)은 빈 서식 날짜를 찾아 게시할 수 있다
+    var raw0301 = wodRaw_('2027-03-01');
+    ok(raw0301.ok === true && raw0301.type === '스트렝스' && raw0301.title === '' && raw0301.body === '' && raw0301.tab === '3-4월 통합 스케줄',
+      'B1: wodRaw_(2027-03-01) empty 3-4월 template → opens empty block for /edit', JSON.stringify(raw0301));
+    ok(raw0301.row === 2 && raw0301.col === 2, 'B1: empty template points at the 3-4월 template cell (row 2 col 2)', [raw0301.row, raw0301.col]);
+    // 1-2월 탭에도 빈 서식 날짜(1/4)를 둬 두 탭에서 동일하게 동작하는지 본다
+    tab12.getRange(6, 2, 3, 1).setValues([['1/4 (월) | 스트렝스'], [''], ['']]);
+    var read0104 = wod_('2027-01-04');
+    ok(read0104.ok === false && read0104.error === 'no_wod', 'B1: read wod_(2027-01-04) still skips empty 1-2월 template → no_wod', read0104.ok);
+    var raw0104 = wodRaw_('2027-01-04');
+    ok(raw0104.ok === true && raw0104.type === '스트렝스' && raw0104.title === '' && raw0104.tab === '1-2월 통합 스케줄', 'B1: wodRaw_(2027-01-04) opens empty 1-2월 template', JSON.stringify(raw0104));
+    var upd0104 = updateWod_({ date: '2027-01-04', title: '새 날짜 와드', body: '1. 10 Back Squat\n2. 10 Burpee' });
+    ok(upd0104.ok === true && upd0104.title === '새 날짜 와드' && upd0104.body.indexOf('10 Back Squat') >= 0 && upd0104.tab === '1-2월 통합 스케줄',
+      'B1: updateWod_ publishes into an empty 1-2월 template date', JSON.stringify(upd0104));
+    var read0104After = wod_('2027-01-04');
+    ok(read0104After.ok === true && read0104After.title === '새 날짜 와드' && read0104After.body.indexOf('10 Back Squat') >= 0 && read0104After.tab === '1-2월 통합 스케줄',
+      'B1: after publishing, read wod_(2027-01-04) serves the new block', JSON.stringify(read0104After));
+    var upd0301 = updateWod_({ date: '2027-03-01', tab: '3-4월 통합 스케줄', title: '3월 첫 와드', body: 'AMRAP 12min\n10 KB Swing' });
+    ok(upd0301.ok === true && upd0301.title === '3월 첫 와드' && upd0301.body.indexOf('10 KB Swing') >= 0 && upd0301.tab === '3-4월 통합 스케줄',
+      'B1: updateWod_ publishes into an empty 3-4월 template date', JSON.stringify(upd0301));
+    eq(tab34.getCell(3, 2), '3월 첫 와드', 'B1: title written to template r+1 cell (3-4월 tab row 3 col 2)');
+    ok(String(tab34.getCell(4, 2)).indexOf('10 KB Swing') >= 0, 'B1: body written to template r+2 cell (3-4월 tab row 4 col 2)', tab34.getCell(4, 2));
+    var read0301After = wod_('2027-03-01');
+    ok(read0301After.ok === true && read0301After.title === '3월 첫 와드' && read0301After.tab === '3-4월 통합 스케줄',
+      'B1: after publishing, read wod_(2027-03-01) serves the new block', JSON.stringify(read0301After));
+    var allAfter = wodAll_().entries.map(function (e) { return e.date; });
+    ok(allAfter.indexOf('2027-03-01') >= 0 && allAfter.indexOf('2027-01-04') >= 0, 'B1: wodAll_ now includes the newly published template dates', JSON.stringify(allAfter));
+    // 내용 있는 행 우선: 1-2월에는 빈 서식, 3-4월에는 채운 블록이 같은 날짜(3/5)에 있을 때 편집은 채운 쪽을 먼저 연다
+    tab12.getRange(11, 2, 3, 1).setValues([['3/5 (금) | 스트렝스'], [''], ['']]);
+    tab34.getRange(11, 2, 3, 1).setValues([['3/5 (금) | 하이브리드'], ['Filled from 3-4'], ['10 Burpee']]);
+    var raw0305 = wodRaw_('2027-03-05');
+    ok(raw0305.ok === true && raw0305.tab === '3-4월 통합 스케줄' && raw0305.type === '하이브리드' && raw0305.title === 'Filled from 3-4' && raw0305.body === '10 Burpee',
+      'B1: filled block in a later tab wins over an earlier empty template row for the same date', JSON.stringify(raw0305));
+    var read0305 = wod_('2027-03-05');
+    ok(read0305.ok === true && read0305.tab === '3-4월 통합 스케줄' && read0305.title === 'Filled from 3-4', 'B1: read wod_(2027-03-05) also returns the filled later-tab block', JSON.stringify(read0305));
     var raw0102 = wodRaw_('2027-01-02');
     ok(raw0102.ok === true && raw0102.body.indexOf('Remain Time') >= 0 && raw0102.type === '하이브리드', 'wodRaw_(2027-01-02) still opens the filled block', raw0102 && raw0102.type);
     var rawSingle = null;

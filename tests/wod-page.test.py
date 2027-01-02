@@ -158,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             if mode == 'me':
                 me = {
                     'ok': True, 'name': '김도윤', 'nickname': '데드왕', 'count': 2,
+                    'supportsPrivacy': bool(getattr(self.server, 'supports_privacy', True)),
                     'prs': [
                         {'exercise': 'Back Squat', 'unit': 'kg', 'value': '100', 'date': '2026-12-28', 'recordId': 'r1', 'count': 2},
                         {'exercise': 'Row', 'unit': 'm', 'value': '2000', 'date': '2026-12-30', 'recordId': 'r3', 'count': 1},
@@ -247,6 +248,7 @@ def main():
     server.records_posts = []
     server.me_records = []
     server.nick = '데드왕'
+    server.supports_privacy = True
     th = threading.Thread(target=server.serve_forever, daemon=True)
     th.start()
     base = 'http://127.0.0.1:%d' % port
@@ -425,6 +427,62 @@ def main():
                 page.goto(base + '/wod?records=1', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
                 check('?records=1 link still works', len(page.locator('#tabbar .tab-btn').all()) == 4)
+
+                # 10-b) H1: 업스트림 v24(supportsPrivacy=false) → 보드 공개 체크박스 숨김 · 항상 공개로 저장
+                server.supports_privacy = False
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                page.wait_for_timeout(200)
+                h1 = page.evaluate("""() => ({ rowHidden: document.getElementById('addPublicRow').hidden, rowVisible: !document.getElementById('addPublicRow').hidden,
+                    checked: document.getElementById('addPublic').checked, nickVisible: !document.getElementById('addNickname').hidden })""")
+                check('H1: v24 (supportsPrivacy false) hides 보드 공개 checkbox and keeps nickname visible', h1['rowHidden'] and not h1['rowVisible'] and h1['checked'] and h1['nickVisible'], h1)
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.fill('#addValue', '120')
+                n_posts = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
+                p24 = server.records_posts[n_posts] if len(server.records_posts) > n_posts else {}
+                check('H1: v24 add posts public:true with nickname (no hidden private save)', p24.get('public') is True and p24.get('nickname') == '데드왕', p24)
+                server.supports_privacy = True
+
+                # 10-c) M3: inferUnit — 웨이트 로우는 kg, 에르그·러닝 정확 일치만 m
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                def unit_for(name):
+                    page.fill('#addExercise', name)
+                    page.dispatch_event('#addExercise', 'change')
+                    page.wait_for_timeout(40)
+                    return page.locator('#addUnitChips .chip.active').all_inner_texts()
+                m3_cases = [
+                    ('Dumbbell Row', ['kg']), ('Single Arm Row', ['kg']), ('Upright Row', ['kg']), ('Cable Row', ['kg']),
+                    ('Seated Row', ['kg']), ('Barbell Row', ['kg']), ('Bent Over Row', ['kg']), ('Pendlay Row', ['kg']), ('DB Row', ['kg']),
+                    ('Row', ['m']), ('Ski', ['m']), ('Bike', ['m']), ('Bike Erg', ['m']), ('Assault Bike', ['m']), ('Echo Bike', ['m']),
+                    ('Run', ['m']), ('Running', ['m']), ('Erg', ['m']), ('RowErg', ['m']), ('SkiErg', ['m']),
+                ]
+                m3_bad = []
+                for nm, want in m3_cases:
+                    got = unit_for(nm)
+                    if got != want:
+                        m3_bad.append((nm, got, want))
+                check('M3: inferUnit meters only for exact erg/run names; weight rows → kg', not m3_bad, m3_bad)
+
+                # 10-d) L6: 1일이 일요일인 달(2027-08) 월간은 그 달 첫 월요일(8/2)부터 — 지난달 한 주가 통째로 나오지 않는다
+                page.goto(base + '/wod?date=2027-08-15&range=month', wait_until='domcontentloaded')
+                page.wait_for_selector('#monthPane .mo-week', timeout=8000)
+                page.wait_for_timeout(200)
+                l6 = page.evaluate("""() => ({ weeks: document.querySelectorAll('.mo-list .mo-week').length,
+                    firstRange: document.querySelector('.mo-list .mo-week .mo-wrange').textContent,
+                    firstWeek: document.querySelector('.mo-list .mo-week').getAttribute('data-week'),
+                    prevMonthCards: document.querySelectorAll('.mo-card[data-date^="2027-07-"]').length,
+                    aug2: document.querySelectorAll('.mo-card[data-date="2027-08-02"]').length })""")
+                check('L6: month view of a Sunday-start month (2027-08) starts at Mon 8/2 (no full previous-month week)',
+                      l6['firstRange'].startswith('8/2 (월)') and l6['prevMonthCards'] == 0 and l6['aug2'] == 1 and l6['weeks'] == 5, l6)
+
                 check('no page errors on mobile session', len(errs) == 0, errs[:3])
                 ctx.close()
 

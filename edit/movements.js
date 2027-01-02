@@ -82,7 +82,8 @@
     { id: 'deadlift-dl', label: 'Deadlift(s) → DL', re: /\bDeadlifts?\b/gi,
       to: function (m, off, str) {
         // 'Sumo Deadlift High Pull' 은 대표 확정 표기([#41964])라 DL 로 줄이지 않는다 (BB Sumo Deadlift → BB Sumo DL 은 그대로)
-        if (/(?:^|[\s(])Sumo\s+$/i.test(str.slice(0, off)) && /^\s+High\s+Pull\b/i.test(str.slice(off + m.length))) return m;
+        // L2: High-Pull · Highpull 처럼 하이픈/붙임 표기도 같은 구절로 보고 보호한다
+        if (/(?:^|[\s(])Sumo\s+$/i.test(str.slice(0, off)) && /^\s+High[\s\u00a0\-\u2010-\u2015]*Pull\b/i.test(str.slice(off + m.length))) return m;
         return 'DL';
       } },
     { id: 'dead-lift', label: 'Dead-lift(s) → DL', re: /\bDead[\u2010-\u2015-]lifts?\b/gi, to: 'DL' },
@@ -199,11 +200,13 @@
     { id: 'header-times-x', label: '헤더 x → ×',
       re: /[ \t]+x[ \t]+(?=\d)/g, to: ' × ', lineGuard: isFormatHeaderLine },
     { id: 'header-rounds-R', label: '헤더 × N → × NR',
-      re: /×[ \t]*(\d+)(?![0-9A-Za-z.])/g, lineGuard: isFormatHeaderLine,
-      to: function (m, num, off, str) {
+      // H3: × N 바로 앞이 ON / OFF / min / sec / 닫는 괄호() 일 때만 라운드(R)로 본다.
+      //     'Every 3min Back Squat × 5' · 'For time: Wall Ball x 50' 같은 횟수는 그대로 둔다.
+      re: /((?:ON|OFF)\b|\b\d+(?:\.\d+)?\s*(?:mins?|secs?)\b|\))[ \t\u00a0]*×[ \t]*(\d+)(?![0-9A-Za-z.])/g, lineGuard: isFormatHeaderLine,
+      to: function (m, prefix, num, off, str) {
         var rest = str.slice(off + m.length);
         if (/^[ \t\u00a0]*(?:[A-Za-z]|라운드|파트|회|세트|번)/.test(rest)) return m; // Parts · Round(s) · Reps 등 이미 단위가 붙음
-        return '× ' + num + 'R';
+        return prefix + ' × ' + num + 'R';
       } },
     { id: 'team-of-or', label: 'Team of 2~3 → Team of 2 or 3',
       re: /\bTeam\s+of\s+(\d+)\s*[~～〜]\s*(\d+)\b/gi, to: 'Team of $1 or $2', notes: true },
