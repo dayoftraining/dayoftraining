@@ -3005,6 +3005,7 @@
       if (state.withRecords) renderRecordsActions();
       else if ($('wodActions')) $('wodActions').hidden = true;
     } else {
+      if ($('wodActions')) $('wodActions').hidden = true; // 월간 보기에는 '이 날 기록 남기기' 버튼을 띄우지 않는다
       renderMonthPane();
     }
   }

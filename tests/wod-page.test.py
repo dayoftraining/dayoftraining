@@ -315,6 +315,7 @@ def main():
                 head = wk1.locator('.mo-weekhead').inner_text()
                 check('W1 header shows "W1 · 이번 주" and 12/28 (월) ~ 1/2 (토)', 'W1 · 이번 주' in head and '12/28 (월) ~ 1/2 (토)' in head, head)
                 check('this week container highlighted (.is-thisweek)', 'is-thisweek' in (wk1.get_attribute('class') or ''))
+                check('month view hides day-only action buttons (이 날 기록 남기기)', page.locator('#wodActions').is_hidden())
                 check('today card (1/2) has white border highlight (.is-today)', page.locator('.mo-card.is-today[data-date="2027-01-02"]').count() == 1)
                 holi = page.locator('.mo-card[data-date="2027-01-01"]')
                 htxt = holi.inner_text()
