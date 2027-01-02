@@ -978,7 +978,7 @@
   eq(M.normalizeText('10 Squat + 20 WB'), '10 Squat + 20 WB', 'H1: reset clears boundary/idempotent custom rules');
 
   /* ── 10. v1.7.0 — 집계·검색·이력 전용 묶김 (Heavy · Synchro · Alt · Single · Dual · Deficit · One-Leg · Cross · Speed · Burpee · 복합 분리) ── */
-  eq(M.VERSION, '1.9.0', 'VERSION is 1.9.0');
+  eq(M.VERSION, '1.10.0', 'VERSION is 1.10.0');
   ok(typeof M.groupMovementName === 'function' && typeof M.groupMovementNames === 'function', 'v1.7.0 grouping API exposed');
   function gnames(text) { return M.detectMovements(text).map(function (x) { return x.name; }); }
   function datesOf(idx2, n) { return (idx2.byMovement[n] || []).map(function (o) { return o.date; }); }
@@ -1360,6 +1360,98 @@
   ok(M.typoSuggestions('Cash').length === 0 && M.typoSuggestions('AMRA').length === 0, 'v1.9.0 prefixes of structure terms (Cash, AMRA) are not flagged as typos');
   ok(M.typoSuggestions('1. Burpe\n2. Burpe Broad Jump').some(function (s) { return s.suggestion === 'Burpee'; }),
     'v1.9.0 typo inside multi-word line still detected');
+
+  /* ── 32. v1.10.0 WOD 표기 통일 7규칙 (2027-01-01 [#42004]) + SMDLHP ([#41964]) ── */
+  // ① 헤더 인터벌: on/off → ON / OFF · x → × · × N → × NR
+  eq(M.normalizeText('Team of 3 | 16min on 1min off x 2 (선 에르그 → 후 근력)'),
+    'Team of 3 | 16min ON / 1min OFF × 2R (선 에르그 → 후 근력)',
+    'v1.10.0 R1: 16min on 1min off x 2 → 16min ON / 1min OFF × 2R (선 에르그 → 후 근력)');
+  eq(M.normalizeText('Team of 2~3 | 12min on 1min off x 2'),
+    'Team of 2 or 3 | 12min ON / 1min OFF × 2R',
+    'v1.10.0 R1+R2: Team of 2~3 + 12min on 1min off x 2');
+  eq(M.normalizeText('Team of 3 | 14min on 1min off x 2 (연관부위: 상체 집중)'),
+    'Team of 3 | 14min ON / 1min OFF × 2R (다부위: 상체 집중)',
+    'v1.10.0 R1+R3: 1/22 header + 연관부위 → 다부위');
+  eq(M.normalizeText('Team of 2  · 50sec on / 5sec off x 36'),
+    'Team of 2  · 50sec ON / 5sec OFF × 36R', 'v1.10.0 R1: 50sec on / 5sec off x 36 → ON / OFF × 36R');
+  eq(M.normalizeText('Team of 3 · 8min on / 1min off x 4'),
+    'Team of 3 · 8min ON / 1min OFF × 4R', 'v1.10.0 R1: 8min on / 1min off x 4');
+  eq(M.normalizeText('50sec ON / 5sec OFF × 36'), '50sec ON / 5sec OFF × 36R', 'v1.10.0 R1: × 36 → × 36R');
+  eq(M.normalizeText('2.5min ON / 0.5min OFF × 12 (Team of 2)'),
+    '2.5min ON / 0.5min OFF × 12R (Team of 2)', 'v1.10.0 R1: × 12 → × 12R');
+  eq(M.normalizeText('Team of 3 | 8min ON / 1min OFF × 4R'), 'Team of 3 | 8min ON / 1min OFF × 4R',
+    'v1.10.0 R1: already-standard header untouched');
+  // 예외 — 이미 단위가 붙은 × N Parts / Round(s) / Reps
+  ['Team of 2 or 3 | 12min × 3 Parts', 'Team of 3 | 16min × 2 Parts (선 에르그 → 후 근력)',
+    'Team of 3 | 10min × 2 Rounds', 'Team of 3 | 10min × 2 Round', 'Team of 3 | 10min × 2 Reps'
+  ].forEach(function (s) {
+    eq(M.normalizeText(s), s, 'v1.10.0 R1 exception: × N unit stays — ' + s);
+  });
+  // 예외 — 다른 영단어·본문 문장 속 on/off 는 건드리지 않는다
+  eq(M.normalizeText('1. 10 Burpee on the Plate'), '1. 10 Burpee to Plate', 'v1.10.0 R1: body on not uppercased (existing Burpee to Plate rule only)');
+  eq(M.normalizeText('Synchronized Office · oncoming'), 'Synchronized Office · oncoming', 'v1.10.0 R1: on/off inside other English words untouched');
+  eq(M.normalizeText('Team of 3 | 8min ON / 1min OFF × 4R (150 Burpee on the Box)'),
+    'Team of 3 | 8min ON / 1min OFF × 4R (150 Burpee on the Box)', 'v1.10.0 R1: on in header parentheses untouched');
+  // ② Team of 2~3 → Team of 2 or 3 (공백 변형 포함)
+  eq(M.normalizeText('Team of 2~3 | AMRAP 20min'), 'Team of 2 or 3 | AMRAP 20min', 'v1.10.0 R2: Team of 2~3 → Team of 2 or 3');
+  eq(M.normalizeText('Team of 2 ~ 3'), 'Team of 2 or 3', 'v1.10.0 R2: spaced 2 ~ 3 handled');
+  // ③ 연관부위 → 다부위
+  eq(M.normalizeText('(연관부위: 하체 집중)'), '(다부위: 하체 집중)', 'v1.10.0 R3: 연관부위 → 다부위');
+  eq(M.normalizeText('Team of 2 | 8min ON / 1min OFF × 4R (연관부위 B: 상체 밀기+당기기)'),
+    'Team of 2 | 8min ON / 1min OFF × 4R (다부위 B: 상체 밀기+당기기)', 'v1.10.0 R3: 연관부위 B kept B');
+  // ④ DB Fly → DB Chest Fly (Reverse Fly · Rear Delt Fly 제외)
+  eq(M.normalizeText('3. 12 DB Fly → 12 DB Reverse Fly or Rest'),
+    '3. 12 DB Chest Fly → 12 DB Reverse Fly or Rest', 'v1.10.0 R4: DB Fly → DB Chest Fly, Reverse Fly untouched');
+  eq(M.normalizeText('12 DB Reverse Fly'), '12 DB Reverse Fly', 'v1.10.0 R4 exception: DB Reverse Fly untouched');
+  eq(M.normalizeText('12 DB Rear Delt Fly'), '12 DB Rear Delt Fly', 'v1.10.0 R4 exception: DB Rear Delt Fly untouched');
+  eq(M.normalizeText('12 Reverse Fly'), '12 Reverse Fly', 'v1.10.0 R4 exception: Reverse Fly untouched');
+  // ⑤ 슬래시 공백 — 운동 선택만
+  eq(M.normalizeText('3. 10cal Bike / Ski'), '3. 10cal Bike/Ski', 'v1.10.0 R5: Bike / Ski → Bike/Ski');
+  eq(M.normalizeText('4. 10cal Run / Row'), '4. 10cal Run/Row', 'v1.10.0 R5: Run / Row → Run/Row');
+  eq(M.normalizeText('3. Ski / Row Single'), '3. Ski/Row Single', 'v1.10.0 R5: Ski / Row Single → Ski/Row Single');
+  eq(M.normalizeText('3. Ski / Bike / Run 30sec 전력 Sprint 로테이션'),
+    '3. Ski/Bike/Run 30sec 전력 Sprint 로테이션', 'v1.10.0 R5: chain Ski / Bike / Run');
+  eq(M.normalizeText('Team of 3 | 8min ON / 1min OFF × 4R'), 'Team of 3 | 8min ON / 1min OFF × 4R',
+    'v1.10.0 R5 exception: ON / 1min OFF untouched');
+  eq(M.normalizeText('※ 벤치프레스 템포 강조 / 초·중급 2인조: "or Rest" 선택 가능'),
+    '※ 벤치프레스 템포 강조 / 초·중급 2인조: "or Rest" 선택 가능', 'v1.10.0 R5 exception: memo sentence separator untouched');
+  eq(M.normalizeText('※ 바벨 6개 기준 3~4인 1조 / Part B 팀 분할 수행'),
+    '※ 바벨 6개 기준 3~4인 1조 / Part B 팀 분할 수행', 'v1.10.0 R5 exception: Korean / Part separator untouched');
+  eq(M.normalizeText('IG 50sec / YG 50sec'), 'IG 50sec / YG 50sec', 'v1.10.0 R5 exception: IG/YG sequence untouched');
+  eq(M.normalizeText('6/6 Single DB OHP / Rest or Hanging Hollow'), '6/6 Single DB OHP / Rest or Hanging Hollow',
+    'v1.10.0 R5 exception: OHP / Rest untouched (Rest not a movement option)');
+  // ⑥ 싱크로 → Synchro (메모 줄 포함 · 괄호 앞 한 칸)
+  eq(M.normalizeText('※ 초보자 2인조: 에르그 YGIG + B&C 싱크로(휴식 25%)'),
+    '※ 초보자 2인조: 에르그 YGIG + B&C Synchro (휴식 25%)', 'v1.10.0 R6: note line 싱크로( → Synchro (');
+  eq(M.normalizeText('10 싱크로 Burpee'), '10 Synchro Burpee', 'v1.10.0 R6: 싱크로 → Synchro');
+  // ⑦ 메모 줄 ※ 누락 감지 — 자동 삽입 없음(경고 배지용 목록만 반환)
+  var mwDiv = 'Team of 2 YG 50sec IG 50sec\n\n50sec ON / 5sec OFF × 36R\n\n1. One-Leg T2B\n---\n수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드';
+  var mw1 = M.memoWarnings(mwDiv);
+  ok(mw1.length === 1 && mw1[0].text === '수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드'
+    && mwDiv.slice(mw1[0].start, mw1[0].start + 2) === '수업', 'v1.10.0 R7: divider note missing ※ flagged with exact start offset', mw1);
+  eq(M.normalizeText(mwDiv), mwDiv, 'v1.10.0 R7: normalize never inserts ※ into the memo line');
+  var mwAfterNote = '1. 10 Burpee\n─────────────\n※ 초·중급 3인조: "or Rest" 선택 가능\n팀 레이스 여성(바이크 우선) 남성 상급자(스키 우선)';
+  var mw2 = M.memoWarnings(mwAfterNote);
+  ok(mw2.length === 1 && mw2[0].text.indexOf('팀 레이스') === 0, 'v1.10.0 R7: line right after a ※ line flagged', mw2);
+  ok(M.memoWarnings('1. 10 Burpee\n※ 이미 메모').length === 0, 'v1.10.0 R7: note starting with ※ is fine');
+  ok(M.memoWarnings('Team of 3 | 8min ON / 1min OFF × 4R\n1. 10 Burpee').length === 0, 'v1.10.0 R7: normal WOD body has no false warnings');
+  ok(M.memoWarnings('---\n*A 거리 완료 시 즉시 교대').length === 0, 'v1.10.0 R7: * highlight line after divider not flagged');
+  ok(M.memoWarnings('---\n1. 10 Burpee').length === 0, 'v1.10.0 R7: numbered line after divider not flagged');
+  ok(M.memoWarnings('---\n※ 메모 완료').length === 0 && M.memoWarnings('').length === 0, 'v1.10.0 R7: empty / completed note no warnings');
+  // ⑧ SMDLHP → Sumo Deadlift High Pull (Sumo DL 은 그대로 · 멱등)
+  eq(M.normalizeText('8 BB SMDLHP'), '8 BB Sumo Deadlift High Pull', 'v1.10.0 SMDLHP: 8 BB SMDLHP → 8 BB Sumo Deadlift High Pull');
+  eq(M.normalizeText('smdlhp'), 'Sumo Deadlift High Pull', 'v1.10.0 SMDLHP: lowercase smdlhp also normalized');
+  eq(M.normalizeText('8 BB Sumo Deadlift High Pull'), '8 BB Sumo Deadlift High Pull', 'v1.10.0 SMDLHP: normalized phrase stays (not reduced to DL)');
+  eq(M.normalizeText('BB Sumo Deadlift'), 'BB Sumo DL', 'v1.10.0 SMDLHP: BB Sumo Deadlift → BB Sumo DL still works');
+  eq(M.normalizeWithChanges('8 BB SMDLHP').changes.map(function (c) { return c.id; }), ['smdlhp'], 'v1.10.0 SMDLHP: change id');
+  // 전체 묶음 · 멱등
+  var v110Block = 'Team of 2~3 | 12min on 1min off x 2\n3. 12 DB Fly → 12 DB Reverse Fly or Rest\n4. 10cal Bike / Ski\n8 BB SMDLHP\n※ 2인조 싱크로(휴식 25%)';
+  var v110Once = M.normalizeWithChanges(v110Block);
+  eq(v110Once.text, 'Team of 2 or 3 | 12min ON / 1min OFF × 2R\n3. 12 DB Chest Fly → 12 DB Reverse Fly or Rest\n4. 10cal Bike/Ski\n8 BB Sumo Deadlift High Pull\n※ 2인조 Synchro (휴식 25%)',
+    'v1.10.0 full block: all 7 rules + SMDLHP together');
+  eq(M.normalizeWithChanges(v110Once.text).count, 0, 'v1.10.0 normalization is idempotent');
+  eq(M.detectMovements('8 BB SMDLHP').map(function (x) { return x.name; }), ['BB Sumo DL', 'High Pull'],
+    'v1.10.0 SMDLHP alias in CATALOG detects as BB Sumo DL + High Pull');
 
   finish();
 

@@ -15,6 +15,9 @@
  *   7) 장비 세팅 감지 · or Rest 자동 안내 (v1.8.0 · 휴강 건너뛰기 v1.8.1 · v1.8.2 로프 제거·표시 라벨 랜드마인 통일) — 슬레드 / 랜드마인(T-bar·티바 포함 인식) 키워드를 본문·제목에서 찾고(구분선 줄·※ 안내줄 제외),
  *      월~토 영업일 기준 앞뒤 1영업일 연속 여부로 '단독' 세팅 날을 판정한다. 평일 휴강(휴강·휴무·휴관)은 건너뛰고 그 앞뒤 영업일을 잇는다.
  *      or Rest 대소문자 무관 규칙(or Rest) 자동 삽입 계획·중복 방지도 여기서 계산한다.
+ *   8) WOD 표기 통일 7규칙 + SMDLHP (v1.10.0 · 2027-01-01 [#42004]·[#41964]) — 헤더 줄 인터벌 on/off→ON / OFF · x→× · × N→× NR (× N Parts/Rounds 예외),
+ *      Team of 2~3→Team of 2 or 3 · 연관부위→다부위 · DB Fly→DB Chest Fly (Reverse Fly 제외) · 운동 선택 슬래시 공백 제거 (문장 구분 예외) · 싱크로→Synchro · SMDLHP→Sumo Deadlift High Pull.
+ *      메모 줄 ※ 누락은 자동 삽입하지 않고 memoWarnings() 로 경고 배지만 띄운다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -25,7 +28,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.9.0';
+  var VERSION = '1.10.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -76,7 +79,12 @@
     { id: 'rdl', label: 'Romanian Deadlift(s) · Romanian DL → RDL', re: /\bRomanian\s+(?:Deadlifts?|Deadlit|DLs?|RDLs?)\b/gi, to: 'RDL' },
     { id: 'rdls', label: 'RDLs → RDL', re: /\bRDLs\b/gi, to: 'RDL' },
     { id: 'deadlit', label: 'Deadlit → DL', re: /\bDeadlit\b/gi, to: 'DL' },
-    { id: 'deadlift-dl', label: 'Deadlift(s) → DL', re: /\bDeadlifts?\b/gi, to: 'DL' },
+    { id: 'deadlift-dl', label: 'Deadlift(s) → DL', re: /\bDeadlifts?\b/gi,
+      to: function (m, off, str) {
+        // 'Sumo Deadlift High Pull' 은 대표 확정 표기([#41964])라 DL 로 줄이지 않는다 (BB Sumo Deadlift → BB Sumo DL 은 그대로)
+        if (/(?:^|[\s(])Sumo\s+$/i.test(str.slice(0, off)) && /^\s+High\s+Pull\b/i.test(str.slice(off + m.length))) return m;
+        return 'DL';
+      } },
     { id: 'dead-lift', label: 'Dead-lift(s) → DL', re: /\bDead[\u2010-\u2015-]lifts?\b/gi, to: 'DL' },
     { id: 'deadlift-ko', label: '데드리프트 → DL', re: /데드리프트/g, to: 'DL', koBoundary: true },
     { id: 'staggerd', label: 'Staggerd → Staggered', re: /\bStaggerd\b/gi, to: 'Staggered' },
@@ -152,13 +160,66 @@
    *     — 앞이 BB · Barbell 인 표기만 바꾼다. DB Bent-over Row · KB Bent-over Row · Single DB Bent-over Row 는 건드리지 않는다.
    * 규칙은 모두 단어 경계(\b) 기반의 단순 정규식이라 재치환(멱등)과 ReDoS 안전을 만족한다.
    */
+  /* ───────── 헤더(포맷) 줄 판정 — v1.10.0 인터벌·라운드 표기 정리용 ─────────
+   * 규칙 1(헤더 줄 on/off · x → × · × N → × NR)은 헤더/포맷 줄에만 적용한다.
+   * 번호·불릿 줄과 'Burpee on the Plate' 같은 본문 문장을 건드리지 않기 위한 가드. */
+  function isFormatHeaderLine(line) {
+    var t = String(line == null ? '' : line).trim();
+    if (!t) return false;
+    if (/^(?:\d+|[A-Za-z])[.)]\s+/.test(t)) return false;
+    if (/^(?:[-•·▪◦●*]|※)/.test(t)) return false;
+    if (/(?:team\s+of\s*\d|for\s+time|for\s+reps|\bEMOM\b|\bE\d+M(?:OM)?\b|\bAMRAP\b|time\s*cap|\bEvery\s+\d|\bTabata\b|\bChipper\b|\bRounds?\b\s*\d|on\s+the\s+minute)/i.test(t)) return true;
+    return /\b\d+(?:\.\d+)?\s*(?:mins?|secs?)\b/i.test(t) && /(?:\bon\b|\boff\b|×|\bx\b|\bRounds?\b|\bParts?\b)/i.test(t);
+  }
+
+  /* 슬래시로 이어 붙일 수 있는 '운동 선택' 토큰 — Bike / Ski → Bike/Ski 처럼 운동·에르그 선택만.
+   * ON / 1min OFF · 문장/메모 구분 ' / ' 는 여기에 없으므로 절대 건드리지 않는다. */
+  var SLASH_OPTION_TOKENS = {};
+  ['Row', 'Ski', 'Run', 'Bike', 'Erg', 'Treadmill', 'RowErg', 'SkiErg', 'RunErg', 'BikeErg',
+    'BB', 'DB', 'KB', 'MB', 'WBS', 'Plate', 'Sled', 'DL', 'RDL', 'T2B', 'OHP', 'G2O', 'S2O', 'G2S',
+    'Burpee', 'Pull-up', 'Push-up', 'Sit-up', 'Step-up', 'Squat', 'Lunge', 'Thruster', 'Clean', 'Jerk',
+    'Snatch', 'Rope', 'Box', 'Jump'].forEach(function (t) { SLASH_OPTION_TOKENS[t.toLowerCase()] = 1; });
+
   var EXTRA_NORMALIZE_RULES = [
     { id: 'alt-unify', label: 'Alt. · Alternating → Alt', re: /\bAlternating\b|\bAlt\.(?=\s|$)/gi, to: 'Alt' },
     { id: 'single-db-ohp', label: 'Single DB Press → Single DB OHP', re: /\bSingle\s+DB\s+Press\b/gi, to: 'Single DB OHP' },
     { id: 'db-strict-press', label: 'DB Strict Press → DB OHP', re: /\bDB\s+Strict\s+Press\b/gi, to: 'DB OHP' },
     { id: 'strict-press', label: 'Strict Press → OHP', re: /\bStrict\s+Press\b/gi, to: 'OHP' },
     { id: 'bb-bent-over-row', label: 'BB Bent-over Row · BB Bent Over Row · Barbell Bent-over Row · Barbell Row → BB Row',
-      re: /\b(?:BB[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over|Barbell(?:[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over)?)[\s\u00a0]+Rows?\b/gi, to: 'BB Row' }
+      re: /\b(?:BB[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over|Barbell(?:[\s\u00a0]+Bent[\s\u2010-\u2015-]*Over)?)[\s\u00a0]+Rows?\b/gi, to: 'BB Row' },
+    /* ── v1.10.0 표기 통일 7규칙 (2027-01-01 [#42004]) + SMDLHP ([#41964]) ──
+     * 헤더 줄 규칙은 lineGuard 로 헤더/포맷 줄에만 적용하고, 단어 치환 규칙은 notes:true 로 ※ 메모 줄에도 적용한다.
+     * 예외: × N Parts/Rounds · DB Reverse Fly · ON / 1min OFF · 문장 구분 ' / ' · 다른 영단어 속 on/off */
+    { id: 'interval-onoff-pair', label: '인터벌 on/off → ON / OFF',
+      re: /\b(\d+(?:\.\d+)?\s*(?:mins?|secs?))\s+on\s+(?:\/\s*)?(\d+(?:\.\d+)?\s*(?:mins?|secs?))\s+off\b/gi,
+      to: '$1 ON / $2 OFF' },
+    { id: 'interval-onoff-case', label: '인터벌 on/off → ON/OFF',
+      re: /\b(\d+(?:\.\d+)?\s*(?:mins?|secs?))\s+(on|off)\b/gi,
+      to: function (m, time, word) { return time + ' ' + word.toUpperCase(); } },
+    { id: 'header-times-x', label: '헤더 x → ×',
+      re: /[ \t]+x[ \t]+(?=\d)/g, to: ' × ', lineGuard: isFormatHeaderLine },
+    { id: 'header-rounds-R', label: '헤더 × N → × NR',
+      re: /×[ \t]*(\d+)(?![0-9A-Za-z.])/g, lineGuard: isFormatHeaderLine,
+      to: function (m, num, off, str) {
+        var rest = str.slice(off + m.length);
+        if (/^[ \t\u00a0]*(?:[A-Za-z]|라운드|파트|회|세트|번)/.test(rest)) return m; // Parts · Round(s) · Reps 등 이미 단위가 붙음
+        return '× ' + num + 'R';
+      } },
+    { id: 'team-of-or', label: 'Team of 2~3 → Team of 2 or 3',
+      re: /\bTeam\s+of\s+(\d+)\s*[~～〜]\s*(\d+)\b/gi, to: 'Team of $1 or $2', notes: true },
+    { id: 'multi-part-ko', label: '연관부위 → 다부위', re: /연관부위/g, to: '다부위', notes: true },
+    { id: 'db-chest-fly', label: 'DB Fly → DB Chest Fly', re: /\bDB\s+Fly\b/gi, to: 'DB Chest Fly', notes: true },
+    { id: 'synchro-ko', label: '싱크로 → Synchro',
+      re: /싱크로(\s*\()?/g,
+      to: function (m, paren) { return paren ? 'Synchro (' : 'Synchro'; }, notes: true },
+    { id: 'slash-compact', label: '슬래시 공백 정리 (Bike / Ski → Bike/Ski)',
+      re: /([A-Za-z][A-Za-z'\-]*)[ \t]*\/[ \t]*(?=([A-Za-z][A-Za-z'\-]*))/g, notes: true,
+      to: function (m, left, right) {
+        if (!SLASH_OPTION_TOKENS[left.toLowerCase()] || !SLASH_OPTION_TOKENS[right.toLowerCase()]) return m;
+        return left + '/';
+      } },
+    { id: 'smdlhp', label: 'SMDLHP → Sumo Deadlift High Pull',
+      re: /\bSMDLHP\b/gi, to: 'Sumo Deadlift High Pull', notes: true }
   ];
 
   function isKoBoundaryChar(c) { return !!c && /[\uAC00-\uD7A3\u3131-\u318E]/.test(c); }
@@ -255,6 +316,7 @@
 
   /** 규칙 1개를 한 줄에 적용한다 (경계 검사 · 이미 to 형태인 구간 건너뛰기 · koBoundary · 치환). acc 는 변경 횟수 누적. */
   function replaceRuleInLine(cur, rule, acc) {
+    if (rule.lineGuard && !rule.lineGuard(cur)) return cur;
     var re = new RegExp(rule.re.source, rule.re.flags);
     var lower = rule.custom && rule.skipInsideTo ? cur.toLowerCase() : null;
     return cur.replace(re, function () {
@@ -306,10 +368,13 @@
     var out = [];
     for (var li = 0; li < lines.length; li++) {
       var line = lines[li];
-      // ※ 메모 줄은 표기 정리 검사·치환 대상에서 완전히 제외한다
-      if (/^\s*※/.test(line)) { out.push(line); continue; }
+      // ※ 메모 줄은 기존 규칙에서 제외한다. 단어 치환 규칙 중 notes:true 인 v1.10.0 규칙만 메모 줄에도 적용한다
+      var noteLine = /^\s*※/.test(line);
       var cur = line;
-      for (var i = 0; i < rules.length; i++) cur = replaceRuleInLine(cur, rules[i], acc[i]);
+      for (var i = 0; i < rules.length; i++) {
+        if (noteLine && !rules[i].notes) continue;
+        cur = replaceRuleInLine(cur, rules[i], acc[i]);
+      }
       out.push(cur);
     }
     var changes = [];
@@ -405,7 +470,7 @@
     ['BB Deficit DL', 'bb', ['BB Deficit Deadlift', 'BB Deficit Deadlifts'], [], 0],
     ['BB RDL', 'bb', ['BB Romanian Deadlift', 'BB Romanian Deadlifts', 'BB Romanian DL'], ['바벨 알디엘', '비비 알디엘', '바벨 루마니안 데드리프트', '비비 루마니안 데드리프트'], 0],
     ['BB Sumo DL', 'bb', ['BB Sumo Deadlift', 'BB Sumo Deadlifts'], [], 0],
-    ['BB Sumo DL & High Pull', 'bb', [], ['바벨 스모 데드리프트 하이풀'], 0],
+    ['BB Sumo DL & High Pull', 'bb', ['Sumo Deadlift High Pull', 'BB Sumo Deadlift High Pull'], ['바벨 스모 데드리프트 하이풀'], 0],
     ['High Pull', 'bb', [], ['하이 풀', '하이풀'], 0],
     ['BB DL & Row', 'bb', [], ['바벨 데드리프트 로우'], 0],
     ['BB Row', 'bb', ['Bent Over Row', 'BB Bent-over Row', 'BB Bent Over Row', 'Barbell Bent-over Row', 'Barbell Row'], ['바벨 로우', '바벨 벤트오버 로우', '벤트오버 로우', '벤트 오버 로우'], 0],
@@ -869,6 +934,8 @@
     if (!/[A-Za-z\uAC00-\uD7A3]/.test(tok)) return true; // 숫자만 (20 Row 등)
     if (/\d/.test(tok)) return true;              // 2000m · 12/10cal · 30sec · 8/8
     if (ROW_PREV_OK[tok.toLowerCase()]) return true;
+    // 슬래시로 이어 쓴 운동 선택(Ski/Row · Bike/Row · Run/Row) — v1.10.0 슬래시 공백 정리 뒤에도 에르그 Row 로 센다
+    if (/\/$/.test(m[1]) && /^(?:row|ski|run|bike|treadmill|erg)$/i.test(tok)) return true;
     return false;
   }
 
@@ -1701,6 +1768,40 @@
     return { hasOrRest: has, already: already, needed: needed, text: needed ? addOrRestNote(src) : src };
   }
 
+  /* ───────────────────────── 메모 줄 ※ 누락 감지 (v1.10.0 규칙 7) ─────────────────────────
+   * 자동 삽입 금지! 경고 배지용으로 '메모 줄인데 ※ 가 없는 줄'만 찾는다.
+   *   · 구분선(──── / ---) 아래 줄 전체 — /api/wod.js 도 이 구역을 note 로 본다
+   *   · ※ 줄 바로 다음에 이어 붙인 줄 (같은 메모 묶음)
+   * '*' 강조 줄 · '[대괄호]' 줄 · 번호/글자/불릿 목록 줄은 메모로 단정하지 않고 건너뛴다.
+   * 반환: [{ line, start, text }] — start 는 들여쓰기 뒤 그 줄 첫 글자의 본문 내 오프셋 */
+  var MEMO_DIVIDER_RE = /^[\u2500\u2501\u2014\u2013\-_=]{3,}$/;
+  function memoWarnings(text) {
+    var src = String(text == null ? '' : text);
+    var lines = src.split('\n');
+    var out = [];
+    var offset = 0;
+    var inNoteZone = false;
+    var prevNote = false;
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var lineStart = offset;
+      offset += raw.length + 1;
+      var t = raw.replace(/^\s+/, '').replace(/\s+$/, '');
+      if (!t) { prevNote = false; continue; }
+      if (MEMO_DIVIDER_RE.test(t)) { inNoteZone = true; prevNote = false; continue; }
+      if (/^※/.test(t)) { prevNote = true; continue; }
+      var inNote = inNoteZone || prevNote;
+      var looksLikeList = /^(?:\d+|[A-Z])[.)]\s+/.test(t) || /^[-•·▪◦●]/.test(t);
+      var looksLikeOther = /^\*/.test(t) || /^\[/.test(t);
+      if (inNote && !looksLikeList && !looksLikeOther) {
+        var lead = raw.length - raw.replace(/^\s+/, '').length;
+        out.push({ line: i, start: lineStart + lead, text: t });
+      }
+      prevNote = false;
+    }
+    return out;
+  }
+
   return {
     VERSION: VERSION, ERG_NAMES: ERG_NAMES,
     WINDOW_DAYS: WINDOW_DAYS,
@@ -1757,6 +1858,7 @@
     hasOrRestPhrase: hasOrRestPhrase,
     hasOrRestNote: hasOrRestNote,
     addOrRestNote: addOrRestNote,
-    planOrRestNote: planOrRestNote
+    planOrRestNote: planOrRestNote,
+    memoWarnings: memoWarnings
   };
 });

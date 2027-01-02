@@ -1525,6 +1525,77 @@ def main():
         check('no page errors (PR #91 edit/wod checks)', len(perrs) == 0, perrs[:3])
         ctxP.close()
 
+        # ── 22) v1.10.0 WOD 표기 통일 7규칙 + SMDLHP · 메모 ※ 누락 경고 배지 ──
+        DAYS['2027-01-20'] = {'classType': '컨디셔닝', 'title': '',
+                              'body': 'Team of 3 | 16min on 1min off x 2 (선 에르그 → 후 근력)\n8 BB SMDLHP\n3. 12 DB Fly → 12 DB Reverse Fly or Rest\n4. 10cal Bike / Ski\n─────────────\n※ 초보자 2인조: 싱크로(휴식 25%)\n수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드'}
+        ctxN2 = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxN2.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")
+        ctxN2.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        pw2 = ctxN2.new_page()
+        pw2.on('pageerror', lambda e: errors.append('wodnorm: ' + str(e)))
+        pw2.route('**/*', route)
+        pw2.goto(base + '/edit?date=2027-01-20', wait_until='domcontentloaded')
+        pw2.wait_for_timeout(1800)
+        pw2.keyboard.press('Escape')
+        wn_raw = pw2.input_value('#bodyInput')
+        check('v1.10.0 loading never auto-normalizes body (on 1min off x 2 · SMDLHP · DB Fly · Bike / Ski stay)',
+              '16min on 1min off x 2' in wn_raw and '8 BB SMDLHP' in wn_raw and '3. 12 DB Fly' in wn_raw and '10cal Bike / Ski' in wn_raw,
+              wn_raw)
+        wn_norm = pw2.evaluate("""() => ({ shown: !document.getElementById('normalizeBanner').hidden, summary: document.getElementById('normSummary').textContent,
+            chips: document.getElementById('normChanges').innerText })""")
+        check('v1.10.0 normalize banner counts 7 changes across the new rules',
+              wn_norm['shown'] and '7곳' in wn_norm['summary'], wn_norm)
+        wn_memo = pw2.evaluate("""() => ({ hidden: document.getElementById('memoWarn').hidden,
+            chips: [...document.querySelectorAll('#memoWarn .memo-chip')].map(b => ({ text: b.textContent, tag: b.tagName, start: b.getAttribute('data-start') })),
+            label: (document.querySelector('#memoWarn .memo-warn-label') || {}).textContent || '' })""")
+        check('v1.10.0 memo warning badge shows ※ 누락 + 1 button chip for the line missing ※ (not auto-inserted)',
+              (not wn_memo['hidden']) and wn_memo['label'] == '※ 누락' and len(wn_memo['chips']) == 1
+              and wn_memo['chips'][0]['tag'] == 'BUTTON' and '수업 전 각자' in wn_memo['chips'][0]['text']
+              and '수업 전 각자 스트레칭 필수' in wn_raw and '\n※ 수업 전' not in wn_raw, wn_memo)
+        # 정리하기 1탭 → 7규칙+SMDLHP 한 번에
+        wn_expected = ('Team of 3 | 16min ON / 1min OFF × 2R (선 에르그 → 후 근력)\n8 BB Sumo Deadlift High Pull\n'
+                       '3. 12 DB Chest Fly → 12 DB Reverse Fly or Rest\n4. 10cal Bike/Ski\n─────────────\n'
+                       '※ 초보자 2인조: Synchro (휴식 25%)\n수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드')
+        pw2.click('#normApplyBtn')
+        pw2.wait_for_timeout(200)
+        wn_fixed = pw2.input_value('#bodyInput')
+        check('v1.10.0 정리하기 applies all 7 rules + SMDLHP without touching DB Reverse Fly · ON / 1min OFF · memo separator',
+              wn_fixed == wn_expected, repr(wn_fixed))
+        check('v1.10.0 applied banner shows 7곳 done + undo',
+              '7곳을 정리했어요' in pw2.inner_text('#normSummary') and pw2.evaluate("() => !document.getElementById('normUndoBtn').hidden"), pw2.inner_text('#normSummary'))
+        # 되돌리기 → 정리 전 본문으로 (메모 경고 배지도 그대로)
+        pw2.click('#normUndoBtn')
+        pw2.wait_for_timeout(200)
+        check('v1.10.0 undo restores original body and suggestion returns',
+              pw2.input_value('#bodyInput') == wn_raw and '7곳을 통일할 수 있어요' in pw2.inner_text('#normSummary'), repr(pw2.input_value('#bodyInput')[:60]))
+        pw2.click('#normApplyBtn')
+        pw2.wait_for_timeout(200)
+        # ※ 붙이기 1탭 — 그 줄 앞에만 ※ 삽입, 경고 배지·표기 배너 사라짐
+        pw2.locator('#memoWarn .memo-chip').first.click()
+        pw2.wait_for_timeout(200)
+        wn_pref = pw2.input_value('#bodyInput')
+        check('v1.10.0 tapping memo chip inserts ※ at that line start only and clears the warning',
+              wn_pref == wn_expected.replace('\n수업 전', '\n※ 수업 전') and pw2.evaluate("() => document.getElementById('memoWarn').hidden"), repr(wn_pref[-70:]))
+        # 예외: × 3 Parts · DB Reverse Fly · 완료된 ※ 메모 → 배너·경고 없음 · 본문 그대로
+        wn_ex_body = 'Team of 2 or 3 | 12min × 3 Parts\n3. 12 DB Reverse Fly\n※ 메모 완료'
+        pw2.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", wn_ex_body)
+        pw2.wait_for_timeout(200)
+        wn_ex = pw2.evaluate("""() => ({ body: document.getElementById('bodyInput').value, normHidden: document.getElementById('normalizeBanner').hidden,
+            memoHidden: document.getElementById('memoWarn').hidden })""")
+        check('v1.10.0 exceptions: × 3 Parts · DB Reverse Fly · complete ※ note → no normalize banner · no memo warning · body unchanged',
+              wn_ex['normHidden'] and wn_ex['memoHidden'] and wn_ex['body'] == wn_ex_body, wn_ex)
+        # 320px 무넘침
+        pw2.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""",
+                     '1. 10 Burpee\n---\n수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드')
+        pw2.set_viewport_size({'width': 320, 'height': 568})
+        pw2.wait_for_timeout(250)
+        wn_320 = pw2.evaluate("""() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+            hidden: document.getElementById('memoWarn').hidden, h: document.querySelector('#memoWarn .memo-chip').getBoundingClientRect().height,
+            r: document.querySelector('#memoWarn .memo-chip').getBoundingClientRect().right })""")
+        check('v1.10.0 memo chip fits 320px with no horizontal overflow and is tappable (≥ 32px)',
+              wn_320['sw'] <= 320 and wn_320['iw'] == 320 and not wn_320['hidden'] and wn_320['h'] >= 32 and wn_320['r'] <= 320, wn_320)
+        ctxN2.close()
+
         check('no page errors', len(errors) == 0 and len(xerrs) == 0, (errors[:3], xerrs[:3]))
         browser.close()
 
