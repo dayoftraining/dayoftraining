@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#111315">
 <title>WOD · 데이오브 트레이닝 모란점</title>
-<meta name="description" content="데이오브 트레이닝 모란점 회원용 WOD 페이지. 일간·주간·월간으로 수업 WOD를 확인하세요.">
+<meta name="description" content="데이오브 트레이닝 모란점 회원용 WOD 페이지. 일간·월간으로 수업 WOD를 확인하고 기록을 남기세요.">
 <link rel="icon" href="/favicon.ico?v=2" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=2">
@@ -26,6 +26,17 @@
       if (t !== 'dark' && t !== 'white') t = 'dark';
     }
     document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<script>
+  /* 회원 확인 게이트 — 통과 전(또는 확인 중)에는 .shell·tabbar 를 첫 페인트부터 숨긴다.
+     ?demo=1(샘플 데이터 미리보기)은 게이트 없이 연다. */
+  (function () {
+    try {
+      if (new URLSearchParams(location.search).get('demo') !== '1') {
+        document.documentElement.setAttribute('data-wod-lock', '1');
+      }
+    } catch (e) {}
   })();
 </script>
 <script>
@@ -400,9 +411,9 @@
     text-decoration: underline; cursor: pointer;
   }
 
-  /* 보기 범위 (일간 | 주간 | 월간) */
+  /* 보기 범위 (일간 | 월간) */
   .view-seg {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 999px; padding: 4px;
   }
@@ -479,6 +490,8 @@
     overflow-wrap: break-word; font-kerning: normal;
     color: var(--text);
   }
+  /* 영단어 중간 쪼개짐(Thrust / er) 방지 — 본문의 모든 조각에 단어 단위 줄바꿈 */
+  .wod-lines .seg, .wod-lines .tx, .ln-format .seg { word-break: keep-all; overflow-wrap: break-word; }
   .ln { display: block; }
   .seg { display: block; text-wrap: pretty; }
   .muted { color: var(--lime); }
@@ -533,7 +546,7 @@
   .ln-p .seg.cut,
   .ln-sub .seg.cut,
   .ln-head .seg.cut { margin-top: 0.52em; }
-  .cut-label { color: var(--lime); margin-right: 0.24em; white-space: nowrap; }
+  .cut-label { color: var(--lime); margin-right: 0; white-space: nowrap; }
   .ln-list .tx { flex: 1 1 auto; min-width: 0; }
   .seg.has-role .tx { flex: 1 1 auto; min-width: 0; }
 
@@ -866,6 +879,141 @@
   }
   #themeToast.show { opacity: 0.9; }
 
+  /* ───── /wod 회원 확인 게이트 (8주 유지) ───── */
+  html[data-wod-lock="1"] .shell,
+  html[data-wod-lock="1"] .tabbar { display: none !important; }
+  .wod-gate {
+    position: fixed; inset: 0; z-index: 55;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--text);
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow: auto;
+  }
+  .wod-gate[hidden] { display: none; }
+  .wod-gate-card {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    gap: 8px; width: 100%; max-width: 400px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 30px 20px 22px;
+  }
+  .wod-gate-logo { display: block; height: 21px; width: auto; filter: var(--brand-filter); }
+  .wod-gate-title {
+    margin: 10px 0 0; font-family: var(--font-display); font-weight: 400;
+    font-size: 27px; line-height: 1.2; letter-spacing: 0.005em; color: var(--text);
+  }
+  .wod-gate-form { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .wod-gate-form .field { text-align: center; }
+  .wod-gate-form .btn-primary { margin-top: 4px; }
+  .wod-gate-msg { width: 100%; margin: 10px 0 0; text-align: left; }
+  .wod-gate-msg[hidden] { display: none; }
+  .member-bar { display: flex; justify-content: center; padding: 6px 0 2px; }
+  .member-bar[hidden] { display: none; }
+  .member-bar .link-btn { padding: 6px 8px; color: var(--muted); font-weight: 700; text-decoration: none; }
+
+  /* ───── 월간 보기 (주차별 세로 카드 · PC 6열 표) — /edit 월간 스타일 이식 ───── */
+  :root {
+    --mo-strength: #ff9a84; --mo-strength-bg: rgba(255, 154, 132, 0.14);
+    --mo-conditioning: #7cb8ff; --mo-conditioning-bg: rgba(124, 184, 255, 0.14);
+    --mo-hybrid: #8fd694; --mo-hybrid-bg: rgba(143, 214, 148, 0.14);
+    --mo-special: #c8b3ff; --mo-special-bg: rgba(200, 179, 255, 0.14);
+    --mo-off: #9BA3AE; --mo-off-bg: rgba(155, 163, 174, 0.12);
+  }
+  html[data-theme="white"] {
+    --mo-strength: #b03a22; --mo-strength-bg: rgba(176, 58, 34, 0.09);
+    --mo-conditioning: #1e5b9e; --mo-conditioning-bg: rgba(30, 91, 158, 0.09);
+    --mo-hybrid: #2b7436; --mo-hybrid-bg: rgba(43, 116, 54, 0.10);
+    --mo-special: #6B4FC2; --mo-special-bg: rgba(107, 79, 194, 0.10);
+    --mo-off: rgba(17, 17, 17, 0.55); --mo-off-bg: rgba(17, 17, 17, 0.05);
+  }
+  .mo-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .mo-list { display: flex; flex-direction: column; gap: 10px; }
+  .mo-grid { display: none; }
+  .mo-week {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 10px 12px; border-radius: 16px;
+    border: 1px solid var(--border); background: var(--surface);
+  }
+  .mo-week.is-thisweek { border-color: var(--text); }
+  .mo-weekhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .mo-wrange { font-size: 12px; font-weight: 800; color: var(--muted); }
+  .mo-card {
+    display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%;
+    padding: 11px 12px; border-radius: 12px; border: 1px solid transparent;
+    background: var(--surface-2); color: var(--text); font-family: var(--font-body);
+    text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .mo-card:active { transform: scale(0.995); }
+  .mo-card.is-today { border-color: var(--text); }
+  .mo-card.is-hit, .mo-cell.is-hit { border-color: var(--lime); box-shadow: inset 0 0 0 2px var(--lime); }
+  .mo-card.is-empty { background: transparent; border: 1px dashed var(--border); color: var(--muted); padding: 9px 12px; }
+  .mo-cardhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .mo-date { font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mo-dow { font-size: 12px; font-weight: 800; color: var(--muted); }
+  .mo-badge {
+    display: inline-block; font-size: 11px; font-weight: 900; line-height: 1.45;
+    border-radius: 999px; padding: 1px 8px; border: 1px solid currentColor; white-space: nowrap;
+    color: var(--muted); background: var(--surface-2);
+  }
+  .mo-badge.t-strength { color: var(--mo-strength); background: var(--mo-strength-bg); }
+  .mo-badge.t-conditioning { color: var(--mo-conditioning); background: var(--mo-conditioning-bg); }
+  .mo-badge.t-hybrid { color: var(--mo-hybrid); background: var(--mo-hybrid-bg); }
+  .mo-badge.t-special { color: var(--mo-special); background: var(--mo-special-bg); }
+  .mo-badge.t-off { color: var(--mo-off); background: var(--mo-off-bg); }
+  .mo-title { display: block; font-size: 14px; font-weight: 800; line-height: 1.4; color: var(--text); word-break: keep-all; overflow-wrap: break-word; }
+  .mo-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-width: 0; }
+  .mo-line { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.45; color: var(--muted); word-break: keep-all; overflow-wrap: break-word; }
+  .mo-sp {
+    display: block; width: 100%; min-width: 0; padding: 4px 8px; border-radius: 8px;
+    background: var(--mo-special-bg); color: var(--mo-special);
+    font-size: 11px; font-weight: 800; line-height: 1.4; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* PC 넓은 화면: /edit 엑셀형 6열(월~토) 전체 본문 보기 (읽기 전용) */
+  .mo-grid { flex-direction: column; gap: 6px; }
+  .mo-grow { display: grid; grid-template-columns: 62px repeat(6, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+  .mo-ghead { text-align: center; font-size: 12px; font-weight: 900; letter-spacing: 0.1em; color: var(--muted); padding: 4px 0 2px; }
+  .mo-gweeklab { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px 4px 0; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .mo-gweeklab .mo-w { font-size: 12px; font-weight: 900; color: var(--text); }
+  .mo-gweeklab .mo-wd { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .mo-grow.is-thisweek .mo-gweeklab { box-shadow: inset 2px 0 0 var(--text); padding-left: 6px; }
+  .mo-cell {
+    display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-height: 120px; min-width: 0;
+    padding: 10px 11px 11px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-family: var(--font-body);
+    text-align: left; cursor: pointer; overflow: hidden;
+  }
+  .mo-cell:hover { border-color: var(--text); }
+  .mo-cell.is-today { box-shadow: inset 0 0 0 1.5px var(--text); border-color: var(--text); }
+  .mo-grow.is-thisweek .mo-cell:not(.is-empty) { background: var(--surface-2); }
+  .mo-cell.is-empty { background: transparent; border-style: dashed; color: var(--muted); justify-content: center; }
+  .mo-cell.is-out { opacity: 0.45; }
+  .mo-cell .mo-title { font-size: 12.5px; }
+  .mo-cell .mo-line { font-size: 11.5px; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
+  .mo-cell .mo-sp { font-size: 10.5px; padding: 3px 7px; }
+  @media (min-width: 900px) {
+    .shell { max-width: 1080px; }
+    .mo-list { display: none; }
+    .mo-grid { display: flex; }
+    .mo-cell .mo-body { display: block; -webkit-line-clamp: unset; overflow: visible; }
+    .mo-cell.is-empty .mo-line { text-align: center; }
+  }
+
+  /* ───── 기록 탭 (단일 로그인 · 미니멀) ───── */
+  .pr-line { margin: 0 0 8px; font-size: 12.5px; font-weight: 800; color: var(--lime); word-break: keep-all; }
+  .pr-line[hidden] { display: none; }
+  .pr-new { font-size: 14px; font-weight: 900; color: var(--lime); }
+  .pr-new[hidden] { display: none; }
+  .check-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .check-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--lime); margin: 0; }
+  .nick-line { margin-top: 8px; }
+  .who-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .who-top .link-btn { padding: 2px 4px; font-size: 12px; }
+  .who-nick { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .nick-form { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .nick-form .field { flex: 1; min-width: 0; }
+  .nick-form .btn-soft { width: auto; flex: 0 0 auto; min-height: 48px; padding: 0 16px; }
+  .rec-priv { font-size: 10.5px; font-weight: 800; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+
   @media (max-width: 360px) {
     .title { font-size: 25px; }
     .row-2 { grid-template-columns: 1fr 96px; }
@@ -889,7 +1037,7 @@
   <div id="demoBar" class="demo-bar" hidden>
     <div class="demo-text">
       <b>미리보기(데모) 모드</b>
-      <span>샘플 데이터로만 동작해요. 저장한 기록은 이 브라우저에만 남습니다. (샘플 회원: 김도윤 · 4821)</span>
+      <span>샘플 데이터 · 이 브라우저에만 저장</span>
     </div>
     <div class="demo-actions">
       <button type="button" id="demoReset" class="mini-btn">데모 초기화</button>
@@ -897,11 +1045,10 @@
     </div>
   </div>
 
-  <!-- 와드 화면 (기본: 회원용 뷰어 · 일간/주간/월간 / ?records=1: 기록 탭 1) -->
+  <!-- 와드 화면 (일간 | 월간 · 기록 탭 기본 포함) -->
   <section class="screen" id="screen-wod" hidden>
-    <div class="view-seg" id="viewSeg" role="tablist" aria-label="보기 범위" hidden>
+    <div class="view-seg" id="viewSeg" role="tablist" aria-label="보기 범위">
       <button type="button" class="view-btn is-on" data-range="day" role="tab" aria-selected="true">일간</button>
-      <button type="button" class="view-btn" data-range="week" role="tab" aria-selected="false">주간</button>
       <button type="button" class="view-btn" data-range="month" role="tab" aria-selected="false">월간</button>
     </div>
     <div class="date-nav" id="navBar">
@@ -915,11 +1062,11 @@
     <button type="button" id="wodSummaryToggle" class="wod-summary-toggle" aria-expanded="false" aria-controls="wodSummary" hidden>요약 보기</button>
     <div id="wodSummary" class="wod-summary" hidden>
       <div class="wod-summary-block">
-        <div class="wod-summary-label">수업 종류별 일수</div>
+        <div class="wod-summary-label">수업 종류</div>
         <div id="wodTypeChips" class="wod-chips" role="group" aria-label="수업 종류별 일수 (누르면 강조)"></div>
       </div>
       <div class="wod-summary-block">
-        <div class="wod-summary-label">주요 동작 (일수 기준 · 에르그·버피 제외)</div>
+        <div class="wod-summary-label">주요 동작</div>
         <div id="wodMoveChips" class="wod-chips" role="group" aria-label="주요 동작 (누르면 해당 동작이 있는 날 강조)"></div>
       </div>
     </div>
@@ -932,64 +1079,53 @@
     </div>
     <div id="wodBody" aria-live="polite"></div>
     <div class="wod-actions" id="wodActions" hidden></div>
-    <div id="weekPane" hidden></div>
     <div id="monthPane" hidden></div>
   </section>
 
-  <!-- 탭 2: 기록 입력 -->
+  <!-- 탭 2: 기록 추가 -->
   <section class="screen" id="screen-add" hidden>
     <div class="section-head">
-      <h1 class="title">기록 입력</h1>
-      <p class="sub">무게·횟수·기록을 남겨 두면 종목별 최고기록(PR)으로 모아 드려요.</p>
+      <h1 class="title">기록 추가</h1>
     </div>
 
     <form id="addForm" novalidate>
       <div class="card">
-        <div class="card-label">본인 확인</div>
-        <div class="row-2">
-          <label>
-            <span class="sr-only">이름</span>
-            <input class="field" id="addName" name="name" type="text" maxlength="20" placeholder="이름" autocomplete="name" enterkeyhint="next">
-          </label>
-          <label>
-            <span class="sr-only">휴대폰 뒷 4자리</span>
-            <input class="field" id="addLast4" name="last4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="뒷 4자리" autocomplete="off" enterkeyhint="next">
-          </label>
-        </div>
-        <p class="hint">이름 + 휴대폰 뒷 4자리로 내 기록을 찾아요. 이 브라우저에 기억해 둘게요.<button type="button" class="link-btn" id="addForget" hidden>저장된 정보 지우기</button></p>
-
-        <label class="field-label" for="addNickname">보드 닉네임 <span class="opt">(선택)</span></label>
-        <input class="field" id="addNickname" name="nickname" type="text" maxlength="16" placeholder="예: 데드왕 도윤" autocomplete="off" enterkeyhint="next">
-        <p class="hint">오늘의 보드에 이 이름으로 보여요. 비워 두면 실명으로 표시돼요. 같은 이름이어도 기록이 섞이지 않게 따로 구분해 드려요.</p>
+        <div class="card-label">종목</div>
+        <div class="chips" id="addExerciseChips" role="group" aria-label="오늘의 동작"></div>
+        <input class="field" id="addExercise" name="exercise" type="text" maxlength="40" placeholder="직접 입력" autocomplete="off" enterkeyhint="next" style="margin-top:8px">
       </div>
 
-      <div class="card" style="margin-top:14px">
-        <div class="card-label">어떤 기록인가요</div>
-        <label class="field-label first" for="addDate">날짜</label>
-        <input class="field" id="addDate" name="date" type="date">
-        <div class="class-hint" id="addClassHint" hidden></div>
-
-        <label class="field-label" for="addExercise">종목</label>
-        <input class="field" id="addExercise" name="exercise" type="text" maxlength="40" placeholder="예: Back Squat" autocomplete="off" enterkeyhint="next">
-        <div class="chips" id="addExerciseChips" role="group" aria-label="흔한 종목"></div>
-
-        <label class="field-label" for="addValue">기록값</label>
+      <div class="card" style="margin-top:12px">
+        <div class="card-label">기록값</div>
+        <p class="pr-line" id="addPrevHint" hidden></p>
         <div class="row-value">
           <input class="field" id="addValue" name="value" type="text" inputmode="decimal" maxlength="30" placeholder="예: 100" autocomplete="off" enterkeyhint="done">
           <div class="chips unit-chips" id="addUnitChips" role="group" aria-label="단위"></div>
         </div>
-
-        <label class="field-label" for="addNote">메모 <span class="opt">(선택)</span></label>
-        <textarea class="field textarea" id="addNote" name="note" rows="2" maxlength="300" placeholder="예: 5세트 중 3세트, 폼 좋았음"></textarea>
       </div>
 
-      <div class="form-msg" id="addMsg" role="alert" hidden style="margin-top:14px"></div>
-      <button class="btn-primary" id="addSubmit" type="submit" style="margin-top:14px">기록 저장</button>
+      <div class="card" style="margin-top:12px">
+        <label class="check-row" for="addPublic" style="margin-top:0">
+          <input type="checkbox" id="addPublic" checked>
+          <span>보드 공개</span>
+        </label>
+        <input class="field nick-line" id="addNickname" name="nickname" type="text" maxlength="16" placeholder="닉네임 · 비우면 실명" autocomplete="off" enterkeyhint="next">
+
+        <label class="field-label" for="addDate">날짜</label>
+        <input class="field" id="addDate" name="date" type="date">
+
+        <label class="field-label" for="addNote">메모 <span class="opt">(선택)</span></label>
+        <textarea class="field textarea" id="addNote" name="note" rows="2" maxlength="300" placeholder="메모"></textarea>
+      </div>
+
+      <div class="form-msg" id="addMsg" role="alert" hidden style="margin-top:12px"></div>
+      <button class="btn-primary" id="addSubmit" type="submit" style="margin-top:12px">기록 저장</button>
     </form>
 
     <div class="card done-card" id="addDone" hidden>
       <div class="done-icon" aria-hidden="true">✓</div>
       <div class="empty-title">기록을 저장했어요</div>
+      <div class="pr-new" id="addDonePr" hidden>PR 갱신!</div>
       <div class="done-summary" id="addDoneSummary"></div>
       <div class="done-actions">
         <button type="button" class="btn-primary" id="addDoneMe">내 기록 보기</button>
@@ -1002,32 +1138,19 @@
   <section class="screen" id="screen-me" hidden>
     <div class="section-head">
       <h1 class="title">내 기록</h1>
-      <p class="sub" id="meSub">이름 + 휴대폰 뒷 4자리로 내 기록을 불러와요.</p>
     </div>
 
     <div class="card who" id="meWho" hidden>
-      <div>
-        <div class="who-name" id="meWhoName"></div>
-        <div class="who-sub" id="meWhoSub"></div>
+      <div class="who-top">
+        <span class="who-name" id="meWhoName"></span>
+        <button type="button" class="link-btn" id="meNickEdit">수정</button>
       </div>
-      <button type="button" class="link-btn" id="meWhoChange">다른 사람으로 보기</button>
+      <div class="who-sub" id="meWhoSub"></div>
+      <form class="nick-form" id="nickForm" hidden novalidate>
+        <input class="field" id="meNickInput" type="text" maxlength="16" placeholder="닉네임 · 비우면 실명" autocomplete="off" enterkeyhint="done" aria-label="닉네임">
+        <button class="btn-soft" type="submit" id="nickSave">저장</button>
+      </form>
     </div>
-
-    <form id="meForm" class="card" novalidate>
-      <div class="card-label">본인 확인</div>
-      <div class="row-2">
-        <label>
-          <span class="sr-only">이름</span>
-          <input class="field" id="meName" name="name" type="text" maxlength="20" placeholder="이름" autocomplete="name" enterkeyhint="next">
-        </label>
-        <label>
-          <span class="sr-only">휴대폰 뒷 4자리</span>
-          <input class="field" id="meLast4" name="last4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="뒷 4자리" autocomplete="off" enterkeyhint="done">
-        </label>
-      </div>
-      <div class="form-msg" id="meMsg" role="alert" hidden style="margin-top:10px"></div>
-      <button class="btn-soft" type="submit" id="meSubmit" style="margin-top:10px">내 기록 보기</button>
-    </form>
 
     <div id="meBody" aria-live="polite"></div>
   </section>
@@ -1035,8 +1158,7 @@
   <!-- 탭 4: 오늘의 보드 -->
   <section class="screen" id="screen-board" hidden>
     <div class="section-head">
-      <h1 class="title">오늘의 보드</h1>
-      <p class="sub">같은 날 기록한 회원들이 닉네임(설정한 경우) 또는 실명으로 보여요. 뒷 4자리와 메모는 표시되지 않아요.</p>
+      <h1 class="title">보드</h1>
     </div>
     <div class="date-nav">
       <button type="button" class="date-arrow" id="boardPrev" aria-label="이전 날">‹</button>
@@ -1048,6 +1170,24 @@
     </div>
     <div id="boardBody" aria-live="polite"></div>
   </section>
+
+  <div class="member-bar" id="memberBar" hidden>
+    <button type="button" id="wodLogout" class="link-btn">로그아웃</button>
+  </div>
+</div>
+
+<!-- 회원 확인 게이트 — 통과 전에는 .shell·tabbar 를 숨기고 이 화면만 보여 준다 (8주 유지) -->
+<div id="wodGate" class="wod-gate" role="dialog" aria-modal="true" aria-labelledby="wodGateTitle" hidden>
+  <div class="wod-gate-card">
+    <img class="wod-gate-logo" src="/images/logo-light.png" alt="DAY OF TRAINING" width="140" height="21">
+    <h1 id="wodGateTitle" class="wod-gate-title">회원 확인</h1>
+    <form id="wodGateForm" class="wod-gate-form" novalidate>
+      <input id="wodGateName" class="field" type="text" name="name" maxlength="30" placeholder="이름" autocomplete="name" enterkeyhint="next" aria-label="이름">
+      <input id="wodGatePhone" class="field" type="tel" name="phone" inputmode="tel" maxlength="13" placeholder="휴대폰 번호" autocomplete="tel" enterkeyhint="done" aria-label="휴대폰 번호">
+      <button type="submit" id="wodGateBtn" class="btn-primary">확인</button>
+    </form>
+    <p id="wodGateMsg" class="form-msg wod-gate-msg" role="alert" hidden></p>
+  </div>
 </div>
 
 <nav class="tabbar" id="tabbar" aria-label="화면 선택">
@@ -1057,7 +1197,7 @@
   </button>
   <button type="button" class="tab-btn" data-tab="add" id="tab-add">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>
-    <span>기록 입력</span>
+    <span>기록 추가</span>
   </button>
   <button type="button" class="tab-btn" data-tab="me" id="tab-me">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M6.5 19v-7M12 19V5.5M17.5 19v-4.5"/></svg>
@@ -1065,7 +1205,7 @@
   </button>
   <button type="button" class="tab-btn" data-tab="board" id="tab-board">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></svg>
-    <span>오늘의 보드</span>
+    <span>보드</span>
   </button>
 </nav>
 
@@ -1073,7 +1213,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.9.0"></script>
+<script src="/edit/movements.js?v=1.10.0"></script>
 <script>
 (function () {
   'use strict';
@@ -1081,13 +1221,14 @@
   var params = new URLSearchParams(location.search);
   var DEMO = params.get('demo') === '1';
   var DEMO_SETUP = DEMO && params.get('setup') === '1';
-  var RECORDS = params.get('records') === '1';   // 기록 UI(기록 입력·내 기록·보드)는 ?records=1 일 때만
+  // 2027-01-02 통합 개편: 기록 탭(기록 추가·내 기록·보드·닉네임)은 항상 포함 — 예전 ?records=1 링크도 그대로 동작한다
+  var RECORDS = true;
+  var DEMO_IDENT = { name: '김도윤', last4: '4821' };   // ?demo=1 샘플 회원
   var showNote = params.get('note') !== '0';
   var SEASONS = (window.WOD_SEASONS && window.WOD_SEASONS.list) || [];
   var seasonOverride = window.WOD_SEASONS ? window.WOD_SEASONS.forced(params) : null;   // ?xmas=1/0 · ?season=id|off
 
 
-  var ID_KEY = 'dot_wod_identity_v1';
   var DEMO_KEY = 'dot_wod_demo_v2';
   var THEME_KEY = 'dot_wod_theme';
   var THEMES = ['dark', 'white'];
@@ -1096,8 +1237,8 @@
   var COACH_TITLE_RE = /\[\s*\d+\s*(?:[-–]\s*[A-Za-z0-9]+)?\s*번\s*\]/;
 
   var TABS = ['wod', 'add', 'me', 'board'];
-  var VIEWS = ['day', 'week', 'month'];
-  var UNITS = ['kg', 'lb', '회', '라운드', '시간'];
+  var VIEWS = ['day', 'month'];
+  var UNITS = ['kg', 'lb', '회', '라운드', '시간', 'm'];
   var EXERCISES = ['Back Squat', 'Deadlift', 'Clean', 'Push Press', 'Bench Press', 'WOD'];
   var LOGOS = {
     strength: '/tv/logos/strength.png',
@@ -1275,43 +1416,18 @@
     });
   }
 
-  /* ───────────────────────── 저장소 ───────────────────────── */
-
-  function loadIdentity() {
-    try {
-      var raw = localStorage.getItem(ID_KEY);
-      if (!raw) return null;
-      var o = JSON.parse(raw);
-      if (!o || typeof o !== 'object') return null;
-      var name = String(o.name || '').trim();
-      var last4 = String(o.last4 || '').replace(/[^0-9]/g, '');
-      if (!name || !/^\d{4}$/.test(last4)) return null;
-      return { name: name, last4: last4, nickname: String(o.nickname || '').trim().slice(0, MAX_NICKNAME) };
-    } catch (e) { return null; }
-  }
-
-  function saveIdentity(ident) {
-    var clean = { name: ident.name, last4: ident.last4, nickname: String(ident.nickname || '').trim().slice(0, MAX_NICKNAME) };
-    try { localStorage.setItem(ID_KEY, JSON.stringify(clean)); } catch (e) {}
-    state.identity = clean;
-  }
-
-  function clearIdentity() {
-    try { localStorage.removeItem(ID_KEY); } catch (e) {}
-    state.identity = null;
-  }
-
   /* ───────────────────────── 상태 ───────────────────────── */
 
   var state = {
-    range: 'day',             // day | week | month
+    range: 'day',             // day | month
     dayDate: todayKst(),
-    weekAnchor: todayKst(),
     monthAnchor: todayKst(),
     specialView: false,
     tab: 'wod',
     boardDate: todayKst(),
-    identity: loadIdentity(),
+    identity: null,           // { name } — /api/records?mode=me (서버가 dot_wod_member 세션에서 꺼내 준다)
+    withRecords: true,        // 회원 세션일 때만 기록 탭 표시(코치·TV 읽기 쿠키는 와드 보기만)
+    monthScroll: false,       // 월간을 열 때 이번 주 카드로 자동 스크롤
     day: {},                  // date -> { status, data, message, missing_env, statusCode }
     rangeData: {},            // 'from|to' -> { status, days, ... }
     summaryOpen: false, moveFilter: '', typeFilter: '',
@@ -1319,7 +1435,7 @@
     me: { status: 'idle' }
   };
 
-  var addState = { unit: 'kg', classType: '' };
+  var addState = { unit: 'kg', classType: '', moves: [], date: '', last: null, pr: null };
 
   /* ───────────────────────── 시즌 포인트 (/tv 시즌 캘린더 연동) ───────────────────────── */
 
@@ -1341,10 +1457,6 @@
   }
 
   function viewedRange() {
-    if (state.range === 'week') {
-      var mon = startOfWeek(state.weekAnchor);
-      return { anchor: state.weekAnchor, from: mon, to: shiftDate(mon, 6) };
-    }
     if (state.range === 'month') {
       var first = firstOfMonth(state.monthAnchor);
       return { anchor: state.monthAnchor, from: first, to: shiftDate(firstOfMonth(shiftMonth(first, 1)), -1) };
@@ -1379,8 +1491,8 @@
     var d7 = shiftDate(t, -7);
     var d10 = shiftDate(t, -10);
 
-    function r(id, date, classType, name, last4, exercise, value, unit, note, time, nickname) {
-      return { id: id, date: date, classType: classType, name: name, last4: last4, exercise: exercise, value: value, unit: unit, note: note, createdAt: date + 'T' + time + ':00+09:00', deleted: '', nickname: nickname || '' };
+    function r(id, date, classType, name, last4, exercise, value, unit, note, time, nickname, isPrivate) {
+      return { id: id, date: date, classType: classType, name: name, last4: last4, exercise: exercise, value: value, unit: unit, note: note, createdAt: date + 'T' + time + ':00+09:00', deleted: '', nickname: nickname || '', public: !isPrivate };
     }
 
     return [
@@ -1409,7 +1521,9 @@
       r('D023', t, '컨디셔닝', '정하늘', '3147', 'WOD', '14:10', '시간', '', '11:14'),
       // 동명이인 데모: 같은 '김도윤'인데 뒷 4자리가 다르다 (닉네임 없는 쪽 = 9037)
       r('D024', t, '컨디셔닝', '김도윤', '9037', 'Back Squat', '95', 'kg', '', '10:40'),
-      r('D025', t, '컨디셔닝', '김도윤', '9037', 'WOD', '15:10', '시간', '', '11:22')
+      r('D025', t, '컨디셔닝', '김도윤', '9037', 'WOD', '15:10', '시간', '', '11:22'),
+      // 보드 비공개 데모: 오늘의 보드에서 빠진다
+      r('D026', t, '컨디셔닝', '최민지', '8650', 'Back Squat', '70', 'kg', '', '11:12', '', true)
     ];
   }
 
@@ -1568,7 +1682,7 @@
   }
 
   function demoBoard(date) {
-    var all = demoRead().filter(function (r) { return r.deleted !== 'Y'; });
+    var all = demoRead().filter(function (r) { return r.deleted !== 'Y' && r.public !== false; });
     var latest = demoLatestNicknames();
     var rows = all.filter(function (r) { return r.date === date; });
     var map = {}, groups = [];
@@ -1616,7 +1730,7 @@
     });
     prs.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || a.exercise.localeCompare(b.exercise, 'ko'); });
     var records = mine.map(function (r) {
-      return { id: r.id, date: r.date, classType: r.classType, name: r.name, exercise: r.exercise, value: r.value, unit: r.unit, note: r.note, createdAt: r.createdAt };
+      return { id: r.id, date: r.date, classType: r.classType, name: r.name, exercise: r.exercise, value: r.value, unit: r.unit, note: r.note, public: r.public !== false, createdAt: r.createdAt };
     });
     return { ok: true, name: name, nickname: nickname, count: records.length, prs: prs, records: records };
   }
@@ -1647,24 +1761,37 @@
       });
     }
     if (path === '/api/records') {
+      var name = DEMO_IDENT.name;
+      var last4 = DEMO_IDENT.last4;
       if (method === 'GET' && q.mode === 'board') {
         var d = q.date || todayKst();
         return Promise.resolve({ status: 200, ok: true, data: demoBoard(d) });
       }
       if (method === 'GET' && q.mode === 'me') {
-        var name = String(q.name || '').trim();
-        var last4 = String(q.last4 || '').replace(/[^0-9]/g, '');
         return Promise.resolve({ status: 200, ok: true, data: demoMe(name, last4) });
       }
       if (method === 'POST') {
         var b = body || {};
         var arr = demoRead();
+        if (b.action === 'nickname') {
+          var nick = String(b.nickname || '').trim().slice(0, MAX_NICKNAME);
+          var latestAt = '';
+          var latestId = '';
+          arr.forEach(function (r) {
+            if (r.deleted === 'Y' || r.name !== name || r.last4 !== last4) return;
+            if (!latestAt || demoTime(r.createdAt) >= demoTime(latestAt)) { latestAt = r.createdAt; latestId = r.id; }
+          });
+          arr.forEach(function (r) { if (r.deleted !== 'Y' && r.name === name && r.last4 === last4) r.nickname = nick; });
+          if (!latestId) return Promise.resolve({ status: 200, ok: true, data: { ok: true, nickname: nick } });
+          demoWrite(arr);
+          return Promise.resolve({ status: 200, ok: true, data: { ok: true, nickname: nick } });
+        }
         if (b.action === 'delete') {
           var hit = null;
           for (var i = 0; i < arr.length; i++) { if (arr[i].id === b.id) { hit = arr[i]; break; } }
           if (!hit) return Promise.resolve({ status: 404, ok: false, data: { ok: false, error: 'not_found', message: '해당 기록을 찾을 수 없습니다.' } });
-          if (hit.name !== b.name || hit.last4 !== b.last4) {
-            return Promise.resolve({ status: 403, ok: false, data: { ok: false, error: 'forbidden', message: '이름 또는 뒷 4자리가 기록과 일치하지 않습니다.' } });
+          if (hit.name !== name || hit.last4 !== last4) {
+            return Promise.resolve({ status: 403, ok: false, data: { ok: false, error: 'forbidden', message: '삭제 권한이 없습니다.' } });
           }
           hit.deleted = 'Y';
           demoWrite(arr);
@@ -1674,13 +1801,14 @@
           id: 'D' + Date.now().toString(36).toUpperCase(),
           date: b.date || todayKst(),
           classType: b.classType || '',
-          name: b.name,
-          last4: b.last4,
+          name: name,
+          last4: last4,
           nickname: String(b.nickname || '').trim().slice(0, MAX_NICKNAME),
           exercise: b.exercise,
           value: String(b.value),
           unit: b.unit || 'kg',
           note: b.note || '',
+          public: b.public !== false,
           createdAt: new Date().toISOString(),
           deleted: ''
         };
@@ -1688,7 +1816,7 @@
         demoWrite(arr);
         return Promise.resolve({
           status: 201, ok: true,
-          data: { ok: true, record: { id: rec.id, date: rec.date, classType: rec.classType, name: rec.name, nickname: rec.nickname, exercise: rec.exercise, value: rec.value, unit: rec.unit, note: rec.note, createdAt: rec.createdAt } }
+          data: { ok: true, record: { id: rec.id, date: rec.date, classType: rec.classType, name: rec.name, nickname: rec.nickname, exercise: rec.exercise, value: rec.value, unit: rec.unit, note: rec.note, public: rec.public, createdAt: rec.createdAt } }
         });
       }
     }
@@ -2008,7 +2136,7 @@
       var cm = CUT_LABEL_RE.exec(text);
       if (cm) {
         seg.appendChild(h('span', 'cut-label', cm[1]));
-        if (cm[2]) appendTx(seg, cm[2]);
+        if (cm[2]) { seg.appendChild(document.createTextNode(' ')); appendTx(seg, cm[2]); }
       } else {
         appendTx(seg, text);
       }
@@ -2351,10 +2479,9 @@
     relaxWideChunks(linesEl);
   }
 
-  /* ═════════════════════ 보기 전환 (일간 · 주간 · 월간) ═════════════════════ */
+  /* ═════════════════════ 보기 전환 (일간 · 월간) ═════════════════════ */
 
   function urlDate() {
-    if (state.range === 'week') return state.weekAnchor;
     if (state.range === 'month') return state.monthAnchor;
     return state.dayDate;
   }
@@ -2380,7 +2507,7 @@
   function updateViewSeg() {
     var seg = $('viewSeg');
     if (!seg) return;
-    seg.hidden = RECORDS;
+    seg.hidden = false;
     Array.prototype.forEach.call(seg.querySelectorAll('.view-btn'), function (b) {
       var on = b.getAttribute('data-range') === state.range;
       b.classList.toggle('is-on', on);
@@ -2404,21 +2531,6 @@
         tb.addEventListener('click', function () { goDay(todayKst()); });
         sub.appendChild(tb);
         sub.appendChild(h('span', 'date-ago', '· ' + fmtRelative(state.dayDate)));
-      }
-    } else if (state.range === 'week') {
-      prev.setAttribute('aria-label', '이전 주'); next.setAttribute('aria-label', '다음 주');
-      var mon = startOfWeek(state.weekAnchor);
-      var sun = shiftDate(mon, 6);
-      title.textContent = fmtWeekRange(mon, sun);
-      if (startOfWeek(today) === mon) {
-        sub.appendChild(h('span', 'pill', '이번 주'));
-      } else {
-        var wb = h('button', 'pill', '이번 주'); wb.type = 'button';
-        wb.setAttribute('aria-label', '이번 주 보기');
-        wb.addEventListener('click', function () { goWeek(todayKst()); });
-        sub.appendChild(wb);
-        var wd = Math.round(dayDiff(startOfWeek(today), mon) / 7);
-        sub.appendChild(h('span', 'date-ago', '· ' + (wd < 0 ? (-wd) + '주 전' : wd + '주 후')));
       }
     } else {
       prev.setAttribute('aria-label', '이전 달'); next.setAttribute('aria-label', '다음 달');
@@ -2483,8 +2595,7 @@
       if (date !== todayKst()) {
         acts.push(makeButton('btn-soft', '오늘 WOD 보기', function () { goDay(todayKst()); }));
       }
-      body.appendChild(emptyCard('🗓', '이 날짜에는 등록된 WOD가 없어요',
-        dayHasSpecial(entry) ? '스페셜 클래스가 있어요. 위에서 스페셜을 골라 보세요.' : '다른 날짜를 골라 보세요.', acts));
+      body.appendChild(emptyCard('🗓', '이 날짜에는 등록된 WOD가 없어요', '', acts));
       return;
     }
     renderWodCard(data, false, date);
@@ -2669,62 +2780,131 @@
     });
   }
 
-  function renderWeekPane() {
-    var pane = $('weekPane');
-    if (!pane) return;
-    clear(pane);
-    if (state.range !== 'week') { pane.hidden = true; return; }
-    pane.hidden = false;
+  /* ───── 월간 보기 — 주차별 세로 카드(모바일) · 6열 표(PC 넓은 화면) · 읽기 전용 ───── */
+  function moTypeClass(ct, holiday) {
+    var s = String(ct || '');
+    if (holiday || /휴강|휴무|휴관/.test(s)) return 't-off';
+    if (/스트렝스|strength/i.test(s)) return 't-strength';
+    if (/컨디셔닝|conditioning/i.test(s)) return 't-conditioning';
+    if (/하이브리드|hybrid/i.test(s)) return 't-hybrid';
+    if (/스페셜|special/i.test(s)) return 't-special';
+    return '';
+  }
 
-    var mon = startOfWeek(state.weekAnchor);
-    var sun = shiftDate(mon, 6);
-    var entry = ensureRange(mon, sun);
+  function moBadgeText(s) {
+    if (!s) return '';
+    var ct = String(s.classType || '').trim();
+    if (s.holiday || /휴강|휴무|휴관/.test(ct)) return '휴강';
+    return ct;
+  }
 
-    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 주 WOD를 불러오는 중…')); return; }
-    if (entry.status === 'setup') { pane.appendChild(setupCard('WOD 설정 대기 중', entry.missing_env, entry.message)); return; }
-    if (entry.status === 'error') {
-      pane.appendChild(errorCard('주간 WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(mon, sun, true); }));
+  function moIsFormatLine(text) {
+    var t = String(text || '').trim();
+    if (!t) return false;
+    if (/^\d+[.)]\s*/.test(t)) return false;
+    return /(team\s+of\s*\d|for\s+time|for\s+reps|\bAMRAP\b|\bEMOM\b|\bE\d+M|\bRemain(?:ing)?\s*Time\b|time\s*cap|\d+\s*min(?:ute)?s?\s*(?:on|ON)\b|\bon\s*\/\s*\d+\s*min)/i.test(t);
+  }
+
+  /** 월간 카드 한 장의 내용 — 제목(회원 화면은 코치 TITLE 이 이미 빠져 있다) · 본문 줄 · 스페셜 */
+  function monthCardModel(date, base) {
+    var s = summaryFor(date, base);
+    var out = { s: s, holiday: false, label: '', headline: '', lines: [], special: false, specialTitle: '' };
+    if (!s) return out;
+    var bodyText = '';
+    var day = state.day[date];
+    if (day && day.status === 'ok' && day.data) {
+      if (Array.isArray(day.data.lines) && day.data.lines.length) {
+        bodyText = day.data.lines.map(function (l) { return l && l.kind !== 'blank' ? String(l.text || '') : ''; }).join('\n');
+      } else if (day.data.body) bodyText = String(day.data.body);
+    }
+    if (!bodyText) bodyText = String(s.body != null ? s.body : (base && base.body) || (s.preview || ''));
+    var rawLines = String(bodyText || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    rawLines = rawLines.filter(function (ln) { return !/^※/.test(ln) && !/^[\u2500\u2501\u2014\u2013\-_=]{3,}$/.test(ln); });
+    out.holiday = !!(s.holiday || /휴강|휴무|휴관/.test(String(s.classType || '')));
+    var ct = String(s.classType || '').trim();
+    var title = String(s.title || '').trim();
+    if (title && isCoachProgramTitle(title)) title = '';
+    if (out.holiday) {
+      // 휴강 안내 줄은 한 줄만 — 제목·본문이 같은 '신정 휴강' 으로 두 줄 겹치지 않게
+      var hLabel = String(s.preview || '').trim() || rawLines[0] || title || ct || '휴강';
+      hLabel = hLabel.replace(/^\d+[.)]\s*/, '');
+      out.headline = hLabel;
+      out.lines = [];
+      out.label = ct || '휴강';
+      if (s.special) { out.special = true; out.specialTitle = String(s.specialTitle || '').trim(); }
+      return out;
+    }
+    var lines = rawLines.slice();
+    // TITLE 이 빠진 날(회원 화면)은 첫 줄이 포맷 줄이면 제목 자리로 올려 굵고 또렷하게 위계를 맞춘다
+    if (!title && lines.length && moIsFormatLine(lines[0])) title = lines.shift();
+    out.headline = title;
+    out.lines = lines;
+    out.label = ct;
+    if (s.special) { out.special = true; out.specialTitle = String(s.specialTitle || '').trim(); }
+    return out;
+  }
+
+  function monthDateRange(anchor) {
+    var p = String(anchor).split('-').map(Number);
+    var first = p[0] + '-' + pad2(p[1]) + '-01';
+    var gridStart = startOfWeek(first);              // 월요일
+    var dim = daysInMonth(p[0], p[1]);
+    var off = dayDiff(gridStart, first);
+    var weeks = Math.ceil((off + dim) / 7);
+    var lastSat = shiftDate(gridStart, weeks * 7 - 2); // 주 단위는 월~토 6일 (일요일 제외 · /edit 월간과 같다)
+    return { first: first, gridStart: gridStart, weeks: weeks, from: gridStart, to: lastSat };
+  }
+
+  function scrollToThisWeek() {
+    var els = document.querySelectorAll('.mo-week.is-thisweek, .mo-grow.is-thisweek');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.offsetParent && el.offsetWidth === 0) continue;   // PC/모바일 중 보이는 쪽만
+      var r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      var top = r.top + (window.scrollY || window.pageYOffset || 0) - 64;
+      window.scrollTo(0, Math.max(0, top));
       return;
     }
+  }
 
-    var hitDates = summaryHitDates(entry.days);
-    renderWodSummary(entry.days, true);
-    var list = h('div', 'week-list');
+  function buildMonthCard(date, base, mobile, isHit) {
+    var m = monthCardModel(date, base);
+    var s = m.s;
     var today = todayKst();
-    for (var i = 0; i < 7; i++) {
-      var date = shiftDate(mon, i);
-      var s = summaryFor(date, entry.days[date]);
-      var dow = dowOf(date);
-      var btn = h('button', 'wk-day' + (date === today ? ' is-today' : '') + (s ? '' : ' is-rest') + (hitDates[date] ? ' is-hit' : ''));
-      btn.type = 'button';
-      btn.setAttribute('data-date', date);
+    var isOut = date.slice(0, 7) !== state.monthAnchor.slice(0, 7);
+    var cls = mobile ? 'mo-card' : 'mo-cell';
+    if (!s) cls += ' is-empty';
+    if (date === today) cls += ' is-today';
+    if (isHit) cls += ' is-hit';
+    if (!mobile && isOut) cls += ' is-out';
+    var btn = h('button', cls);
+    btn.type = 'button';
+    btn.setAttribute('data-date', date);
 
-      var dateBox = h('span', 'wk-date');
-      dateBox.appendChild(h('span', 'wk-dow' + (dow === 0 ? ' sun' : dow === 6 ? ' sat' : ''), DOW_KO[dow]));
-      dateBox.appendChild(h('span', 'wk-num', String(Number(date.slice(8, 10)))));
-      btn.appendChild(dateBox);
+    var head = h('span', 'mo-cardhead');
+    head.appendChild(h('span', 'mo-date', Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10))));
+    head.appendChild(h('span', 'mo-dow', DOW_KO[dowOf(date)]));
+    var label = s ? moBadgeText(s) : '';
+    if (label) head.appendChild(h('span', 'mo-badge ' + moTypeClass(s.classType, s.holiday), label));
+    btn.appendChild(head);
 
-      var info = h('span', 'wk-info');
-      var badges = h('span', 'wk-badges');
-      if (s) {
-        var tagText = (s.holiday || /휴강|휴무|휴관/.test(String(s.classType || ''))) ? '휴강' : String(s.classType || '').trim();
-        if (s.classType || s.holiday) badges.appendChild(h('span', 'type-tag ' + typeClass(s), tagText || '휴강'));
-        if (s.special) badges.appendChild(h('span', 'type-tag tag-special', '✦ 스페셜'));
-        if (date === today) badges.appendChild(h('span', 'type-tag tag-other', '오늘'));
-      } else {
-        badges.appendChild(h('span', 'type-tag tag-rest', '수업 없음'));
+    if (!s) {
+      if (!mobile) btn.appendChild(h('span', 'mo-line', '수업 없음'));
+      btn.setAttribute('aria-label', fmtDate(date) + ' 수업 없음 · 일간 보기');
+    } else {
+      if (m.headline) btn.appendChild(h('span', 'mo-title', m.headline));
+      if (m.lines.length) {
+        var body = h('span', 'mo-body');
+        (mobile ? m.lines.slice(0, 4) : m.lines).forEach(function (ln) { body.appendChild(h('span', 'mo-line', ln)); });
+        btn.appendChild(body);
       }
-      info.appendChild(badges);
-      var label = s ? summaryLabel(s) : '';
-      info.appendChild(h('span', 'wk-title' + (label ? '' : ' is-none'), label || (s ? '제목 없음' : '쉬는 날')));
-      btn.appendChild(info);
-
-      btn.appendChild(h('span', 'wk-go', '›'));
-      btn.setAttribute('aria-label', fmtDate(date) + (s ? ((s.classType ? ' ' + s.classType : '') + (s.holiday && !/휴강|휴무|휴관/.test(String(s.classType || '')) ? ' 휴강' : '')) : ' 수업 없음') + ' · 일간 보기');
-      (function (d) { btn.addEventListener('click', function () { goDay(d); }); })(date);
-      list.appendChild(btn);
+      if (m.special) btn.appendChild(h('span', 'mo-sp', '+ 스페셜' + (m.specialTitle ? ' · ' + m.specialTitle : '')));
+      var aria = fmtDate(date) + (label ? ' ' + label : '') + (m.special ? ' 스페셜 클래스' : '') + ' · 일간 보기';
+      btn.setAttribute('aria-label', aria);
     }
-    pane.appendChild(list);
+    btn.addEventListener('click', function () { goDay(date); });
+    return btn;
   }
 
   function renderMonthPane() {
@@ -2734,69 +2914,66 @@
     if (state.range !== 'month') { pane.hidden = true; return; }
     pane.hidden = false;
 
-    var anchor = state.monthAnchor;
-    var p = anchor.split('-').map(Number);
-    var first = p[0] + '-' + pad2(p[1]) + '-01';
-    var gridStart = startOfWeek(first);
-    var dim = daysInMonth(p[0], p[1]);
-    var off = dayDiff(gridStart, first);
-    var weeks = Math.ceil((off + dim) / 7);
-    var gridEnd = shiftDate(gridStart, weeks * 7 - 1);
-    var entry = ensureRange(gridStart, gridEnd);
+    var info = monthDateRange(state.monthAnchor);
+    var entry = ensureRange(info.from, info.to);
 
-    if (entry.status === 'loading') { pane.appendChild(loadingCard('이번 달 WOD를 불러오는 중…')); return; }
+    if (entry.status === 'loading') { pane.appendChild(loadingCard('WOD를 불러오는 중…')); return; }
     if (entry.status === 'setup') { pane.appendChild(setupCard('WOD 설정 대기 중', entry.missing_env, entry.message)); return; }
     if (entry.status === 'error') {
-      pane.appendChild(errorCard('월간 WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(gridStart, gridEnd, true); }));
+      pane.appendChild(errorCard('월간 WOD를 불러오지 못했어요', entry.message || ('HTTP ' + (entry.statusCode || 0)), function () { ensureRange(info.from, info.to, true); }));
       return;
     }
 
-    var wrap = h('div', 'cal-wrap');
-    var headRow = h('div', 'cal-dow-row');
-    for (var w = 0; w < 7; w++) {
-      headRow.appendChild(h('span', 'cal-dow' + (w === 6 ? ' sun' : w === 5 ? ' sat' : ''), DOW_SHORT[w]));
-    }
-    wrap.appendChild(headRow);
-
-    var hitDates = summaryHitDates(entry.days);
-    renderWodSummary(entry.days, true);
-    var grid = h('div', 'cal-grid');
+    var days = entry.days || {};
     var today = todayKst();
-    var monthKey = p[0] + '-' + pad2(p[1]);
-    for (var i = 0; i < weeks * 7; i++) {
-      var date = shiftDate(gridStart, i);
-      var s = summaryFor(date, entry.days[date]);
-      var dow = dowOf(date);
-      var isOut = date.slice(0, 7) !== monthKey;
-      var cell = h('button', 'cal-cell' + (isOut ? ' is-out' : '') + (date === today ? ' is-today' : '') + (dow === 0 ? ' is-sun' : dow === 6 ? ' is-sat' : '') + (hitDates[date] ? ' is-hit' : ''));
-      cell.type = 'button';
-      cell.setAttribute('data-date', date);
-      cell.appendChild(h('span', 'cal-num', String(Number(date.slice(8, 10)))));
+    var thisMon = startOfWeek(today);
+    renderWodSummary(days, true);
+    var hitDates = summaryHitDates(days);
 
-      if (s) {
-        var tagText = typeShort(s);
-        if (tagText) cell.appendChild(h('span', 'cal-tag ' + typeClass(s), tagText));
-        if (s.special) {
-          var spMark = h('span', 'cal-special', '✦');
-          spMark.setAttribute('aria-label', '스페셜 클래스');
-          cell.appendChild(spMark);
-        }
+    var wrap = h('div', 'mo-wrap');
+    var list = h('div', 'mo-list');
+    var grid = h('div', 'mo-grid');
+    var ghead = h('div', 'mo-grow');
+    ghead.appendChild(h('div', 'mo-ghead', ''));
+    DOW_SHORT.slice(0, 6).forEach(function (d) { ghead.appendChild(h('div', 'mo-ghead', d)); });
+    grid.appendChild(ghead);
+
+    for (var wi = 0; wi < info.weeks; wi++) {
+      var monday = shiftDate(info.gridStart, wi * 7);
+      var isThis = monday === thisMon;
+      var sat = shiftDate(monday, 5);
+      var rangeText = Number(monday.slice(5, 7)) + '/' + Number(monday.slice(8, 10)) + ' (' + DOW_KO[dowOf(monday)] + ') ~ ' + Number(sat.slice(5, 7)) + '/' + Number(sat.slice(8, 10)) + ' (' + DOW_KO[dowOf(sat)] + ')';
+
+      var wk = h('section', 'mo-week' + (isThis ? ' is-thisweek' : ''));
+      wk.setAttribute('data-week', String(wi + 1));
+      var wh = h('div', 'mo-weekhead');
+      wh.appendChild(h('span', 'mo-w', 'W' + (wi + 1) + (isThis ? ' · 이번 주' : '')));
+      wh.appendChild(h('span', 'mo-wrange', rangeText));
+      wk.appendChild(wh);
+
+      var row = h('div', 'mo-grow' + (isThis ? ' is-thisweek' : ''));
+      row.setAttribute('data-week', String(wi + 1));
+      var lab = h('div', 'mo-gweeklab');
+      lab.appendChild(h('span', 'mo-w', 'W' + (wi + 1) + (isThis ? ' · 이번 주' : '')));
+      lab.appendChild(h('span', 'mo-wd', Number(monday.slice(5, 7)) + '/' + Number(monday.slice(8, 10))));
+      row.appendChild(lab);
+
+      for (var c = 0; c < 6; c++) {
+        var date = shiftDate(monday, c);
+        wk.appendChild(buildMonthCard(date, days[date], true, hitDates[date]));
+        row.appendChild(buildMonthCard(date, days[date], false, hitDates[date]));
       }
-      var aria = fmtDate(date);
-      if (s) {
-        if (s.classType) aria += ' ' + s.classType;
-        if (s.special) aria += ' 스페셜 클래스';
-        if (s.holiday && !/휴강|휴무|휴관/.test(String(s.classType || ''))) aria += ' 휴강';
-      } else {
-        aria += ' 수업 없음';
-      }
-      cell.setAttribute('aria-label', aria + ' · 일간 보기');
-      (function (d) { cell.addEventListener('click', function () { goDay(d); }); })(date);
-      grid.appendChild(cell);
+      list.appendChild(wk);
+      grid.appendChild(row);
     }
+    wrap.appendChild(list);
     wrap.appendChild(grid);
-    wrap.appendChild(h('div', 'cal-foot', '날짜를 누르면 그 날 WOD를 일간으로 엽니다.'));
     pane.appendChild(wrap);
+
+    if (state.monthScroll) {
+      state.monthScroll = false;
+      try { scrollToThisWeek(); } catch (e) {}
+    }
   }
 
   function renderRecordsActions() {
@@ -2804,7 +2981,7 @@
     if (!acts) return;
     clear(acts);
     var entry = currentDayEntry();
-    var show = RECORDS && state.range === 'day' && entry.status === 'ok';
+    var show = state.withRecords && state.range === 'day' && entry.status === 'ok';
     acts.hidden = !show;
     if (!show) return;
     var date = state.dayDate;
@@ -2820,15 +2997,13 @@
     updateViewSeg();
     updateNav();
     if (state.range === 'day') renderWodSummary(null, false);
-    var bod = $('wodBody'), wk = $('weekPane'), mo = $('monthPane');
+    var bod = $('wodBody'), mo = $('monthPane');
     if (bod) bod.hidden = state.range !== 'day';
-    if (wk) wk.hidden = state.range !== 'week';
     if (mo) mo.hidden = state.range !== 'month';
     if (state.range === 'day') {
       renderDayPane();
-      if (RECORDS) renderRecordsActions();
-    } else if (state.range === 'week') {
-      renderWeekPane();
+      if (state.withRecords) renderRecordsActions();
+      else if ($('wodActions')) $('wodActions').hidden = true;
     } else {
       renderMonthPane();
     }
@@ -2854,17 +3029,20 @@
         state.day[date] = { status: 'error', statusCode: out.status, message: d.message || '' };
       }
       if (state.range === 'day' && state.dayDate === date) refreshUI();
-      else if (state.range !== 'day') refreshUI(); // 주·월 목록의 스페셜 표시 갱신
+      else if (state.range !== 'day') refreshUI(); // 월간 목록 갱신
     });
   }
 
   function setView(v) {
-    if (RECORDS) v = 'day';
+    if (v === 'week') v = 'month'; // 예전 ?range=week 링크는 월간으로 잇는다
     if (VIEWS.indexOf(v) < 0) v = 'day';
     if (v !== state.range) { state.summaryOpen = false; state.moveFilter = ''; state.typeFilter = ''; }
     state.range = v;
-    if (v === 'week') { state.weekAnchor = state.dayDate; state.specialView = false; }
-    if (v === 'month') { state.monthAnchor = state.dayDate; state.specialView = false; }
+    if (v === 'month') {
+      state.monthAnchor = state.dayDate;
+      state.specialView = false;
+      state.monthScroll = true; // 이번 주 카드로 자동 스크롤
+    }
     syncUrl();
     refreshUI();
     if (v === 'day') loadDay(state.dayDate);
@@ -2873,7 +3051,6 @@
   function goDay(date) {
     state.range = 'day';
     state.dayDate = date;
-    state.weekAnchor = date;
     state.monthAnchor = date;
     state.specialView = false;
     syncUrl();
@@ -2882,19 +3059,11 @@
     window.scrollTo(0, 0);
   }
 
-  function goWeek(date) {
-    state.range = 'week';
-    state.weekAnchor = date;
-    state.specialView = false;
-    syncUrl();
-    refreshUI();
-    window.scrollTo(0, 0);
-  }
-
   function goMonth(date) {
     state.range = 'month';
     state.monthAnchor = firstOfMonth(date);
     state.specialView = false;
+    state.monthScroll = true;
     syncUrl();
     refreshUI();
     window.scrollTo(0, 0);
@@ -2902,15 +3071,12 @@
 
   function navigate(delta) {
     if (state.range === 'day') { goDay(shiftDate(state.dayDate, delta)); return; }
-    if (state.range === 'week') {
-      state.weekAnchor = shiftDate(startOfWeek(state.weekAnchor), delta * 7);
-      syncUrl();
-      refreshUI();
-      return;
-    }
     state.monthAnchor = shiftMonth(firstOfMonth(state.monthAnchor), delta);
+    var tp = todayKst().slice(0, 7);
+    state.monthScroll = state.monthAnchor.slice(0, 7) === tp;
     syncUrl();
     refreshUI();
+    window.scrollTo(0, 0);
   }
 
   function setSpecialView(on) {
@@ -2922,7 +3088,7 @@
     refreshUI();
   }
 
-  /* ═════════════════════ 기록 모드 (?records=1) — 기존 탭 UI ═════════════════════ */
+  /* ═════════════════════ 기록 탭 (단일 로그인 · 서버 세션) ═════════════════════ */
 
   function setTab(tab) {
     if (TABS.indexOf(tab) < 0) tab = 'wod';
@@ -2943,34 +3109,46 @@
     if (tab === 'wod') { refreshUI(); loadDay(state.dayDate); }
     if (tab === 'board') loadBoard(state.boardDate);
     if (tab === 'me') {
-      refreshMeForm();
-      if (state.identity && state.me.status === 'idle') loadMe();
-      else renderMe();
+      if (state.me.status === 'idle') loadMe();
+      else { refreshMeWho(); renderMe(); }
     }
     if (tab === 'add') {
       $('addDone').hidden = true;
       $('addForm').hidden = false;
-      refreshAddIdentityUI();
-      loadAddClassHint();
+      loadAddDay(false);
     }
   }
 
-  /* ───── 기록: 기록 입력 ───── */
+  /* ───── 기록: 기록 추가 ───── */
+
+  function exKey(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+  function parseValueNum(v) {
+    var s = String(v == null ? '' : v).trim().replace(/,/g, '');
+    if (!/^[+-]?\d+(\.\d+)?$/.test(s)) return null;
+    return Number(s);
+  }
+  function parseValueTime(v) {
+    var s = String(v == null ? '' : v).trim().replace(/,/g, '');
+    if (!s) return null;
+    if (/^\d+(\.\d+)?$/.test(s)) return Number(s) * 60;
+    var m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+    if (m) return Number(m[1]) * 60 + Number(m[2]);
+    m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(s);
+    if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+    return null;
+  }
+  function metricOf(value, unit) {
+    return unit === '시간' ? parseValueTime(value) : parseValueNum(value);
+  }
+  function shortMD(date) {
+    if (!isDateStr(date)) return String(date || '');
+    return Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10));
+  }
 
   function buildChips() {
-    var exWrap = $('addExerciseChips');
-    if (!exWrap) return;
-    clear(exWrap);
-    EXERCISES.forEach(function (name) {
-      var b = makeButton('chip', name, function () {
-        var inp = $('addExercise');
-        inp.value = name;
-        $('addMsg').hidden = true;
-        syncExerciseChips();
-      });
-      exWrap.appendChild(b);
-    });
     var unitWrap = $('addUnitChips');
+    if (!unitWrap) return;
     clear(unitWrap);
     UNITS.forEach(function (u) {
       var b = makeButton('chip', u, function () { setUnit(u); });
@@ -2979,72 +3157,170 @@
     });
   }
 
-  function syncExerciseChips() {
-    var v = $('addExercise').value.trim().toLowerCase();
-    Array.prototype.forEach.call($('addExerciseChips').children, function (b) {
-      b.classList.toggle('active', v !== '' && b.textContent.toLowerCase() === v);
+  /** 오늘(선택 날짜) WOD 본문에서 동작 칩을 뽑는다 — /edit/movements.js 사전 재사용 */
+  function extractMoves(data) {
+    var MOV = window.DOT_MOVEMENTS;
+    var text = '';
+    if (data) {
+      if (Array.isArray(data.lines) && data.lines.length) text = data.lines.map(function (l) { return l && l.kind !== 'blank' ? String(l.text || '') : ''; }).join('\n');
+      else if (data.body) text = String(data.body);
+    }
+    var out = [];
+    if (MOV && typeof MOV.detectMovements === 'function' && text) {
+      try {
+        MOV.detectMovements(text).forEach(function (m) {
+          if (!m || !m.name) return;
+          if (out.indexOf(m.name) < 0) out.push(m.name);
+        });
+      } catch (e) {}
+    }
+    return out.slice(0, 12);
+  }
+
+  function renderExerciseChips() {
+    var wrap = $('addExerciseChips');
+    if (!wrap) return;
+    clear(wrap);
+    var moves = addState.moves && addState.moves.length ? addState.moves : EXERCISES;
+    var cur = exKey($('addExercise').value);
+    moves.forEach(function (name) {
+      var b = makeButton('chip' + (exKey(name) === cur && cur ? ' active' : ''), name, function () {
+        $('addExercise').value = name;
+        $('addMsg').hidden = true;
+        syncExerciseChips();
+        onExerciseChanged();
+      });
+      b.type = 'button';
+      wrap.appendChild(b);
     });
   }
 
-  function setUnit(u) {
+  function syncExerciseChips() {
+    var v = exKey($('addExercise').value);
+    Array.prototype.forEach.call($('addExerciseChips').children, function (b) {
+      b.classList.toggle('active', v !== '' && exKey(b.textContent) === v);
+    });
+  }
+
+  function setUnit(u, keepPlaceholder) {
     if (UNITS.indexOf(u) < 0) u = 'kg';
     addState.unit = u;
-    if (!$('addMsg')) return;
-    $('addMsg').hidden = true;
+    if (!$('addUnitChips')) return;
     Array.prototype.forEach.call($('addUnitChips').children, function (b) {
       b.classList.toggle('active', b.dataset.unit === u);
     });
     var val = $('addValue');
-    if (u === '시간') { val.placeholder = '예: 12:30'; val.setAttribute('inputmode', 'text'); }
-    else if (u === '회' || u === '라운드') { val.placeholder = '예: 5'; val.setAttribute('inputmode', 'numeric'); }
-    else { val.placeholder = '예: 100'; val.setAttribute('inputmode', 'decimal'); }
+    if (u === '시간') val.setAttribute('inputmode', 'text');
+    else if (u === '회' || u === '라운드' || u === 'm') val.setAttribute('inputmode', 'numeric');
+    else val.setAttribute('inputmode', 'decimal');
+    if (!keepPlaceholder) updateAddHint();
   }
 
-  function refreshAddIdentityUI() {
-    var ident = state.identity;
-    var nameEl = $('addName');
-    var lastEl = $('addLast4');
-    var nickEl = $('addNickname');
-    if (!nameEl) return;
-    if (ident) {
-      if (!nameEl.value) nameEl.value = ident.name;
-      if (!lastEl.value) lastEl.value = ident.last4;
-      if (nickEl && !nickEl.value && ident.nickname) nickEl.value = ident.nickname;
+  /** 선택한 동작으로 기본 단위를 고른다 (kg / 회 / m / 라운드 / 시간) */
+  function inferUnit(exercise) {
+    var n = String(exercise || '').toLowerCase();
+    if (!n) return 'kg';
+    if (/(row|ski|bike|run|shuttle|erg|sprint|treadmill)/i.test(n) && !/(barbell|bb |db |kb |bent|pendlay|renagade|ring|t-bar|gorilla|seesaw)/i.test(n)) return 'm';
+    if (/(squat|deadlift|press|clean|snatch|jerk|thruster|curl|swing|lunge|ohp|rdl|gto|extension|pull-over|good ?morning|hip thrust|carry|\bdl\b)/i.test(n) && !/(air squat|bodyweight only)/i.test(n)) return 'kg';
+    if (/(wod|round|amrap)/i.test(n)) return '라운드';
+    return '회';
+  }
+
+  function meRecords() {
+    var d = state.me && state.me.status === 'ok' ? state.me.data : null;
+    return d && Array.isArray(d.records) ? d.records : [];
+  }
+  function mePrs() {
+    var d = state.me && state.me.status === 'ok' ? state.me.data : null;
+    return d && Array.isArray(d.prs) ? d.prs : [];
+  }
+
+  /** 선택한 동작 + 단위의 최고(PR)와 직전 기록 — PR 줄 표시·placeholder·PR 갱신 판정에 쓴다 */
+  function findBestAndLast(exercise, unit) {
+    var key = exKey(exercise);
+    var pr = null;
+    mePrs().forEach(function (p) {
+      if (!pr && exKey(p.exercise) === key && String(p.unit || '') === String(unit || '')) pr = p;
+    });
+    var last = null;
+    meRecords().forEach(function (r) {
+      if (exKey(r.exercise) !== key) return;
+      if (unit && String(r.unit || '') !== String(unit)) return;
+      if (!last || String(r.date) > String(last.date) || (String(r.date) === String(last.date) && String(r.createdAt || '') > String(last.createdAt || ''))) last = r;
+    });
+    return { pr: pr, last: last };
+  }
+
+  function updateAddHint() {
+    var hint = $('addPrevHint');
+    var val = $('addValue');
+    if (!hint || !val) return;
+    var exercise = $('addExercise').value.trim();
+    var unit = addState.unit;
+    var found = findBestAndLast(exercise, unit);
+    addState.pr = found.pr;
+    addState.last = found.last;
+    // placeholder — 직전 기록값 힌트 (없으면 단위별 예시)
+    if (found.last) val.placeholder = '지난 기록 ' + found.last.value;
+    else if (unit === '시간') val.placeholder = '예: 12:30';
+    else if (unit === 'm') val.placeholder = '예: 2000';
+    else if (unit === '회' || unit === '라운드') val.placeholder = '예: 5';
+    else val.placeholder = '예: 100';
+    // 한 줄: 지난 최고(PR) + 직전이 다르면 최근 기록까지
+    var bits = [];
+    if (found.pr) bits.push('지난 최고: ' + found.pr.value + (found.pr.unit ? found.pr.unit : '') + ' (' + shortMD(found.pr.date) + ')');
+    if (found.last && (!found.pr || String(found.last.value) !== String(found.pr.value))) {
+      bits.push((found.pr ? '최근 ' : '지난 기록 ') + found.last.value + (found.last.unit ? found.last.unit : '') + ' (' + shortMD(found.last.date) + ')');
     }
-    $('addForget').hidden = !ident;
-  }
-
-  function loadAddClassHint() {
-    var hint = $('addClassHint');
-    if (!hint) return;
-    var date = $('addDate').value;
-    addState.classType = '';
-    hint.hidden = true;
-    hint.textContent = '';
-    if (!isDateStr(date)) return;
-
-    function show(ct) {
-      if (!ct) return;
-      addState.classType = ct;
-      hint.textContent = '수업 종류: ' + ct;
+    if (bits.length && exercise) {
+      hint.textContent = bits.join(' · ');
       hint.hidden = false;
+    } else {
+      hint.textContent = '';
+      hint.hidden = true;
     }
+  }
 
+  function onExerciseChanged() {
+    var ex = $('addExercise').value.trim();
+    if (ex) setUnit(inferUnit(ex), true);
+    updateAddHint();
+  }
+
+  /** 기록 추가 화면: 선택 날짜의 WOD 를 불러와 수업 종류(저장용)·동작 칩·힌트를 채운다 */
+  function loadAddDay(force) {
+    var date = $('addDate').value;
+    addState.date = date;
+    if (!isDateStr(date)) { addState.moves = []; addState.classType = ''; renderExerciseChips(); return; }
     var cached = state.day[date];
-    if (cached && cached.status === 'ok') { show(cached.data.classType); return; }
-
+    function apply(d) {
+      addState.classType = String((d && d.classType) || '');
+      addState.moves = extractMoves(d);
+      renderExerciseChips();
+      onExerciseChanged();
+    }
+    if (cached && cached.status === 'ok' && !force) { apply(cached.data); return; }
+    if (cached && cached.status === 'empty' && !force) { apply(null); return; }
     request('GET', '/api/wod', { date: date }).then(function (out) {
       if ($('addDate').value !== date) return;
       var d = out.data || {};
       if (out.status === 200 && d.ok) {
-        if (!state.day[date] || state.day[date].status !== 'ok') state.day[date] = { status: 'ok', data: d };
-        show(d.classType);
+        state.day[date] = { status: 'ok', data: d };
+        apply(d);
+      } else {
+        if (out.status === 404 || d.error === 'no_wod') state.day[date] = { status: 'empty', data: d };
+        apply(null);
       }
     });
   }
 
   function openAddFor(date) {
-    if (isDateStr(date)) $('addDate').value = date;
+    if (isDateStr(date) && $('addDate').value !== date) {
+      $('addDate').value = date;
+      setTab('add');
+      loadAddDay(true);
+      return;
+    }
     setTab('add');
   }
 
@@ -3054,28 +3330,35 @@
     msg.hidden = true;
     msg.textContent = '';
 
-    var name = $('addName').value.trim();
-    var last4 = $('addLast4').value.replace(/[^0-9]/g, '');
     var nickname = $('addNickname').value.trim();
+    var isPublic = $('addPublic').checked;
     var date = $('addDate').value;
     var exercise = $('addExercise').value.trim();
     var value = $('addValue').value.trim();
     var note = $('addNote').value.trim();
+    var unit = addState.unit;
 
     function fail(field, text) {
       msg.textContent = text;
       msg.hidden = false;
-      var ids = { name: 'addName', last4: 'addLast4', nickname: 'addNickname', date: 'addDate', exercise: 'addExercise', value: 'addValue', note: 'addNote' };
+      var ids = { nickname: 'addNickname', date: 'addDate', exercise: 'addExercise', value: 'addValue', note: 'addNote' };
       var el = ids[field] ? $(ids[field]) : null;
       if (el && el.focus) el.focus();
     }
 
-    if (!name) return fail('name', '이름을 입력해 주세요.');
-    if (!/^\d{4}$/.test(last4)) return fail('last4', '휴대폰 뒷 4자리(숫자 4자리)를 입력해 주세요.');
     if (nickname.length > MAX_NICKNAME) return fail('nickname', '보드 닉네임은 ' + MAX_NICKNAME + '자 이하로 입력해 주세요.');
     if (!isDateStr(date)) return fail('date', '날짜를 선택해 주세요.');
     if (!exercise) return fail('exercise', '종목을 입력해 주세요.');
     if (!value) return fail('value', '기록값을 입력해 주세요.');
+
+    // PR 갱신 판정 — 기존 최고(같은 동작·같은 단위)가 있고 새 값이 더 좋을 때만 (모호하면 배지 없음)
+    var before = findBestAndLast(exercise, unit);
+    var oldMetric = before.pr ? metricOf(before.pr.value, before.pr.unit) : null;
+    var newMetric = metricOf(value, unit);
+    var improved = false;
+    if (before.pr && oldMetric != null && newMetric != null) {
+      improved = unit === '시간' ? newMetric < oldMetric : newMetric > oldMetric;
+    }
 
     var btn = $('addSubmit');
     btn.disabled = true;
@@ -3085,24 +3368,23 @@
       action: 'add',
       date: date,
       classType: addState.classType || '',
-      name: name,
-      last4: last4,
-      nickname: nickname,
+      nickname: isPublic ? nickname : '',
+      public: isPublic,
       exercise: exercise,
       value: value,
-      unit: addState.unit,
+      unit: unit,
       note: note
     }).then(function (out) {
       btn.disabled = false;
       btn.textContent = '기록 저장';
       var d = out.data || {};
       if (out.status === 201 || (out.ok && d.ok)) {
-        saveIdentity({ name: name, last4: last4, nickname: nickname });
-        state.me = { status: 'idle' };
         delete state.board[date];
-        var rec = d.record || { date: date, exercise: exercise, value: value, unit: addState.unit };
-        renderAddDone(rec);
-        toast('기록을 저장했어요');
+        var rec = d.record || { date: date, exercise: exercise, value: value, unit: unit };
+        state.me = { status: 'idle' };
+        renderAddDone(rec, { improved: improved, pr: before.pr });
+        loadMe(true); // 최고기록·닉네임 갱신
+        toast(improved ? 'PR 갱신!' : '기록을 저장했어요');
         return;
       }
       if (out.status === 503) {
@@ -3118,16 +3400,21 @@
     });
   }
 
-  function renderAddDone(rec) {
+  function renderAddDone(rec, info) {
     $('addForm').hidden = true;
     var done = $('addDone');
     done.hidden = false;
-    // 카드가 setupCard 로 바뀌었을 수 있으니 기본 구조를 다시 만든다
     clear(done);
     done.className = 'card done-card';
     done.appendChild(h('div', 'done-icon', '✓'));
     done.appendChild(h('div', 'empty-title', '기록을 저장했어요'));
-    done.appendChild(h('div', 'done-summary', (rec.exercise || '') + ' · ' + (rec.value || '') + (rec.unit ? ' ' + rec.unit : '') + ' · ' + fmtDate(rec.date)));
+    var prEl = h('div', 'pr-new', 'PR 갱신!');
+    prEl.id = 'addDonePr';
+    prEl.hidden = !(info && info.improved);
+    done.appendChild(prEl);
+    var sum = (rec.exercise || '') + ' · ' + (rec.value || '') + (rec.unit ? ' ' + rec.unit : '') + ' · ' + shortMD(rec.date);
+    if (info && info.improved && info.pr) sum += ' (지난 최고 ' + info.pr.value + (info.pr.unit || '') + ')';
+    done.appendChild(h('div', 'done-summary', sum));
     var acts = h('div', 'done-actions');
     var meBtn = makeButton('btn-primary', '내 기록 보기', function () { setTab('me'); });
     meBtn.id = 'addDoneMe';
@@ -3147,64 +3434,93 @@
     $('addNote').value = '';
     $('addMsg').hidden = true;
     syncExerciseChips();
+    onExerciseChanged();
     $('addExercise').focus();
   }
 
   /* ───── 기록: 내 기록 ───── */
 
-  function refreshMeForm() {
-    if (!$('meForm')) return;
-    var ident = state.identity;
-    $('meForm').hidden = !!ident;
-    $('meWho').hidden = !ident;
-    if (ident) {
-      $('meWhoName').textContent = ident.name + ' 님';
-      var bits = ['휴대폰 뒷 4자리 · ' + ident.last4];
-      if (ident.nickname) bits.push('보드 닉네임 · ' + ident.nickname);
-      $('meWhoSub').textContent = bits.join(' · ');
-    }
+  function refreshMeWho() {
+    var who = $('meWho');
+    if (!who) return;
+    var d = state.me && state.me.status === 'ok' ? state.me.data : null;
+    var name = String((d && d.name) || (state.identity && state.identity.name) || '').trim();
+    if (!name) { who.hidden = true; return; }
+    who.hidden = false;
+    $('meWhoName').textContent = name;
+    var nick = String((d && d.nickname) || '').trim();
+    $('meWhoSub').textContent = nick ? '닉네임 · ' + nick : '';
+    $('meWhoSub').hidden = !nick;
+    if (!$('nickForm').hidden) $('meNickInput').value = nick;
   }
 
-  function loadMe() {
-    var ident = state.identity;
-    if (!ident) { state.me = { status: 'idle' }; if (state.tab === 'me') renderMe(); return; }
+  function openNickForm() {
+    var d = state.me && state.me.status === 'ok' ? state.me.data : null;
+    $('nickForm').hidden = false;
+    $('meNickInput').value = String((d && d.nickname) || '').trim();
+    $('meNickEdit').hidden = true;
+    $('meNickInput').focus();
+  }
+  function closeNickForm() {
+    $('nickForm').hidden = true;
+    $('meNickEdit').hidden = false;
+  }
+  function submitNick(ev) {
+    if (ev) ev.preventDefault();
+    var v = $('meNickInput').value.trim();
+    if (v.length > MAX_NICKNAME) { toast('닉네임은 ' + MAX_NICKNAME + '자 이하'); return; }
+    $('nickSave').disabled = true;
+    request('POST', '/api/records', null, { action: 'nickname', nickname: v }).then(function (out) {
+      $('nickSave').disabled = false;
+      var d = out.data || {};
+      if (out.status === 200 && d.ok) {
+        if (state.me && state.me.status === 'ok' && state.me.data) state.me.data.nickname = String(d.nickname != null ? d.nickname : v);
+        closeNickForm();
+        refreshMeWho();
+        toast('닉네임을 저장했어요');
+      } else {
+        toast(d.message || '닉네임을 저장하지 못했어요');
+      }
+    });
+  }
+
+  function loadMe(quiet) {
+    if (!state.withRecords) return;
+    if (state.me.status === 'loading') return;
     state.me = { status: 'loading' };
-    renderMe();
-    request('GET', '/api/records', { mode: 'me', name: ident.name, last4: ident.last4 }).then(function (out) {
+    if (!quiet && state.tab === 'me') renderMe();
+    request('GET', '/api/records', { mode: 'me' }).then(function (out) {
       var d = out.data || {};
       if (out.status === 200 && d.ok) {
         state.me = { status: 'ok', data: d };
-        // 서버에 저장된 최근 닉네임이 있으면 브라우저 기억(입력칸)에 미리 채운다
-        var nick = String(d.nickname || '').trim().slice(0, MAX_NICKNAME);
-        if (nick && state.identity && state.identity.name === ident.name && state.identity.last4 === ident.last4 && state.identity.nickname !== nick) {
-          saveIdentity({ name: ident.name, last4: ident.last4, nickname: nick });
-          var nickEl = $('addNickname');
-          if (nickEl && !nickEl.value) nickEl.value = nick;
-          if (state.tab === 'me') refreshMeForm();
-        }
+        state.identity = { name: String(d.name || '') };
       } else if (out.status === 503) state.me = { status: 'setup', missing_env: d.missing_env || 'RECORDS_SCRIPT_URL', message: d.message || '' };
       else state.me = { status: 'error', statusCode: out.status, message: d.message || '' };
-      if (state.tab === 'me') renderMe();
+      if (state.tab === 'me') { refreshMeWho(); renderMe(); }
+      if (out.status === 200 && d.ok) {
+        var nick = String(d.nickname || '').trim().slice(0, MAX_NICKNAME);
+        var nickEl = $('addNickname');
+        if (nick && nickEl && !nickEl.value) nickEl.value = nick;
+      }
+      if (state.tab === 'add') updateAddHint();
     });
   }
 
   function askDelete(rec) {
-    var ident = state.identity;
-    if (!ident) return;
     var label = rec.exercise + ' ' + rec.value + (rec.unit ? ' ' + rec.unit : '');
     if (!window.confirm("'" + label + "' 기록을 삭제할까요?")) return;
-    request('POST', '/api/records', null, { action: 'delete', id: rec.id, name: ident.name, last4: ident.last4 }).then(function (out) {
+    request('POST', '/api/records', null, { action: 'delete', id: rec.id }).then(function (out) {
       var d = out.data || {};
       if (out.status === 200 && d.ok) {
         toast('기록을 삭제했어요');
         delete state.board[rec.date];
-        loadMe();
+        loadMe(true);
         return;
       }
       if (out.status === 404) {
         toast('이미 삭제된 기록이에요');
         delete state.board[rec.date];
-        loadMe();
+        loadMe(true);
         return;
       }
       if (out.status === 503) { toast('설정 대기 중이에요'); return; }
@@ -3217,17 +3533,11 @@
     if (!body) return;
     clear(body);
     var st = state.me || { status: 'idle' };
-
-    if (st.status === 'idle') {
-      if (!state.identity) {
-        body.appendChild(emptyCard('🔎', '내 기록을 불러와 볼까요?', '위에 이름과 휴대폰 뒷 4자리를 입력하면 날짜별 기록과 종목별 최고기록(PR)이 여기에 보여요.'));
-      }
-      return;
-    }
+    if (st.status === 'idle') return;
     if (st.status === 'loading') { body.appendChild(loadingCard('기록을 불러오는 중…')); return; }
     if (st.status === 'setup') { body.appendChild(setupCard('내 기록 설정 대기 중', st.missing_env, st.message)); return; }
     if (st.status === 'error') {
-      body.appendChild(errorCard('기록을 불러오지 못했어요', st.message || ('HTTP ' + (st.statusCode || 0)), loadMe));
+      body.appendChild(errorCard('기록을 불러오지 못했어요', st.message || ('HTTP ' + (st.statusCode || 0)), function () { loadMe(); }));
       return;
     }
 
@@ -3236,7 +3546,7 @@
     var prs = Array.isArray(data.prs) ? data.prs : [];
 
     if (!records.length) {
-      body.appendChild(emptyCard('🏋️', '아직 저장된 기록이 없어요', '오늘 수업 후 첫 기록을 남겨 보세요.', [
+      body.appendChild(emptyCard('🏋️', '아직 저장된 기록이 없어요', '', [
         makeButton('btn-soft', '첫 기록 남기기', function () { setTab('add'); })
       ]));
       return;
@@ -3244,7 +3554,7 @@
 
     if (prs.length) {
       var prHead = h('div', 'sec-head');
-      prHead.appendChild(h('div', 'sec-title', '종목별 최고기록 (PR)'));
+      prHead.appendChild(h('div', 'sec-title', '최고기록'));
       prHead.appendChild(h('div', 'sec-count', prs.length + '종목'));
       body.appendChild(prHead);
 
@@ -3255,7 +3565,7 @@
         var val = h('div', 'pr-val', String(p.value));
         if (p.unit) val.appendChild(h('span', 'pr-unit', p.unit));
         c.appendChild(val);
-        c.appendChild(h('div', 'pr-meta', fmtDate(p.date) + ' · ' + p.count + '회 기록'));
+        c.appendChild(h('div', 'pr-meta', shortMD(p.date) + ' · ' + p.count + '회'));
         grid.appendChild(c);
       });
       body.appendChild(grid);
@@ -3287,7 +3597,9 @@
       byDate[date].forEach(function (r) {
         var row = h('div', 'rec-row');
         var main = h('div', 'rec-main');
-        main.appendChild(h('div', 'rec-ex', r.exercise));
+        var exLine = h('div', 'rec-ex', r.exercise);
+        if (r.public === false) exLine.appendChild(h('span', 'rec-priv', '비공개'));
+        main.appendChild(exLine);
         if (r.note) main.appendChild(h('div', 'rec-note', r.note));
         row.appendChild(main);
 
@@ -3361,7 +3673,7 @@
     var groups = Array.isArray(data.groups) ? data.groups : [];
 
     if (!groups.length) {
-      body.appendChild(emptyCard('📋', '이 날짜에는 아직 기록이 없어요', '첫 기록을 남겨 보드를 채워 보세요.', [
+      body.appendChild(emptyCard('📋', '아직 기록이 없어요', '', [
         makeButton('btn-soft', '기록 남기기', function () { openAddFor(date); })
       ]));
       return;
@@ -3415,18 +3727,18 @@
       body.appendChild(card);
     });
 
-    body.appendChild(h('div', 'board-foot', '닉네임과 기록만 표시돼요. 뒷 4자리와 메모는 보이지 않아요.'));
   }
 
   /* ───────────────────────── 시작 ───────────────────────── */
 
   function rerenderForResize() {
-    if (state.range === 'day' && state.tab === 'wod') renderDayPane();
+    if (state.tab === 'wod' && state.range === 'day') renderDayPane();
   }
 
-  function init() {
-    // ?records=1 이 아니면 기록 UI(기록 입력·내 기록·보드·탭바)는 DOM 에서 아예 빼고 회원용 와드 뷰어만 보여 준다
-    if (!RECORDS) {
+  function startApp() {
+    // 회원 세션(dot_wod_member)이 있을 때만 기록 탭을 연다 — 코치·TV 읽기 쿠키는 와드 보기만
+    state.withRecords = !!(DEMO || auth.member);
+    if (!state.withRecords) {
       ['screen-add', 'screen-me', 'screen-board', 'tabbar'].forEach(function (id) {
         var el = $(id);
         if (el && el.parentNode) el.parentNode.removeChild(el);
@@ -3438,7 +3750,7 @@
     var sw0 = $('screen-wod');
     if (sw0) sw0.hidden = false;
     var drEl = $('demoReal');
-    if (drEl) drEl.href = RECORDS ? '/wod?records=1' : '/wod';
+    if (drEl) drEl.href = '/wod';
 
     var themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) themeMeta.setAttribute('content', theme === 'dark' ? '#111315' : '#FFFFFF');
@@ -3452,7 +3764,7 @@
         state.board = {};
         state.me = { status: 'idle' };
         toast('데모 데이터를 초기화했어요');
-        if (RECORDS) setTab(state.tab);
+        if (state.withRecords) setTab(state.tab);
         else { refreshUI(); if (state.range === 'day') loadDay(state.dayDate, true); }
       });
     }
@@ -3460,18 +3772,22 @@
     // 테마: 브랜드 로고 클릭/탭
     bindThemeLogo($('brandLogo'));
 
-    // 주소 옵션: ?date= ?range= ?view=
+    // 주소 옵션: ?date= ?range= ?view=  (예전 ?range=week 는 월간으로 잇는다)
     var dparam = params.get('date');
     if (isDateStr(dparam)) {
       state.dayDate = dparam;
-      state.weekAnchor = dparam;
       state.monthAnchor = dparam;
     }
     var rparam = params.get('range');
-    if (!RECORDS && (rparam === 'week' || rparam === 'month')) state.range = rparam;
+    if (params.get('view') === 'week') rparam = 'month'; // 예전 ?view=week 도 월간으로
+    if (rparam === 'month' || rparam === 'week') {
+      state.range = 'month';
+      state.monthAnchor = firstOfMonth(state.dayDate);
+      state.monthScroll = true;
+    }
     state.specialView = state.range === 'day' && params.get('view') === 'special';
 
-    // 보기 전환 (일간 · 주간 · 월간)
+    // 보기 전환 (일간 · 월간)
     var sumT = $('wodSummaryToggle');
     if (sumT) sumT.addEventListener('click', function () { state.summaryOpen = !state.summaryOpen; refreshUI(); });
     var seg = $('viewSeg');
@@ -3501,14 +3817,14 @@
       document.fonts.addEventListener('loadingdone', function () { rerenderForResize(); });
     }
     window.addEventListener('keydown', function (ev) {
-      if (!RECORDS || ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName || '')) return;
+      if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName || '')) return;
       if (state.tab !== 'wod') return;
       if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.repeat) return;
       if (ev.key === 'ArrowRight') { ev.preventDefault(); navigate(1); }
       else if (ev.key === 'ArrowLeft') { ev.preventDefault(); navigate(-1); }
     });
 
-    if (RECORDS) {
+    if (state.withRecords) {
       var tparam = params.get('tab');
       var hash = (location.hash || '').replace('#', '');
       var initialTab = TABS.indexOf(tparam) >= 0 ? tparam : (TABS.indexOf(hash) >= 0 ? hash : 'wod');
@@ -3516,8 +3832,7 @@
       state.boardDate = state.dayDate;
 
       buildChips();
-      setUnit('kg');
-      refreshAddIdentityUI();
+      setUnit('kg', true);
 
       $('boardPrev').addEventListener('click', function () { state.boardDate = shiftDate(state.boardDate, -1); loadBoard(state.boardDate); });
       $('boardNext').addEventListener('click', function () { state.boardDate = shiftDate(state.boardDate, 1); loadBoard(state.boardDate); });
@@ -3531,57 +3846,137 @@
         if (TABS.indexOf(hh) >= 0 && hh !== state.tab) setTab(hh);
       });
 
-      // 기록 입력
+      // 기록 추가
       $('addForm').addEventListener('submit', handleAddSubmit);
-      $('addExercise').addEventListener('input', syncExerciseChips);
-      $('addDate').addEventListener('change', loadAddClassHint);
-      ['addName', 'addLast4', 'addNickname', 'addDate', 'addExercise', 'addValue', 'addNote'].forEach(function (id) {
-        $(id).addEventListener('input', function () { $('addMsg').hidden = true; });
-      });
-      ['meName', 'meLast4'].forEach(function (id) {
-        $(id).addEventListener('input', function () { $('meMsg').hidden = true; });
-      });
-      $('addForget').addEventListener('click', function () {
-        clearIdentity();
-        $('addName').value = '';
-        $('addLast4').value = '';
-        $('addNickname').value = '';
-        refreshAddIdentityUI();
-        toast('저장된 정보를 지웠어요');
+      $('addExercise').addEventListener('input', function () { $('addMsg').hidden = true; syncExerciseChips(); updateAddHint(); });
+      $('addExercise').addEventListener('change', onExerciseChanged);
+      $('addDate').addEventListener('change', function () { $('addMsg').hidden = true; loadAddDay(true); });
+      $('addPublic').addEventListener('change', function () { $('addNickname').hidden = !$('addPublic').checked; });
+      ['addNickname', 'addValue', 'addNote'].forEach(function (id) {
+        var el = $(id);
+        if (el) el.addEventListener('input', function () { $('addMsg').hidden = true; });
       });
 
-      // 내 기록
-      $('meForm').addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var msg = $('meMsg');
-        msg.hidden = true;
-        var name = $('meName').value.trim();
-        var last4 = $('meLast4').value.replace(/[^0-9]/g, '');
-        if (!name) { msg.textContent = '이름을 입력해 주세요.'; msg.hidden = false; $('meName').focus(); return; }
-        if (!/^\d{4}$/.test(last4)) { msg.textContent = '휴대폰 뒷 4자리(숫자 4자리)를 입력해 주세요.'; msg.hidden = false; $('meLast4').focus(); return; }
-        var prevIdent = state.identity;
-        var keepNick = prevIdent && prevIdent.name === name && prevIdent.last4 === last4 ? prevIdent.nickname : '';
-        saveIdentity({ name: name, last4: last4, nickname: keepNick });
-        refreshMeForm();
-        loadMe();
-      });
-      $('meWhoChange').addEventListener('click', function () {
-        clearIdentity();
-        $('meName').value = '';
-        $('meLast4').value = '';
-        state.me = { status: 'idle' };
-        refreshMeForm();
-        renderMe();
-        $('meName').focus();
-      });
+      // 내 기록 — 이름 옆 수정 버튼으로 닉네임 인라인 변경
+      $('meNickEdit').addEventListener('click', openNickForm);
+      $('nickForm').addEventListener('submit', submitNick);
+      $('meNickInput').addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeNickForm(); });
 
       setTab(initialTab);
+      loadMe(true);
       return;
     }
 
-    // 회원용 와드 뷰어 (기본)
+    // 와드 보기만 (코치·TV 읽기 쿠키 세션)
     refreshUI();
     if (state.range === 'day') loadDay(state.dayDate);
+  }
+
+  /* ───────────────────────── 회원 확인 게이트 (8주 유지) ─────────────────────────
+   * 진입 시 POST /api/wod?action=session 으로 dot_wod_member · dot_coach_session · dot_team_read 중
+   * 하나를 확인하고, 통과한 팀에만 startApp() 으로 WOD·기록 화면을 초기화한다(통과 전엔 /api/wod 데이터 호출 없음).
+   * 로그인 성공 1회로 56일(8주) HttpOnly 쿠키가 발급된다. */
+  var auth = { member: false, coach: false, read: false };
+
+  function formatPhoneInput(v) {
+    var d = String(v || '').replace(/\D/g, '').slice(0, 11);
+    if (d.length < 4) return d;
+    if (d.length < 8) return d.slice(0, 3) + '-' + d.slice(3);
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+  }
+
+  function gateMsg(text) {
+    var el = $('wodGateMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+
+  function showGate(msg) {
+    document.documentElement.setAttribute('data-wod-lock', '1');
+    var g = $('wodGate');
+    if (g) g.hidden = false;
+    gateMsg(msg || '');
+    var nm = $('wodGateName');
+    if (nm) { try { nm.focus(); } catch (e) {} }
+  }
+
+  function hideGate() {
+    var g = $('wodGate');
+    if (g) g.hidden = true;
+    document.documentElement.removeAttribute('data-wod-lock');
+    var bar = $('memberBar');
+    if (bar) bar.hidden = !(auth.member && !DEMO);
+  }
+
+  function submitGateLogin() {
+    var nameEl = $('wodGateName'), phoneEl = $('wodGatePhone'), btn = $('wodGateBtn');
+    if (!nameEl || !phoneEl || !btn || btn.disabled) return;
+    var name = String(nameEl.value || '').replace(/\s+/g, ' ').trim();
+    var phone = String(phoneEl.value || '').replace(/\D/g, '');
+    if (!name) { gateMsg('이름을 입력해 주세요.'); nameEl.focus(); return; }
+    if (!/^01\d{8,9}$/.test(phone)) { gateMsg('휴대폰 번호를 정확히 입력해 주세요.'); phoneEl.focus(); return; }
+    gateMsg('');
+    btn.disabled = true;
+    btn.textContent = '확인 중…';
+    realApi('POST', '/api/wod', { action: 'login' }, { name: name, phone: phone }).then(function (r) {
+      btn.disabled = false;
+      btn.textContent = '확인';
+      var d = (r && r.data) || {};
+      if (r && r.status === 200 && d.ok && d.authenticated) {
+        auth = { member: true, coach: false, read: false };
+        phoneEl.value = '';
+        hideGate();
+        startApp();
+        return;
+      }
+      gateMsg(d.message || '이름과 휴대폰 번호를 다시 확인해 주세요.');
+    });
+  }
+
+  function bindGate() {
+    var form = $('wodGateForm');
+    if (form) {
+      form.addEventListener('submit', function (ev) { ev.preventDefault(); submitGateLogin(); });
+    }
+    var ph = $('wodGatePhone');
+    if (ph) {
+      ph.addEventListener('input', function () {
+        var atEnd = ph.selectionStart === ph.value.length;
+        ph.value = formatPhoneInput(ph.value);
+        if (atEnd) { try { ph.setSelectionRange(ph.value.length, ph.value.length); } catch (e) {} }
+        gateMsg('');
+      });
+    }
+    var nm = $('wodGateName');
+    if (nm) nm.addEventListener('input', function () { gateMsg(''); });
+    var out = $('wodLogout');
+    if (out) {
+      out.addEventListener('click', function () {
+        out.disabled = true;
+        realApi('POST', '/api/wod', { action: 'logout' }, {}).then(function () {
+          auth = { member: false, coach: false, read: false };
+          try { location.reload(); } catch (e) {}
+        });
+      });
+    }
+  }
+
+  function init() {
+    bindGate();
+    if (DEMO) { auth = { member: true, coach: false, read: false }; hideGate(); startApp(); return; }
+    // 서버 세션 확인 후에만 화면을 연다 — 미인증이면 게이트, 확인 중에는 아무것도 그리지 않는다
+    realApi('POST', '/api/wod', { action: 'session' }, {}).then(function (r) {
+      var d = (r && r.data) || {};
+      if (r && r.status === 200 && d.authenticated) {
+        auth = { member: !!d.member, coach: !!d.coach, read: !!d.read };
+        hideGate();
+        startApp();
+        return;
+      }
+      showGate(r && r.status === 0 ? '연결하지 못했어요. 잠시 후 다시 시도해 주세요.' : '');
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

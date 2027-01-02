@@ -196,6 +196,19 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         raw = self.rfile.read(n) if n else b''
         self.server.log.append(('POST', self.path))
+        if u.path == '/api/wod':
+            # /wod 회원 확인 게이트(2027-01-02): mock 서버는 항상 인증된 회원으로 간주한다
+            q = urllib.parse.parse_qs(u.query)
+            p = json.loads(raw.decode('utf-8')) if raw else {}
+            action = ((q.get('action') or [''])[0] or str(p.get('action') or '')).strip().lower()
+            if action == 'session':
+                return self._json(200, {'ok': True, 'authenticated': True, 'member': True, 'coach': False, 'read': False})
+            if action == 'logout':
+                return self._json(200, {'ok': True}, {'Set-Cookie': 'dot_wod_member=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'})
+            if action == 'login':
+                return self._json(200, {'ok': True, 'authenticated': True, 'member': True, 'exp': 0},
+                                  {'Set-Cookie': 'dot_wod_member=mock; Path=/; HttpOnly; SameSite=Strict; Max-Age=4838400'})
+            return self._json(400, {'ok': False, 'error': 'bad_request'})
         if u.path != '/api/wod-edit':
             return self._json(404, {'ok': False})
         p = json.loads(raw.decode('utf-8')) if raw else {}
@@ -705,6 +718,10 @@ def main():
         def view_route(r):
             u = r.request.url
             if '/api/wod' in u:
+                if r.request.method == 'POST':
+                    # /wod 회원 확인 게이트(2027-01-02): 세션 확인은 통과로 응답
+                    r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'authenticated': True, 'member': True, 'coach': False, 'read': False}))
+                    return
                 r.fulfill(status=200, content_type='application/json', body=json.dumps({
                     'ok': True, 'date': '2027-01-02', 'classType': '하이브리드', 'title': '', 'lines': numbered_lines,
                     'body': '\n'.join(l['text'] for l in numbered_lines), 'updatedAt': None, 'special': None}))
@@ -1238,19 +1255,20 @@ def main():
         check('tapping WOD 유형 summary expands and shows title input', px.evaluate("() => document.getElementById('titleCard').open") is True and px.is_visible('#titleInput'))
         px.click('#wodTypeSummary'); px.wait_for_timeout(100)
 
-        # 21-b) /wod 주간·월간 접힘 요약 + 동작 필터 칩 (에르그·버피 제외) + 포맷 줄
+        # 21-b) /wod 월간 접힘 요약 + 동작 필터 칩 (에르그·버피 제외) + 포맷 줄 — 2027-01-02 통합 개편(주간 제거·[일간|월간])
         px.goto(base + '/wod?range=week', wait_until='domcontentloaded')
         px.wait_for_timeout(900)
         ws0 = px.evaluate("""() => ({toggleHidden: document.getElementById('wodSummaryToggle').hidden, toggleText: document.getElementById('wodSummaryToggle').textContent,
-            summaryHidden: document.getElementById('wodSummary').hidden, weekDays: document.querySelectorAll('#weekPane .wk-day').length})""")
-        check('/wod weekly: 요약 보기 toggle visible, summary collapsed by default', ws0['toggleHidden'] is False and ws0['toggleText'] == '요약 보기' and ws0['summaryHidden'] is True and ws0['weekDays'] == 7, ws0)
+            summaryHidden: document.getElementById('wodSummary').hidden, weekDays: document.querySelectorAll('#monthPane .mo-cell').length,
+            segs: [...document.querySelectorAll('#viewSeg .view-btn')].map(b => b.textContent), monthOn: document.getElementById('viewSeg').querySelector('.view-btn.is-on') ? document.getElementById('viewSeg').querySelector('.view-btn.is-on').textContent : ''})""")
+        check('/wod ?range=week lands on 월간 (no 주간 tab, [일간|월간] only): 요약 보기 visible, summary collapsed by default',
+              ws0['toggleHidden'] is False and ws0['toggleText'] == '요약 보기' and ws0['summaryHidden'] is True and ws0['weekDays'] >= 28 and ws0['segs'] == ['일간', '월간'] and ws0['monthOn'] == '월간', ws0)
         px.click('#wodSummaryToggle'); px.wait_for_timeout(200)
         chips = px.evaluate("""() => ({hidden: document.getElementById('wodSummary').hidden, expanded: document.getElementById('wodSummaryToggle').getAttribute('aria-expanded'),
             moves: [...document.querySelectorAll('#wodMoveChips .wod-chip')].map(b => ({name: b.getAttribute('data-movement') || b.childNodes[0].textContent, text: b.textContent, pressed: b.getAttribute('aria-pressed')})),
             types: [...document.querySelectorAll('#wodTypeChips .wod-chip')].map(b => b.textContent)})""")
         names = [m['text'] for m in chips['moves']]
-        names_plain = [n.split('일')[0].strip() for n in names]
-        check('/wod weekly summary expands with movement day-count chips', chips['hidden'] is False and chips['expanded'] == 'true' and len(chips['moves']) >= 3, chips)
+        check('/wod month summary expands with movement day-count chips', chips['hidden'] is False and chips['expanded'] == 'true' and len(chips['moves']) >= 3, chips)
         check('/wod chips exclude BOTH 에르그 and 버피 (no Row/Ski/Run/Bike/Erg, no Burpee)', not any(('Burpee' in n or n in ('Row', 'Ski', 'Run', 'Bike', 'Erg')) for n in names), names)
         check('/wod chips list movements appearing in the period (Sled Push / BB Bench Press / BB Back Squat)',
               any('Sled Push' in n for n in names) and any('Bench Press' in n for n in names) and any('Back Squat' in n for n in names), names)
@@ -1258,11 +1276,12 @@ def main():
         # 칩 탭 → 해당 동작이 있는 날 강조
         chip_idx = next(i for i, n in enumerate(names) if 'Sled Push' in n)
         px.locator('#wodMoveChips .wod-chip').nth(chip_idx).click(); px.wait_for_timeout(200)
-        hl = px.evaluate("""() => ({on: document.querySelectorAll('#wodMoveChips .wod-chip.is-on').length, hits: [...document.querySelectorAll('#weekPane .wk-day.is-hit')].map(e => e.getAttribute('data-date')), pressed: document.querySelector('#wodMoveChips .wod-chip.is-on') ? document.querySelector('#wodMoveChips .wod-chip.is-on').getAttribute('aria-pressed') : ''})""")
-        check('/wod tapping movement chip highlights days containing that movement', hl['on'] == 1 and hl['pressed'] == 'true' and hl['hits'] == ['2026-12-29', '2027-01-01'], hl)
-        # 월간 전환 시 요약 기본 접힘 리셋 + 월간에서도 동작
+        hl = px.evaluate("""() => ({on: document.querySelectorAll('#wodMoveChips .wod-chip.is-on').length, hits: [...document.querySelectorAll('#monthPane .mo-card.is-hit')].map(e => e.getAttribute('data-date')), pressed: document.querySelector('#wodMoveChips .wod-chip.is-on') ? document.querySelector('#wodMoveChips .wod-chip.is-on').getAttribute('aria-pressed') : ''})""")
+        check('/wod tapping movement chip highlights days containing that movement (month cards)', hl['on'] == 1 and hl['pressed'] == 'true' and hl['hits'] == ['2026-12-29', '2027-01-01'], hl)
+        # 일간으로 전환하면 요약은 숨고, 다시 월간이면 요약 기본 접힘
+        px.click('#viewSeg .view-btn[data-range="day"]'); px.wait_for_timeout(300)
         px.click('#viewSeg .view-btn[data-range="month"]'); px.wait_for_timeout(500)
-        ms0 = px.evaluate("() => ({toggleHidden: document.getElementById('wodSummaryToggle').hidden, summaryHidden: document.getElementById('wodSummary').hidden, calDays: document.querySelectorAll('#monthPane .cal-cell').length})")
+        ms0 = px.evaluate("() => ({toggleHidden: document.getElementById('wodSummaryToggle').hidden, summaryHidden: document.getElementById('wodSummary').hidden, calDays: document.querySelectorAll('#monthPane .mo-cell').length})""")
         check('/wod monthly: summary collapsed by default again after switching view', ms0['toggleHidden'] is False and ms0['summaryHidden'] is True and ms0['calDays'] >= 28, ms0)
         px.click('#wodSummaryToggle'); px.wait_for_timeout(200)
         mchips = px.evaluate("() => [...document.querySelectorAll('#wodMoveChips .wod-chip')].map(b => b.textContent)")

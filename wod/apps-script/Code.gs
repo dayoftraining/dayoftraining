@@ -47,8 +47,11 @@
  *   단, care 조회·쓰기(mode=care · save_care · delete_care)와 team 조회·쓰기(mode=team · save_team)는
  *   API_SECRET 이 비어 있으면 무조건 거절한다(fail-closed).
  *
- * 닉네임(v1.2.0): 회원기록 탭 맨 뒤 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
+ * 닉네임(v1.2.0): 회원기록 탭 '닉네임' 열(선택, 최대 16자). 보드는 displayName = 닉네임 || 실명 으로
  * 보여 주고, 회원 구분은 이름+뒷4자리의 결정적 해시 memberKey(앞 12자리 hex)로 한다. 뒷4자리는 어디에도 내보내지 않는다.
+ * 보드 공개(v1.15.0): 회원기록 탭 맨 뒤 13열 '보드공개' — 'N' 이면 오늘의 보드(board_)에서 뺀다(빈칸·'Y' 는 공개).
+ *   POST action:"add" 에 public:false 를 보내면 'N' 저장 · me_ 응답 레코드에 public 불리언 포함.
+ *   POST action:"set_nickname" { name, last4, nickname } — 그 회원의 살아 있는 행 전체의 닉네임 열을 바꾼다(/wod 내 기록 인라인 수정).
  * 와드 편집(v1.3.0): 코치 전용 /edit 페이지가 mode=wod_raw 로 원문을 읽고 action=update_wod 로
  *   허용 탭(WOD_TAB_NAMES)의 그 날짜 블록(r 날짜/종류 · r+1 제목 · r+2 본문)만 고친다. 다른 셀·탭은 건드리지 않는다.
  * 스페셜 클래스(v1.4.0): '스페셜 클래스' 탭(A 날짜 · B 제목 · C 본문)을 /tv·/edit 이 함께 읽고 쓴다.
@@ -71,12 +74,12 @@
  */
 
 var TAB_NAME = '회원기록';
-var HEADER = ['기록ID', '날짜', '수업종류', '이름', '뒷4자리', '종목', '기록값', '단위', '메모', '기록시각', '삭제여부', '닉네임'];
-var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value: 7, unit: 8, note: 9, createdAt: 10, deleted: 11, nickname: 12 };
-var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120];
+var HEADER = ['기록ID', '날짜', '수업종류', '이름', '뒷4자리', '종목', '기록값', '단위', '메모', '기록시각', '삭제여부', '닉네임', '보드공개'];
+var COL = { id: 1, date: 2, classType: 3, name: 4, last4: 5, exercise: 6, value: 7, unit: 8, note: 9, createdAt: 10, deleted: 11, nickname: 12, isPublic: 13 };
+var COL_WIDTHS = [110, 100, 110, 100, 80, 130, 80, 60, 200, 160, 80, 120, 80];
 var MAX_NICKNAME_LEN = 16;
 var TIME_ZONE = 'Asia/Seoul';
-var DOT_API_VERSION = '1.14.0';
+var DOT_API_VERSION = '1.15.0';
 
 // 케어 탭 — /care 체험·드랍인·리드 현장 케어 보드 (v1.7.0). 이 탭 하나만 읽고 쓴다.
 var CARE_TAB_NAME = '케어';
@@ -228,11 +231,12 @@ function handle_(e, method) {
     if (action === 'delete_team_slot') { requireTeamSecret_(params); return json_(deleteTeamSlot_(body)); }
     if (action === 'add') return json_(add_(body));
     if (action === 'delete') return json_(remove_(body));
+    if (action === 'set_nickname') return json_(setNickname_(body));
     if (action === 'update_wod') return json_(updateWod_(body));
     if (action === 'update_special') return json_(updateSpecial_(body));
     if (action === 'save_rule') return json_(saveRule_(body));
     if (action === 'delete_rule') return json_(deleteRule_(body));
-    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, update_wod, update_special, save_rule, delete_rule, save_care, delete_care, save_team, delete_team_slot 중 하나여야 합니다.' });
+    return json_({ ok: false, error: 'bad_request', message: 'action 은 add, delete, set_nickname, update_wod, update_special, save_rule, delete_rule, save_care, delete_care, save_team, delete_team_slot 중 하나여야 합니다.' });
   } catch (err) {
     if (err && err.__api) {
       return json_({ ok: false, error: err.code, message: err.message });
@@ -264,7 +268,7 @@ function board_(dateRaw) {
   var live = readRows_(sh).filter(function (r) { return !r.deleted; });
   var latestNick = nicknameByMember_(live);
   var entries = live
-    .filter(function (r) { return r.date === date; })
+    .filter(function (r) { return r.date === date && r.public !== false; }) // 보드 공개 'N' 은 보드에서 뺀다
     .map(function (r) {
       var memberKey = memberKey_(r.name, r.last4);
       var nick = r.nickname || (latestNick[memberKey] ? latestNick[memberKey].nickname : '');
@@ -346,6 +350,7 @@ function me_(nameRaw, last4Raw) {
       value: r.value,
       unit: r.unit,
       note: r.note,
+      public: r.public !== false,
       createdAt: r.createdAt,
     };
   });
@@ -363,6 +368,7 @@ function add_(body) {
   var value = clean_required_(body.value, 30, '기록값');
   var unit = clean_optional_(body.unit, 10);
   var note = clean_optional_(body.note, 300);
+  var isPublic = !(body.public === false || String(body.public).toUpperCase() === 'N' || String(body.public).toLowerCase() === 'false');
 
   var lock = LockService.getScriptLock();
   lock.waitLock(LOCK_WAIT_MS);
@@ -375,7 +381,7 @@ function add_(body) {
     var nextRow = Math.max(sh.getLastRow(), 1) + 1;
     // 텍스트 서식(@)을 먼저 잡아 앞자리 0("0123")과 "12:30" 이 시간으로 바뀌지 않게 한다
     sh.getRange(nextRow, 1, 1, HEADER.length).setNumberFormat('@');
-    sh.getRange(nextRow, 1, 1, HEADER.length).setValues([[id, date, classType, name, last4, exercise, value, unit, note, createdAt, '', nickname]]);
+    sh.getRange(nextRow, 1, 1, HEADER.length).setValues([[id, date, classType, name, last4, exercise, value, unit, note, createdAt, '', nickname, isPublic ? '' : 'N']]);
     return {
       ok: true,
       record: {
@@ -388,9 +394,42 @@ function add_(body) {
         value: value,
         unit: unit,
         note: note,
+        public: isPublic,
         createdAt: createdAt,
       },
     };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 내 기록 닉네임 인라인 수정 — 그 회원(이름+뒷4자리)의 살아 있는 행 전체의 '닉네임' 열을 바꾼다 (빈 값 = 지움). */
+function setNickname_(body) {
+  var name = clean_required_(body.name, 20, '이름');
+  var last4 = normLast4_(body.last4);
+  if (!last4) throw apiErr_('bad_request', '휴대폰 뒷 4자리가 필요합니다.');
+  var nickname = clean_optional_(body.nickname, MAX_NICKNAME_LEN);
+  var wantName = normName_(name);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(LOCK_WAIT_MS);
+  try {
+    var sh = getSheet_();
+    ensureHeader_(sh);
+    var rows = readRows_(sh);
+    var hit = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.deleted) continue;
+      if (normName_(r.name) !== wantName || r.last4 !== last4) continue;
+      hit.push(r);
+    }
+    for (var j = 0; j < hit.length; j++) {
+      if (hit[j].nickname === nickname) continue;
+      sh.getRange(hit[j].rowNumber, COL.nickname).setNumberFormat('@');
+      sh.getRange(hit[j].rowNumber, COL.nickname).setValue(nickname);
+    }
+    return { ok: true, mode: 'nickname', name: name, nickname: nickname, updated: hit.length };
   } finally {
     lock.releaseLock();
   }
@@ -715,6 +754,9 @@ function findWodRawInSheet_(sh, want) {
       var next2 = values[r + 2] || [];
       var title = cellText_(next1[c]);
       var body = cellText_(next2[c]);
+      if (classType && !isMeaningfulText_(title) && !isMeaningfulText_(body) && !/휴강|휴무|휴관/.test(classType)) {
+        continue; // 빈 서식 행(3-4월 통합 스케줄 등)은 편집 대상이 아니다
+      }
       if (!classType) {
         // '(-)' · '-' 처럼 수업 종류가 없는 칸: 아래에 안내 문구(휴강 등)가 있을 때만 편집 대상
         if (!isMeaningfulText_(title) && !isMeaningfulText_(body)) continue;
@@ -2352,6 +2394,10 @@ function findWodInSheet_(sh, want) {
       var title = cellText_(next1[c]).trim();
       var bodyRaw = cellText_(next2[c]);
 
+      if (classType && !isMeaningfulText_(title) && !isMeaningfulText_(bodyRaw) && !/휴강|휴무|휴관/.test(classType)) {
+        continue; // 빈 서식 행(3-4월 통합 스케줄 등) — 수업 종류만 있고 제목·본문이 없으면 일정 없음으로 본다
+      }
+
       if (!classType) {
         // '(-)' · '-' = 수업 없는 칸. 아래 부제에 안내(예: '크리스마스 휴강')가 적혀 있을 때만 휴강 항목으로 준다.
         holiday = true;
@@ -2654,6 +2700,7 @@ function readRows_(sh) {
       createdAt: isoString_(row[COL.createdAt - 1]),
       deleted: str_(row[COL.deleted - 1]).toUpperCase() === 'Y',
       nickname: Array.from(cleanText_(row[COL.nickname - 1])).slice(0, MAX_NICKNAME_LEN).join(''), // 구버전 시트(열 없음)에서도 안전
+      public: str_(row[COL.isPublic - 1]).trim().toUpperCase() !== 'N', // 보드 공개 (빈칸·구버전 시트 = 공개)
     });
   }
   return out;

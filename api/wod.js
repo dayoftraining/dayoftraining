@@ -1,7 +1,18 @@
 'use strict';
 
 /**
- * /api/wod — 센터 TV 와드(WOD) 실시간 API
+ * /api/wod — 센터 TV 와드(WOD) 실시간 API · /wod 회원 게이트
+ *
+ * 회원 게이트 (2027-01-02 · 8주 고정 쿠키)
+ *   POST /api/wod?action=login  { name, phone } → 바디코디 Open API GET /members?phone=... 로 회원 확인
+ *        · status === 'ACTIVE' && hasActivePass === true (USABLE·PAUSED·FUTURE 포함) → dot_wod_member 56일 쿠키
+ *        · 이름·번호 불일치 401 · 유효 이용권 없음 403 · 같은 IP 1분 10회 초과 429
+ *        · 쿠키 값은 v1.<iat>.<exp>.<sig> 서명만 — memberId·이름·전화번호 없음, 중간 재확인 없음
+ *   POST /api/wod?action=session → { ok, authenticated, member, coach, read }
+ *   POST /api/wod?action=logout  → dot_wod_member 삭제
+ *   GET /api/wod 는 dot_coach_session · dot_team_read · dot_wod_member (또는 WOD_ACCESS_KEY) 중 하나가 있어야 200,
+ *   없으면 401 unauthorized. 응답은 모두 Cache-Control: no-store.
+ *   환경변수: BODYCODI_API_KEY(로그인 확인) · SESSION_SECRET(32자 이상, 쿠키 서명) — 없으면 로그인만 503.
  *
  * GET /api/wod?date=YYYY-MM-DD (기본: 한국시간 오늘)
  * GET /api/wod?from=YYYY-MM-DD&to=YYYY-MM-DD (최대 63일 · 요약 목록)
@@ -39,9 +50,6 @@
  */
 
 const DEFAULT_SHEET_GID = '101812731';
-
-const CACHE_OK = 's-maxage=60, stale-while-revalidate=30';
-const CACHE_RANGE = 's-maxage=120, stale-while-revalidate=60';
 
 const RANGE_MAX_DAYS = 63;        // from~to 포함 최대 일수 (9주 = 63일 · /edit 월간 보기는 월~토 8주 = 55일)
 const BODY_MAX_CHARS = 4000;      // ?bodies=1 응답에 붙이는 원문 상한 (한 와드 분량)
@@ -110,6 +118,51 @@ const SESSION_CONTEXT = 'dot-coach-session-v1';
 const SESSION_SECRET_MIN_LEN = 32;
 let nodeCryptoLib;
 
+/* ───────────────────────── /wod 회원 게이트 ─────────────────────────
+ * POST /api/wod?action=login  { name, phone }  → dot_wod_member (8주 = 56일 고정 쿠키)
+ *   1) 로그인 시점에만 바디코디 Open API GET /members?phone=... (읽기 전용)로 회원을 찾아
+ *      이름(공백 정리·대소문자 무시)과 휴대폰 숫자(10~11자리)가 모두 일치하는지 확인한다.
+ *   2) status === 'ACTIVE' && hasActivePass === true (USABLE·PAUSED·FUTURE 포함) 이면 최소 세션을 담은 암호화 쿠키 발급.
+ *      - 쿠키 값: v2.<iat>.<exp>.<iv>.<ct>.<tag>.<sig>
+ *          · ct = AES-256-GCM(encKey, iv, JSON { n:이름, l:뒷4자리, k:memberKey 해시 }) · aad = 'v2|iat|exp'
+ *          · encKey/sigKey/mkKey = HMAC-SHA256(SESSION_SECRET, 'dot-wod-member-v2-enc|sig|mk')
+ *          · sig = HMAC-SHA256(sigKey, 'v2.iat.exp.iv.ct.tag')
+ *      - 원본 전화번호·memberId 는 쿠키 어디에도 없다(평문·응답·로그 금지). HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=4838400
+ *      - 중간 만료 재확인 없음 — 로그인 후 8주 동안 서명·exp·복호화만 검증한다 (바디코디 호출 없음).
+ *   3) 이름·번호 불일치 → 401 "이름과 휴대폰 번호를 다시 확인해 주세요."
+ *      일치하지만 유효 이용권 없음(또는 비활성 회원) → 403 "현재 이용 중인 회원권이 확인되지 않아요. 센터에 문의해 주세요."
+ *      같은 IP 1분에 10회 초과 → 429
+ * POST /api/wod?action=session → { ok, authenticated, member, coach, read }
+ * POST /api/wod?action=logout  → dot_wod_member 삭제
+ *
+ * GET /api/wod 허용 대상: dot_coach_session(코치) · dot_team_read(/tv 8자리 코드 쿠키) · dot_wod_member(회원)
+ *   · (레거시) WOD_ACCESS_KEY 가 설정되어 있으면 ?key= 일치도 허용. 하나도 없으면 401 unauthorized.
+ *   · 응답은 모두 Cache-Control: no-store (인증된 응답을 CDN 이 공유하지 않는다) · !coach 면 stripPublicTitles 유지.
+ */
+const MEMBER_COOKIE = 'dot_wod_member';
+const MEMBER_CONTEXT = 'dot-wod-member-v2';
+const MEMBER_ENC_CONTEXT = 'dot-wod-member-v2-enc';
+const MEMBER_SIG_CONTEXT = 'dot-wod-member-v2-sig';
+const MEMBER_MK_CONTEXT = 'dot-wod-member-v2-mk';
+const MEMBER_VERSION = 'v2';
+const MEMBER_TTL_DAYS = 56; // 8주
+const MEMBER_TTL_S = MEMBER_TTL_DAYS * 86400; // 4838400
+const MEMBER_TTL_MS = MEMBER_TTL_S * 1000;
+const MEMBER_NAME_MAX = 30;
+const MEMBER_PHONE_RE = /^01\d{8,9}$/; // 010XXXXXXXX 10~11자리
+const TEAM_READ_COOKIE = 'dot_team_read';
+const TEAM_READ_CONTEXT = 'dot-team-read-v1';
+const LOGIN_RATE_MAX = 10; // 같은 IP 1분에 10회까지 (11회째부터 429)
+const LOGIN_RATE_WINDOW_MS = 60 * 1000;
+const LOGIN_BODY_MAX_BYTES = 4 * 1024;
+const BODYCODI_BASE_URL = 'https://openapi.bodycodi.com/open-api/v1';
+const BODYCODI_TIMEOUT_MS = 8000;
+const BODYCODI_PAGE_SIZE = 100;
+const BODYCODI_MAX_PAGES = 5;
+const LOGIN_MSG_MISMATCH = '이름과 휴대폰 번호를 다시 확인해 주세요.';
+const LOGIN_MSG_NO_PASS = '현재 이용 중인 회원권이 확인되지 않아요. 센터에 문의해 주세요.';
+const LOGIN_MSG_UPSTREAM = '회원 확인 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+
 function getNodeCrypto() {
   if (nodeCryptoLib !== undefined) return nodeCryptoLib;
   try {
@@ -171,6 +224,453 @@ function isCoachRequest(req, env) {
   } catch (e) {
     return false;
   }
+}
+
+/* ───────────────────────── 회원 게이트 유틸 ───────────────────────── */
+
+function hmacHex(key, msg) {
+  const crypto = getNodeCrypto();
+  if (!crypto) return '';
+  return crypto.createHmac('sha256', key).update(String(msg), 'utf8').digest('hex');
+}
+
+function sigEqualHex(a, b) {
+  const crypto = getNodeCrypto();
+  if (!crypto || !a || !b) return false;
+  const ha = crypto.createHash('sha256').update(String(a), 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(String(b), 'utf8').digest();
+  try {
+    return crypto.timingSafeEqual(ha, hb);
+  } catch (e) {
+    return false;
+  }
+}
+
+function hexToBytes(hex) {
+  const s = String(hex == null ? '' : hex);
+  if (s.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(s)) return null;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
+}
+
+function bytesToHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return out;
+}
+
+function strToBytes(s) {
+  const str = String(s == null ? '' : s);
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
+  const out = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 255;
+  return out;
+}
+
+function bytesToStr(bytes) {
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('utf8');
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+
+function memberKeys(secret) {
+  return {
+    enc: hmacHex(secret, MEMBER_ENC_CONTEXT),
+    sig: hmacHex(secret, MEMBER_SIG_CONTEXT),
+    mk: hmacHex(secret, MEMBER_MK_CONTEXT),
+  };
+}
+
+/** 쿠키 안에 넣는 회원 구분 해시(비가역 · 앞 12자리 hex) — 이름+뒷4자리만으로 같은 기기·다른 기기에서 동일 */
+function memberKeyOf(secret, name, last4) {
+  const mk = hmacHex(memberKeys(secret).mk, nameKey(name) + '|' + String(last4 || ''));
+  return mk.slice(0, 12);
+}
+
+/** AES-256-GCM AAD — 토큰의 iat·exp 에 묶어 만료·발급시각 변조를 막는다 */
+function memberAad(iat, exp) {
+  return MEMBER_VERSION + '|' + iat + '|' + exp;
+}
+
+/** 8주 고정 회원 쿠키 토큰 v2.<iat>.<exp>.<iv>.<ct>.<tag>.<sig> — 최소 세션(이름·뒷4자리·memberKey 해시)을 AES-256-GCM 으로 암호화 */
+function createMemberToken(secret, nowMs, session) {
+  const crypto = getNodeCrypto();
+  if (!crypto || !secret || String(secret).trim().length < SESSION_SECRET_MIN_LEN) return null;
+  const name = normMemberName(session && session.name).slice(0, MEMBER_NAME_MAX);
+  const last4 = phoneDigits(session && session.last4).slice(-4);
+  if (!name || !/^\d{4}$/.test(last4)) return null;
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const iat = Math.floor(now / 1000);
+  const exp = iat + MEMBER_TTL_S;
+  const keys = memberKeys(secret);
+  const ivHex = crypto.randomBytes(12).toString('hex');
+  const plain = JSON.stringify({ n: name, l: last4, k: memberKeyOf(secret, name, last4) });
+  const cipher = crypto.createCipheriv('aes-256-gcm', hexToBytes(keys.enc), hexToBytes(ivHex));
+  cipher.setAAD(strToBytes(memberAad(iat, exp)));
+  const enc = cipher.update(strToBytes(plain));
+  cipher.final();
+  const tag = cipher.getAuthTag();
+  const payload = MEMBER_VERSION + '.' + iat + '.' + exp + '.' + ivHex + '.' + bytesToHex(enc) + '.' + bytesToHex(tag);
+  const sig = hmacHex(keys.sig, payload);
+  return { token: payload + '.' + sig, iat: iat * 1000, exp: exp * 1000 };
+}
+
+function verifyMemberToken(token, secret, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (!secret || String(secret).trim().length < SESSION_SECRET_MIN_LEN) return { ok: false, reason: 'missing' };
+  if (typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+  const parts = token.split('.');
+  if (parts.length !== 7) return { ok: false, reason: 'malformed' };
+  const [ver, iatStr, expStr, ivHex, ctHex, tagHex, sig] = parts;
+  if (ver !== MEMBER_VERSION) return { ok: false, reason: 'malformed' };
+  if (!/^\d{10,16}$/.test(iatStr) || !/^\d{10,16}$/.test(expStr)) return { ok: false, reason: 'malformed' };
+  if (!/^[0-9a-f]{24}$/.test(ivHex) || !/^[0-9a-f]{32}$/.test(tagHex)) return { ok: false, reason: 'malformed' };
+  if (!ctHex || !/^(?:[0-9a-f]{2})+$/.test(ctHex) || ctHex.length > 4096) return { ok: false, reason: 'malformed' };
+  if (!/^[0-9a-f]{64}$/.test(sig)) return { ok: false, reason: 'malformed' };
+  const keys = memberKeys(secret);
+  const expected = hmacHex(keys.sig, ver + '.' + iatStr + '.' + expStr + '.' + ivHex + '.' + ctHex + '.' + tagHex);
+  if (!sigEqualHex(sig, expected)) return { ok: false, reason: 'bad_sig' };
+  const iat = Number(iatStr);
+  const exp = Number(expStr);
+  const nowSec = Math.floor(now / 1000);
+  if (!isFinite(exp) || exp <= nowSec) return { ok: false, reason: 'expired' };
+  if (exp - iat !== MEMBER_TTL_S) return { ok: false, reason: 'malformed' };
+  if (iat > nowSec + 60) return { ok: false, reason: 'malformed' };
+  const crypto = getNodeCrypto();
+  if (!crypto) return { ok: false, reason: 'missing' };
+  let payload = null;
+  try {
+    const dec = crypto.createDecipheriv('aes-256-gcm', hexToBytes(keys.enc), hexToBytes(ivHex));
+    dec.setAAD(strToBytes(memberAad(iat, exp)));
+    dec.setAuthTag(hexToBytes(tagHex));
+    const pt = dec.update(hexToBytes(ctHex));
+    dec.final();
+    payload = JSON.parse(bytesToStr(pt));
+  } catch (e) {
+    return { ok: false, reason: 'bad_cipher' };
+  }
+  if (!isPlainObject(payload)) return { ok: false, reason: 'malformed' };
+  const name = normMemberName(payload.n).slice(0, MEMBER_NAME_MAX);
+  const last4 = phoneDigits(payload.l);
+  if (!name || !/^\d{4}$/.test(last4)) return { ok: false, reason: 'malformed' };
+  const k = String(payload.k || '');
+  if (!sigEqualHex(k, memberKeyOf(secret, name, last4))) return { ok: false, reason: 'bad_member' };
+  return { ok: true, iat: iat * 1000, exp: exp * 1000, session: { name: name, last4: last4, memberKey: k } };
+}
+
+/** 요청 쿠키의 회원 세션(복호화된 최소 정보) — 없거나 무효면 null. api/records.js 도 같은 규칙으로 검증한다. */
+function memberSessionOf(req, env, nowMs) {
+  const secret = String((env && env.SESSION_SECRET) || '');
+  const token = parseCookieHeader(headerValue(req, 'cookie'))[MEMBER_COOKIE] || '';
+  const v = verifyMemberToken(token, secret, nowMs);
+  return v.ok ? v.session : null;
+}
+
+function isMemberRequest(req, env, nowMs) {
+  return !!memberSessionOf(req, env, nowMs);
+}
+
+/** dot_team_read (/tv 8자리 읽기 코드 쿠키) — api/team.js 와 같은 서명 규칙: HMAC-SHA256(SESSION_SECRET, 'dot-team-read-v1:' + TEAM_READ_CODE) */
+function isTeamReadRequest(req, env, nowMs) {
+  try {
+    const code = String((env && env.TEAM_READ_CODE) || '').trim();
+    const secret = String((env && env.SESSION_SECRET) || '');
+    if (!code || secret.trim().length < SESSION_SECRET_MIN_LEN) return false;
+    const token = parseCookieHeader(headerValue(req, 'cookie'))[TEAM_READ_COOKIE] || '';
+    const parts = token.split('.');
+    if (parts.length !== 4) return false;
+    const [ver, expStr, nonce, sig] = parts;
+    if (ver !== SESSION_VERSION) return false;
+    if (!/^\d{10,16}$/.test(expStr)) return false;
+    if (!/^[a-f0-9]{16,64}$/.test(nonce)) return false;
+    if (!/^[a-f0-9]{64}$/.test(sig)) return false;
+    const key = hmacHex(secret, TEAM_READ_CONTEXT + ':' + code);
+    const expected = hmacHex(key, ver + '.' + expStr + '.' + nonce);
+    if (!sigEqualHex(sig, expected)) return false;
+    const exp = Number(expStr);
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    return isFinite(exp) && exp > now;
+  } catch (e) {
+    return false;
+  }
+}
+
+function buildMemberCookie(token, maxAgeSec, secure) {
+  return (
+    MEMBER_COOKIE + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + Math.floor(maxAgeSec) + (secure ? '; Secure' : '')
+  );
+}
+
+function buildClearMemberCookie(secure) {
+  return (
+    MEMBER_COOKIE + '=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT' + (secure ? '; Secure' : '')
+  );
+}
+
+function appendSetCookie(res, cookie) {
+  if (!cookie) return;
+  const prev = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
+  const next = prev == null ? cookie : Array.isArray(prev) ? prev.concat([cookie]) : [prev, cookie];
+  res.setHeader('Set-Cookie', next);
+}
+
+function isLocalHost(req) {
+  const host = headerValue(req, 'host').toLowerCase().replace(/^\[|\]$/g, '');
+  const name = host.split(':')[0];
+  return name === 'localhost' || name === '127.0.0.1' || name === '::1';
+}
+
+function clientIp(req) {
+  const xff = headerValue(req, 'x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim() || 'unknown';
+  const sock = req && req.socket;
+  return (sock && (sock.remoteAddress || sock.address)) || 'unknown';
+}
+
+/** POST 출처 검사 — Origin 이 있으면 Host 와 같은 출처만 허용 (api/team.js 와 같은 규칙) */
+function isSameOriginPost(req) {
+  const secFetchSite = headerValue(req, 'sec-fetch-site').trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') return false;
+  const origin = headerValue(req, 'origin').trim();
+  if (!origin) return true;
+  if (origin === 'null') return false;
+  let o;
+  try {
+    o = new URL(origin);
+  } catch (e) {
+    return false;
+  }
+  if (o.protocol !== 'https:' && o.protocol !== 'http:') return false;
+  const host = headerValue(req, 'host').trim().toLowerCase();
+  return !!host && o.host.toLowerCase() === host;
+}
+
+function readBody(req, maxBytes) {
+  const limit = typeof maxBytes === 'number' && maxBytes > 0 ? maxBytes : LOGIN_BODY_MAX_BYTES;
+  return new Promise((resolve, reject) => {
+    if (req && req.body !== undefined && req.body !== null) {
+      if (typeof req.body === 'string') {
+        if (req.body.length > limit) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return resolve(req.body);
+      }
+      let s;
+      try {
+        s = JSON.stringify(req.body);
+      } catch (e) {
+        return reject(new ApiError(400, 'bad_request', '요청 본문을 읽을 수 없습니다.'));
+      }
+      if (s.length > limit) return reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+      return resolve(s);
+    }
+    if (!req || typeof req.on !== 'function') return resolve('');
+    let size = 0;
+    const chunks = [];
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > limit) {
+        done = true;
+        reject(new ApiError(413, 'too_large', '요청 본문이 너무 큽니다.'));
+        return;
+      }
+      chunks.push(typeof c === 'string' ? { toString: () => c, length: c.length } : c);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(chunks.map((c) => (typeof c === 'string' ? c : c.toString('utf8'))).join(''));
+    });
+    req.on('error', () => {
+      if (done) return;
+      done = true;
+      reject(new ApiError(400, 'bad_request', '요청 본문을 읽지 못했습니다.'));
+    });
+  });
+}
+
+/* 로그인 속도 제한 — 같은 IP 1분에 10회까지 (인메모리) */
+const loginAttempts = new Map();
+function loginRateState(ip, now) {
+  let arr = loginAttempts.get(ip);
+  if (!arr) {
+    arr = [];
+    loginAttempts.set(ip, arr);
+  }
+  const cutoff = now - LOGIN_RATE_WINDOW_MS;
+  while (arr.length && arr[0] <= cutoff) arr.shift();
+  return arr;
+}
+function loginRateExceeded(ip, now) {
+  return loginRateState(ip, now).length >= LOGIN_RATE_MAX;
+}
+function noteLoginAttempt(ip, now) {
+  if (loginAttempts.size > 5000) loginAttempts.clear();
+  loginRateState(ip, now).push(now);
+}
+
+function normMemberName(v) {
+  let s = String(v == null ? '' : v)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  try {
+    s = s.normalize('NFC');
+  } catch (e) {}
+  return s;
+}
+
+function nameKey(v) {
+  return normMemberName(v).toLowerCase();
+}
+
+function phoneDigits(v) {
+  return String(v == null ? '' : v).replace(/\D/g, '');
+}
+
+function validateLoginInput(input) {
+  if (!isPlainObject(input)) {
+    return { ok: false, status: 400, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' };
+  }
+  const name = normMemberName(input.name);
+  if (!name) return { ok: false, status: 400, error: 'bad_request', field: 'name', message: '이름을 입력해 주세요.' };
+  if (name.length > MEMBER_NAME_MAX) return { ok: false, status: 400, error: 'bad_request', field: 'name', message: '이름이 너무 깁니다.' };
+  const phone = phoneDigits(input.phone);
+  if (!MEMBER_PHONE_RE.test(phone)) {
+    return { ok: false, status: 400, error: 'bad_request', field: 'phone', message: '휴대폰 번호를 정확히 입력해 주세요.' };
+  }
+  return { ok: true, name: name, phone: phone };
+}
+
+/** 바디코디 Open API 읽기 전용 GET /members?phone=... — Authorization: Bearer (키를 URL 에 넣지 않는다) · 8초 타임아웃 */
+async function bodycodiLookupMembers(apiKey, phone) {
+  const out = [];
+  for (let page = 1; page <= BODYCODI_MAX_PAGES; page++) {
+    const url = new URL(BODYCODI_BASE_URL + '/members');
+    url.searchParams.set('phone', phone);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('size', String(BODYCODI_PAGE_SIZE));
+    let res;
+    try {
+      res = await fetchWithTimeout(
+        url.toString(),
+        { method: 'GET', headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' } },
+        BODYCODI_TIMEOUT_MS
+      );
+    } catch (err) {
+      const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+      throw new ApiError(aborted ? 504 : 502, aborted ? 'upstream_timeout' : 'upstream_unreachable', LOGIN_MSG_UPSTREAM);
+    }
+    let text = '';
+    try {
+      text = await res.text();
+    } catch (e) {
+      text = '';
+    }
+    if (!res.ok) throw new ApiError(502, 'upstream_http', LOGIN_MSG_UPSTREAM);
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      json = null;
+    }
+    if (!isPlainObject(json) || !Array.isArray(json.data)) throw new ApiError(502, 'upstream_bad_json', LOGIN_MSG_UPSTREAM);
+    for (let i = 0; i < json.data.length; i++) {
+      if (isPlainObject(json.data[i])) out.push(json.data[i]);
+    }
+    if (json.hasMore !== true) break;
+  }
+  return out;
+}
+
+function findMatchingMember(list, name, phone) {
+  const wantName = nameKey(name);
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!isPlainObject(m)) continue;
+    if (phoneDigits(m.phone) !== phone) continue;
+    if (nameKey(m.name) !== wantName) continue;
+    return m;
+  }
+  return null;
+}
+
+async function handlePost(req, res, env, q) {
+  if (!isSameOriginPost(req)) {
+    return send(res, 403, { ok: false, error: 'bad_origin', message: '다른 출처에서 보낸 요청은 처리할 수 없습니다.' });
+  }
+  let raw = '';
+  try {
+    raw = await readBody(req, LOGIN_BODY_MAX_BYTES);
+  } catch (err) {
+    if (err instanceof ApiError) return send(res, err.status, { ok: false, error: err.code, message: err.message });
+    return send(res, 400, { ok: false, error: 'bad_request', message: '요청 본문을 읽지 못했습니다.' });
+  }
+  let input = {};
+  if (raw) {
+    try {
+      input = JSON.parse(raw);
+    } catch (e) {
+      return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문이 JSON 이 아닙니다.' });
+    }
+  }
+  if (!isPlainObject(input)) {
+    return send(res, 400, { ok: false, error: 'bad_request', field: 'body', message: '요청 본문은 JSON 객체여야 합니다.' });
+  }
+  const action = String(q.get('action') || input.action || '').trim().toLowerCase();
+  const secure = !isLocalHost(req);
+  const now = Date.now();
+  const sessionSecret = String(env.SESSION_SECRET || '');
+
+  if (action === 'session') {
+    const coach = isCoachRequest(req, env);
+    const read = isTeamReadRequest(req, env, now);
+    const member = isMemberRequest(req, env, now);
+    return send(res, 200, { ok: true, authenticated: !!(coach || read || member), member: member, coach: coach, read: read });
+  }
+
+  if (action === 'logout') {
+    appendSetCookie(res, buildClearMemberCookie(secure));
+    return send(res, 200, { ok: true });
+  }
+
+  if (action === 'login') {
+    const ip = clientIp(req);
+    const nowMs = Date.now();
+    if (loginRateExceeded(ip, nowMs)) {
+      return send(res, 429, { ok: false, error: 'rate_limited', message: '시도가 너무 많아요. 잠시 후 다시 시도해 주세요.' });
+    }
+    noteLoginAttempt(ip, nowMs);
+    const v = validateLoginInput(input);
+    if (!v.ok) return send(res, v.status, { ok: false, error: v.error, field: v.field, message: v.message });
+    const apiKey = String(env.BODYCODI_API_KEY || '').trim();
+    if (!apiKey) {
+      return send(res, 503, { ok: false, error: 'not_configured', message: '회원 확인 설정이 아직 안 돼 있어요.' });
+    }
+    if (!sessionSecret.trim()) {
+      return send(res, 503, { ok: false, error: 'missing_env', message: 'Vercel 환경변수 SESSION_SECRET 이 설정되지 않았습니다.', missing_env: 'SESSION_SECRET' });
+    }
+    if (sessionSecret.trim().length < SESSION_SECRET_MIN_LEN) {
+      return send(res, 503, { ok: false, error: 'weak_env', message: 'Vercel 환경변수 SESSION_SECRET 은 랜덤 32자 이상이어야 합니다.', missing_env: 'SESSION_SECRET' });
+    }
+    const list = await bodycodiLookupMembers(apiKey, v.phone);
+    const member = findMatchingMember(list, v.name, v.phone);
+    if (!member) {
+      return send(res, 401, { ok: false, error: 'member_not_found', message: LOGIN_MSG_MISMATCH });
+    }
+    if (member.status !== 'ACTIVE' || member.hasActivePass !== true) {
+      return send(res, 403, { ok: false, error: 'no_active_pass', message: LOGIN_MSG_NO_PASS });
+    }
+    const t = createMemberToken(sessionSecret, Date.now(), { name: normMemberName(member.name), last4: v.phone.slice(-4) });
+    if (!t) return send(res, 503, { ok: false, error: 'missing_env', message: 'Vercel 환경변수 SESSION_SECRET 이 설정되지 않았습니다.', missing_env: 'SESSION_SECRET' });
+    appendSetCookie(res, buildMemberCookie(t.token, MEMBER_TTL_S, secure));
+    return send(res, 200, { ok: true, authenticated: true, member: true, exp: t.exp });
+  }
+
+  return send(res, 400, { ok: false, error: 'bad_request', message: '알 수 없는 요청입니다.' });
 }
 
 /** 공개 응답에서만 코치 전용 TITLE(와드 유형·스페셜 제목)을 뺀다 — 시트·검색·달력용 preview 는 그대로 */
@@ -415,6 +915,8 @@ function entryFromScriptJson(json, date) {
     const title = cellValueText(src.title != null ? src.title : src.subtitle).trim();
     const body = cellValueText(src.body);
     if (classType || title || body.trim()) {
+      // 3-4월 통합 스케줄 같은 빈 서식(수업 종류만 있고 제목·본문이 비어 있는 날)은 스케줄 없음으로 본다 — 휴강은 안내 줄이 있어 걸리지 않는다
+      if (classType && !/휴강|휴무|휴관/.test(classType) && !title && !body.trim()) return null;
       return {
         date,
         classType,
@@ -542,7 +1044,7 @@ function dateCellMatches(parsed, want) {
 }
 
 // 본문 안의 포맷(형식) 줄 — 회원 화면에서 베이지·살짝 작게 강조한다 (예: Team of 3 · E15M 30min, For Time (Time Cap 20 min), 10 min AMRAP)
-const FORMAT_LINE_RE = /(team\s+of\s*\d|for\s*time|for\s*reps|\bEMOM\b|\bE\d+M(?:OM)?\b|\bAMRAP\b|time\s*cap|\d+\s*min(?:ute)?s?\s*on\b|\bEvery\s+\d|\d+\s*(?:min|m)\s*on\s*\/|\bTabata\b|\bChipper\b|\bRounds?\b\s*\d|on\s+the\s+minute|\d+\s*min(?:ute)?s?\s*AMRAP)/i;
+const FORMAT_LINE_RE = /(team\s+of\s*\d|for\s*time|for\s*reps|\bEMOM\b|\bE\d+M(?:OM)?\b|\bAMRAP\b|time\s*cap|\bRemain(?:ing)?\s*Time\s*:|\d+\s*min(?:ute)?s?\s*on\b|\bEvery\s+\d|\d+\s*(?:min|m)\s*on\s*\/|\bTabata\b|\bChipper\b|\bRounds?\b\s*\d|on\s+the\s+minute|\d+\s*min(?:ute)?s?\s*AMRAP)/i;
 
 function isWodFormatLine(text) {
   const t = String(text == null ? '' : text).trim();
@@ -1107,23 +1609,37 @@ async function fromSheetRange(env, from, to, opts) {
 module.exports = async function handler(req, res) {
   try {
     const method = String((req && req.method) || 'GET').toUpperCase();
+    const env = process.env || {};
+    const url = new URL(String((req && req.url) || '/api/wod'), 'http://localhost');
+    const q = url.searchParams;
+
+    // 0) POST — 회원 로그인 · 세션 확인 · 로그아웃
+    if (method === 'POST') {
+      return await handlePost(req, res, env, q);
+    }
     if (method !== 'GET' && method !== 'HEAD') {
       return send(res, 405, { ok: false, error: 'method_not_allowed', message: 'GET only' });
     }
 
-    const env = process.env || {};
-    const url = new URL(String((req && req.url) || '/api/wod'), 'http://localhost');
-    const q = url.searchParams;
-    const fresh = isFreshFlag(q.get('fresh')); // ?fresh=1 — 서버 메모리 캐시 우회 + Cache-Control: no-store
+    const fresh = isFreshFlag(q.get('fresh')); // ?fresh=1 — 서버 메모리 캐시 우회
 
-    // 1) 선택적 접근 키 보호 (WOD_ACCESS_KEY 가 있을 때만)
+    // 1) 선택적 접근 키 보호 (WOD_ACCESS_KEY 가 있을 때만 — 기존 그대로)
     const token = String(env.WOD_ACCESS_KEY || '').trim();
-    if (token && !safeEqual(q.get('key') || '', token)) {
+    const keyOk = !!token && safeEqual(q.get('key') || '', token);
+    if (token && !keyOk) {
       return send(res, 401, {
         ok: false,
         error: 'unauthorized',
         message: 'WOD_ACCESS_KEY 가 설정되어 있어 ?key=... 가 필요합니다.',
       });
+    }
+
+    // 1-b) 회원 게이트 — dot_coach_session · dot_team_read · dot_wod_member · (레거시) WOD_ACCESS_KEY 중 하나 필요
+    const coach = isCoachRequest(req, env);
+    const teamRead = isTeamReadRequest(req, env);
+    const member = isMemberRequest(req, env);
+    if (!coach && !teamRead && !member && !keyOk) {
+      return send(res, 401, { ok: false, error: 'unauthorized', message: '회원 확인 후 이용해 주세요.' });
     }
 
     // 2-1) 주간·월간 범위 조회: ?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -1141,9 +1657,8 @@ module.exports = async function handler(req, res) {
       }
       const withBodies = /^(?:1|true|yes|on)$/i.test(String(q.get('bodies') || '').trim());
       const rangeBody = await fromSheetRange(env, fromQ, toQ, { bodies: withBodies, fresh });
-      const coach = isCoachRequest(req, env);
       if (!coach) stripPublicTitles(rangeBody);
-      return send(res, 200, rangeBody, (fresh || coach) ? 'no-store' : CACHE_RANGE);
+      return send(res, 200, rangeBody, 'no-store');
     }
 
     // 2) 날짜 (없으면 한국시간 오늘)
@@ -1155,10 +1670,9 @@ module.exports = async function handler(req, res) {
 
     // 3) 구글 시트 소스 (통합 Apps Script 우선, 없으면 공개 CSV·JSON)
     const body = await fromSheet(env, date);
-    const coach = isCoachRequest(req, env);
     if (!coach) stripPublicTitles(body);
 
-    return send(res, 200, body, (fresh || coach) ? 'no-store' : CACHE_OK);
+    return send(res, 200, body, 'no-store');
   } catch (err) {
     if (err instanceof ApiError) {
       const payload = Object.assign(
@@ -1171,9 +1685,8 @@ module.exports = async function handler(req, res) {
         coachReq = isCoachRequest(req, process.env || {});
         if (!coachReq && payload && isPlainObject(payload.special)) delete payload.special.title;
       } catch (e2) {}
-      // 없는 날짜/잘못된 날짜는 잠깐 캐시해 시트 호출을 줄인다 (코치 응답은 캐시하지 않는다). 나머지는 캐시하지 않는다.
-      const cache = (err.status === 404 && !coachReq) ? CACHE_OK : 'no-store';
-      return send(res, err.status, payload, cache);
+      // 인증된 응답이므로 오류도 CDN 에 캐시하지 않는다.
+      return send(res, err.status, payload, 'no-store');
     }
     return send(res, 500, { ok: false, error: 'internal_error', message: String((err && err.message) || err) });
   }
@@ -1204,4 +1717,18 @@ module.exports._internals = {
   summarizeEntry,
   summarizeScriptDay,
   fromSheetRange,
+  MEMBER_COOKIE,
+  MEMBER_TTL_S,
+  createMemberToken,
+  verifyMemberToken,
+  memberSessionOf,
+  memberKeys,
+  memberKeyOf,
+  isMemberRequest,
+  isTeamReadRequest,
+  isSameOriginPost,
+  validateLoginInput,
+  findMatchingMember,
+  normMemberName,
+  phoneDigits,
 };

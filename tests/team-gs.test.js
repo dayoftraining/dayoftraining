@@ -198,7 +198,7 @@
       'Code.gs defines team functions (saveTeam_/teamGet_/deleteTeamSlot_/requireTeamSecret_)');
     ok(typeof doPost === 'function' && typeof doGet === 'function' && typeof VERSION !== 'undefined',
       'lead.gs loaded alongside Code.gs (doPost/doGet/VERSION present)');
-    eq(DOT_API_VERSION, '1.14.0', 'DOT_API_VERSION is 1.14.0');
+    eq(DOT_API_VERSION, '1.15.0', 'DOT_API_VERSION is 1.15.0');
     eq(TEAM_HISTORY_TAB_NAME, '팀기록', 'TEAM_HISTORY_TAB_NAME is 팀기록');
     eq(TEAM_PROP_KEY, 'today_team', 'TEAM_PROP_KEY is today_team');
     ok(CONFIG.SPREADSHEET_ID === 'YOUR_SHEET_ID', 'lead.gs keeps YOUR_SHEET_ID placeholder');

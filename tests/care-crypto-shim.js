@@ -124,6 +124,218 @@
     return utf8Bytes(String(v == null ? '' : v));
   }
 
+  /* ── AES-256-GCM (Node createCipheriv/createDecipheriv('aes-256-gcm') 대체 · 테스트 셤 전용) ── */
+  function gfMul(a, b) {
+    var p = 0;
+    for (var i = 0; i < 8; i++) {
+      if (b & 1) p ^= a;
+      var hi = a & 0x80;
+      a = (a << 1) & 0xff;
+      if (hi) a ^= 0x1b;
+      b >>= 1;
+    }
+    return p;
+  }
+  function gfInv(a) {
+    if (!a) return 0;
+    var r = 1;
+    for (var i = 0; i < 254; i++) r = gfMul(r, a);
+    return r;
+  }
+  var SBOX = new Uint8Array(256);
+  (function () {
+    for (var i = 0; i < 256; i++) {
+      var inv = gfInv(i), s = inv;
+      for (var k = 1; k <= 4; k++) s ^= ((inv << k) | (inv >> (8 - k))) & 0xff;
+      SBOX[i] = s ^ 0x63;
+    }
+  })();
+  var RCON = [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
+  function aesExpandKey(key) {
+    if (key.length !== 32) throw new Error('shim: aes-256-gcm needs a 32-byte key');
+    var w = new Uint32Array(60);
+    for (var i = 0; i < 8; i++) w[i] = ((key[4 * i] << 24) | (key[4 * i + 1] << 16) | (key[4 * i + 2] << 8) | key[4 * i + 3]) >>> 0;
+    function subWord(x) {
+      return ((SBOX[(x >>> 24) & 255] << 24) | (SBOX[(x >>> 16) & 255] << 16) | (SBOX[(x >>> 8) & 255] << 8) | SBOX[x & 255]) >>> 0;
+    }
+    for (var j = 8; j < 60; j++) {
+      var t = w[j - 1];
+      if (j % 8 === 0) t = (subWord(((t << 8) | (t >>> 24)) >>> 0) ^ (RCON[j / 8] << 24)) >>> 0;
+      else if (j % 8 === 4) t = subWord(t);
+      w[j] = (w[j - 8] ^ t) >>> 0;
+    }
+    return w;
+  }
+  function aesEncryptBlock(w, input) {
+    var s = new Uint8Array(input);
+    function ark(round) {
+      for (var c = 0; c < 4; c++) {
+        var k = w[round * 4 + c];
+        s[4 * c] ^= (k >>> 24) & 255; s[4 * c + 1] ^= (k >>> 16) & 255; s[4 * c + 2] ^= (k >>> 8) & 255; s[4 * c + 3] ^= k & 255;
+      }
+    }
+    function subShift() {
+      var t = new Uint8Array(16);
+      // ShiftRows: row r shifts left by r (column-major indexing)
+      for (var c = 0; c < 4; c++) {
+        for (var r = 0; r < 4; r++) t[4 * c + r] = SBOX[s[4 * ((c + r) % 4) + r]];
+      }
+      s.set(t);
+    }
+    function mix() {
+      for (var c = 0; c < 4; c++) {
+        var a0 = s[4 * c], a1 = s[4 * c + 1], a2 = s[4 * c + 2], a3 = s[4 * c + 3];
+        s[4 * c] = gfMul(a0, 2) ^ gfMul(a1, 3) ^ a2 ^ a3;
+        s[4 * c + 1] = a0 ^ gfMul(a1, 2) ^ gfMul(a2, 3) ^ a3;
+        s[4 * c + 2] = a0 ^ a1 ^ gfMul(a2, 2) ^ gfMul(a3, 3);
+        s[4 * c + 3] = gfMul(a0, 3) ^ a1 ^ a2 ^ gfMul(a3, 2);
+      }
+    }
+    ark(0);
+    for (var r = 1; r <= 13; r++) { subShift(); mix(); ark(r); }
+    subShift(); ark(14);
+    return s;
+  }
+  function toWords(b) {
+    return [((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0, ((b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7]) >>> 0, ((b[8] << 24) | (b[9] << 16) | (b[10] << 8) | b[11]) >>> 0, ((b[12] << 24) | (b[13] << 16) | (b[14] << 8) | b[15]) >>> 0];
+  }
+  function fromWords(w) {
+    var o = new Uint8Array(16);
+    for (var i = 0; i < 4; i++) { o[4 * i] = (w[i] >>> 24) & 255; o[4 * i + 1] = (w[i] >>> 16) & 255; o[4 * i + 2] = (w[i] >>> 8) & 255; o[4 * i + 3] = w[i] & 255; }
+    return o;
+  }
+  function ghashMul(x, y) {
+    var z = [0, 0, 0, 0], v = y.slice();
+    for (var i = 0; i < 128; i++) {
+      if ((x[i >> 5] >>> (31 - (i & 31))) & 1) { z[0] ^= v[0]; z[1] ^= v[1]; z[2] ^= v[2]; z[3] ^= v[3]; }
+      var lsb = v[3] & 1;
+      v[3] = ((v[3] >>> 1) | ((v[2] & 1) << 31)) >>> 0;
+      v[2] = ((v[2] >>> 1) | ((v[1] & 1) << 31)) >>> 0;
+      v[1] = ((v[1] >>> 1) | ((v[0] & 1) << 31)) >>> 0;
+      v[0] = v[0] >>> 1;
+      if (lsb) v[0] = (v[0] ^ 0xe1000000) >>> 0;
+    }
+    return z;
+  }
+  function ghashUpdate(hWords, acc, data) {
+    for (var off = 0; off < data.length; off += 16) {
+      var blk = new Uint8Array(16);
+      blk.set(data.subarray(off, Math.min(off + 16, data.length)));
+      var bw = toWords(blk);
+      acc[0] ^= bw[0]; acc[1] ^= bw[1]; acc[2] ^= bw[2]; acc[3] ^= bw[3];
+      acc = ghashMul(acc, hWords);
+    }
+    return acc;
+  }
+  function gcmTag(w, iv, aad, ct) {
+    var hWords = toWords(aesEncryptBlock(w, new Uint8Array(16)));
+    var acc = [0, 0, 0, 0];
+    acc = ghashUpdate(hWords, acc, aad);
+    acc = ghashUpdate(hWords, acc, ct);
+    var lenBlk = new Uint8Array(16);
+    var aBits = aad.length * 8, cBits = ct.length * 8;
+    // AAD/CT 길이는 각각 16바이트 경계로 채워 GHASH 에 들어간다 — ghashUpdate 가 마지막 블록을 0 패딩한다
+    var hi = Math.floor(aBits / 0x100000000), lo = aBits >>> 0;
+    lenBlk[0] = (hi >>> 24) & 255; lenBlk[1] = (hi >>> 16) & 255; lenBlk[2] = (hi >>> 8) & 255; lenBlk[3] = hi & 255;
+    lenBlk[4] = (lo >>> 24) & 255; lenBlk[5] = (lo >>> 16) & 255; lenBlk[6] = (lo >>> 8) & 255; lenBlk[7] = lo & 255;
+    hi = Math.floor(cBits / 0x100000000); lo = cBits >>> 0;
+    lenBlk[8] = (hi >>> 24) & 255; lenBlk[9] = (hi >>> 16) & 255; lenBlk[10] = (hi >>> 8) & 255; lenBlk[11] = hi & 255;
+    lenBlk[12] = (lo >>> 24) & 255; lenBlk[13] = (lo >>> 16) & 255; lenBlk[14] = (lo >>> 8) & 255; lenBlk[15] = lo & 255;
+    acc = ghashUpdate(hWords, acc, lenBlk);
+    var j0 = new Uint8Array(16);
+    j0.set(iv); j0[15] = 1;
+    var e0 = aesEncryptBlock(w, j0);
+    var sw = fromWords(acc);
+    var tag = new Uint8Array(16);
+    for (var i = 0; i < 16; i++) tag[i] = sw[i] ^ e0[i];
+    return tag;
+  }
+  function gcmCtr(w, iv, data) {
+    var out = new Uint8Array(data.length);
+    var ctr = new Uint8Array(16);
+    ctr.set(iv); ctr[15] = 2;
+    for (var off = 0; off < data.length; off += 16) {
+      var ks = aesEncryptBlock(w, ctr);
+      var n = Math.min(16, data.length - off);
+      for (var i = 0; i < n; i++) out[off + i] = data[off + i] ^ ks[i];
+      for (var c = 15; c >= 12; c--) { ctr[c] = (ctr[c] + 1) & 255; if (ctr[c] !== 0) break; }
+    }
+    return out;
+  }
+  function makeGcm(mode, key, iv) {
+    var k = key instanceof Uint8Array ? key : new Uint8Array(key);
+    var v = iv instanceof Uint8Array ? iv : new Uint8Array(iv);
+    if (v.length !== 12) throw new Error('shim: aes-256-gcm needs a 12-byte iv');
+    var w = aesExpandKey(k);
+    var aad = new Uint8Array(0);
+    var tag = null;
+    var ctr = new Uint8Array(16);
+    ctr.set(v); ctr[15] = 2;
+    var acc = [0, 0, 0, 0];
+    var hWords = null;
+    var total = 0;
+    function ctrXor(input) {
+      var out = new Uint8Array(input.length);
+      for (var off = 0; off < input.length; off += 16) {
+        var ks = aesEncryptBlock(w, ctr);
+        var n = Math.min(16, input.length - off);
+        for (var i = 0; i < n; i++) out[off + i] = input[off + i] ^ ks[i];
+        for (var c = 15; c >= 12; c--) { ctr[c] = (ctr[c] + 1) & 255; if (ctr[c] !== 0) break; }
+      }
+      return out;
+    }
+    function absorb(ctBytes) {
+      if (!hWords) {
+        hWords = toWords(aesEncryptBlock(w, new Uint8Array(16)));
+        acc = ghashUpdate(hWords, acc, aad);
+      }
+      acc = ghashUpdate(hWords, acc, ctBytes);
+      total += ctBytes.length;
+    }
+    function finishTag() {
+      if (!hWords) { hWords = toWords(aesEncryptBlock(w, new Uint8Array(16))); acc = ghashUpdate(hWords, acc, aad); }
+      var lenBlk = new Uint8Array(16);
+      var aBits = aad.length * 8, cBits = total * 8;
+      var hi = Math.floor(aBits / 0x100000000), lo = aBits >>> 0;
+      lenBlk[0] = (hi >>> 24) & 255; lenBlk[1] = (hi >>> 16) & 255; lenBlk[2] = (hi >>> 8) & 255; lenBlk[3] = hi & 255;
+      lenBlk[4] = (lo >>> 24) & 255; lenBlk[5] = (lo >>> 16) & 255; lenBlk[6] = (lo >>> 8) & 255; lenBlk[7] = lo & 255;
+      hi = Math.floor(cBits / 0x100000000); lo = cBits >>> 0;
+      lenBlk[8] = (hi >>> 24) & 255; lenBlk[9] = (hi >>> 16) & 255; lenBlk[10] = (hi >>> 8) & 255; lenBlk[11] = hi & 255;
+      lenBlk[12] = (lo >>> 24) & 255; lenBlk[13] = (lo >>> 16) & 255; lenBlk[14] = (lo >>> 8) & 255; lenBlk[15] = lo & 255;
+      acc = ghashUpdate(hWords, acc, lenBlk);
+      var j0 = new Uint8Array(16);
+      j0.set(v); j0[15] = 1;
+      var e0 = aesEncryptBlock(w, j0);
+      var sw = fromWords(acc);
+      var out = new Uint8Array(16);
+      for (var i = 0; i < 16; i++) out[i] = sw[i] ^ e0[i];
+      return out;
+    }
+    return {
+      setAAD: function (b) { if (aad.length || total) throw new Error('shim: setAAD must come before update'); aad = asBytes(b); return this; },
+      setAuthTag: function (b) { tag = asBytes(b); return this; },
+      update: function (data) {
+        var input = asBytes(data);
+        var out = ctrXor(input);
+        absorb(mode === 'enc' ? out : input);
+        return out;
+      },
+      final: function () {
+        if (mode === 'enc') { tag = finishTag(); return new Uint8Array(0); }
+        var expected = finishTag();
+        if (!tag || tag.length !== 16 || !hmacSafeEq(tag, expected)) throw new Error('Unsupported state or unable to authenticate data');
+        return new Uint8Array(0);
+      },
+      getAuthTag: function () { return tag || new Uint8Array(16); }
+    };
+  }
+  function hmacSafeEq(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    var d = 0;
+    for (var i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+    return d === 0;
+  }
+
   window.require = function (name) {
     if (name !== 'crypto') throw new Error('care test shim only provides crypto (got ' + name + ')');
     return {
@@ -162,6 +374,14 @@
         else for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256); // 테스트 셤 전용 대체
         var hex = toHex(a);
         return { length: n, toString: function () { return hex; } };
+      },
+      createCipheriv: function (alg, key, iv) {
+        if (String(alg).toLowerCase() !== 'aes-256-gcm') throw new Error('shim: unsupported cipher ' + alg);
+        return makeGcm('enc', key, iv);
+      },
+      createDecipheriv: function (alg, key, iv) {
+        if (String(alg).toLowerCase() !== 'aes-256-gcm') throw new Error('shim: unsupported decipher ' + alg);
+        return makeGcm('dec', key, iv);
       }
     };
   };
