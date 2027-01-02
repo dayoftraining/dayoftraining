@@ -1122,6 +1122,8 @@
   .pr-new[hidden] { display: none; }
   .check-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; font-weight: 800; cursor: pointer; }
   .check-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--lime); margin: 0; }
+  .privacy-note { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.4; }
+  .privacy-note[hidden] { display: none; }
   .nick-line { margin-top: 8px; }
   .who-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .who-top .link-btn { padding: 2px 4px; font-size: 12px; }
@@ -1224,6 +1226,8 @@
           <input type="checkbox" id="addPublic" checked>
           <span>보드 공개</span>
         </label>
+        <!-- M5: 서버가 비공개 저장을 지원하지 않으면(supportsPrivacy false) 조용히 숨기지 않고 공개 저장임을 알린다 -->
+        <p class="privacy-note" id="addPrivacyNote" hidden>지금은 비공개를 쓸 수 없어 공개로 저장돼요.</p>
         <input class="field nick-line" id="addNickname" name="nickname" type="text" maxlength="16" placeholder="닉네임 · 비우면 실명" autocomplete="off" enterkeyhint="next">
 
         <label class="field-label" for="addDate">날짜</label>
@@ -1327,7 +1331,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="themeToast" role="status" aria-live="polite"></div>
 
-<script src="/edit/movements.js?v=1.11.0"></script>
+<script src="/edit/movements.js?v=1.12.0"></script>
 <script>
 (function () {
   'use strict';
@@ -3357,6 +3361,8 @@
   function metricOf(value, unit) {
     return unit === '시간' ? parseValueTime(value) : parseValueNum(value);
   }
+  /** 화면 표시용 단위 — 시간은 값이 이미 13:02 형태라 뒤에 '시간' 을 붙이지 않는다 (kg · cal · 레거시 단위는 그대로) */
+  function displayUnit(u) { return (u && u !== '시간') ? String(u) : ''; }
   function shortMD(date) {
     if (!isDateStr(date)) return String(date || '');
     return Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10));
@@ -3390,10 +3396,20 @@
     if (el.value !== out) el.value = out;
   }
 
-  /* 실제 기구별 무게 프리셋 — 덤벨(DB) · 케틀벨(KB) · 바벨/기본(빈 바 7.5·15·20 포함) */
+  /* L2: '1:02:03'(시:분:초 · 콜론 2개+) · 숫자 5자리+ 붙여넣기는 12:34 처럼 잘라 쓰지 않고 거절한다 — MM:SS 형식만 허용 */
+  var TIME_PASTE_ERR = '시간은 MM:SS(00:00) 형식만 입력할 수 있어요. 예: 18:40';
+  function isInvalidTimePaste(raw) {
+    var s = String(raw || '');
+    var colons = (s.match(/:/g) || []).length;
+    var digits = s.replace(/\D/g, '').length;
+    return colons >= 2 || digits >= 5;
+  }
+
+  /* 실제 기구별 무게 프리셋 — 덤벨(DB) · 케틀벨(KB) · 월볼/메드볼(WBS·MB·Wall Ball) · 바벨/기본(빈 바 7.5·15·20 포함) */
   var WEIGHT_PRESETS = {
     db: [5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30],
     kb: [4, 6, 8, 12, 16, 20, 24, 28, 32],
+    wbs: [4, 6, 8, 9, 10, 12],
     bb: [7.5, 15, 20, 30, 40, 50, 60, 80, 100]
   };
 
@@ -3401,6 +3417,8 @@
     var n = String(exercise || '').toLowerCase();
     if (/dumbbell|덤벨|(^|[^a-z])db(?![a-z])/.test(n)) return 'db';
     if (/kettlebell|케틀벨|(^|[^a-z])kb(?![a-z])/.test(n)) return 'kb';
+    // L3(신규): WBS · MB · Wall Ball · Med Ball · 메드볼 · 월볼 전용 프리셋 [4, 6, 8, 9, 10, 12] (±5 없음)
+    if (/(^|[^a-z])(?:wbs|mb)(?![a-z])|wall\s*balls?|wallball|med\s*balls?|medball|메드볼|월볼/.test(n)) return 'wbs';
     return 'bb';
   }
 
@@ -3430,16 +3448,20 @@
     else updateAddHint(row);
   }
 
-  /** 바벨 -5 / +5 — 빈 칸에서 +5 → 5, -5 → 변화 없음 · 0 미만 방지 · 소수 오차 방지 */
+  /** 바벨 -5 / +5 — 빈 칸에서 +5 → 5, -5 → 변화 없음 · 0 이하로 내리지 않음 · 순수 숫자일 때만 동작 (80x5 같은 값은 그대로) */
   function stepWeight(row, delta) {
     var raw = String(row.value == null ? '' : row.value).trim().replace(/,/g, '');
-    var cur = /^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : null;
-    if (cur == null) {
+    var cur;
+    if (raw === '') {
       if (delta < 0) return;
       cur = 0;
+    } else if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      cur = Number(raw);
+    } else {
+      return;   // L1(신규): '80x5' 같은 비숫자 값은 +5 로 덮어쓰지 않는다
     }
     var next = Math.round((cur + delta) * 10) / 10;
-    if (next < 0) next = 0;
+    if (next <= 0) return;   // L2(신규): -5 하한 — 0 이하로 내리지 않는다 (예: 5 - 5 → 변화 없음)
     applyPresetValue(row, String(next));
   }
 
@@ -3478,6 +3500,7 @@
     var list = row._unitList || UNITS;
     if (list.indexOf(u) < 0) u = list[0] || 'kg';
     row.unit = u;
+    if (u === '시간') row.timePrev = TIME_VALUE_RE.test(String(row.value == null ? '' : row.value)) ? String(row.value) : '';
     if (row._units) {
       Array.prototype.forEach.call(row._units.children, function (b) {
         b.classList.toggle('active', b.dataset.unit === u);
@@ -3614,7 +3637,18 @@
     ex.addEventListener('change', function () { row.exercise = ex.value; onExerciseChanged(row); });
     val.addEventListener('input', function (ev) {
       $('addMsg').hidden = true;
-      if (row.unit === '시간') maskTimeInput(val, /^delete/i.test(String((ev && ev.inputType) || '')));
+      if (row.unit === '시간') {
+        if (isInvalidTimePaste(val.value)) {
+          // L2: 잘못된 형식(1:02:03 등)은 이전 값으로 되돌리고 인라인 안내
+          val.value = row.timePrev == null ? '' : row.timePrev;
+          row.value = val.value;
+          $('addMsg').textContent = TIME_PASTE_ERR;
+          $('addMsg').hidden = false;
+          return;
+        }
+        maskTimeInput(val, /^delete/i.test(String((ev && ev.inputType) || '')));
+        row.timePrev = val.value;
+      }
       row.value = val.value;
       updatePresetActive(row);
     });
@@ -3679,6 +3713,14 @@
     $('addMsg').textContent = '';
   }
 
+  /* M1·M2: 기록 추가 저장 중 완전 잠금 — 날짜 · 모든 동작 줄(칩·입력·프리셋·±5·단위·× 삭제) · + 동작 추가 · 보드 공개 · 닉네임 · 메모 · 저장 버튼 */
+  var ADD_LOCK_IDS = ['addDate', 'addRowBtn', 'addPublic', 'addNickname', 'addNote', 'addSubmit'];
+  function setAddFormLocked(locked) {
+    ADD_LOCK_IDS.forEach(function (id) { var el = $(id); if (el) el.disabled = !!locked; });
+    var wrap = $('addRows');
+    if (wrap) Array.prototype.forEach.call(wrap.querySelectorAll('button, input, textarea, select'), function (el) { el.disabled = !!locked; });
+  }
+
   /** 기록 추가 줄 하나 (직접 입력 칸 펼침 상태 customOpen 포함) */
   function newAddRow() {
     return { exercise: '', value: '', unit: 'kg', pr: null, last: null, customOpen: false };
@@ -3715,18 +3757,45 @@
   // 기록을 잘 안 남기는 맨몸·이동·보조 동작 — 칩에서 기본 제외
   var NOISE_CHIP_RE = /burpee|box\s*(?:step|jump)|step[-\s]?up|step[-\s]?over|air\s*squat|speed\s*squat|jump(?:ing)?\s*squat|^run$|^running$|shuttle|sprint|jog|^sit[-\s]?up$|abmat|^v[-\s]?up$|plank|jumping\s*jack|double\s*under|single\s*under|push[-\s]?up|hollow|^reverse\s*lunge$|^lunge$|lunges|broad\s*jump|bench\s*hop|side\s*step|bear\s*crawl|pogo/i;
 
-  function isNoiseChip(name) { return NOISE_CHIP_RE.test(String(name || '').trim()); }
+  function isNoiseChip(name) {
+    var s = String(name || '').trim();
+    if (!NOISE_CHIP_RE.test(s)) return false;
+    // L4(신규): DB·KB·BB·Plate 같은 중량 접두사가 붙은 스텝업·스텝오버·런지·스쿼트는 기록 대상이라 칩에 유지한다
+    if (/^(?:single\s+)?(?:db|kb|bb|plate|mb)\b/i.test(s) && /step[-\s]?up|step[-\s]?over|lunge|squat/i.test(s)) return false;
+    return true;
+  }
+
+  /* L8(신규): 사전은 'BB Back Squat'·'DL' 같은 표기만 잡으므로 일반 리프트명 단독 표기도 핵심 칩으로 인식한다 */
+  var GENERIC_LIFTS = [
+    { name: 'Back Squat', re: /\bback\s+squats?\b/i, has: /back\s+squat/i },
+    { name: 'Front Squat', re: /\bfront\s+squats?\b/i, has: /front\s+squat/i },
+    { name: 'Deadlift', re: /\bdeadlifts?\b/i, has: /deadlift|(?:^|\s)dl\b/i },
+    { name: 'Clean', re: /\bcleans?\b/i, has: /clean/i },
+    { name: 'Snatch', re: /\bsnatch(?:es)?\b/i, has: /snatch/i },
+    { name: 'Bench Press', re: /\bbench\s+press\b/i, has: /bench\s+press/i },
+    { name: 'Push Press', re: /\bpush\s+press\b/i, has: /push\s+press/i },
+    { name: 'Overhead Press', re: /\boverhead\s+press\b/i, has: /overhead\s+press|(?:^|\s)ohp\b/i },
+    { name: 'Thruster', re: /\bthrusters?\b/i, has: /thruster/i },
+    { name: 'Pull-up', re: /\bpull[\s-]?ups?\b/i, has: /pull-up/i }
+  ];
 
   /** 동작 목록 + WOD 본문 → 핵심 칩 (WOD 1순위 · 중량/핵심 동작 우선 · 에르그 최대 1개 · 합쳐 최대 5개) */
   function pickDayChips(moves, text) {
     var out = [];
-    if (WOD_CHIP_RE.test(String(text || ''))) out.push('WOD');
+    var txt = String(text || '');
+    if (WOD_CHIP_RE.test(txt)) out.push('WOD');
     var core = [], erg = [];
     (moves || []).forEach(function (name) {
       if (!name) return;
       if (ERG_CHIP_NAMES[name]) { if (erg.indexOf(name) < 0) erg.push(name); return; }
       if (isNoiseChip(name)) return;
       if (core.indexOf(name) < 0) core.push(name);
+    });
+    // L8: 단독 일반 리프트명 보강 — 이미 같은 동작이 칩에 있으면 중복으로 넣지 않는다
+    GENERIC_LIFTS.forEach(function (g) {
+      if (!g.re.test(txt)) return;
+      if (core.some(function (c) { return g.has.test(c); })) return;
+      if (core.indexOf(g.name) < 0) core.push(g.name);
     });
     for (var i = 0; i < core.length && out.length < 5; i++) out.push(core[i]);
     // 에르그(Row·Ski·Bike·Erg)는 핵심 중량/WOD 칩이 0~2개일 때만 1개까지 — 에르그 도배 금지
@@ -3825,23 +3894,32 @@
     if (row) row.hidden = !state.supportsPrivacy;
     var pub = $('addPublic');
     if (pub && !state.supportsPrivacy) pub.checked = true;
+    // M5: 비공개를 못 쓰는 동안에는 체크박스만 숨기지 않고 작은 한 줄로 알린다 (정상이면 미노출)
+    var note = $('addPrivacyNote');
+    if (note) note.hidden = state.supportsPrivacy;
     var nick = $('addNickname');
     if (nick) nick.hidden = !!(state.supportsPrivacy && pub && !pub.checked);
   }
 
-  /** 선택한 동작으로 기본 단위를 고른다 — 칩은 kg · 시간 · cal 3개 (에르그/칼로리 맥락 → cal · 타임캡/AMRAP 등 → 시간 · 기본 중량 kg) */
+  /* H1: 에르그는 정확히 일치하는 이름만 cal — BB Row · Gorilla Row · Inverted Row · TRX Row 같은 웨이트 로우는 kg (v1.12.0) */
+  var ERG_CAL_RE = /^(?:row|rowing|rower|ski|bike|echo bike|assault bike|air bike|erg|ergo|row erg|ski erg|bike erg|rowerg|skierg|bikeerg|concept2|concept 2|c2 row|c2 ski|로잉|에르그|스키 에르그|바이크|어썰트 바이크|어설트 바이크|에어 바이크)$/i;
+  /* L1: 거리·유산소 타임 트라이얼 — Run · Shuttle Run · Row 500m · 400m Run … → 시간 */
+  var CARDIO_WORD_RE = /\b(?:run|running|shuttle|sprint|jog|row|rowing|ski|bike|erg|treadmill)\b/i;
+  var DISTANCE_TOKEN_RE = /\b\d+(?:\.\d+)?\s*(?:m|km|mi|mile|miles|meter|meters)\b/i;
+
+  /** 선택한 동작으로 기본 단위를 고른다 — 칩은 kg · 시간 · cal 3개 (에르그/칼로리 맥락 → cal · 거리 타임 트라이얼/타임캡/AMRAP 등 → 시간 · 기본 중량 kg) */
   function inferUnit(exercise) {
     var n = String(exercise || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!n) return 'kg';
     // 타임캡 · AMRAP · For Time · EMOM · WOD 등 시간 맥락
     if (/(amrap|for\s*time|for\s*reps|emom|time\s*cap|타임\s*캡|e\d+mom|\bwod\b|시간|\d\s*(?:분|초)|:\d{1,2})/i.test(n)) return '시간';
-    // 칼로리 맥락
-    if (/\b(?:k?cal|calories?)\b|칼로리/i.test(n)) return 'cal';
-    // 덤벨로우 · 업라이트로우 · 케이블로우 등 중량 로우는 kg 유지 (PR #95 M3 회귀 방지)
-    if (/\b(?:dumbbell|single[\s-]?arm|upright|cable|seated|barbell|bent[\s-]?over|pendlay|ring|db|kb|t[\s-]?bar|landmine|renegade|meadow|chest[\s-]?supported)\b/.test(n) && /\brow\b/.test(n)) return 'kg';
-    // 에르그 · 유산소 머신 (Row · Ski · Bike · Erg · Echo Bike · BikeErg · RowErg · SkiErg …)
-    if (/\b(?:rower|rowing|rowerg|row|ski|skierg|ski\s*ergo?|bikeerg|bike|erg|ergo)\b|\b(?:echo|assault|air)\s*bike\b/.test(n)) return 'cal';
-    if (/(로잉|에르그|스키\s*에르그|바이크|어썰트\s*바이크|에어\s*바이크)/.test(n)) return 'cal';
+    // 칼로리 맥락 (10cal Bike · 200 cal Ski · cal Row 처럼 숫자에 붙은 cal 도 포함)
+    if (/(?:^|[^a-z])(?:k?cal|calories?)(?![a-z])|칼로리/i.test(n)) return 'cal';
+    // 거리·유산소 타임 트라이얼 (Run · Shuttle Run · Row 500m · 400m Run …) → 시간
+    if (/^(?:shuttle\s+)?(?:run|running|jog|sprint)$/.test(n)) return '시간';
+    if (CARDIO_WORD_RE.test(n) && DISTANCE_TOKEN_RE.test(n)) return '시간';
+    // 정확한 에르그 이름만 cal — 'BB Row' · 'Gorilla Row' · 'Inverted Row' 같은 웨이트 로우는 kg
+    if (ERG_CAL_RE.test(n)) return 'cal';
     return 'kg';
   }
 
@@ -3885,11 +3963,11 @@
     if (unit === '시간') val.placeholder = '00:00';
     else if (found.last) val.placeholder = '지난 기록 ' + found.last.value;
     else val.placeholder = '예: 100';
-    // 한 줄: 지난 최고(PR) + 직전이 다르면 최근 기록까지
+    // 한 줄: 지난 최고(PR) + 직전이 다르면 최근 기록까지 (시간 단위는 값 뒤 '시간' 생략)
     var bits = [];
-    if (found.pr) bits.push('지난 최고: ' + found.pr.value + (found.pr.unit ? found.pr.unit : '') + ' (' + shortMD(found.pr.date) + ')');
+    if (found.pr) bits.push('지난 최고: ' + found.pr.value + displayUnit(found.pr.unit) + ' (' + shortMD(found.pr.date) + ')');
     if (found.last && (!found.pr || String(found.last.value) !== String(found.pr.value))) {
-      bits.push((found.pr ? '최근 ' : '지난 기록 ') + found.last.value + (found.last.unit ? found.last.unit : '') + ' (' + shortMD(found.last.date) + ')');
+      bits.push((found.pr ? '최근 ' : '지난 기록 ') + found.last.value + displayUnit(found.last.unit) + ' (' + shortMD(found.last.date) + ')');
     }
     if (bits.length && exercise) {
       hint.textContent = bits.join(' · ');
@@ -4027,6 +4105,11 @@
     }
     if (cached && cached.status === 'ok' && !force) { apply(cached.data); return; }
     if (cached && cached.status === 'empty' && !force) { apply(null); return; }
+    // L5(신규): 새 날짜 WOD 를 불러오는 동안 이전 날짜 칩이 잠시 남지 않게 즉시 비운다
+    addState.moves = [];
+    addState.chips = [];
+    addState.classType = '';
+    renderExerciseChips();
     syncAddDayWod();   // 펼쳐져 있으면 짧은 로딩(또는 이전 데이터)을 바로 보여 준다
     request('GET', '/api/wod', { date: date }).then(function (out) {
       if ($('addDate').value !== date) return;
@@ -4108,20 +4191,33 @@
       if (r.unit === '시간' && (!TIME_VALUE_RE.test(val) || isZeroTimeValue(val))) {
         return failRow(r, 'value', '시간은 00:00 형식으로 입력해 주세요. 예: 18:40');
       }
+      if (r.unit === 'kg' && parseValueNum(val) === 0) {
+        return failRow(r, 'value', '무게는 0보다 커야 해요.');   // L2(신규): 0kg 저장 방지
+      }
       valid.push({ row: r, exercise: ex, value: val, unit: r.unit });
     }
     if (!valid.length) return failRow(rows[0], 'exercise', '종목을 입력해 주세요.');
 
-    var btn = $('addSubmit');
-    btn.disabled = true;
-    btn.textContent = '저장 중…';
-
     var results = [];
     var qi = 0;
+    var btn = $('addSubmit');
+    var multi = valid.length > 1;
+    function busyLabel() { return multi ? '저장 중 ' + Math.min(qi + 1, valid.length) + '/' + valid.length : '저장 중…'; }
+    setAddFormLocked(true);
+    btn.disabled = true;
+    btn.textContent = busyLabel();
 
     function finish() {
-      btn.disabled = false;
-      btn.textContent = '기록 저장';
+      try {
+        finishInner();
+      } finally {
+        setAddFormLocked(false);
+        btn.disabled = false;
+        btn.textContent = '기록 저장';
+      }
+    }
+
+    function finishInner() {
       var okList = results.filter(function (x) { return x.ok; });
       var failList = results.filter(function (x) { return !x.ok; });
 
@@ -4169,7 +4265,11 @@
       var first = failList[0];
       var fd = (first.out && first.out.data) || {};
       var prefix = okList.length ? okList.length + '개 저장 완료 · ' : '';
-      msg.textContent = prefix + (fd.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      // M3: 응답 유실(네트워크 중단·timeout)이나 부분 실패는 실제 저장 여부가 불확실해 — 먼저 내 기록에서 확인하라고 안내한다
+      var networkFail = failList.some(function (x) { return !x.out || x.out.status === 0 || x.out.status === 504 || (x.out.data && x.out.data.error === 'timeout'); });
+      var baseMsg = networkFail ? '서버 응답을 받지 못했어요.' : (fd.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      var checkHint = (networkFail || okList.length) ? ' 내 기록을 먼저 확인한 뒤 다시 저장해 주세요 (중복 저장 방지).' : '';
+      msg.textContent = prefix + baseMsg + checkHint;
       msg.hidden = false;
       if (first.row && first.row._el) first.row._el.classList.add('has-error');
       if (first.row) focusEl(fd.field === 'value' ? first.row._val : first.row._ex);
@@ -4178,6 +4278,7 @@
 
     function sendNext() {
       if (qi >= valid.length) { finish(); return; }
+      btn.textContent = busyLabel();   // M2: 저장 중 1/3 · 2/3 … 진행 표시 (1줄은 저장 중…)
       var item = valid[qi];
       // PR 갱신 판정 — 기존 최고(같은 동작·같은 단위)가 있고 새 값이 더 좋을 때만 (모호하면 배지 없음)
       var before = findBestAndLast(item.exercise, item.unit);
@@ -4222,8 +4323,9 @@
     prEl.id = 'addDonePr';
     prEl.hidden = !(info && info.improved);
     done.appendChild(prEl);
-    var sum = (rec.exercise || '') + ' · ' + (rec.value || '') + (rec.unit ? ' ' + rec.unit : '') + ' · ' + shortMD(rec.date);
-    if (info && info.improved && info.pr) sum += ' (지난 최고 ' + info.pr.value + (info.pr.unit || '') + ')';
+    var sumUnit = displayUnit(rec.unit);
+    var sum = (rec.exercise || '') + ' · ' + (rec.value || '') + (sumUnit ? ' ' + sumUnit : '') + ' · ' + shortMD(rec.date);
+    if (info && info.improved && info.pr) sum += ' (지난 최고 ' + info.pr.value + displayUnit(info.pr.unit) + ')';
     done.appendChild(h('div', 'done-summary', sum));
     var acts = h('div', 'done-actions');
     var meBtn = makeButton('btn-primary', '내 기록 보기', function () { setTab('me'); });
@@ -4342,6 +4444,7 @@
   /* ───── 내 기록: 저장된 기록 인라인 수정 ───── */
 
   function startMeEdit(rec) {
+    if (meEditState && meEditState.saving) return;   // M3(신규): 저장 중에는 다른 행 편집을 열지 않는다
     state.meNotice = '';
     var unit = rec.unit ? String(rec.unit) : 'kg';
     meEditState = {
@@ -4487,7 +4590,20 @@
       updatePresetsFor(row);
     });
     val.addEventListener('input', function (ev) {
-      if (row.unit === '시간') maskTimeInput(val, /^delete/i.test(String((ev && ev.inputType) || '')));
+      if (row.unit === '시간') {
+        if (isInvalidTimePaste(val.value)) {
+          // L2: 1:02:03 같은 형식은 거절하고 이전 값으로 되돌린 뒤 인라인 안내
+          val.value = row.timePrev == null ? '' : row.timePrev;
+          ed.value = val.value;
+          row.value = val.value;
+          ed.error = TIME_PASTE_ERR;
+          msg.textContent = TIME_PASTE_ERR;
+          msg.hidden = false;
+          return;
+        }
+        maskTimeInput(val, /^delete/i.test(String((ev && ev.inputType) || '')));
+        row.timePrev = val.value;
+      }
       ed.value = val.value;
       row.value = val.value;
       hideErr();
@@ -4510,38 +4626,49 @@
     var note = String(noteEl ? noteEl.value : ed.note).trim();
     var origPublic = rec.public !== false;
     var isPublic = state.supportsPrivacy ? !!(pubEl && pubEl.checked) : origPublic;
+    // 폼에서 읽은 값을 상태에 반영해 둔다 — 저장 중 renderMe() 로 다시 그려도 입력값이 그대로 남는다
+    ed.exercise = exercise; ed.value = value; ed.unit = unit; ed.note = note; ed.isPublic = isPublic;
+    ed.row.exercise = exercise; ed.row.value = value; ed.row.unit = unit;
 
     function showErr(text) {
       ed.error = text;
       var m = $('meEditMsg');
       if (m) { m.textContent = text; m.hidden = false; }
     }
+    function focusEditInput(id) {
+      var el = $(id);
+      if (el && el.focus) { try { el.focus(); } catch (e) {} }
+    }
 
-    if (!exercise) { showErr('종목을 입력해 주세요.'); if (exEl && exEl.focus) { try { exEl.focus(); } catch (e) {} } return; }
-    if (!value) { showErr('기록값을 입력해 주세요.'); if (valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} } return; }
-    if (unit === '시간' && (!TIME_VALUE_RE.test(value) || isZeroTimeValue(value))) {
+    if (!exercise) { showErr('종목을 입력해 주세요.'); focusEditInput('meEditExercise'); return; }
+    if (!value) { showErr('기록값을 입력해 주세요.'); focusEditInput('meEditValue'); return; }
+    var origValue = String(rec.value == null ? '' : rec.value).trim();
+    var origUnit = String(rec.unit || 'kg');
+    // L6(신규): 예전에 저장된 시간 값(1:02:03 등)을 그대로 두고 메모·보드 공개만 고칠 때는 원본 값 유지 허용
+    var legacyTimeSame = unit === '시간' && origUnit === '시간' && value === origValue;
+    if (unit === '시간' && !legacyTimeSame && (!TIME_VALUE_RE.test(value) || isZeroTimeValue(value))) {
       showErr('시간은 00:00 형식으로 입력해 주세요. 예: 18:40');
-      if (valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} }
+      focusEditInput('meEditValue');
+      return;
+    }
+    if (unit === 'kg' && parseValueNum(value) === 0) {
+      showErr('무게는 0보다 커야 해요.');   // L2(신규): 0kg 저장 방지
+      focusEditInput('meEditValue');
       return;
     }
 
     // 아무것도 바뀌지 않았으면 서버 호출 없이 편집만 닫는다
     var same = exercise === String(rec.exercise || '').trim()
-      && value === String(rec.value == null ? '' : rec.value).trim()
-      && unit === String(rec.unit || 'kg')
+      && value === origValue
+      && unit === origUnit
       && note === String(rec.note || '').trim()
       && (!state.supportsPrivacy || isPublic === origPublic);
     if (same) { meEditState = null; renderMe(); return; }
 
+    var editRef = ed;
     ed.saving = true;
-    var saveBtn = $('meEditSave'), cancelBtn = $('meEditCancel');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중…'; }
-    if (cancelBtn) cancelBtn.disabled = true;
-    function unlock() {
-      ed.saving = false;
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '저장'; }
-      if (cancelBtn) cancelBtn.disabled = false;
-    }
+    ed.error = '';
+    renderMe();   // M3/M4(신규): 저장 중 버튼 '저장 중…' · 다른 행의 수정/삭제 잠금
 
     var meData = state.me && state.me.status === 'ok' ? state.me.data : null;
     var nick = String((meData && meData.nickname) || '').trim().slice(0, MAX_NICKNAME);
@@ -4561,18 +4688,23 @@
       var d = (out && out.data) || {};
       var added = !!(out && (out.status === 201 || (out.ok && d.ok)));
       if (!added) {
-        unlock();
-        showErr(d.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
-        if (d.field === 'value' && valEl && valEl.focus) { try { valEl.focus(); } catch (e) {} }
-        else if (d.field === 'exercise' && exEl && exEl.focus) { try { exEl.focus(); } catch (e) {} }
+        if (meEditState !== editRef) return;   // M3(신규): 내 편집이 아니면 건드리지 않는다
+        ed.saving = false;
+        ed.error = (!out || out.status === 0 || out.status === 504 || d.error === 'timeout')
+          ? '서버 응답을 받지 못했어요. 내 기록을 먼저 확인한 뒤 다시 저장해 주세요 (중복 저장 방지).'
+          : (d.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        renderMe();   // M4(신규): 실패(탭 이동 후 포함)해도 버튼·잠금을 반드시 되돌린다
+        if (d.field === 'value') focusEditInput('meEditValue');
+        else if (d.field === 'exercise') focusEditInput('meEditExercise');
         return;
       }
       // 2) add 성공 후에만 기존 기록 삭제
       request('POST', '/api/records', null, { action: 'delete', id: rec.id }).then(function (dout) {
         var dd = (dout && dout.data) || {};
         var deleted = !!(dout && ((dout.status === 200 && dd.ok) || dout.status === 404));
-        meEditState = null;
         delete state.board[rec.date];
+        // M3(신규): 편집창은 그 편집(editRef)이 아직 열려 있을 때만 닫는다
+        if (meEditState === editRef) meEditState = null;
         if (!deleted) {
           // delete 만 실패 — 편집 창을 닫아 중복 재제출을 막고 목록을 다시 불러 안내한다
           state.meNotice = '새 기록은 저장됐지만 기존 기록 삭제에 실패했어요. 이전 항목을 직접 삭제해 주세요.';
@@ -4628,7 +4760,8 @@
         var c = h('div', 'pr-card');
         c.appendChild(h('div', 'pr-ex', p.exercise));
         var val = h('div', 'pr-val', String(p.value));
-        if (p.unit) val.appendChild(h('span', 'pr-unit', p.unit));
+        var prUnit = displayUnit(p.unit);
+        if (prUnit) val.appendChild(h('span', 'pr-unit', prUnit));
         c.appendChild(val);
         c.appendChild(h('div', 'pr-meta', shortMD(p.date) + ' · ' + p.count + '회'));
         grid.appendChild(c);
@@ -4671,18 +4804,23 @@
         row.appendChild(main);
 
         var val = h('div', 'rec-val', String(r.value));
-        if (r.unit) val.appendChild(h('small', null, r.unit));
+        var recUnit = displayUnit(r.unit);
+        if (recUnit) val.appendChild(h('small', null, recUnit));
         row.appendChild(val);
 
         if (!editing) {
           var acts = h('div', 'rec-actions');
+          // M3(신규): 어느 행이든 수정 저장 중이면 다른 행의 수정/삭제를 잠군다
+          var lockedBySaving = !!(meEditState && meEditState.saving);
           var editBtn = h('button', 'rec-edit', '수정');
           editBtn.type = 'button';
+          editBtn.disabled = lockedBySaving;
           editBtn.setAttribute('aria-label', r.exercise + ' ' + r.value + (r.unit ? ' ' + r.unit : '') + ' 기록 수정');
           editBtn.addEventListener('click', function () { startMeEdit(r); });
           acts.appendChild(editBtn);
           var del = h('button', 'rec-del', '삭제');
           del.type = 'button';
+          del.disabled = lockedBySaving;
           del.setAttribute('aria-label', r.exercise + ' ' + r.value + (r.unit ? ' ' + r.unit : '') + ' 기록 삭제');
           del.addEventListener('click', function () { askDelete(r); });
           acts.appendChild(del);
@@ -4791,13 +4929,14 @@
         if (metaBits.length) who.appendChild(h('span', 'board-meta', metaBits.join(' · ')));
         if (p.others.length) {
           who.appendChild(h('span', 'board-more', '다른 기록 ' + p.others.map(function (o) {
-            return o.value + (o.unit || '');
+            return o.value + displayUnit(o.unit);
           }).join(' · ')));
         }
         row.appendChild(who);
 
         var val = h('span', 'board-val', String(e.value));
-        if (e.unit) val.appendChild(h('small', null, e.unit));
+        var bUnit = displayUnit(e.unit);
+        if (bUnit) val.appendChild(h('small', null, bUnit));
         row.appendChild(val);
         card.appendChild(row);
       });

@@ -522,9 +522,12 @@
     ok(Array.isArray(guarded.pairs) && Array.isArray(delGuard.pairs), 'save_team / deleteSlot responses include pairs[] for the coach UI');
 
     /* 14) L1 (v1.12.0): TV 읽기 요청(forTv=1) 은 팀기록 조회(teamPairs_)를 건너뛴다 · 코치 응답은 pairs 그대로 */
+    /* L4: 기준 시각을 고정한다 — 실제 Date.now 를 쓰면 저장된 슬롯이 만료돼 시간이 지나면 실패한다(고정 날짜 플레이크). 저장된 슬롯이 살아 있는 2026-12-28 13:30 KST 에서 확인한다 */
     var origTeamPairs = teamPairs_;
     teamPairs_ = function () { throw new Error('teamPairs_ must not run for TV polling'); };
-    var tvGetResp = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret', forTv: '1' } }).content);
+    var tvGetResp = withNow('2026-12-28T04:30:00.000Z', function () {
+      return JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret', forTv: '1' } }).content);
+    });
     var tvSkippedOk = tvGetResp.ok === true && Array.isArray(tvGetResp.pairs) && tvGetResp.pairs.length === 0;
     teamPairs_ = origTeamPairs;
     ok(tvSkippedOk, 'L1: GET mode=team&forTv=1 skips the 팀기록 read (teamPairs_ never called · pairs [])', tvGetResp);
@@ -533,7 +536,9 @@
     var coachGetResp = withNow('2026-12-28T04:30:00.000Z', function () { return teamGet_(); });
     ok(Array.isArray(coachGetResp.pairs) && coachGetResp.pairs.some(function (p) { return p.a === '지연' && p.b === '태호' && p.count === 2; }),
       'L1: coach GET (no forTv) still receives pairs[]', coachGetResp.pairs);
-    var coachViaHandler = JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
+    var coachViaHandler = withNow('2026-12-28T04:30:00.000Z', function () {
+      return JSON.parse(dotApiGet_({ parameter: { mode: 'team', secret: 'test-secret' } }).content);
+    });
     ok(coachViaHandler.ok === true && Array.isArray(coachViaHandler.pairs) && coachViaHandler.pairs.length > 0,
       'L1: handler without forTv returns pairs for the coach UI', coachViaHandler.pairs.length);
 

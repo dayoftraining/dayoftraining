@@ -37,7 +37,9 @@ DAYS = {
     '2027-01-02': {'classType': '하이브리드', 'body': 'Team of 3 | 16min ON / 1min OFF × 2R | 선 유산소 → 후 근력\n2000/1800/1600m Row/Ski\nRemain Time: AMRAP\n6 BB/DB Clean & Jerk\nRemain Time: Max DB Thruster\n12 KB Sumo Deadlift'},
     '2027-01-05': {'classType': '컨디셔닝', 'body': 'Team of 3 · 5 Rounds\n10 Burpee\n20 Wall Ball'},
     '2027-01-06': {'classType': '컨디셔닝', 'body': '컨디셔닝 · Team of 3 | 16min ON / 1min OFF × 2R\n10 Burpee'},
-    '2027-01-07': {'classType': '스트렝스', 'body': '컨디셔닝 후 스트렝스\nBack Squat 5-5-5'},
+    '2027-01-07': {'classType': '스트렝스', 'body': '컨디셔닝 후 스트렝스\nBack Squat 5-5-5\nThruster 10\nPull-up 10'},
+    '2027-01-14': {'classType': '하이브리드', 'body': 'Team of 3\n12 DB Box Step-up\n12 KB Plate Step-up\n10 DB Lunge\n10 KB Box Step-up\n12 Box Step-up\n10 Reverse Lunge'},
+    '2027-01-15': {'classType': '스트렝스', 'body': '1. Clean 3\n2. Snatch 3\n3. Bench Press 5\n4. Push Press 5\n5. Overhead Press 5'},
     '2027-01-18': {'classType': '스트렝스', 'body': 'Back Squat 5-5-5\n5 Deadlift'},
     '2027-01-19': {'classType': '컨디셔닝', 'body': 'AMRAP 15min\n10 Row\n10 Burpee'},
     '2027-01-20': {'classType': '하이브리드', 'body': 'Team of 2 | 10min ON / 1min OFF × 3R\n10 BB Thruster\n10 Pull-up'},
@@ -160,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
                         days[d] = day_summary(d, bodies)
                 return self._json(200, {'ok': True, 'source': 'mock', 'from': frm, 'to': to, 'count': len(days), 'days': days})
             date = (q.get('date') or [''])[0] or TODAY
+            if getattr(self.server, 'delay_wod', 0):
+                time.sleep(self.server.delay_wod)
             if date not in DAYS:
                 return self._json(404, {'ok': False, 'error': 'no_wod', 'message': date + ' 에 해당하는 시드가 없습니다.', 'date': date, 'special': None})
             return self._json(200, day_single(date))
@@ -215,9 +219,12 @@ class Handler(BaseHTTPRequestHandler):
             if mode == 'board':
                 date = (q.get('date') or [TODAY])[0]
                 return self._json(200, {
-                    'ok': True, 'date': date, 'count': 1,
+                    'ok': True, 'date': date, 'count': 2,
                     'groups': [{'exercise': 'Back Squat', 'entries': [
                         {'id': 'p1', 'name': '데드왕', 'displayName': '데드왕', 'nickname': '데드왕', 'memberKey': 'abcdef123456', 'value': '110', 'unit': 'kg', 'classType': '하이브리드', 'createdAt': date + 'T01:00:00.000Z'}
+                    ]}, {'exercise': 'WOD', 'entries': [
+                        {'id': 'p2', 'name': '데드왕', 'displayName': '데드왕', 'nickname': '데드왕', 'memberKey': 'abcdef123456', 'value': '13:02', 'unit': '시간', 'classType': '하이브리드', 'createdAt': date + 'T01:05:00.000Z'},
+                        {'id': 'p3', 'name': '데드왕', 'displayName': '데드왕', 'nickname': '데드왕', 'memberKey': 'abcdef123456', 'value': '15:10', 'unit': '시간', 'classType': '하이브리드', 'createdAt': date + 'T01:10:00.000Z'}
                     ]}],
                 })
         return self._static(u.path)
@@ -255,6 +262,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(401, {'ok': False, 'error': 'unauthorized', 'message': '회원 확인 후 이용해 주세요.'})
             self.server.records_posts.append(p)
             action = str(p.get('action') or 'add')
+            # PR #100 test hooks: drop_add(응답 없이 연결 종료 = 네트워크 오류) · delay_add(응답 지연 = 저장 중 상태 관찰)
+            if getattr(self.server, 'drop_add', False) and action == 'add':
+                self.close_connection = True
+                try:
+                    self.connection.close()
+                except Exception:
+                    pass
+                return
+            if getattr(self.server, 'delay_add', 0) and action == 'add':
+                time.sleep(self.server.delay_add)
             if action == 'add':
                 if getattr(self.server, 'fail_add', False):
                     return self._json(500, {'ok': False, 'error': 'upstream_error', 'field': 'value', 'message': '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'})
@@ -306,6 +323,9 @@ def main():
     server.nick = '데드왕'
     server.supports_privacy = True
     server.fail_add_exercise = None
+    server.delay_add = 0
+    server.drop_add = False
+    server.delay_wod = 0
     th = threading.Thread(target=server.serve_forever, daemon=True)
     th.start()
     base = 'http://127.0.0.1:%d' % port
@@ -578,8 +598,12 @@ def main():
                 page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
                 page.wait_for_timeout(200)
                 h1 = page.evaluate("""() => ({ rowHidden: document.getElementById('addPublicRow').hidden, rowVisible: !document.getElementById('addPublicRow').hidden,
-                    checked: document.getElementById('addPublic').checked, nickVisible: !document.getElementById('addNickname').hidden })""")
+                    checked: document.getElementById('addPublic').checked, nickVisible: !document.getElementById('addNickname').hidden,
+                    noteHidden: document.getElementById('addPrivacyNote').hidden, noteVisible: !!document.getElementById('addPrivacyNote').getBoundingClientRect().width,
+                    noteText: document.getElementById('addPrivacyNote').textContent.trim() })""")
                 check('H1: v24 (supportsPrivacy false) hides 보드 공개 checkbox and keeps nickname visible', h1['rowHidden'] and not h1['rowVisible'] and h1['checked'] and h1['nickVisible'], h1)
+                check('M5 (PR #100): supportsPrivacy=false shows one-line notice that records save as public',
+                      not h1['noteHidden'] and h1['noteVisible'] and h1['noteText'] == '지금은 비공개를 쓸 수 없어 공개로 저장돼요.', h1)
                 set_ex('Back Squat')
                 page.fill('#addValue', '120')
                 n_posts = len(server.records_posts)
@@ -589,7 +613,7 @@ def main():
                 check('H1: v24 add posts public:true with nickname (no hidden private save)', p24.get('public') is True and p24.get('nickname') == '데드왕', p24)
                 server.supports_privacy = True
 
-                # 10-c) 단위 칩 단순화 — inferUnit 은 kg · 시간 2개만 반환 (에르그·러닝도 kg, 시간 종목만 시간)
+                # 10-c) 단위 자동 — PR #100 H1·L1: 에르그 정확 일치만 cal · 거리 타임 트라이얼(Run · Row 500m) → 시간 · 웨이트 로우는 kg
                 page.goto(base + '/wod', wait_until='domcontentloaded')
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
                 page.click('#tab-add')
@@ -601,10 +625,15 @@ def main():
                 m3_cases = [
                     ('Dumbbell Row', ['kg']), ('Single Arm Row', ['kg']), ('Upright Row', ['kg']), ('Cable Row', ['kg']),
                     ('Seated Row', ['kg']), ('Barbell Row', ['kg']), ('Bent Over Row', ['kg']), ('Pendlay Row', ['kg']), ('DB Row', ['kg']),
-                    ('KB Sumo Row', ['kg']), ('Ring Row', ['kg']),
+                    ('KB Sumo Row', ['kg']), ('Ring Row', ['kg']), ('BB Row', ['kg']), ('Gorilla Row', ['kg']),
+                    ('Inverted Row', ['kg']), ('TRX Row', ['kg']), ('Machine Row', ['kg']), ('Australian Row', ['kg']),
+                    ('Heavy Chainsaw Row', ['kg']), ('BB DL & Row', ['kg']),
                     ('Row', ['cal']), ('Ski', ['cal']), ('Bike', ['cal']), ('Bike Erg', ['cal']), ('Assault Bike', ['cal']), ('Echo Bike', ['cal']),
                     ('Erg', ['cal']), ('RowErg', ['cal']), ('SkiErg', ['cal']), ('10cal Bike', ['cal']), ('200 cal Ski', ['cal']),
-                    ('Run', ['kg']), ('Running', ['kg']),
+                    ('cal Row', ['cal']), ('cal Ski', ['cal']), ('cal Bike', ['cal']), ('Row Erg', ['cal']), ('Ski Erg', ['cal']),
+                    ('Concept2', ['cal']), ('C2 Row', ['cal']), ('C2 Ski', ['cal']),
+                    ('Run', ['시간']), ('Running', ['시간']), ('Shuttle Run', ['시간']), ('Row 500m', ['시간']),
+                    ('Ski 500m', ['시간']), ('400m Run', ['시간']), ('Bike 10km', ['시간']), ('Shuttle Run 200m', ['시간']),
                     ('Back Squat', ['kg']), ('KB Sumo Deadlift', ['kg']), ('Wall Ball', ['kg']), ('Double Under', ['kg']),
                     ('WOD', ['시간']), ('AMRAP 20min', ['시간']), ('For Time', ['시간']), ('EMOM 10', ['시간']),
                     ('Time Cap 30', ['시간']), ('12:30', ['시간']), ('20분', ['시간']),
@@ -614,7 +643,7 @@ def main():
                     got = unit_for(nm)
                     if got != want:
                         m3_bad.append((nm, got, want))
-                check('inferUnit: erg/calorie → cal, time context → 시간, weighted rows & default → kg', not m3_bad, m3_bad)
+                check('inferUnit (PR #100 H1·L1): exact erg names → cal, distance/cardio time trials → 시간, weighted rows & default → kg', not m3_bad, m3_bad)
 
                 # 10-d) L6: 1일이 일요일인 달(2027-08) 월간은 그 달 첫 월요일(8/2)부터 — 지난달 한 주가 통째로 나오지 않는다
                 page.goto(base + '/wod?date=2027-08-15&range=month', wait_until='domcontentloaded')
@@ -819,7 +848,7 @@ def main():
                 check('PR97/PR99: add form starts with 1 row, ×/동작 1 label/active border hidden, + 동작 추가 button',
                       r0['rows'] == 1 and r0['delHidden'] and r0['headHidden'] and r0['addBtn'] == '+ 동작 추가' and r0['activeIdx'] == -1, r0)
 
-                # 시간 마스크: 1234→12:34 · 840→8:40 · 5→5 · 12345→12:34 · 백스페이스 자연 편집
+                # 시간 마스크: 1234→12:34 · 840→8:40 · 5→5 · 숫자 5자리+(붙여넣기)는 L2 로 거절 · 백스페이스 자연 편집
                 set_ex('AMRAP 20min')
                 page.wait_for_timeout(60)
                 page.fill('#addValue', '1234')
@@ -834,7 +863,10 @@ def main():
                 page.fill('#addValue', '12345')
                 page.wait_for_timeout(50)
                 t4 = page.input_value('#addValue')
-                check('PR97: 시간 mask 1234→12:34, 840→8:40, 5→5, 12345→12:34', (t1, t2, t3, t4) == ('12:34', '8:40', '5', '12:34'), (t1, t2, t3, t4))
+                t4msg = page.inner_text('#addMsg')
+                check('PR97/PR100 L2: 시간 mask 1234→12:34, 840→8:40, 5→5; 5-digit paste 12345 rejected (keeps 5 + inline MM:SS message)',
+                      (t1, t2, t3, t4) == ('12:34', '8:40', '5', '5') and page.locator('#addMsg').is_visible()
+                      and 'MM:SS' in t4msg, (t1, t2, t3, t4, t4msg))
                 page.fill('#addValue', '0000')
                 page.wait_for_timeout(50)
                 val0000 = page.input_value('#addValue')
@@ -1112,14 +1144,15 @@ def main():
                       bb_chips == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100'] and bb_steps == ['-5', '+5'], (bb_chips, bb_steps))
                 kind_cases = [('DB Row', '5'), ('Dumbbell Thruster', '5'), ('덤벨 스내치', '5'),
                               ('KB Swing', '4'), ('Kettlebell Clean', '4'), ('케틀벨 스윙', '4'),
-                              ('Deadlift', '7.5'), ('Wall Ball', '7.5'), ('Bench Press', '7.5')]
+                              ('WBS', '4'), ('MB', '4'), ('Wall Ball', '4'), ('Med Ball', '4'), ('메드볼', '4'), ('월볼', '4'),
+                              ('Deadlift', '7.5'), ('Bench Press', '7.5')]
                 bad_kinds = []
                 for nm, want_first in kind_cases:
                     set_ex(nm)
                     got_first = page.locator('#addPresets .preset-chip').first.inner_text()
                     if got_first != want_first:
                         bad_kinds.append((nm, got_first, want_first))
-                check('PR98 add: exercise → preset kind (DB Row/Dumbbell/덤벨→DB, KB/Kettlebell/케틀벨→KB, else barbell)', not bad_kinds, bad_kinds)
+                check('PR98/PR100 L3: exercise → preset kind (DB Row/Dumbbell/덤벨→DB, KB/Kettlebell/케틀벨→KB, WBS/MB/Wall Ball/Med Ball/메드볼/월볼→WBS, else barbell)', not bad_kinds, bad_kinds)
 
                 set_ex('Back Squat')
                 page.fill('#addValue', '')
@@ -1431,6 +1464,379 @@ def main():
                 check('PR98 edit supportsPrivacy=false: 보드 공개 checkbox hidden and existing private record still saves public:false',
                       priv_hidden['hidden'] and not priv_hidden['visible'] and vadd.get('public') is False and vadd.get('nickname') == '', (priv_hidden, vadd))
                 server.supports_privacy = True
+
+                # ── 10-j) PR #100 — H1·L1 단위/프리셋 일치 · M1·M2 저장 중 잠금+진행 · M3 응답 유실 안내 · L2 1:02:03 거절 · 시간 단위 중복 제거 · M5 정상 미노출 ──
+                server.supports_privacy = True
+                server.delay_add = 0
+                server.drop_add = False
+                server.fail_add = False
+                server.fail_delete = False
+                server.me_records[:] = [
+                    {'id': 'q1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                    {'id': 'q2', 'date': '2026-12-29', 'classType': '하이브리드', 'name': '김도윤', 'exercise': 'Row', 'value': '2000', 'unit': 'm', 'note': '', 'public': True, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                    {'id': 'q3', 'date': '2026-12-30', 'classType': '컨디셔닝', 'name': '김도윤', 'exercise': 'WOD', 'value': '15:30', 'unit': '시간', 'note': '', 'public': True, 'createdAt': '2026-12-30T02:00:00.000Z'},
+                    {'id': 'q4', 'date': '2026-12-30', 'classType': '컨디셔닝', 'name': '김도윤', 'exercise': 'WOD', 'value': '18:05', 'unit': '시간', 'note': '', 'public': True, 'createdAt': '2026-12-30T03:00:00.000Z'},
+                ]
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+
+                # H1: BB Row = kg + 바벨 프리셋(±5), DB Row = kg + 덤벨 프리셋, KB Row = kg + 케틀벨 프리셋
+                set_ex('BB Row')
+                bb_row = {'unit': page.locator('#addUnitChips .chip.active').all_inner_texts(),
+                          'chips': page.locator('#addPresets .preset-chip').all_inner_texts(),
+                          'steps': page.locator('#addPresets .preset-step').all_inner_texts(),
+                          'vis': page.locator('#addPresets').is_visible()}
+                set_ex('DB Row')
+                db_row = {'unit': page.locator('#addUnitChips .chip.active').all_inner_texts(),
+                          'chips': page.locator('#addPresets .preset-chip').all_inner_texts(),
+                          'steps': page.locator('#addPresets .preset-step').count()}
+                set_ex('KB Row')
+                kb_row = {'unit': page.locator('#addUnitChips .chip.active').all_inner_texts(),
+                          'chips': page.locator('#addPresets .preset-chip').all_inner_texts(),
+                          'steps': page.locator('#addPresets .preset-step').count()}
+                check('PR #100 H1: BB Row → kg + barbell presets 7.5..100 with -5/+5',
+                      bb_row['unit'] == ['kg'] and bb_row['vis'] and bb_row['chips'] == ['7.5', '15', '20', '30', '40', '50', '60', '80', '100']
+                      and bb_row['steps'] == ['-5', '+5'], bb_row)
+                check('PR #100 H1: DB Row → kg + dumbbell presets (10, no steps)',
+                      db_row['unit'] == ['kg'] and db_row['chips'] == ['5', '7.5', '10', '12.5', '15', '17.5', '20', '22.5', '25', '30'] and db_row['steps'] == 0, db_row)
+                check('PR #100 H1: KB Row → kg + kettlebell presets (9, no steps)',
+                      kb_row['unit'] == ['kg'] and kb_row['chips'] == ['4', '6', '8', '12', '16', '20', '24', '28', '32'] and kb_row['steps'] == 0, kb_row)
+
+                # M5: 정상(supportsPrivacy true)에는 공개 안내 미노출
+                m5_ok = page.evaluate("() => ({ hidden: document.getElementById('addPrivacyNote').hidden, pubHidden: document.getElementById('addPublicRow').hidden })")
+                check('PR #100 M5: notice hidden and 보드 공개 visible when supportsPrivacy=true', m5_ok['hidden'] and not m5_ok['pubHidden'], m5_ok)
+
+                # L2: 1:02:03 (시:분:초) 붙여넣기 거절 — 값 유지 + MM:SS 안내 (12:20 으로 망가지지 않는다)
+                set_ex('AMRAP 20min')
+                page.fill('#addValue', '1234')
+                page.wait_for_timeout(60)
+                page.evaluate("""() => { const el = document.getElementById('addValue'); el.value = '1:02:03';
+                    el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertFromPaste', data: '1:02:03'})); }""")
+                page.wait_for_timeout(80)
+                l2 = page.evaluate("""() => ({ val: document.getElementById('addValue').value,
+                    msgVisible: !document.getElementById('addMsg').hidden, msg: document.getElementById('addMsg').textContent })""")
+                check('PR #100 L2: pasting 1:02:03 is rejected (keeps 12:34, not 10:20) with inline MM:SS message',
+                      l2['val'] == '12:34' and l2['msgVisible'] and 'MM:SS' in l2['msg'], l2)
+
+                # M1·M2: 저장 중 완전 잠금 + 진행 표시 (저장 중 1/2 → 2/2) + 완료 후 복원
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+                set_ex('Back Squat')
+                page.fill('#addValue', '130')
+                page.click('#addRowBtn')
+                page.wait_for_timeout(120)
+                set_ex('DB Thruster', row=2)
+                page.evaluate("() => { const el = document.querySelectorAll('#addRows .add-row-val')[1]; el.value = '20'; el.dispatchEvent(new Event('input', {bubbles: true})); }")
+                server.delay_add = 0.9
+                n_b100 = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_timeout(200)
+                busy1 = page.evaluate("""() => { const btn = document.getElementById('addSubmit');
+                    const disabledAll = (sel) => [...document.querySelectorAll(sel)].every(e => e.disabled);
+                    return { label: btn.textContent.trim(), btnDisabled: btn.disabled,
+                      date: document.getElementById('addDate').disabled, addRowBtn: document.getElementById('addRowBtn').disabled,
+                      pub: document.getElementById('addPublic').disabled, nick: document.getElementById('addNickname').disabled,
+                      note: document.getElementById('addNote').disabled,
+                      chips: disabledAll('#addRows .add-ex-chips .chip'), ex: disabledAll('#addRows .add-row-ex'),
+                      val: disabledAll('#addRows .add-row-val'), preset: disabledAll('#addRows .add-preset-row button'),
+                      step: disabledAll('#addRows .preset-step'), unit: disabledAll('#addRows .add-unit-chips .chip'),
+                      del: disabledAll('#addRows .add-row-del'), rows: document.querySelectorAll('#addRows .add-rec-row').length }; }""")
+                check('PR #100 M1·M2: while saving, button shows 저장 중 1/2 and date/rows/+추가/보드공개/닉네임/메모 are all disabled',
+                      busy1['label'] == '저장 중 1/2' and busy1['btnDisabled'] and busy1['date'] and busy1['addRowBtn'] and busy1['pub']
+                      and busy1['nick'] and busy1['note'] and busy1['chips'] and busy1['ex'] and busy1['val'] and busy1['preset']
+                      and busy1['step'] and busy1['unit'] and busy1['del'] and busy1['rows'] == 2, busy1)
+                page.wait_for_function("() => document.getElementById('addSubmit').textContent.trim() === '저장 중 2/2'", timeout=6000)
+                busy2 = page.evaluate("() => ({ label: document.getElementById('addSubmit').textContent.trim(), date: document.getElementById('addDate').disabled })")
+                check('PR #100 M2: progress advances live to 저장 중 2/2 while the 2nd row is in flight', busy2['label'] == '저장 중 2/2' and busy2['date'], busy2)
+                page.wait_for_function("() => document.getElementById('addSubmit').textContent.trim() === '기록 저장'", timeout=8000)
+                page.wait_for_timeout(200)
+                server.delay_add = 0
+                posted_b100 = [p for p in server.records_posts[n_b100:] if p.get('action') == 'add']
+                after_lock = page.evaluate("""() => ({ btnDisabled: document.getElementById('addSubmit').disabled,
+                    date: document.getElementById('addDate').disabled, addRowBtn: document.getElementById('addRowBtn').disabled,
+                    note: document.getElementById('addNote').disabled, nick: document.getElementById('addNickname').disabled,
+                    anyDisabled: [...document.querySelectorAll('#addRows button, #addRows input')].some(e => e.disabled),
+                    rows: document.querySelectorAll('#addRows .add-rec-row').length })""")
+                check('PR #100 M1: after save completes all controls unlock and form resets to 1 row (2 POSTs sent)',
+                      len(posted_b100) == 2 and not after_lock['btnDisabled'] and not after_lock['date'] and not after_lock['addRowBtn']
+                      and not after_lock['note'] and not after_lock['nick'] and not after_lock['anyDisabled'] and after_lock['rows'] == 1, (posted_b100, after_lock))
+
+                # M2: 1줄 저장은 저장 중… (진행 n/m 없음)
+                set_ex('Back Squat')
+                page.fill('#addValue', '125')
+                server.delay_add = 0.7
+                page.click('#addSubmit')
+                page.wait_for_timeout(200)
+                single_label = page.evaluate("() => ({ label: document.getElementById('addSubmit').textContent.trim(), date: document.getElementById('addDate').disabled })")
+                check('PR #100 M2: single-row save shows 저장 중… (no n/m) with controls locked',
+                      single_label['label'] == '저장 중…' and single_label['date'], single_label)
+                page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
+                server.delay_add = 0
+
+                # 소소한 개선: 저장 완료 화면에서 시간 단위 뒤 '시간' 중복 제거 (15:30 시간 → 15:30)
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+                set_ex('AMRAP 20min')
+                page.fill('#addValue', '15:30')
+                page.click('#addSubmit')
+                page.wait_for_selector('#addDone:not([hidden])', timeout=8000)
+                done_txt = page.inner_text('#addDone .done-summary')
+                check('PR #100 time display: addDone summary shows 15:30 without duplicate 시간', '15:30' in done_txt and '시간' not in done_txt, done_txt)
+
+                # 소소한 개선 + 지난 최고 힌트: 내 기록 목록 · 최고기록 카드 · 지난 최고 줄 · 보드에서 시간 단위 중복 제거
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                me_disp = page.evaluate("""() => ({
+                    vals: [...document.querySelectorAll('#meBody .rec-row .rec-val')].map(v => v.textContent.replace(/\\s+/g, ' ').trim()),
+                    prVals: [...document.querySelectorAll('#meBody .pr-card .pr-val')].map(v => v.textContent.replace(/\\s+/g, ' ').trim()) })""")
+                check('PR #100 time display: 내 기록 rec-val shows 15:30/18:05 without 시간, kg/m keep their units',
+                      '15:30' in me_disp['vals'] and '18:05' in me_disp['vals'] and '100kg' in me_disp['vals'] and '2000m' in me_disp['vals']
+                      and not any('시간' in v for v in me_disp['vals']), me_disp['vals'])
+                check('PR #100 time display: 최고기록 card shows 15:30 without 시간 unit',
+                      '15:30' in me_disp['prVals'] and not any('시간' in v for v in me_disp['prVals']), me_disp['prVals'])
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                set_ex('WOD')
+                page.wait_for_timeout(120)
+                hint_txt = page.inner_text('#addPrevHint')
+                check('PR #100 time display: 지난 최고 hint shows 15:30 without 시간', '지난 최고: 15:30' in hint_txt and '시간' not in hint_txt, hint_txt)
+                page.click('#tab-board')
+                page.wait_for_selector('#boardBody .board-group', timeout=8000)
+                page.wait_for_timeout(200)
+                board_disp = page.evaluate("""() => ({ text: document.getElementById('boardBody').innerText,
+                    vals: [...document.querySelectorAll('#boardBody .board-val')].map(v => v.textContent.replace(/\\s+/g, ' ').trim()),
+                    more: [...document.querySelectorAll('#boardBody .board-more')].map(v => v.textContent.trim()) })""")
+                check('PR #100 time display: board shows 13:02 + 다른 기록 15:10 without 시간, kg still 110kg',
+                      '13:02' in board_disp['vals'] and '110kg' in board_disp['vals'] and '시간' not in board_disp['text']
+                      and any('15:10' in m for m in board_disp['more']), board_disp)
+
+                # M3: 응답 유실(네트워크 오류) → 내 기록 확인 안내 + 컨트롤 복원
+                server.drop_add = True
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+                set_ex('Back Squat')
+                page.fill('#addValue', '95')
+                page.click('#addSubmit')
+                page.wait_for_function("() => !document.getElementById('addMsg').hidden", timeout=9000)
+                page.wait_for_timeout(200)
+                server.drop_add = False
+                net_state = page.evaluate("""() => ({ msg: document.getElementById('addMsg').textContent,
+                    btnLabel: document.getElementById('addSubmit').textContent.trim(), btnDisabled: document.getElementById('addSubmit').disabled,
+                    dateDisabled: document.getElementById('addDate').disabled, val: document.getElementById('addValue').value,
+                    rows: document.querySelectorAll('#addRows .add-rec-row').length })""")
+                check('PR #100 M3: dropped response shows verify-first notice (내 기록을 먼저 확인한 뒤 다시 저장해 주세요 (중복 저장 방지)) and unlocks',
+                      '내 기록을 먼저 확인한 뒤 다시 저장해 주세요 (중복 저장 방지)' in net_state['msg'] and '서버 응답을 받지 못했어요' in net_state['msg']
+                      and net_state['btnLabel'] == '기록 저장' and not net_state['btnDisabled'] and not net_state['dateDisabled']
+                      and net_state['val'] == '95' and net_state['rows'] == 1, net_state)
+
+                # ── 10-k) PR #100 2차 스티어링 — L1(비숫자 ±5) · L2(-5 하한/0kg) · L3(WBS 프리셋) · L4(중량 스텝업/런지 칩) · L5(날짜 변경 칩 비우기) · L8(일반 리프트명) ──
+                server.delay_add = 0
+                server.drop_add = False
+                server.fail_add = False
+                server.delay_wod = 0
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+
+                # L1(신규): '80x5' 같은 비숫자 값은 +5/-5 를 눌러도 덮어쓰지 않는다
+                set_ex('Back Squat')
+                page.fill('#addValue', '80x5')
+                page.wait_for_timeout(40)
+                page.locator('#addPresets .preset-step', has_text='+5').click()
+                page.wait_for_timeout(40)
+                l1a = page.input_value('#addValue')
+                page.locator('#addPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(40)
+                l1b = page.input_value('#addValue')
+                check('PR #100 L1: +5/-5 ignore non-numeric value 80x5 (no overwrite to 5)', l1a == '80x5' and l1b == '80x5', (l1a, l1b))
+
+                # L2(신규): -5 하한 — 5에서 -5 해도 0이 되지 않고, 0kg 은 저장이 막힌다
+                page.fill('#addValue', '5')
+                page.locator('#addPresets .preset-step', has_text='-5').click()
+                page.wait_for_timeout(40)
+                l2a = page.input_value('#addValue')
+                page.fill('#addValue', '0')
+                n_zero = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_timeout(200)
+                l2b = page.evaluate("() => ({ msg: document.getElementById('addMsg').textContent, vis: !document.getElementById('addMsg').hidden })")
+                check('PR #100 L2: 5 - 5 stays 5 (no 0) and 0kg save is blocked client-side with message',
+                      l2a == '5' and l2b['vis'] and '0보다 커야' in l2b['msg']
+                      and len([p for p in server.records_posts[n_zero:] if p.get('action') == 'add']) == 0, (l2a, l2b))
+
+                # L3(신규): WBS · MB · Wall Ball · Med Ball · 메드볼 · 월볼 전용 프리셋 [4, 6, 8, 9, 10, 12] (±5 없음)
+                bad_wbs = []
+                for nm in ['WBS', 'MB', 'Wall Ball', 'Med Ball', '메드볼', '월볼']:
+                    set_ex(nm)
+                    page.wait_for_timeout(40)
+                    got_chips = page.locator('#addPresets .preset-chip').all_inner_texts()
+                    got_steps = page.locator('#addPresets .preset-step').count()
+                    if got_chips != ['4', '6', '8', '9', '10', '12'] or got_steps != 0:
+                        bad_wbs.append((nm, got_chips, got_steps))
+                check('PR #100 L3: WBS/MB/Wall Ball/Med Ball/메드볼/월볼 presets are [4,6,8,9,10,12] with no ±5 steps', not bad_wbs, bad_wbs)
+
+                # L4(신규): DB/KB/BB/Plate 중량 스텝업·런지는 핵심 칩 유지, 맨몸 Box Step-up · Reverse Lunge 는 계속 제외
+                page.fill('#addDate', '2027-01-14')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                l4 = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                check('PR #100 L4: weighted DB/KB step-ups & lunges stay as core chips while bare Box Step-up/Reverse Lunge stay noise',
+                      'DB Box Step-up' in l4 and 'KB Plate Step-up' in l4 and 'DB Lunge' in l4 and 'KB Box Step-up' in l4
+                      and 'Box Step-up' not in l4 and 'Reverse Lunge' not in l4 and l4[-1] == '직접 입력', l4)
+
+                # L5(신규): 날짜 변경 후 새 WOD 를 불러오는 동안 이전 날짜 칩을 즉시 비운다 (지연 응답으로 확인)
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addExerciseChips .chip', timeout=8000)
+                page.wait_for_timeout(200)
+                today_chips = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                server.delay_wod = 0.9
+                page.fill('#addDate', '2027-01-15')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(150)
+                l5_mid = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                page.wait_for_timeout(1200)
+                server.delay_wod = 0
+                l5_after = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                check('PR #100 L5: while the new date WOD loads, old chips are cleared immediately (only 직접 입력 left), then new chips appear',
+                      len(today_chips) >= 2 and l5_mid == ['직접 입력'] and len(l5_after) >= 2 and l5_after[-1] == '직접 입력', (today_chips, l5_mid, l5_after))
+
+                # L8(신규): 일반 리프트명 단독 표기 — Clean · Snatch · Bench Press · Push Press · Overhead Press (2027-01-15)
+                check('PR #100 L8: standalone generic lifts become core chips (Clean · Snatch · Bench Press · Push Press · Overhead Press)',
+                      l5_after[:5] == ['Clean', 'Snatch', 'Bench Press', 'Push Press', 'Overhead Press'], l5_after)
+                # L8: Back Squat + Deadlift(동의어 DL) 단독 표기 (2027-01-18)
+                page.fill('#addDate', '2027-01-18')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                l8b = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                check('PR #100 L8: standalone Back Squat + Deadlift recognized (Deadlift maps to DL without duplicate)',
+                      'Back Squat' in l8b and sum(1 for c in l8b if c in ('DL', 'Deadlift')) == 1, l8b)
+                # L8: Back Squat + Thruster + Pull-up 단독 표기 (2027-01-07)
+                page.fill('#addDate', '2027-01-07')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                l8c = page.evaluate("() => [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent)")
+                check('PR #100 L8: standalone Back Squat · Thruster · Pull-up recognized as core chips',
+                      'Back Squat' in l8c and 'Thruster' in l8c and 'Pull-up' in l8c, l8c)
+
+                # ── L6(신규): 예전 시간 값(1:02:03)은 메모·공개만 고칠 땐 그대로 유지 허용, 새로 바꾸면 MM:SS 엄격 검증 ──
+                server.me_records[:] = [
+                    {'id': 'l6a', 'date': '2026-12-29', 'classType': '컨디셔닝', 'name': '김도윤', 'exercise': 'WOD', 'value': '1:02:03', 'unit': '시간', 'note': '예전 기록', 'public': True, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                    {'id': 'l6b', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                ]
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                page.locator('#meBody .rec-row').filter(has_text='1:02:03').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditNote', '메모만 수정')
+                n_l6 = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                l6_posts = server.records_posts[n_l6:]
+                l6_add = next((p for p in l6_posts if p.get('action') == 'add'), {})
+                l6_del = next((p for p in l6_posts if p.get('action') == 'delete'), {})
+                check('PR #100 L6: legacy time 1:02:03 kept when only note changes (add keeps value/unit 시간, old record deleted)',
+                      l6_add.get('value') == '1:02:03' and l6_add.get('unit') == '시간' and l6_add.get('note') == '메모만 수정'
+                      and l6_del.get('id') == 'l6a', l6_posts)
+                # 새 값으로 바꿀 땐 여전히 MM:SS 엄격 검증 (12:60 차단)
+                page.locator('#meBody .rec-row').filter(has_text='1:02:03').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditValue', '12:60')
+                n_l6b = len(server.records_posts)
+                page.click('#meEditSave')
+                page.wait_for_timeout(200)
+                l6b = page.evaluate("() => ({ msg: document.getElementById('meEditMsg') ? document.getElementById('meEditMsg').textContent : '', hidden: document.getElementById('meEditMsg') ? document.getElementById('meEditMsg').hidden : true, panel: !!document.getElementById('meEditPanel') })")
+                check('PR #100 L6: changing the legacy time to a new invalid MM:SS value (12:60) is still blocked with no POST',
+                      l6b['panel'] and not l6b['hidden'] and '시간은 00:00 형식으로' in l6b['msg'] and len(server.records_posts) == n_l6b, l6b)
+                page.click('#meEditCancel')
+                page.wait_for_timeout(150)
+
+                # ── M3(신규): 인라인 수정 저장 중 다른 행의 수정/삭제 잠금 + 완료 후 잠금 해제 ──
+                server.me_records[:] = [
+                    {'id': 'm1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                    {'id': 'm2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Deadlift', 'value': '140', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                ]
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                page.locator('#meBody .rec-row').filter(has_text='100').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditValue', '105')
+                server.delay_add = 0.7
+                page.click('#meEditSave')
+                page.wait_for_timeout(200)
+                m3_lock = page.evaluate("""() => { const others = [...document.querySelectorAll('#meBody .rec-row:not(.is-editing)')];
+                    return { saveLabel: document.getElementById('meEditSave').textContent.trim(), saveDisabled: document.getElementById('meEditSave').disabled,
+                      cancelDisabled: document.getElementById('meEditCancel').disabled, otherRows: others.length,
+                      otherBtnsDisabled: others.every(r => [...r.querySelectorAll('.rec-edit, .rec-del')].every(b => b.disabled)) }; }""")
+                check('PR #100 M3: while an inline edit saves, other rows 수정/삭제 are disabled and save button shows 저장 중…',
+                      m3_lock['saveLabel'] == '저장 중…' and m3_lock['saveDisabled'] and m3_lock['cancelDisabled']
+                      and m3_lock['otherRows'] >= 1 and m3_lock['otherBtnsDisabled'], m3_lock)
+                page.wait_for_selector('#meEditPanel', state='detached', timeout=8000)
+                page.wait_for_timeout(400)
+                server.delay_add = 0
+                m3_after = page.evaluate("""() => ({ edits: [...document.querySelectorAll('#meBody .rec-edit')].map(b => b.disabled),
+                    dels: [...document.querySelectorAll('#meBody .rec-del')].map(b => b.disabled), panel: !!document.getElementById('meEditPanel'),
+                    has105: document.getElementById('meBody').innerText.indexOf('105') >= 0 }) """)
+                check('PR #100 M3: after the edit finishes the panel is closed and other rows 수정/삭제 unlock',
+                      not m3_after['panel'] and len(m3_after['edits']) >= 1 and not any(m3_after['edits']) and not any(m3_after['dels']) and m3_after['has105'], m3_after)
+
+                # ── M4(신규): 수정 저장 중 탭 이동 후 실패해도 버튼이 '저장 중…' 에 멈추지 않는다 (renderMe 로 복원) ──
+                server.me_records[:] = [
+                    {'id': 'm1', 'date': '2026-12-28', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Back Squat', 'value': '100', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-28T01:00:00.000Z'},
+                    {'id': 'm2', 'date': '2026-12-29', 'classType': '스트렝스', 'name': '김도윤', 'exercise': 'Deadlift', 'value': '140', 'unit': 'kg', 'note': '', 'public': True, 'createdAt': '2026-12-29T01:00:00.000Z'},
+                ]
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-me')
+                page.wait_for_selector('#meBody .hist-group', timeout=8000)
+                page.wait_for_timeout(200)
+                page.locator('#meBody .rec-row').filter(has_text='100').locator('.rec-edit').click()
+                page.wait_for_selector('#meEditPanel', timeout=5000)
+                page.fill('#meEditValue', '110')
+                server.fail_add = True
+                server.delay_add = 0.6
+                page.click('#meEditSave')
+                page.wait_for_timeout(150)
+                page.click('#tab-board')
+                page.wait_for_timeout(150)
+                page.click('#tab-me')
+                page.wait_for_timeout(150)
+                page.wait_for_selector('#meEditMsg:not([hidden])', timeout=7000)
+                page.wait_for_timeout(150)
+                server.fail_add = False
+                server.delay_add = 0
+                m4 = page.evaluate("""() => { const sv = document.getElementById('meEditSave'), cc = document.getElementById('meEditCancel');
+                    return { saveLabel: sv ? sv.textContent.trim() : '', saveDisabled: sv ? sv.disabled : null,
+                      cancelDisabled: cc ? cc.disabled : null, val: document.getElementById('meEditValue') ? document.getElementById('meEditValue').value : '',
+                      msg: document.getElementById('meEditMsg') ? document.getElementById('meEditMsg').textContent : '' }; }""")
+                check('PR #100 M4: edit failure after tab switch still unlocks via renderMe (save button back to 저장, typed value kept)',
+                      m4['saveLabel'] == '저장' and m4['saveDisabled'] is False and m4['cancelDisabled'] is False
+                      and m4['val'] == '110' and '저장하지 못했어요' in m4['msg'], m4)
 
                 check('no page errors on mobile session', len(errs) == 0, errs[:3])
                 ctx.close()

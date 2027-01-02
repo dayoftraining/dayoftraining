@@ -20,6 +20,8 @@
  *      메모 줄 ※ 누락은 자동 삽입하지 않고 memoWarnings() 로 경고 배지만 띄운다.
  *   9) N Rounds/Parts → NR 통일 (v1.11.0 · 2027-01-02 [#44340]) — 반복 횟수를 뜻하는 N Rounds/Round/Parts/Part 만 R 로 (3 Rounds of: → 3R of: · × 3 Rounds → × 3R).
  *      섹션 라벨(Part A · Part B · Part 1)과 다른 영단어(Partner · Partial · Around · Ground · Background · Surround)는 건드리지 않는다.
+ *  10) 클로드 검수 H2·M4·L3 (v1.12.0 · 2027-01-02) — 헤더 × N → × NR 은 바로 앞이 ON/OFF/min/sec 일 때만(닫는 괄호 ')' 제외: 'Every 3min DL (80kg) × 5' 횟수 유지),
+ *      N Rounds/Parts → NR 은 섹션 수식어(Part · Week · Day · last · final · next · every · first) 뒤·뒤따르는 숫자(Round 1)·'1 Part' 라벨·문장형 소문자('last 2 rounds')를 보호한다.
  *
  * 브라우저에서는 window.DOT_MOVEMENTS, Node(또는 테스트)에서는 module.exports 로 내보낸다.
  */
@@ -30,7 +32,7 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  var VERSION = '1.11.0';
+  var VERSION = '1.12.0';
   var ERG_NAMES = ['Row', 'Ski', 'Run', 'Bike'];
   var RULE_FROM_MAX = 80;    // 코치 추가 규칙(평문 찾기) 최대 길이 · /api/wod-edit 검증과 동일
   var RULE_TO_MAX = 80;
@@ -202,9 +204,10 @@
     { id: 'header-times-x', label: '헤더 x → ×',
       re: /[ \t]+x[ \t]+(?=\d)/g, to: ' × ', lineGuard: isFormatHeaderLine },
     { id: 'header-rounds-R', label: '헤더 × N → × NR',
-      // H3: × N 바로 앞이 ON / OFF / min / sec / 닫는 괄호() 일 때만 라운드(R)로 본다.
-      //     'Every 3min Back Squat × 5' · 'For time: Wall Ball x 50' 같은 횟수는 그대로 둔다.
-      re: /((?:ON|OFF)\b|\b\d+(?:\.\d+)?\s*(?:mins?|secs?)\b|\))[ \t\u00a0]*×[ \t]*(\d+)(?![0-9A-Za-z.])/g, lineGuard: isFormatHeaderLine,
+      // H3: × N 바로 앞이 ON / OFF / min / sec 일 때만 라운드(R)로 본다.
+      // H2: 닫는 괄호 ')' 는 제외 — 'Every 3min DL (80kg) × 5' · 'For time: Back Squat (70%) x 5' · 'EMOM 10min : Power Clean (60/40) x 3' 의 × N 은 횟수다.
+      //     'Every 3min Back Squat × 5' · 'For time: Wall Ball x 50' 같은 횟수도 그대로 둔다.
+      re: /((?:ON|OFF)\b|\b\d+(?:\.\d+)?\s*(?:mins?|secs?)\b)[ \t\u00a0]*×[ \t]*(\d+)(?![0-9A-Za-z.])/g, lineGuard: isFormatHeaderLine,
       to: function (m, prefix, num, off, str) {
         var rest = str.slice(off + m.length);
         if (/^[ \t\u00a0]*(?:[A-Za-z]|라운드|파트|회|세트|번)/.test(rest)) return m; // Parts · Round(s) · Reps 등 이미 단위가 붙음
@@ -215,8 +218,22 @@
       to: function (m, lead, num) { return lead + '× ' + num + 'R'; } },
     { id: 'rounds-parts-R', label: 'N Rounds/Parts → NR',
       // 반복 횟수만 — 'Part A' · 'Part 1' · 'Partner' · 'Partial' · 'Around' · 'Ground' 등은 숫자+단어 경계 조건이라 걸리지 않는다
+      // M4·L3: 섹션 라벨('Part 2 Round 1' · 'Week 3 Round 2') · 뒤따르는 숫자(Round 1) · 단수 '1 Part' · 문장형 소문자('last 2 rounds')는 보호한다.
       re: /\b(\d+(?:\.\d+)?)[ \t\u00a0]*(?:Rounds?|Parts?)\b/gi,
-      to: '$1R' },
+      to: function (m, num, off, str) {
+        var word = m.slice(String(num).length).replace(/^[ \t\u00a0]+/, '');
+        var before = str.slice(0, off);
+        var rest = str.slice(off + m.length);
+        // 1) 앞이 섹션·문장 수식어면 그대로 (Part 2 Round 1 · Week 3 Round 2 · last 2 rounds · every 3 rounds …)
+        if (/(?:^|[^A-Za-z])(?:part|week|day|last|final|next|every|first)[ \t\u00a0]+$/i.test(before)) return m;
+        // 2) 뒤에 숫자가 이어지면 라운드 번호 라벨 (Round 1 · Round 2)
+        if (/^[ \t\u00a0]+\d/.test(rest)) return m;
+        // 3) '1 Part' 같은 단수 라벨 보호
+        if (num === '1' && /^Parts?$/i.test(word)) return m;
+        // 4) 문장형 소문자('do 2 rounds')는 × · 줄 시작 같은 명확한 곱셈·헤더 형태일 때만 바꾼다
+        if (word.charAt(0) === word.charAt(0).toLowerCase() && before.trim() !== '' && !/(?:×|\bx)[ \t\u00a0]*$/i.test(before)) return m;
+        return num + 'R';
+      } },
     { id: 'team-of-or', label: 'Team of 2~3 → Team of 2 or 3',
       re: /\bTeam\s+of\s+(\d+)\s*[~～〜]\s*(\d+)\b/gi, to: 'Team of $1 or $2', notes: true },
     { id: 'multi-part-ko', label: '연관부위 → 다부위', re: /연관부위/g, to: '다부위', notes: true },
