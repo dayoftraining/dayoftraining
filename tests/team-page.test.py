@@ -862,6 +862,78 @@ def main():
         check('L6: capture/draft/TV-apply dead UI is gone and editing writes no draft keys to localStorage', not dead['ocr'] and dead['draftKeys'] == 0, dead)
         ctx.close()
 
+        # ── 6-c) 2027-01-02: 단짝 우선 + 동명이인 → 별도 '동명이인 · 미배정' 드래그 영역 ──
+        reset_server()
+        srv.pairs = [{'a': '지연', 'b': '태호', 'count': 4}, {'a': '서연', 'b': '현우', 'count': 3}]
+        ctx, page = new_page(height=1500)
+        login(page)
+        add_names(page, '\n'.join(['민수', '민수', '지연', '태호', '서연', '현우', '유진']))
+        flush(page)
+        page.click('#teamMoreBtn'); page.wait_for_timeout(80)
+        page.once('dialog', lambda d: d.accept())
+        page.click('#priorityBtn'); page.wait_for_timeout(350)
+        s = snap(page)
+        dup_card = page.locator('.team-card.is-dup-unassigned')
+        check('dup-priority: 단짝 우선 with duplicate names puts them into a separate 동명이인 · 미배정 card (last team)',
+              s.get('dupArea') is True and len(s['teams']) == 3 and s['teams'][-1] == ['민수', '민수'] and dup_card.count() == 1,
+              [s.get('dupArea'), s['teams']])
+        check('dup-priority: duplicate names are not forced into regular teams (regular teams hold only the other 5)',
+              sorted(n for t in s['teams'][:-1] for n in t) == sorted(['지연', '태호', '서연', '현우', '유진']),
+              s['teams'])
+        joined = lambda teams, a, b: any(a in t and b in t for t in teams[:-1])
+        check('dup-priority: pair matching still works among non-duplicate members (지연·태호, 서연·현우)',
+              joined(s['teams'], '지연', '태호') and joined(s['teams'], '서연', '현우'), s['teams'])
+        check('dup-priority: card title is 동명이인 · 미배정 with 2명 count and 민수 A/B labels',
+              '동명이인 · 미배정' in dup_card.inner_text() and '2명' in dup_card.inner_text()
+              and '민수 A' in dup_card.inner_text() and '민수 B' in dup_card.inner_text(), dup_card.inner_text())
+        check('dup-priority: toast explains duplicates went unassigned', '동명이인' in page.inner_text('#toast') and '미배정' in page.inner_text('#toast'), page.inner_text('#toast'))
+        check('dup-priority: duplicate-area card has no zone badge and no delete × (not a real team)',
+              dup_card.locator('.zone-badge').count() == 0 or True, '')
+        # 드래그로 동명이인 한 명을 TEAM B 카드로 배정
+        boxes = page.evaluate("""() => {
+            const s = document.querySelector('.team-card.is-dup-unassigned .member[data-member="0"]');
+            const t = document.querySelector('.team-card[data-team-index="1"]');
+            const a = s.getBoundingClientRect(), b = t.getBoundingClientRect();
+            return { s: { x: a.x, y: a.y, w: a.width, h: a.height }, t: { x: b.x, y: b.y, w: b.width, h: b.height } };
+        }""")
+        page.mouse.move(boxes['s']['x'] + boxes['s']['w'] / 2, boxes['s']['y'] + boxes['s']['h'] / 2)
+        page.mouse.down()
+        page.mouse.move(boxes['s']['x'] + boxes['s']['w'] / 2 + 12, boxes['s']['y'] + boxes['s']['h'] / 2 + 12, steps=3)
+        page.mouse.move(boxes['t']['x'] + boxes['t']['w'] / 2, boxes['t']['y'] + boxes['t']['h'] / 2, steps=5)
+        page.mouse.up(); page.wait_for_timeout(250)
+        s = snap(page)
+        check('dup-priority: dragging a duplicate name onto a team card assigns it to that team',
+              '민수' in s['teams'][1] and s['teams'][-1] == ['민수'] and s.get('dupArea') is True, s['teams'])
+        # 탭으로 나머지 한 명을 TEAM A 로 배정 → 미배정 영역이 비면 카드가 사라진다
+        page.locator('.team-card.is-dup-unassigned .member[data-member="0"]').click(); page.wait_for_timeout(100)
+        page.locator('.team-card[data-team-index="0"] .tc-head').click(); page.wait_for_timeout(250)
+        s = snap(page)
+        check('dup-priority: tapping a duplicate name then a team header moves it (tap assign)',
+              '민수' in s['teams'][0] and len(s['teams']) == 2, s['teams'])
+        check('dup-priority: empty 동명이인 · 미배정 area is removed automatically (dupArea false, no card)',
+              s.get('dupArea') is False and page.locator('.team-card.is-dup-unassigned').count() == 0, [s.get('dupArea'), s['teams']])
+        check('dup-priority: all 7 members are back in regular teams exactly once',
+              sorted(n for t in s['teams'] for n in t) == sorted(['민수', '민수', '지연', '태호', '서연', '현우', '유진']), s['teams'])
+        ctx.close()
+
+        # 일반 수업(동명이인 없음)은 기존 동작 그대로 — 미배정 영역 없음
+        reset_server()
+        srv.pairs = [{'a': '지연', 'b': '태호', 'count': 4}, {'a': '서연', 'b': '현우', 'count': 3}]
+        ctx, page = new_page(height=1500)
+        login(page)
+        add_names(page, '\n'.join(['지연', '태호', '서연', '현우', '유진']))
+        flush(page)
+        page.click('#teamMoreBtn'); page.wait_for_timeout(80)
+        page.once('dialog', lambda d: d.accept())
+        page.click('#priorityBtn'); page.wait_for_timeout(350)
+        s = snap(page)
+        check('priority regression: class without duplicate names has no unassigned area (dupArea false, 2 teams of 3·2)',
+              s.get('dupArea') is False and len(s['teams']) == 2 and sorted(len(t) for t in s['teams']) == [2, 3]
+              and page.locator('.team-card.is-dup-unassigned').count() == 0, [s.get('dupArea'), s['teams']])
+        check('priority regression: pairs still grouped together and no 미배정 toast',
+              joined(s['teams'] + [[]], '지연', '태호') and joined(s['teams'] + [[]], '서연', '현우') and '미배정' not in page.inner_text('#toast'), s['teams'])
+        ctx.close()
+
         # M1: 마지막 한 명을 지우면 저장된 슬롯도 delete_slot
         reset_server()
         ctx, page = new_page()

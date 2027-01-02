@@ -380,6 +380,8 @@
   }
   .team-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .team-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 11px 10px; border-radius: 15px; border: 1px solid var(--border); background: var(--surface); }
+  .team-card.is-dup-unassigned { border-style: dashed; border-color: var(--accent-30); }
+  .team-card.is-dup-unassigned .tc-name { color: var(--muted); }
   .tc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 7px; border-bottom: 1px solid var(--border); white-space: nowrap; min-width: 0; }
   .tc-name { flex: 1 1 auto; font-size: 13px; font-weight: 900; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .tc-count { flex: 0 0 auto; font-size: 11px; font-weight: 900; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; white-space: nowrap; }
@@ -744,6 +746,7 @@
     classDate: '',
     slots: {},
     pairs: [],
+    dupArea: false, // 단짝 우선 자동 편성 뒤 맨 끝 카드 = '동명이인 · 미배정' 드래그 영역
     pendingSlot: null,
     legacyBanner: '',
     deleting: false,
@@ -993,7 +996,9 @@
     if (z.assign.length > n) z.assign = z.assign.slice(0, n);
     while (z.assign.length < n) {
       var id = '';
-      if (!noFill && z.enabled && z.count >= 1) {
+      if (state.dupArea && z.assign.length === n - 1) {
+        id = ''; // 동명이인 · 미배정 영역은 구역을 자동 배정하지 않는다
+      } else if (!noFill && z.enabled && z.count >= 1) {
         var used = {};
         z.assign.forEach(function (v) { if (v) used[v] = true; });
         for (var c = 1; c <= z.count; c++) { if (!used[String(c)]) { id = String(c); break; } }
@@ -1430,17 +1435,18 @@
     if (el.teamsHint) el.teamsHint.hidden = false;
     var labels = displayLabels(state.teams);
     state.teams.forEach(function (team, ti) {
+      var isDupArea = !!(state.dupArea && state.teams.length > 1 && ti === state.teams.length - 1);
       var card = document.createElement('div');
-      card.className = 'team-card';
+      card.className = 'team-card' + (isDupArea ? ' is-dup-unassigned' : '');
       card.setAttribute('data-team-index', String(ti));
       // v1.14.0 위계 뒤집기 — 구역이 켜져 있고 이 팀에 구역이 있으면
       // 카드 맨 위 큰 구역 배지 → 그 아래 'TEAM A · 3명' → 이름. 구역이 없으면 예전처럼 TEAM A 헤더.
       var zid = '';
-      if (zonesActive()) {
+      if (zonesActive() && !isDupArea) {
         var zraw = (state.zones.assign && state.zones.assign[ti]) || '';
         if (/^[1-8]$/.test(zraw) && Number(zraw) <= state.zones.count) zid = zraw;
       }
-      var hasZone = zonesActive(); // 구역이 켜져 있으면 미배정 팀도 배지(드래그/탭 이동용)를 보여 준다
+      var hasZone = zonesActive() && !isDupArea; // 구역이 켜져 있으면 미배정 팀도 배지(드래그/탭 이동용)를 보여 준다
       if (hasZone) {
         var zl = zid ? zoneLabelFor(zid) : '미배정';
         var zb = document.createElement('div');
@@ -1485,7 +1491,8 @@
       head.className = 'tc-head' + (hasZone ? ' tc-head-zone' : '');
       var label = document.createElement('span');
       label.className = 'tc-name';
-      label.textContent = hasZone ? (teamLabel(ti) + ' · ' + team.length + '명') : teamLabel(ti);
+      if (isDupArea) label.textContent = '동명이인 · 미배정';
+      else label.textContent = hasZone ? (teamLabel(ti) + ' · ' + team.length + '명') : teamLabel(ti);
       var count = document.createElement('span');
       count.className = 'tc-count';
       count.textContent = team.length + '명';
@@ -1498,7 +1505,7 @@
       del.textContent = '×';
       head.appendChild(label);
       if (!hasZone) head.appendChild(count);
-      head.appendChild(del);
+      if (!isDupArea) head.appendChild(del);
       card.appendChild(head);
       var list = document.createElement('div');
       list.className = 'tc-members';
@@ -1592,6 +1599,7 @@
     renderDirty();
   }
   function rebuildTeams() {
+    state.dupArea = false;
     state.teams = distribute(state.members, state.size);
     state.swap = null;
     renderAll();
@@ -2184,6 +2192,7 @@
     state.size = TEAM_SIZES.indexOf(Number(slot.teamSize)) >= 0 ? Number(slot.teamSize) : state.size;
     state.version = Number(slot.version) || 0;
     state.savedTeam = slot;
+    state.dupArea = false;
     state.legacyBanner = '';
     state.historyLoading = '';
     state.historyFailed = '';
@@ -2218,6 +2227,7 @@
     cancelDraftTimer();
     state.members = [];
     state.teams = [];
+    state.dupArea = false;
     state.swap = null;
     state.zoneSwap = null;
     state.trials = {};
@@ -2440,7 +2450,8 @@
     }
     function smallestFrom(from) {
       var best = -1;
-      for (var t = from; t < state.teams.length; t++) {
+      var end = (state.dupArea && state.teams.length > 1) ? state.teams.length - 1 : state.teams.length; // 미배정 영역은 새 이름 자동 배치에서 뺀다
+      for (var t = from; t < end; t++) {
         var len = (state.teams[t] || []).length;
         if (len >= MAX_TEAM_MEMBERS) continue;
         if (best < 0 || len < state.teams[best].length) best = t;
@@ -2450,10 +2461,12 @@
     var startFrom = lastIdx >= 0 ? lastIdx + 1 : 0;
     var best = smallestFrom(startFrom);
     if (best >= 0) return best;
-    // 모든 팀이 8명으로 찼다 — 맨 뒤에 새 팀을 만든다 (32팀이 이미 꽉 찾으면 -1)
+    // 모든 팀이 8명으로 찼다 — 맨 뒤(미배정 영역이 있으면 그 앞)에 새 팀을 만든다 (32팀이 이미 꽉 찾으면 -1)
     if (state.teams.length < MAX_TEAMS) {
-      state.teams.push([]);
-      return state.teams.length - 1;
+      var at = (state.dupArea && state.teams.length > 1) ? state.teams.length - 1 : state.teams.length;
+      state.teams.splice(at, 0, []);
+      if (state.dupArea && state.zones && Array.isArray(state.zones.assign)) state.zones.assign.splice(at, 0, '');
+      return at;
     }
     return smallestFrom(0);
   }
@@ -2567,12 +2580,15 @@
       showToast('팀은 ' + MAX_TEAMS + '개까지예요');
       return;
     }
-    state.teams.push([]);
+    // 동명이인 · 미배정 영역이 있으면 그 앞에 새 팀을 끼워 넣는다 (미배정 영역은 항상 맨 끝)
+    var insertAt = (state.dupArea && state.teams.length > 1) ? state.teams.length - 1 : state.teams.length;
+    state.teams.splice(insertAt, 0, []);
+    if (state.dupArea && state.zones && Array.isArray(state.zones.assign)) state.zones.assign.splice(insertAt, 0, '');
     state.swap = null;
     renderSummary();
     renderTeams();
     markDirty();
-    showToast(teamLabel(state.teams.length - 1) + ' 추가했어요');
+    showToast(teamLabel(insertAt) + ' 추가했어요');
   }
   /** 팀 카드 헤더의 × — 빈 팀만 바로 삭제. 멤버가 있으면 안전하게 거절한다 */
   function deleteTeamAt(ti) {
@@ -2623,18 +2639,29 @@
     return out.slice(0, 100);
   }
   /**
-   * 동명이인(이름 2번 이상 · A/B 접미사)은 제외하고, pairs 점수 높은 순으로 같은 팀에 묶는다.
-   * 반환: { teams, members, satisfied } — satisfied 0이면 호출쪽에서 일반 랜덤으로 대체.
+   * 동명이인(이름 2번 이상 · A/B 접미사)은 단짝 매칭에서 빼고, pairs 점수 높은 순으로 같은 팀에 묶는다.
+   *  · 동명이인이 있으면 그 사람들은 일반 팀에 억지로 섞지 않고 맨 끝 '동명이인 · 미배정' 드래그 영역(dupUnassigned)으로 뺀다.
+   *  · 동명이인이 없으면 예전과 100% 같다(종전 동작).
+   * 반환: { teams, members, satisfied, dupUnassigned, dupCount } — satisfied 0이면 호출쪽에서 일반 랜덤으로 대체.
    */
   function arrangeWithPairs(members, size, pairs) {
-    var n = (members || []).length;
-    if (!n) return { teams: [], members: [], satisfied: 0 };
+    var all = (members || []).map(function (raw) { return String(raw == null ? '' : raw).trim(); }).filter(Boolean);
+    if (!all.length) return { teams: [], members: [], satisfied: 0, dupUnassigned: false, dupCount: 0 };
     var nameCount = {};
-    members.forEach(function (raw) { var s = String(raw == null ? '' : raw).trim(); if (s) nameCount[s] = (nameCount[s] || 0) + 1; });
+    all.forEach(function (s) { nameCount[s] = (nameCount[s] || 0) + 1; });
+    var dupSet = {};
+    var dupNames = [];
+    all.forEach(function (s) {
+      var isDup = nameCount[s] > 1 || /\s+[A-Z]+$/.test(s);
+      if (isDup) { dupSet[s] = true; dupNames.push(s); }
+    });
     var eligible = {};
     Object.keys(nameCount).forEach(function (s) {
       if (nameCount[s] === 1 && !/\s+[A-Z]$/.test(s)) eligible[s] = true;
     });
+    var nonDup = all.filter(function (s) { return !dupSet[s]; });
+    var n = nonDup.length;
+    if (!n) return { teams: [], members: [], satisfied: 0, dupUnassigned: dupNames.length > 0, dupCount: dupNames.length };
     var list = (pairs || []).filter(function (p) {
       return p && p.count >= 2 && p.a !== p.b && eligible[p.a] && eligible[p.b];
     }).slice().sort(function (x, y) {
@@ -2671,12 +2698,11 @@
     list.forEach(function (p) {
       if (Object.prototype.hasOwnProperty.call(placed, p.a) && placed[p.a] === placed[p.b]) satisfied++;
     });
-    if (!satisfied) return { teams: [], members: [], satisfied: 0 };
+    if (!satisfied) return { teams: [], members: [], satisfied: 0, dupUnassigned: dupNames.length > 0, dupCount: dupNames.length };
     var rest = [];
-    members.forEach(function (raw) {
-      var s = String(raw == null ? '' : raw).trim();
+    nonDup.forEach(function (s) {
       if (eligible[s] && Object.prototype.hasOwnProperty.call(placed, s)) return;
-      rest.push(raw);
+      rest.push(s);
     });
     for (i = rest.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1));
@@ -2686,7 +2712,9 @@
     for (var t2 = 0; t2 < cnt; t2++) {
       while (teams[t2].length < caps[t2] && ri < rest.length) teams[t2].push(rest[ri++]);
     }
-    return { teams: teams, members: flatten(teams), satisfied: satisfied };
+    // 동명이인은 일반 팀에 억지로 넣지 않고 맨 끝 '동명이인 · 미배정' 영역으로 (코치가 직접 드래그/탭으로 배정)
+    if (dupNames.length) teams.push(dupNames.slice());
+    return { teams: teams, members: flatten(teams), satisfied: satisfied, dupUnassigned: dupNames.length > 0, dupCount: dupNames.length };
   }
   function priorityShuffle() {
     if (!state.members.length) return;
@@ -2694,12 +2722,19 @@
     if (res.satisfied > 0) {
       state.teams = res.teams;
       state.members = res.members;
+      state.dupArea = !!res.dupUnassigned;
       state.swap = null;
+      if (state.dupArea && state.zones && Array.isArray(state.zones.assign)) {
+        // 동명이인 영역은 미배정으로 둔다
+        while (state.zones.assign.length < state.teams.length) state.zones.assign.push('');
+        state.zones.assign[state.teams.length - 1] = '';
+      }
       renderAll();
       markDirty();
-      showToast('최근 기록으로 ' + res.satisfied + '쌍을 같이 묶었어요');
+      showToast('최근 기록으로 ' + res.satisfied + '쌍을 같이 묶었어요' + (res.dupUnassigned ? ' · 동명이인 ' + res.dupCount + '명은 미배정' : ''));
       return;
     }
+    state.dupArea = false;
     shuffle();
     showToast('아직 기록이 적어 일반 랜덤으로 섞었어요 (쌓일수록 반영돼요)');
   }
@@ -2716,7 +2751,8 @@
     }
     var moved = state.teams[fromT].splice(fromM, 1)[0];
     state.teams[ti].push(moved);
-    finishTeamsChange(teamLabel(ti) + '로 옮겼어요');
+    var dupTo = state.dupArea && ti === state.teams.length - 1;
+    finishTeamsChange(dupTo ? '동명이인 · 미배정으로 옮겼어요' : teamLabel(ti) + '로 옮겼어요');
   }
   function tapMember(ti, mi) {
     if (!state.teams[ti] || state.teams[ti][mi] == null) return;
@@ -2840,7 +2876,13 @@
   }
   function finishTeamsChange(msg) {
     state.members = flatten(state.teams);
-    if (!state.members.length) state.teams = []; // 명단이 비면 팀 카드도 정리 (그 전까지 빈 팀 카드는 유지)
+    if (!state.members.length) { state.teams = []; state.dupArea = false; } // 명단이 비면 팀 카드도 정리 (그 전까지 빈 팀 카드는 유지)
+    // 동명이인 · 미배정 영역을 다 비우면 그 카드는 없앤다
+    if (state.dupArea && state.teams.length > 1 && !state.teams[state.teams.length - 1].length) {
+      state.teams.pop();
+      if (state.zones && Array.isArray(state.zones.assign) && state.zones.assign.length > state.teams.length) state.zones.assign.pop();
+      state.dupArea = false;
+    }
     state.swap = null;
     renderNames();
     renderSummary();
@@ -2880,7 +2922,8 @@
     var moved = src.splice(fromM, 1)[0];
     state.teams[tt].push(moved);
     // 다 옮겨 빈 팀이 되어도 카드는 그대로 둔다 (비어 있음 · 여기로 드래그)
-    finishTeamsChange(teamLabel(tt) + '로 옮겼어요');
+    var dupDropTo = state.dupArea && tt === state.teams.length - 1;
+    finishTeamsChange(dupDropTo ? '동명이인 · 미배정으로 옮겼어요' : teamLabel(tt) + '로 옮겼어요');
   }
 
   /* ───── 서버 팀 불러오기 · 저장 ───── */
@@ -3102,10 +3145,12 @@
       // 빈 슬롯 첫 로드 — 기존처럼 기본 분배 + 단짝 우선
       state.members = names;
       state.teams = distribute(names, state.size);
+      state.dupArea = false;
       var arranged = arrangeWithPairs(names, state.size, state.pairs || []);
       if (arranged.satisfied > 0) {
         state.teams = arranged.teams;
         state.members = arranged.members;
+        state.dupArea = !!arranged.dupUnassigned;
       }
       syncZonesWithTeams();
       renderAll();
@@ -3137,6 +3182,7 @@
     }
     state.teams = nextTeams;
     state.members = flatten(nextTeams);
+    state.dupArea = false;
     if (state.zones && typeof state.zones === 'object') {
       state.zones.assign = nextAssign;
       syncZonesWithTeams(true); // 새 팀은 미배정 유지 (기존 구역 배정 그대로)
@@ -3613,6 +3659,7 @@
         classDate: state.classDate, slots: Object.keys(state.slots || {}).sort(),
         savedStatus: el.savedStatus ? el.savedStatus.textContent : '',
         pairs: (state.pairs || []).map(function (p) { return { a: p.a, b: p.b, count: p.count }; }),
+        dupArea: !!state.dupArea,
         dirty: state.dirty, dragging: !!(state.drag && state.drag.active),
         saveWarn: el.saveWarn ? el.saveWarn.textContent : '',
         saveWarnHidden: el.saveWarn ? el.saveWarn.hidden : true,

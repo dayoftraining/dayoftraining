@@ -685,6 +685,8 @@
 
   .ln { display: block; }
   .seg { display: block; }
+  /* 영단어 중간 쪼개짐(Thrust / er) 방지 — 본문 조각에 단어 단위 줄바꿈을 명시 */
+  #screen .seg, #screen .tx, .ln-format .seg { word-break: keep-all; overflow-wrap: break-word; }
   .muted { color: var(--accent); }
   .ln-p .seg.muted { font-size: 0.88em; font-weight: 800; }
   .noteish { color: var(--accent); font-size: 0.86em; font-weight: 800; }

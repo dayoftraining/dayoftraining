@@ -12,20 +12,37 @@
  *
  * 엔드포인트
  *   GET    /api/records?mode=board&date=YYYY-MM-DD
- *   GET    /api/records?mode=me&name=이름&last4=1234
+ *   GET    /api/records?mode=me            (dot_wod_member 세션 · 또는 레거시 name&last4)
  *   GET    /api/records?mode=health
- *   POST   /api/records  { action:"add", date, classType?, name, last4, nickname?, exercise, value, unit, note? }
- *   POST   /api/records  { action:"delete", id, name, last4 }
- *   DELETE /api/records?id=...&name=...&last4=...
+ *   POST   /api/records  { action:"add", date, classType?, nickname?, public?, exercise, value, unit, note? }
+ *   POST   /api/records  { action:"delete", id }
+ *   POST   /api/records  { action:"nickname", nickname }   → 그 회원 기록의 닉네임 열 일괄 변경 (set_nickname)
+ *   DELETE /api/records?id=...(&name=...&last4=...)
+ *
+ * 회원 확인(2027-01-02 · /wod 단일 로그인): dot_wod_member 쿠키(AES-256-GCM 최소 세션 · api/wod.js 와 같은 v2 규칙)가
+ * 유효하면 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다 — 클라이언트가 다시 이름·뒷4자리를 보낼 필요가 없다.
+ * 쿠키가 없을 때만 레거시 name+last4(본문/쿼리) 를 그대로 받는다(구버전 호환).
  *
  * 모든 응답은 Cache-Control: no-store.
  * 보드(mode=board) 응답에는 뒷 4자리와 메모를 넣지 않는다. 대신 회원 구분용 memberKey(비가역 해시),
  * 표시용 nickname·displayName(닉네임 || 실명)을 내려준다. 같은 이름 회원도 memberKey 로 구분한다.
+ * 보드 공개: public:false 로 저장된 기록은 보드에서 빠진다(Apps Script v25 board_ 필터 + 여기서도 안전 필터).
  */
 
 const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간'];
 const DEFAULT_UNIT = 'kg';
 const MAX_NICKNAME_CHARS = 16;
+
+/* ───── /wod 회원 세션 (api/wod.js 와 같은 v2 쿠키 규칙을 이 파일에서도 검증한다) ───── */
+const MEMBER_COOKIE = 'dot_wod_member';
+const MEMBER_VERSION = 'v2';
+const MEMBER_ENC_CONTEXT = 'dot-wod-member-v2-enc';
+const MEMBER_SIG_CONTEXT = 'dot-wod-member-v2-sig';
+const MEMBER_MK_CONTEXT = 'dot-wod-member-v2-mk';
+const MEMBER_TTL_S = 56 * 86400;
+const MEMBER_NAME_MAX = 30;
+const SESSION_SECRET_MIN_LEN = 32;
+let nodeCryptoLib;
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 12000;
@@ -44,6 +61,158 @@ class ApiError extends Error {
 }
 
 /* ───────────────────────── 공통 유틸 ───────────────────────── */
+
+function getNodeCrypto() {
+  if (nodeCryptoLib !== undefined) return nodeCryptoLib;
+  try {
+    nodeCryptoLib = (typeof require === 'function') ? require('crypto') : null;
+  } catch (e) {
+    nodeCryptoLib = null;
+  }
+  return nodeCryptoLib;
+}
+
+function headerValue(req, name) {
+  const h = req && req.headers;
+  if (!h) return '';
+  const want = String(name).toLowerCase();
+  for (const k of Object.keys(h)) {
+    if (String(k).toLowerCase() === want) {
+      const v = h[k];
+      return Array.isArray(v) ? String(v.join(', ')) : String(v == null ? '' : v);
+    }
+  }
+  return '';
+}
+
+function parseCookieHeader(header) {
+  const out = {};
+  String(header || '').split(';').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i < 0) return;
+    const k = part.slice(0, i).trim();
+    if (!k || Object.prototype.hasOwnProperty.call(out, k)) return;
+    out[k] = part.slice(i + 1).trim();
+  });
+  return out;
+}
+
+function hmacHex(key, msg) {
+  const crypto = getNodeCrypto();
+  if (!crypto) return '';
+  return crypto.createHmac('sha256', key).update(String(msg), 'utf8').digest('hex');
+}
+
+function sigEqualHex(a, b) {
+  const crypto = getNodeCrypto();
+  if (!crypto || !a || !b) return false;
+  const ha = crypto.createHash('sha256').update(String(a), 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(String(b), 'utf8').digest();
+  try {
+    return crypto.timingSafeEqual(ha, hb);
+  } catch (e) {
+    return false;
+  }
+}
+
+function hexToBytes(hex) {
+  const s = String(hex == null ? '' : hex);
+  if (s.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(s)) return null;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
+}
+
+function bytesToHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return out;
+}
+
+function strToBytes(s) {
+  const str = String(s == null ? '' : s);
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
+  const out = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 255;
+  return out;
+}
+
+function bytesToStr(bytes) {
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('utf8');
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+
+function memberKeys(secret) {
+  return {
+    enc: hmacHex(secret, MEMBER_ENC_CONTEXT),
+    sig: hmacHex(secret, MEMBER_SIG_CONTEXT),
+    mk: hmacHex(secret, MEMBER_MK_CONTEXT),
+  };
+}
+
+function memberNameKey(v) {
+  let s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  try {
+    s = s.normalize('NFC');
+  } catch (e) {}
+  return s.toLowerCase();
+}
+
+function memberKeyOf(secret, name, last4) {
+  return hmacHex(memberKeys(secret).mk, memberNameKey(name) + '|' + String(last4 || '')).slice(0, 12);
+}
+
+/** 쿠키 dot_wod_member (v2.<iat>.<exp>.<iv>.<ct>.<tag>.<sig>) 검증 → { name, last4, memberKey } 또는 null */
+function verifyMemberToken(token, secret, nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  if (!secret || String(secret).trim().length < SESSION_SECRET_MIN_LEN) return null;
+  if (typeof token !== 'string' || !token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 7) return null;
+  const [ver, iatStr, expStr, ivHex, ctHex, tagHex, sig] = parts;
+  if (ver !== MEMBER_VERSION) return null;
+  if (!/^\d{10,16}$/.test(iatStr) || !/^\d{10,16}$/.test(expStr)) return null;
+  if (!/^[0-9a-f]{24}$/.test(ivHex) || !/^[0-9a-f]{32}$/.test(tagHex)) return null;
+  if (!ctHex || !/^(?:[0-9a-f]{2})+$/.test(ctHex) || ctHex.length > 4096) return null;
+  if (!/^[0-9a-f]{64}$/.test(sig)) return null;
+  const keys = memberKeys(secret);
+  const expected = hmacHex(keys.sig, ver + '.' + iatStr + '.' + expStr + '.' + ivHex + '.' + ctHex + '.' + tagHex);
+  if (!sigEqualHex(sig, expected)) return null;
+  const iat = Number(iatStr);
+  const exp = Number(expStr);
+  if (!isFinite(exp) || exp <= Math.floor(now / 1000)) return null;
+  if (exp - iat !== MEMBER_TTL_S) return null;
+  if (iat > Math.floor(now / 1000) + 60) return null;
+  const crypto = getNodeCrypto();
+  if (!crypto) return null;
+  let payload = null;
+  try {
+    const dec = crypto.createDecipheriv('aes-256-gcm', hexToBytes(keys.enc), hexToBytes(ivHex));
+    dec.setAAD(strToBytes(MEMBER_VERSION + '|' + iat + '|' + exp));
+    dec.setAuthTag(hexToBytes(tagHex));
+    const pt = dec.update(hexToBytes(ctHex));
+    dec.final();
+    payload = JSON.parse(bytesToStr(pt));
+  } catch (e) {
+    return null;
+  }
+  if (!isPlainObject(payload)) return null;
+  const name = cleanText(payload.n).slice(0, MEMBER_NAME_MAX);
+  const last4 = String(payload.l == null ? '' : payload.l).replace(/[^0-9]/g, '');
+  if (!name || !/^\d{4}$/.test(last4)) return null;
+  const k = String(payload.k || '');
+  if (!sigEqualHex(k, memberKeyOf(secret, name, last4))) return null;
+  return { name: name, last4: last4, memberKey: k };
+}
+
+function memberSessionOf(req, env) {
+  const secret = String((env && env.SESSION_SECRET) || '');
+  const token = parseCookieHeader(headerValue(req, 'cookie'))[MEMBER_COOKIE] || '';
+  return verifyMemberToken(token, secret, Date.now());
+}
 
 function kstToday(now) {
   return new Date((now ? now.getTime() : Date.now()) + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -264,6 +433,7 @@ function cleanRecord(raw) {
     value: cleanText(r.value),
     unit: cleanText(r.unit),
     note: cleanText(r.note),
+    public: r.public !== false,
     createdAt: cleanText(r.createdAt),
   };
 }
@@ -288,6 +458,7 @@ function compareBoardEntries(a, b) {
 function buildBoard(rawEntries) {
   const list = (Array.isArray(rawEntries) ? rawEntries : [])
     .map(cleanRecord)
+    .filter((r) => r.public !== false) // 보드 공개 'N' 은 보드에서 빠진다 (구버전 Apps Script 안전 필터)
     .filter((r) => r.name && r.exercise && r.value !== '');
 
   const map = new Map();
@@ -379,12 +550,21 @@ function validateIdentity(src) {
   return { ok: true, name, last4: digits };
 }
 
-function validateAdd(input) {
+/** 입력의 public(보드 공개) 값 → true(공개)·false(비공개). 없으면 공개. */
+function parsePublicFlag(v) {
+  if (v === false || v === 0) return false;
+  if (typeof v === 'string' && /^(n|no|false|0|off)$/i.test(v.trim())) return false;
+  return true;
+}
+
+function validateAdd(input, session) {
   const dateRaw = cleanText(input.date);
   const date = dateRaw || kstToday();
   if (!isValidDate(date)) return failField('date', '날짜는 YYYY-MM-DD 형식이어야 합니다.');
 
-  const idv = validateIdentity(input);
+  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
+    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
+    : validateIdentity(input);
   if (!idv.ok) return idv;
 
   const exercise = cleanText(input.exercise);
@@ -411,19 +591,35 @@ function validateAdd(input) {
     return failField('nickname', '보드 닉네임은 ' + MAX_NICKNAME_CHARS + '자 이하로 입력해 주세요.');
   }
 
+  const pub = parsePublicFlag(input.public);
+
   return {
     ok: true,
-    data: { date, classType, name: idv.name, last4: idv.last4, nickname, exercise, value, unit, note },
+    data: { date, classType, name: idv.name, last4: idv.last4, nickname, exercise, value, unit, note, public: pub },
   };
 }
 
-function validateDelete(input) {
+function validateDelete(input, session) {
   const id = cleanText(input.id);
   if (!id) return failField('id', '기록ID 가 필요합니다.');
   if (charLen(id) > 40) return failField('id', '기록ID 가 올바르지 않습니다.');
-  const idv = validateIdentity(input);
+  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
+    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
+    : validateIdentity(input);
   if (!idv.ok) return idv;
   return { ok: true, data: { id, name: idv.name, last4: idv.last4 } };
+}
+
+function validateNickname(input, session) {
+  const nickname = cleanText(input.nickname);
+  if (charLen(nickname) > MAX_NICKNAME_CHARS) {
+    return failField('nickname', '보드 닉네임은 ' + MAX_NICKNAME_CHARS + '자 이하로 입력해 주세요.');
+  }
+  const idv = session && session.name && /^\d{4}$/.test(String(session.last4 || ''))
+    ? { ok: true, name: cleanText(session.name), last4: String(session.last4) }
+    : validateIdentity(input);
+  if (!idv.ok) return idv;
+  return { ok: true, data: { name: idv.name, last4: idv.last4, nickname: nickname } };
 }
 
 /* ───────────────────────── 요청 본문·속도 제한 ───────────────────────── */
@@ -516,6 +712,11 @@ module.exports = async function handler(req, res) {
     // 1) 환경변수 확인 — 없으면 모든 요청이 503 missing_env
     ensureConfigured(env);
 
+    // 1-b) dot_wod_member 세션(있고 유효할 때만) — 이름·뒷4자리는 서버가 쿠키에서 꺼내 쓴다
+    const session = memberSessionOf(req, env);
+    const memberCookieRaw = parseCookieHeader(headerValue(req, 'cookie'))[MEMBER_COOKIE] || '';
+    const unauthorized = { ok: false, error: 'unauthorized', message: '회원 확인 후 이용해 주세요.' };
+
     /* ── 읽기 ── */
     if (method === 'GET') {
       const mode = String(q.get('mode') || 'board').trim().toLowerCase();
@@ -546,7 +747,13 @@ module.exports = async function handler(req, res) {
       }
 
       if (mode === 'me') {
-        const v = validateIdentity({ name: q.get('name'), last4: q.get('last4') });
+        if (!session && memberCookieRaw && !cleanText(q.get('name'))) {
+          send(res, 401, unauthorized);
+          return;
+        }
+        const v = session
+          ? { ok: true, name: session.name, last4: session.last4 }
+          : validateIdentity({ name: q.get('name'), last4: q.get('last4') });
         if (!v.ok) {
           send(res, 400, failPayload(v.field, v.message));
           return;
@@ -594,8 +801,25 @@ module.exports = async function handler(req, res) {
 
     const action = String(input.action || 'add').trim().toLowerCase();
 
+    // 만료·변조된 회원 쿠키가 있고 레거시 이름도 없으면 재로그인 안내(401)
+    if (!session && memberCookieRaw && !cleanText(input.name)) {
+      send(res, 401, unauthorized);
+      return;
+    }
+
+    if (action === 'nickname') {
+      const v = validateNickname(input, session);
+      if (!v.ok) {
+        send(res, 400, failPayload(v.field, v.message));
+        return;
+      }
+      await callUpstream(env, { method: 'POST', body: { action: 'set_nickname', name: v.data.name, last4: v.data.last4, nickname: v.data.nickname } });
+      send(res, 200, { ok: true, nickname: v.data.nickname });
+      return;
+    }
+
     if (action === 'delete') {
-      const v = validateDelete(input);
+      const v = validateDelete(input, session);
       if (!v.ok) {
         send(res, 400, failPayload(v.field, v.message));
         return;
@@ -606,7 +830,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === 'add') {
-      const v = validateAdd(input);
+      const v = validateAdd(input, session);
       if (!v.ok) {
         send(res, 400, failPayload(v.field, v.message));
         return;
@@ -616,7 +840,7 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    send(res, 400, { ok: false, error: 'bad_request', field: 'action', message: 'action 은 add 또는 delete 여야 합니다.' });
+    send(res, 400, { ok: false, error: 'bad_request', field: 'action', message: 'action 은 add, delete, nickname 중 하나여야 합니다.' });
   } catch (err) {
     if (err instanceof ApiError) {
       const payload = Object.assign({ ok: false, error: err.code, message: err.message }, err.extra || {});
@@ -642,7 +866,11 @@ module.exports._internals = {
   buildMe,
   validateAdd,
   validateDelete,
+  validateNickname,
   validateIdentity,
+  parsePublicFlag,
+  verifyMemberToken,
+  memberSessionOf,
   resetRateLimit() {
     writeBuckets.clear();
   },

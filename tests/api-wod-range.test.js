@@ -50,6 +50,9 @@
       json = PROBE_SPECIAL_ONLY;
     } else if (mode === 'wod' && qs.get('date') === '2026-12-22') {
       json = { ok: true, mode: 'wod', date: '2026-12-22', classType: '컨디셔닝', title: 'Team of 3 · 8min on / 1min off x 4', subtitle: 'Team of 3 · 8min on / 1min off x 4', body: ALL_ENTRIES[0].body, tab: '12월 임시 스케줄', row: 4, col: 3, special: null };
+    } else if (mode === 'wod' && qs.get('date') === '2027-03-01') {
+      // 3-4월 통합 스케줄 빈 서식 행 — 수업 종류만 있고 제목·본문이 비어 있는 날
+      json = { ok: true, mode: 'wod', date: '2027-03-01', classType: '스트렝스', title: '', subtitle: '', body: '', tab: '3-4월 통합 스케줄', row: 4, col: 3, special: null };
     } else if (mode === 'wod' && qs.get('date') === '2026-12-25') {
       json = { ok: false, error: 'no_wod', holiday: true };
     } else if (mode === 'wod') {
@@ -73,7 +76,8 @@
       setHeader: function (k, v) { this.headers[k] = v; },
       end: function (b) { this.body = b; }
     };
-    await handler({ method: 'GET', url: url, headers: headers || {} }, res);
+    // 회원 게이트(2027-01-02): 모든 GET /api/wod 는 인증 쿠키가 필요하다 — 기본은 회원 8주 쿠키(비코치)
+    await handler({ method: 'GET', url: url, headers: headers || memberCookie() }, res);
     var parsed = null;
     try { parsed = JSON.parse(res.body); } catch (e) {}
     return { status: res.statusCode, json: parsed, headers: res.headers };
@@ -93,7 +97,30 @@
     return { cookie: 'foo=bar; dot_coach_session=' + coachToken(expMs || (Date.now() + 86400000), null, secret, pin) };
   }
 
-  var ENV = { RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t' };
+  /* 회원 8주 쿠키 v2 (AES-256-GCM 최소 세션) — tests/wod-member-gate.test.js 와 같은 규칙 */
+  function hexToBytes(h) { var a = new Uint8Array(h.length / 2); for (var i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
+  function bytesToHex(u) { var s = ''; for (var i = 0; i < u.length; i++) s += (u[i] < 16 ? '0' : '') + u[i].toString(16); return s; }
+  function memberToken(iatSec, expSec, secret) {
+    var shim = window.__DOT_CARE_SHIM;
+    var s = secret || COACH_SECRET;
+    var iat = iatSec || Math.floor(Date.now() / 1000);
+    var exp = expSec || (iat + 4838400);
+    var encKey = shim.hmacHex(s, 'dot-wod-member-v2-enc');
+    var sigKey = shim.hmacHex(s, 'dot-wod-member-v2-sig');
+    var mkKey = shim.hmacHex(s, 'dot-wod-member-v2-mk');
+    var ivHex = '0123456789abcdef01234567';
+    var cipher = window.require('crypto').createCipheriv('aes-256-gcm', hexToBytes(encKey), hexToBytes(ivHex));
+    cipher.setAAD(new TextEncoder().encode('v2|' + iat + '|' + exp));
+    var ct = cipher.update(new TextEncoder().encode(JSON.stringify({ n: '테스트', l: '1234', k: shim.hmacHex(mkKey, '테스트|1234').slice(0, 12) })));
+    cipher.final();
+    var payload = 'v2.' + iat + '.' + exp + '.' + ivHex + '.' + bytesToHex(ct) + '.' + bytesToHex(cipher.getAuthTag());
+    return payload + '.' + shim.hmacHex(sigKey, payload);
+  }
+  function memberCookie() {
+    return { cookie: 'foo=bar; dot_wod_member=' + memberToken() };
+  }
+
+  var ENV = { RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t', SESSION_SECRET: COACH_SECRET };
 
   (async function () {
     // 1) 기존 범위 조회 — bodies 없으면 예전 그대로 (body 필드 없음)
@@ -119,7 +146,7 @@
     ok(b22.preview === d22.preview && b22.hasBody === true && b22.classType === '컨디셔닝' && !('title' in b22), 'bodies=1 keeps preview/classType and still omits coach TITLE for the public');
     ok(r2.json.days['2026-12-29'].body.indexOf('Row\nBike') >= 0, 'bodies=1 body keeps newlines');
     ok(r2.json.days['2026-12-25'] && r2.json.days['2026-12-25'].holiday === true && r2.json.days['2026-12-25'].body === '', 'bodies=1 holiday day has empty body');
-    ok(/^s-maxage=120/.test(r2.headers['Cache-Control'] || ''), 'bodies=1 keeps range cache header');
+    ok((r2.headers['Cache-Control'] || '') === 'no-store', 'bodies=1 authenticated range response is no-store');
     eq(r2.json.count, r1.json.count, 'bodies=1 count equals bodies-less count');
 
     // 3) bodies 플래그 표기
@@ -188,7 +215,7 @@
     calls = [];
     var rCacheHit = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1');
     ok(rCacheHit.status === 200 && rCacheHit.json && rCacheHit.json.ok === true, 'normal range after warm cache → 200 ok');
-    ok(/^s-maxage=120/.test(rCacheHit.headers['Cache-Control'] || ''), 'normal range keeps CDN range cache header');
+    ok((rCacheHit.headers['Cache-Control'] || '') === 'no-store', 'normal range authenticated response is no-store');
     ok(!calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }), 'warm server cache: normal request skips wod_all', calls.join(' | '));
     calls = [];
     var rFresh = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1');
@@ -202,7 +229,7 @@
     // fresh=0 / false 는 일반 요청으로 취급 (서버 캐시·CDN 캐시 헤더 유지)
     calls = [];
     var rFresh0 = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=0');
-    ok(rFresh0.status === 200 && !calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }) && /^s-maxage=120/.test(rFresh0.headers['Cache-Control'] || ''), 'fresh=0 is treated as a normal cached request', calls.join(' | '));
+    ok(rFresh0.status === 200 && !calls.some(function (c) { return c.indexOf('mode=wod_all') >= 0; }) && rFresh0.headers['Cache-Control'] === 'no-store', 'fresh=0 is treated as a normal cached request (server memory cache; no-store header)', calls.join(' | '));
     // fresh 여부와 무관하게 입력 검증(63일 상한)은 그대로 적용
     var rFreshOver = await call(ENV, '/api/wod?from=2026-12-01&to=2027-02-02&bodies=1&fresh=1');
     ok(rFreshOver.status === 400 && rFreshOver.json && rFreshOver.json.error === 'bad_request', 'fresh=1 with 64-day range still 400');
@@ -271,21 +298,44 @@
     var cs07 = rCoachSp.json && rCoachSp.json.days && rCoachSp.json.days['2027-01-07'];
     ok(cs07 && cs07.specialTitle === '수요일 스페셜' && cs07.specialInfo && cs07.specialInfo.title === '수요일 스페셜', 'L4: coach-authenticated special day keeps specialTitle/specialInfo.title', cs07 && cs07.specialTitle);
     var rNoSecret = await call({ RECORDS_SCRIPT_URL: 'https://script.example/exec', RECORDS_API_SECRET: 's3cr3t' }, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1', coachCookie());
-    ok(rNoSecret.json.days['2026-12-22'] && !('title' in rNoSecret.json.days['2026-12-22']) && rNoSecret.headers['Cache-Control'] !== 'no-store', 'L4: without COACH_EDIT_PIN/SESSION_SECRET the cookie never unlocks titles (fail closed)');
-    var rBadCookie = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', { cookie: 'dot_coach_session=v1.9999999999999.0123456789abcdef01234567.' + '0'.repeat(64) });
-    ok(rBadCookie.json.days['2026-12-22'] && !('title' in rBadCookie.json.days['2026-12-22']), 'L4: forged coach cookie is rejected — titles stay stripped');
-    var rWrongSecret = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', coachCookie(null, 'x'.repeat(32)));
-    ok(rWrongSecret.json.days['2026-12-22'] && !('title' in rWrongSecret.json.days['2026-12-22']), 'L4: cookie signed with another secret is rejected');
-    var rExpired = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', coachCookie(Date.now() - 1000));
-    ok(rExpired.json.days['2026-12-22'] && !('title' in rExpired.json.days['2026-12-22']), 'L4: expired coach cookie is rejected');
+    ok(rNoSecret.status === 401, 'L4: without SESSION_SECRET(32자+) no cookie can open /api/wod (fail closed)', rNoSecret.status);
+    var rBadCookie = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', { cookie: 'dot_wod_member=' + memberToken() + '; dot_coach_session=v1.9999999999999.0123456789abcdef01234567.' + '0'.repeat(64) });
+    ok(rBadCookie.status === 200 && rBadCookie.json.days['2026-12-22'] && !('title' in rBadCookie.json.days['2026-12-22']), 'L4: forged coach cookie with a valid member cookie never unlocks titles');
+    var rWrongSecret = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', { cookie: 'dot_wod_member=' + memberToken() + '; ' + coachCookie(null, 'x'.repeat(32)).cookie });
+    ok(rWrongSecret.status === 200 && rWrongSecret.json.days['2026-12-22'] && !('title' in rWrongSecret.json.days['2026-12-22']), 'L4: coach cookie signed with another secret never unlocks titles');
+    var rExpired = await call(ENV_COACH, '/api/wod?from=2026-12-21&to=2027-01-03&bodies=1&fresh=1', { cookie: 'dot_wod_member=' + memberToken() + '; ' + coachCookie(Date.now() - 1000).cookie });
+    ok(rExpired.status === 200 && rExpired.json.days['2026-12-22'] && !('title' in rExpired.json.days['2026-12-22']), 'L4: expired coach cookie never unlocks titles');
 
-    // 단건 조회: 공개는 title·special.title 없음, 코치는 그대로
+    // 단건 조회: 비코치는 title·special.title 없음, 코치는 그대로 · 무인증은 401
     ALL_SPECIALS = null;
+    var rAnon = await call(ENV, '/api/wod?date=2026-12-22', {});
+    ok(rAnon.status === 401 && rAnon.json && rAnon.json.error === 'unauthorized', 'gate: unauthenticated single-date /api/wod → 401');
+    var rAnonRange = await call(ENV, '/api/wod?from=2026-12-21&to=2027-01-03', {});
+    ok(rAnonRange.status === 401, 'gate: unauthenticated range /api/wod → 401');
     var rPubOne = await call(ENV, '/api/wod?date=2026-12-22');
-    ok(rPubOne.status === 200 && !('title' in rPubOne.json) && Array.isArray(rPubOne.json.lines) && rPubOne.json.classType === '컨디셔닝', 'L4: public single-date /api/wod has no title but keeps classType/lines', Object.keys(rPubOne.json || {}));
-    ok(/^s-maxage=60/.test(rPubOne.headers['Cache-Control'] || ''), 'L4: public single-date response keeps its CDN cache header');
+    ok(rPubOne.status === 200 && !('title' in rPubOne.json) && Array.isArray(rPubOne.json.lines) && rPubOne.json.classType === '컨디셔닝', 'L4: member single-date /api/wod has no title but keeps classType/lines', Object.keys(rPubOne.json || {}));
+    ok((rPubOne.headers['Cache-Control'] || '') === 'no-store', 'L4: authenticated single-date response is no-store');
     var rCoachOne = await call(ENV_COACH, '/api/wod?date=2026-12-22&fresh=1', coachCookie());
     ok(rCoachOne.status === 200 && rCoachOne.json.title === 'Team of 3 · 8min on / 1min off x 4' && rCoachOne.headers['Cache-Control'] === 'no-store', 'L4: coach single-date response keeps title (no-store)', rCoachOne.json && rCoachOne.json.title);
+
+    // 14) Remain Time 포맷 줄 · 3-4월 빈 서식 행(빈 날짜 행이 기존 조회를 깨지 않는다)
+    var iv = handler._internals || {};
+    ok(iv.isWodFormatLine('Remain Time: Max DB Thruster') === true, 'fmt: Remain Time: Max DB Thruster → format line');
+    ok(iv.isWodFormatLine('Remain Time: MAX cal Erg') === true, 'fmt: Remain Time: MAX cal Erg → format line');
+    ok(iv.isWodFormatLine('Remaining Time: 5 min') === true, 'fmt: Remaining Time: → format line');
+    ok(iv.isWodFormatLine('6 BB/DB Clean & Jerk') === false, 'fmt: plain movement line is not a format line');
+    var fmtLines = iv.sheetBodyToLines('Team of 3 | 16min ON / 1min OFF × 2R\nRemain Time: Max DB Thruster\n6 BB/DB Clean & Jerk\nRemain Time: MAX cal Erg');
+    ok(fmtLines[1] && fmtLines[1].fmt === true && fmtLines[1].text === 'Remain Time: Max DB Thruster', 'lines: Remain Time: Max DB Thruster classified as fmt=true');
+    ok(fmtLines[3] && fmtLines[3].fmt === true && fmtLines[3].text === 'Remain Time: MAX cal Erg', 'lines: Remain Time: MAX cal Erg classified as fmt=true');
+    ok(!fmtLines[2].fmt, 'lines: movement line stays plain');
+    var ivBody = iv.entryFromScriptJson({ ok: true, mode: 'wod', date: '2027-03-01', classType: '스트렝스', title: '', body: '' }, '2027-03-01');
+    ok(ivBody === null, 'empty template block (classType only, no title/body) is treated as no schedule');
+    var ivHoliday = iv.entryFromScriptJson({ ok: true, mode: 'wod', date: '2027-01-01', classType: '휴강', title: '신정 휴강', body: '신정 휴강' }, '2027-01-01');
+    ok(ivHoliday && ivHoliday.classType === '휴강', 'holiday block (with 안내 줄) is kept');
+    var rEmpty = await call(ENV, '/api/wod?date=2027-03-01', memberCookie());
+    ok(rEmpty.status === 404 && rEmpty.json && rEmpty.json.error === 'no_wod', '2027-03-01 empty template row → 404 no_wod, not an empty WOD', rEmpty.raw);
+    var rShortMark = await call(ENV, '/api/wod?from=2027-02-27&to=2027-03-02', memberCookie());
+    ok(rShortMark.status === 200 && rShortMark.json && rShortMark.json.days && !rShortMark.json.days['2027-03-01'], 'short range over Feb→Mar: empty 3-4월 template day is omitted (no phantom class day)', JSON.stringify(Object.keys((rShortMark.json && rShortMark.json.days) || {})));
 
     finish();
   })().catch(function (e) {
