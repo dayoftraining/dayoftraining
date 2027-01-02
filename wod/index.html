@@ -423,13 +423,19 @@
   .add-wod-lines { font-size: 14.5px; line-height: 1.42; }
   .add-wod-empty { padding: 11px 0 1px; font-size: 12.5px; font-weight: 700; line-height: 1.5; color: var(--muted); word-break: keep-all; }
 
-  /* 기록 추가 — 여러 동작 줄(+ 동작 추가) · 활성 줄 · 줄 삭제 × · 빠른 무게 프리셋 */
-  #addRows { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+  /* 기록 추가 — 여러 동작 줄(+ 동작 추가) · 활성 줄 · 줄 삭제 × · 핵심 종목 칩 · 빠른 무게 프리셋 */
+  #addRows { display: flex; flex-direction: column; gap: 12px; }
   .add-rec-row { position: relative; }
   .add-rec-row.is-active { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; }
   .add-rec-row.has-error { border-color: var(--danger-fg); }
   .add-rec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .add-rec-head .card-label { margin: 0; }
+  .add-rec-head[hidden] { display: none; }
+  .add-ex-chips { margin: 0 0 8px; }
+  .add-ex-chips .chip { padding: 7px 12px; min-height: 34px; font-size: 12.5px; }
+  .add-chip-custom { border-style: dashed; color: var(--muted); }
+  .add-chip-custom.active { border-style: solid; }
+  .add-row-ex { margin-top: 2px; }
   .add-row-del {
     flex: 0 0 auto; width: 30px; height: 30px; border-radius: 999px;
     border: 1px solid var(--border); background: transparent; color: var(--muted);
@@ -454,11 +460,12 @@
     -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums;
   }
   .add-row-btn {
-    display: block; width: 100%; min-height: 42px; margin-top: 10px;
-    border: 1px dashed var(--accent-45); border-radius: 12px; background: transparent;
-    color: var(--lime); font-family: var(--font-body); font-size: 13px; font-weight: 800; cursor: pointer;
+    display: inline-block; margin: 8px 2px 0; padding: 5px 10px; min-height: 30px;
+    border: 0; border-radius: 999px; background: transparent;
+    color: var(--muted); font-family: var(--font-body); font-size: 12px; font-weight: 800; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
-  .add-row-btn:active { opacity: 0.7; }
+  .add-row-btn:active { opacity: 0.6; color: var(--lime); }
 
   /* 화면 공통 */
   .screen { display: flex; flex-direction: column; gap: 12px; }
@@ -1208,12 +1215,7 @@
     </div>
 
     <form id="addForm" novalidate>
-      <div class="card">
-        <div class="card-label">종목</div>
-        <div class="chips" id="addExerciseChips" role="group" aria-label="오늘의 동작"></div>
-      </div>
-
-      <!-- 동작 줄(기본 1줄) — + 동작 추가로 같은 날짜에 여러 동작을 한 번에 저장 -->
+      <!-- 동작 줄(기본 1줄) — 핵심 종목 칩 + 직접 입력(기본 숨김)을 한 카드에 합치고, + 동작 추가로 같은 날짜에 여러 동작을 한 번에 저장 -->
       <div id="addRows"></div>
       <button type="button" class="add-row-btn" id="addRowBtn">+ 동작 추가</button>
 
@@ -1353,7 +1355,6 @@
   var VIEWS = ['day', 'month'];
   // 기록 추가 단위 칩은 kg · 시간 · cal 3개 (서버 api/records.js 허용 목록은 과거 기록 호환으로 그대로 유지)
   var UNITS = ['kg', '시간', 'cal'];
-  var EXERCISES = ['Back Squat', 'Deadlift', 'Clean', 'Push Press', 'Bench Press', 'WOD'];
   var LOGOS = {
     strength: '/tv/logos/strength.png',
     hybrid: '/tv/logos/hybrid.png',
@@ -1557,8 +1558,8 @@
   function meEditStateFor(id) { return meEditState && meEditState.id === id ? meEditState : null; }
 
   var addState = {
-    classType: '', moves: [], date: '', wodOpen: false,
-    rows: [{ exercise: '', value: '', unit: 'kg', pr: null, last: null }],
+    classType: '', moves: [], chips: null, date: '', wodOpen: false,
+    rows: [newAddRow()],
     active: 0
   };
 
@@ -3365,7 +3366,7 @@
   function isZeroTimeValue(v) { return /^0{1,2}:00$/.test(String(v || '')); }
 
   function activeAddRow() {
-    if (!addState.rows.length) addState.rows.push({ exercise: '', value: '', unit: 'kg', pr: null, last: null });
+    if (!addState.rows.length) addState.rows.push(newAddRow());
     if (addState.active < 0 || addState.active >= addState.rows.length) addState.active = 0;
     return addState.rows[addState.active];
   }
@@ -3514,17 +3515,18 @@
     if (idx < 0 || idx >= addState.rows.length) return;
     addState.active = idx;
     var wrap = $('addRows');
-    if (wrap) Array.prototype.forEach.call(wrap.children, function (el, i) { el.classList.toggle('is-active', i === idx); });
+    if (wrap) Array.prototype.forEach.call(wrap.children, function (el, i) { el.classList.toggle('is-active', addState.rows.length > 1 && i === idx); });
     syncExerciseChips();
   }
 
   function buildAddRowEl(row, idx, total) {
     var el = h('div', 'card add-rec-row');
     el.setAttribute('data-row-index', String(idx));
-    if (idx === addState.active) el.classList.add('is-active');
+    // 활성 테두리는 2줄 이상일 때만 — 1줄 기본 화면은 조용하게
+    if (total > 1 && idx === addState.active) el.classList.add('is-active');
 
     var head = h('div', 'add-rec-head');
-    head.appendChild(h('span', 'card-label', '동작 ' + (idx + 1)));
+    head.appendChild(h('span', 'card-label add-rec-no', '동작 ' + (idx + 1)));
     var del = h('button', 'add-row-del', '×');
     del.type = 'button';
     del.setAttribute('aria-label', '동작 ' + (idx + 1) + ' 삭제');
@@ -3535,7 +3537,15 @@
       removeAddRow(row);
     });
     head.appendChild(del);
+    if (total <= 1) head.hidden = true;   // 1줄일 때는 동작 번호·삭제 버튼을 숨긴다
     el.appendChild(head);
+
+    // 핵심 종목 칩 + 직접 입력 칩 (예전 상단 종목 카드와 동작 입력칸을 한 카드로 합쳤다)
+    var chipsWrap = h('div', 'chips add-ex-chips');
+    if (idx === 0) chipsWrap.id = 'addExerciseChips';
+    chipsWrap.setAttribute('role', 'group');
+    chipsWrap.setAttribute('aria-label', '오늘의 동작');
+    el.appendChild(chipsWrap);
 
     var ex = document.createElement('input');
     ex.className = 'field add-row-ex';
@@ -3584,9 +3594,10 @@
     sub.appendChild(rv);
     el.appendChild(sub);
 
-    row._el = el; row._ex = ex; row._val = val; row._hint = hint; row._units = units; row._presets = presets;
+    row._el = el; row._ex = ex; row._val = val; row._hint = hint; row._units = units; row._presets = presets; row._chips = chipsWrap;
     row._presetKey = '';
     row._isAddRow = true;
+    renderRowChips(row);
     buildUnitChips(row, units);
 
     el.addEventListener('focusin', function () { if (addState.active !== idx) setActiveRow(idx); });
@@ -3594,6 +3605,7 @@
     ex.addEventListener('focus', function () { if (addState.active !== idx) setActiveRow(idx); });
     ex.addEventListener('input', function () {
       $('addMsg').hidden = true;
+      row.customOpen = true;
       row.exercise = ex.value;
       syncExerciseChips();
       updatePresetsFor(row);
@@ -3614,7 +3626,7 @@
   function renderAddRows() {
     var wrap = $('addRows');
     if (!wrap) return;
-    if (!addState.rows.length) addState.rows.push({ exercise: '', value: '', unit: 'kg', pr: null, last: null });
+    if (!addState.rows.length) addState.rows.push(newAddRow());
     if (addState.active < 0 || addState.active >= addState.rows.length) addState.active = 0;
     clear(wrap);
     addState.rows.forEach(function (row, i) {
@@ -3634,11 +3646,11 @@
   }
 
   function addAddRow() {
-    var row = { exercise: '', value: '', unit: 'kg', pr: null, last: null };
+    var row = newAddRow();
     addState.rows.push(row);
     addState.active = addState.rows.length - 1;
     renderAddRows();
-    if (row._ex) { try { row._ex.focus(); } catch (e) {} }
+    if (row._ex && !row._ex.hidden) { try { row._ex.focus(); } catch (e) {} }
     if (row._el && row._el.scrollIntoView) { try { row._el.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
   }
 
@@ -3651,11 +3663,11 @@
     renderAddRows();
     $('addMsg').hidden = true;
     var r = activeAddRow();
-    if (r && r._ex) { try { r._ex.focus(); } catch (e) {} }
+    if (r && r._ex && !r._ex.hidden) { try { r._ex.focus(); } catch (e) {} }
   }
 
   function resetAddRows() {
-    addState.rows = [{ exercise: '', value: '', unit: 'kg', pr: null, last: null }];
+    addState.rows = [newAddRow()];
     addState.active = 0;
     renderAddRows();
   }
@@ -3667,14 +3679,24 @@
     $('addMsg').textContent = '';
   }
 
-  /** 오늘(선택 날짜) WOD 본문에서 동작 칩을 뽑는다 — /edit/movements.js 사전 재사용 */
+  /** 기록 추가 줄 하나 (직접 입력 칸 펼침 상태 customOpen 포함) */
+  function newAddRow() {
+    return { exercise: '', value: '', unit: 'kg', pr: null, last: null, customOpen: false };
+  }
+
+  /** 오늘(선택 날짜) WOD 본문 텍스트 — 줄이 있으면 줄을, 없으면 body 를 쓴다 */
+  function addDayText(data) {
+    if (data) {
+      if (Array.isArray(data.lines) && data.lines.length) return data.lines.map(function (l) { return l && l.kind !== 'blank' ? String(l.text || '') : ''; }).join('\n');
+      if (data.body) return String(data.body);
+    }
+    return '';
+  }
+
+  /** 오늘(선택 날짜) WOD 본문에서 동작을 뽑는다 — /edit/movements.js 사전 재사용 */
   function extractMoves(data) {
     var MOV = window.DOT_MOVEMENTS;
-    var text = '';
-    if (data) {
-      if (Array.isArray(data.lines) && data.lines.length) text = data.lines.map(function (l) { return l && l.kind !== 'blank' ? String(l.text || '') : ''; }).join('\n');
-      else if (data.body) text = String(data.body);
-    }
+    var text = addDayText(data);
     var out = [];
     if (MOV && typeof MOV.detectMovements === 'function' && text) {
       try {
@@ -3687,34 +3709,111 @@
     return out.slice(0, 12);
   }
 
-  function renderExerciseChips() {
-    var wrap = $('addExerciseChips');
-    if (!wrap) return;
+  /* ── 당일 종목 칩 추림 (PR #99) — WOD 1순위 + 핵심 중량/동작 최대 5개, 맨 끝에 직접 입력 칩 ── */
+  var WOD_CHIP_RE = /\b(?:amrap|for\s*time|for\s*reps|emom|e\d+mom|time\s*cap|remain(?:ing)?\s*time|tabata)\b|타임\s*캡/i;
+  var ERG_CHIP_NAMES = { Row: 1, Ski: 1, Bike: 1, Erg: 1 };
+  // 기록을 잘 안 남기는 맨몸·이동·보조 동작 — 칩에서 기본 제외
+  var NOISE_CHIP_RE = /burpee|box\s*(?:step|jump)|step[-\s]?up|step[-\s]?over|air\s*squat|speed\s*squat|jump(?:ing)?\s*squat|^run$|^running$|shuttle|sprint|jog|^sit[-\s]?up$|abmat|^v[-\s]?up$|plank|jumping\s*jack|double\s*under|single\s*under|push[-\s]?up|hollow|^reverse\s*lunge$|^lunge$|lunges|broad\s*jump|bench\s*hop|side\s*step|bear\s*crawl|pogo/i;
+
+  function isNoiseChip(name) { return NOISE_CHIP_RE.test(String(name || '').trim()); }
+
+  /** 동작 목록 + WOD 본문 → 핵심 칩 (WOD 1순위 · 중량/핵심 동작 우선 · 에르그 최대 1개 · 합쳐 최대 5개) */
+  function pickDayChips(moves, text) {
+    var out = [];
+    if (WOD_CHIP_RE.test(String(text || ''))) out.push('WOD');
+    var core = [], erg = [];
+    (moves || []).forEach(function (name) {
+      if (!name) return;
+      if (ERG_CHIP_NAMES[name]) { if (erg.indexOf(name) < 0) erg.push(name); return; }
+      if (isNoiseChip(name)) return;
+      if (core.indexOf(name) < 0) core.push(name);
+    });
+    for (var i = 0; i < core.length && out.length < 5; i++) out.push(core[i]);
+    // 에르그(Row·Ski·Bike·Erg)는 핵심 중량/WOD 칩이 0~2개일 때만 1개까지 — 에르그 도배 금지
+    if (erg.length && core.length <= 2 && out.length < 5) out.push(erg[0]);
+    return out.slice(0, 5);
+  }
+
+  function isCoreChipName(name) {
+    var k = exKey(name);
+    if (!k || !addState.chips) return false;
+    for (var i = 0; i < addState.chips.length; i++) if (exKey(addState.chips[i]) === k) return true;
+    return false;
+  }
+
+  /** 직접 입력 텍스트 칸을 펼칠지 — 직접 입력 칩을 탭했거나 · 칩에 없는 종목이거나 · 뽑을 칩이 없는 날 */
+  function rowCustomVisible(row) {
+    if (!row) return false;
+    if (row.customOpen) return true;
+    if (!addState.chips) return false;
+    if (!addState.chips.length) return true;
+    var ex = String(row.exercise || '').trim();
+    if (ex && !isCoreChipName(ex)) return true;
+    return false;
+  }
+
+  /** 한 줄의 직접 입력 칸 표시·종목 칩 활성 상태를 현재 값에 맞춘다 */
+  function syncRowExerciseUi(row) {
+    if (!row) return;
+    var show = rowCustomVisible(row);
+    if (row._ex) {
+      var cur = String(row.exercise || '');
+      if (row._ex.value !== cur) row._ex.value = cur;
+      row._ex.hidden = !show;
+    }
+    var wrap = row._chips;
+    if (wrap) {
+      var v = exKey(row.exercise || '');
+      var customActive = show && !(v && isCoreChipName(row.exercise));
+      Array.prototype.forEach.call(wrap.children, function (b) {
+        if (b.classList.contains('add-chip-custom')) b.classList.toggle('active', customActive);
+        else b.classList.toggle('active', v !== '' && exKey(b.textContent) === v);
+      });
+    }
+  }
+
+  /** 한 줄 카드 안의 종목 칩 줄 — 핵심 칩들 + 맨 끝 직접 입력 칩 */
+  function renderRowChips(row) {
+    if (!row || !row._chips) return;
+    var wrap = row._chips;
     clear(wrap);
-    var moves = addState.moves && addState.moves.length ? addState.moves : EXERCISES;
-    var ar = activeAddRow();
-    var cur = exKey(ar ? ar.exercise : '');
-    moves.forEach(function (name) {
-      var b = makeButton('chip' + (exKey(name) === cur && cur ? ' active' : ''), name, function () {
-        var row = activeAddRow();
+    (addState.chips || []).forEach(function (name) {
+      var b = makeButton('chip', name, function () {
+        var idx = addState.rows.indexOf(row);
+        if (idx >= 0) setActiveRow(idx);
+        row.customOpen = false;
         row.exercise = name;
         if (row._ex) row._ex.value = name;
         $('addMsg').hidden = true;
+        syncRowExerciseUi(row);
         syncExerciseChips();
         onExerciseChanged(row);
       });
       b.type = 'button';
       wrap.appendChild(b);
     });
+    var custom = makeButton('chip add-chip-custom', '직접 입력', function () {
+      var idx = addState.rows.indexOf(row);
+      if (idx >= 0) setActiveRow(idx);
+      row.customOpen = true;
+      $('addMsg').hidden = true;
+      syncRowExerciseUi(row);
+      if (row._ex && row._ex.focus) { try { row._ex.focus(); } catch (e) {} }
+    });
+    custom.type = 'button';
+    wrap.appendChild(custom);
+    syncRowExerciseUi(row);
   }
 
+  /** 모든 줄의 종목 칩을 다시 그린다 (날짜 변경·초기화) */
+  function renderExerciseChips() {
+    addState.rows.forEach(function (row) { renderRowChips(row); });
+  }
+
+  /** 줄마다 종목 칩 활성 상태·직접 입력 칸 표시를 현재 값에 맞춘다 */
   function syncExerciseChips() {
-    var wrap = $('addExerciseChips');
-    if (!wrap) return;
-    var ar = activeAddRow();
-    var v = exKey(ar ? ar.exercise : '');
-    Array.prototype.forEach.call(wrap.children, function (b) {
-      b.classList.toggle('active', v !== '' && exKey(b.textContent) === v);
+    addState.rows.forEach(function (row) {
+      if (row._el) syncRowExerciseUi(row);
     });
   }
 
@@ -3916,11 +4015,12 @@
   function loadAddDay(force) {
     var date = $('addDate').value;
     addState.date = date;
-    if (!isDateStr(date)) { addState.moves = []; addState.classType = ''; renderExerciseChips(); syncAddDayWod(); return; }
+    if (!isDateStr(date)) { addState.moves = []; addState.chips = []; addState.classType = ''; renderExerciseChips(); syncAddDayWod(); return; }
     var cached = state.day[date];
     function apply(d) {
       addState.classType = String((d && d.classType) || '');
       addState.moves = extractMoves(d);
+      addState.chips = pickDayChips(addState.moves, addDayText(d));
       renderExerciseChips();
       refreshAddRowUiAll();
       syncAddDayWod();
@@ -3938,6 +4038,11 @@
         if (out.status === 404 || d.error === 'no_wod') { state.day[date] = { status: 'empty', data: d }; apply(null); }
         else if (out.status === 503 && (d.error === 'missing_env' || d.error === 'bad_env')) state.day[date] = { status: 'setup', missing_env: d.missing_env || 'RECORDS_SCRIPT_URL', message: d.message || '' };
         else state.day[date] = { status: 'error', statusCode: out.status, message: d.message || '' };
+        if (state.day[date].status === 'setup' || state.day[date].status === 'error') {
+          addState.moves = [];
+          addState.chips = [];
+          renderExerciseChips();
+        }
         syncAddDayWod();
       }
     });
@@ -3979,6 +4084,7 @@
         var idx = addState.rows.indexOf(row);
         if (idx >= 0) setActiveRow(idx);
         if (row._el) row._el.classList.add('has-error');
+        if (field === 'exercise') { row.customOpen = true; syncRowExerciseUi(row); }
         focusEl(field === 'value' ? row._val : row._ex);
       }
     }
@@ -4137,7 +4243,7 @@
     $('addNote').value = '';
     $('addMsg').hidden = true;
     var r = activeAddRow();
-    if (r && r._ex) { try { r._ex.focus(); } catch (e) {} }
+    if (r && r._ex && !r._ex.hidden) { try { r._ex.focus(); } catch (e) {} }
   }
 
   /* ───── 기록: 내 기록 ───── */
