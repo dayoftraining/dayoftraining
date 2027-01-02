@@ -1200,6 +1200,92 @@ def main():
         check('L5: re-entering the TV code from the gate recovers the WOD screen', l5b['gateHidden'] and l5b['lock'] == '0' and 'Thruster' in l5b['content'], l5b)
         ctxL5.close()
 
+        # ── 26) 시즌 배지(● 새해) 탭 → 새해 테마 OFF/ON + 새로고침 유지 + 팀 클릭 복귀 무충돌 + 로고 다크/화이트 유지 ──
+        ctxSS = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=1, locale='ko-KR')
+        ctxSS.add_init_script(INTERVAL_INIT)
+        ctxSS.add_cookies([{'name': 'dot_team_read', 'value': 'read-ok', 'url': base}])
+        pss = ctxSS.new_page()
+        pss.on('pageerror', lambda e: errors.append('season: ' + str(e)))
+        pss.route('**/*', route)
+        pss.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=newyear&refresh=120' % TODAY, wait_until='domcontentloaded')
+        pss.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pss.wait_for_timeout(500)
+        t0 = pss.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            tag: c.tagName, type: c.getAttribute('type'), hidden: c.hidden, visible: !!c.getBoundingClientRect().width,
+            text: c.textContent.trim(), pressed: c.getAttribute('aria-pressed'), newyear: document.documentElement.getAttribute('data-newyear'),
+            theme: document.documentElement.getAttribute('data-theme') }; }""")
+        check('season badge on /tv is a real <button type=button> labelled 새해 with aria-pressed=true on newyear theme',
+              t0['tag'] == 'BUTTON' and t0['type'] == 'button' and not t0['hidden'] and t0['visible'] and t0['text'] == '새해'
+              and t0['pressed'] == 'true' and t0['newyear'] == '1' and t0['theme'] == 'dark', t0)
+        pss.click('#seasonChip')
+        pss.wait_for_timeout(200)
+        t1 = pss.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            hidden: c.hidden, visible: !!c.getBoundingClientRect().width, pressed: c.getAttribute('aria-pressed'),
+            off: c.classList.contains('is-off'), newyear: document.documentElement.getAttribute('data-newyear'),
+            theme: document.documentElement.getAttribute('data-theme'),
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('tapping ● 새해 on /tv turns the newyear theme OFF, keeps the badge faintly visible, and does not toggle theme',
+              t1['newyear'] == '0' and t1['pressed'] == 'false' and t1['off'] and t1['visible'] and not t1['hidden']
+              and t1['theme'] == 'dark' and t1['stored'] == '1', t1)
+        pss.reload(wait_until='domcontentloaded')
+        pss.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        pss.wait_for_timeout(500)
+        t2 = pss.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            hidden: c.hidden, pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+            newyear: document.documentElement.getAttribute('data-newyear'),
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('season OFF persists across /tv reload (faint badge, aria-pressed=false, data-newyear=0)',
+              t2['newyear'] == '0' and t2['pressed'] == 'false' and t2['off'] and not t2['hidden'] and t2['stored'] == '1', t2)
+        pss.click('#seasonChip')
+        pss.wait_for_timeout(200)
+        t3 = pss.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+            newyear: document.documentElement.getAttribute('data-newyear'),
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('tapping the faint badge again turns the /tv newyear theme back ON (storage cleared)',
+              t3['newyear'] == '1' and t3['pressed'] == 'true' and not t3['off'] and t3['stored'] is None, t3)
+        # 로고 탭 = 다크/화이트 전환 유지 (화이트에서는 새해 테마·배지 숨김, 다크로 돌아오면 그대로 ON)
+        pss.click('#brandLogo')
+        pss.wait_for_timeout(250)
+        t4 = pss.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), newyear: document.documentElement.getAttribute('data-newyear'),
+            chipDisplay: getComputedStyle(document.getElementById('seasonChip')).display })""")
+        check('logo tap on /tv still toggles dark→white; newyear state kept and badge hidden in white',
+              t4['theme'] == 'white' and t4['newyear'] == '1' and t4['chipDisplay'] == 'none', t4)
+        pss.click('#brandLogo')
+        pss.wait_for_timeout(250)
+        t5 = pss.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), newyear: document.documentElement.getAttribute('data-newyear'),
+            chipDisplay: getComputedStyle(document.getElementById('seasonChip')).display })""")
+        check('logo tap toggles white→dark on /tv and the season badge returns',
+              t5['theme'] == 'dark' and t5['newyear'] == '1' and t5['chipDisplay'] != 'none', t5)
+        # 팀 화면(아무 곳 클릭 → WOD 복귀)과 무충돌: 팀 화면에서 배지를 눌러도 팀 화면이 유지된다
+        pss.keyboard.press('g')
+        pss.wait_for_timeout(700)
+        check('26 setup: team view opened for chip-click test',
+              pss.is_visible('#teamPanel') and pss.evaluate("() => document.getElementById('screen').classList.contains('is-team')"))
+        pss.click('#seasonChip')
+        pss.wait_for_timeout(300)
+        t6 = pss.evaluate("""() => ({ panelHidden: document.getElementById('teamPanel').hidden,
+            isTeam: document.getElementById('screen').classList.contains('is-team'),
+            newyear: document.documentElement.getAttribute('data-newyear'),
+            pressed: document.getElementById('seasonChip').getAttribute('aria-pressed') })""")
+        check('tapping ● 새해 inside team view toggles the season OFF without closing the team view',
+              not t6['panelHidden'] and t6['isTeam'] and t6['newyear'] == '0' and t6['pressed'] == 'false', t6)
+        pss.click('#seasonChip')
+        pss.wait_for_timeout(250)
+        pss.click('#teamPanel')
+        pss.wait_for_timeout(500)
+        t7 = pss.evaluate("""() => ({ panelHidden: document.getElementById('teamPanel').hidden,
+            isTeam: document.getElementById('screen').classList.contains('is-team'),
+            content: document.getElementById('content').innerText, newyear: document.documentElement.getAttribute('data-newyear') })""")
+        check('clicking the team panel afterward still closes team view → WOD back (PR #84 intact)',
+              t7['panelHidden'] and not t7['isTeam'] and 'Thruster' in t7['content'] and t7['newyear'] == '1', t7)
+        # 시즌 기간이 아니면(?season=off) 배지는 기존대로 숨김
+        pss.goto(base + '/tv?date=%s&theme=dark&xmas=0&season=off&refresh=120' % TODAY, wait_until='domcontentloaded')
+        pss.wait_for_function("() => document.getElementById('screen').dataset.state === 'wod'", timeout=8000)
+        t8 = pss.evaluate("""() => ({ hidden: document.getElementById('seasonChip').hidden, newyear: document.documentElement.getAttribute('data-newyear') })""")
+        check('outside the season (?season=off) the /tv season badge stays hidden as before', t8['hidden'] and t8['newyear'] == '0', t8)
+        ctxSS.close()
+
         check('no JS page errors', len(errors) == 0, errors[:3])
         browser.close()
 

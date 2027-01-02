@@ -73,7 +73,11 @@
     }
     var today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
     var f = forced(new URLSearchParams(location.search));
-    document.documentElement.setAttribute('data-season', f === null ? byDate(today) : f);
+    var sid = f === null ? byDate(today) : f;
+    // 시즌 배지를 눌러 끈 상태(dot_season_off:<시즌ID>)는 첫 페인트부터 반영한다 — 새 시즌이 오면 키가 달라 다시 켜진다.
+    var soff = false;
+    if (sid) { try { soff = localStorage.getItem('dot_season_off:' + sid) === '1'; } catch (e) {} }
+    document.documentElement.setAttribute('data-season', soff ? '' : sid);
     window.WOD_SEASONS = { list: SEASONS, byDate: byDate, forced: forced };
   })();
 </script>
@@ -265,12 +269,19 @@
   .top-right { display: inline-flex; align-items: center; gap: 8px; }
   .season-chip {
     display: inline-flex; align-items: center; gap: 5px;
+    font-family: inherit;
     font-size: 11px; font-weight: 800; letter-spacing: 0.01em; line-height: 1;
     color: var(--season-fg); background: var(--season-tint);
     border: 1px solid var(--season-tint-line);
     padding: 4px 9px 4px 7px; border-radius: 999px; white-space: nowrap;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
   }
+  .season-chip:active { transform: scale(0.97); }
   .season-chip[hidden] { display: none; }
+  /* 시즌 테마 OFF — 다시 켤 수 있게 숨기지 않고 은은한 비활성 모양으로만 남긴다 */
+  .season-chip.is-off { color: var(--muted); background: transparent; border-color: var(--border); opacity: 0.86; }
+  .season-chip.is-off .season-dot { background: var(--muted); opacity: 0.55; }
   .season-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--season-b); }
 
   body::before { content: none; }
@@ -322,7 +333,7 @@
     padding: 12px 16px calc(96px + env(safe-area-inset-bottom, 0px));
     transition: background 0.18s ease, color 0.18s ease;
   }
-  body.member { padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
+  body.member, body.no-tabs { padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
 
   :focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 
@@ -360,11 +371,19 @@
   .brand:active { opacity: 0.55; transform: scale(0.97); }
   .brand img { display: block; height: 21px; width: auto; filter: var(--brand-filter); }
   .top-tag {
+    font-family: inherit;
     font-size: 12px; font-weight: 800; color: var(--lime);
     background: var(--accent-12);
     border: 1px solid var(--accent-30);
     padding: 5px 11px; border-radius: 999px;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
   }
+  .top-tag:active { transform: scale(0.97); }
+  .top-tag:disabled { cursor: default; }
+  .top-tag:disabled:active { transform: none; }
+  /* 기록 탭 OFF — 버튼은 은은한 비활성 모양으로 남아 다시 켤 수 있다 */
+  .top-tag.is-off { color: var(--muted); background: transparent; border-color: var(--border); opacity: 0.86; }
 
   /* 데모 배너 */
   .demo-bar {
@@ -382,6 +401,27 @@
     border-radius: 9px; padding: 6px 9px; text-decoration: none; cursor: pointer;
     text-align: center; white-space: nowrap;
   }
+
+  /* 기록 추가 탭 — 선택한 날짜 WOD 접힘 카드 */
+  .day-wod-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    overflow: hidden;
+  }
+  .day-wod-toggle {
+    display: flex; align-items: center; gap: 6px; width: 100%;
+    background: none; border: 0; margin: 0; padding: 11px 13px;
+    font-family: var(--font-body); font-size: 12.5px; font-weight: 800; line-height: 1.35;
+    color: var(--muted); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    word-break: keep-all;
+  }
+  .day-wod-toggle:active { opacity: 0.7; }
+  .day-wod-caret { flex: 0 0 auto; width: 11px; text-align: center; font-size: 11px; }
+  .day-wod-body { padding: 0 13px 13px; border-top: 1px solid var(--border); }
+  .day-wod-body[hidden] { display: none; }
+  .add-wod-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 0 8px; }
+  .add-wod-class { font-size: 11px; font-weight: 900; color: var(--lime); border: 1px solid var(--accent-35); border-radius: 999px; padding: 3px 9px; }
+  .add-wod-lines { font-size: 14.5px; line-height: 1.42; }
+  .add-wod-empty { padding: 11px 0 1px; font-size: 12.5px; font-weight: 700; line-height: 1.5; color: var(--muted); word-break: keep-all; }
 
   /* 화면 공통 */
   .screen { display: flex; flex-direction: column; gap: 12px; }
@@ -729,13 +769,22 @@
   .field-label.first { margin-top: 0; }
   .opt { color: var(--muted); font-weight: 600; }
   .field {
-    width: 100%; min-height: 48px;
+    display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 48px;
     border-radius: 12px; border: 1px solid var(--border);
     background: var(--bg); color: var(--text);
     font-family: var(--font-body); font-size: 16px; font-weight: 600;
     padding: 10px 14px; outline: none;
     color-scheme: inherit;
   }
+  /* iOS Safari: <input type="date"> 의 고유 너비 때문에 카드 오른쪽 밖으로 튀어나오는 현상 방지 */
+  input[type="date"].field {
+    display: block; width: 100%; max-width: 100%; min-width: 0;
+    box-sizing: border-box; -webkit-appearance: none; appearance: none;
+    text-align: left;
+  }
+  input[type="date"].field::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; }
+  input[type="date"].field::-webkit-datetime-edit { min-width: 0; padding: 0; }
+  .card, #addForm { min-width: 0; max-width: 100%; }
   .field::placeholder { color: var(--placeholder); font-weight: 500; }
   .field:focus { border-color: var(--lime); }
   .textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
@@ -891,11 +940,23 @@
   }
   .wod-gate[hidden] { display: none; }
   .wod-gate-card {
+    position: relative;
     display: flex; flex-direction: column; align-items: center; text-align: center;
     gap: 8px; width: 100%; max-width: 400px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 30px 20px 22px;
   }
+  /* 코치·TV 쿠키 세션에서 회원 기록을 추가로 열 때만 보이는 닫기(×) 버튼 */
+  .wod-gate-close {
+    position: absolute; top: 10px; right: 10px;
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wod-gate-close[hidden] { display: none; }
+  .wod-gate-close:active { transform: scale(0.95); }
   .wod-gate-logo { display: block; height: 21px; width: auto; filter: var(--brand-filter); }
   .wod-gate-title {
     margin: 10px 0 0; font-family: var(--font-display); font-weight: 400;
@@ -1029,8 +1090,8 @@
       <img src="/images/logo-light.png" alt="DAY OF TRAINING" width="140" height="21">
     </button>
     <div class="top-right">
-      <span class="season-chip" id="seasonChip" hidden><span class="season-dot" aria-hidden="true"></span><span id="seasonLabel"></span></span>
-      <span class="top-tag">WOD 기록</span>
+      <button type="button" class="season-chip" id="seasonChip" hidden aria-pressed="true" title="시즌 테마 켜기/끄기"><span class="season-dot" aria-hidden="true"></span><span id="seasonLabel"></span></button>
+      <button type="button" class="top-tag" id="recordsToggle" aria-pressed="true" title="기록 탭 숨기기">WOD 기록</button>
     </div>
   </header>
 
@@ -1086,6 +1147,14 @@
   <section class="screen" id="screen-add" hidden>
     <div class="section-head">
       <h1 class="title">기록 추가</h1>
+    </div>
+
+    <!-- 선택한 날짜의 WOD 접힘 카드 — 기본 접힘, 누르면 펼쳐 본문을 보여 준다 (이미 불러온 state.day[date] 재사용) -->
+    <div class="day-wod-card" id="addDayWod">
+      <button type="button" class="day-wod-toggle" id="addDayWodToggle" aria-expanded="false" aria-controls="addDayWodBody">
+        <span class="day-wod-caret" aria-hidden="true">▸</span><span id="addDayWodTitle">오늘 WOD 보기</span>
+      </button>
+      <div class="day-wod-body" id="addDayWodBody" hidden></div>
     </div>
 
     <form id="addForm" novalidate>
@@ -1179,6 +1248,7 @@
 <!-- 회원 확인 게이트 — 통과 전에는 .shell·tabbar 를 숨기고 이 화면만 보여 준다 (8주 유지) -->
 <div id="wodGate" class="wod-gate" role="dialog" aria-modal="true" aria-labelledby="wodGateTitle" hidden>
   <div class="wod-gate-card">
+    <button type="button" id="wodGateClose" class="wod-gate-close" aria-label="닫기" title="닫기" hidden>×</button>
     <img class="wod-gate-logo" src="/images/logo-light.png" alt="DAY OF TRAINING" width="140" height="21">
     <h1 id="wodGateTitle" class="wod-gate-title">회원 확인</h1>
     <form id="wodGateForm" class="wod-gate-form" novalidate>
@@ -1231,6 +1301,7 @@
 
   var DEMO_KEY = 'dot_wod_demo_v2';
   var THEME_KEY = 'dot_wod_theme';
+  var RECORDS_UI_KEY = 'dot_wod_records_ui';   // '0' 이면 하단 기록 탭 숨김(기본 ON) — 화면 표시만 기억한다
   var THEMES = ['dark', 'white'];
   var THEME_LABELS = { dark: '다크', white: '화이트' };
   var MAX_NICKNAME = 16;
@@ -1238,12 +1309,8 @@
 
   var TABS = ['wod', 'add', 'me', 'board'];
   var VIEWS = ['day', 'month'];
-  var UNITS = ['kg', 'lb', '회', '라운드', '시간', 'm'];
-  // M3: 거리(m) 단위로 추정할 에르그·러닝 이름 — 정확히 일치할 때만 m (웨이트 로우는 kg)
-  var DISTANCE_MOVES = {};
-  ['row', 'row erg', 'rowerg', 'rowing', 'rower', 'ski', 'ski erg', 'skierg', 'run', 'run erg', 'runerg', 'running',
-    'treadmill', 'bike', 'bike erg', 'bikeerg', 'assault bike', 'echo bike', 'air bike', 'erg', 'single erg', 'any erg'
-  ].forEach(function (n) { DISTANCE_MOVES[n] = 1; });
+  // 기록 추가 단위 칩은 kg · 시간 2개만 (서버 api/records.js 허용 목록은 과거 기록 호환으로 그대로 유지)
+  var UNITS = ['kg', '시간'];
   var EXERCISES = ['Back Squat', 'Deadlift', 'Clean', 'Push Press', 'Bench Press', 'WOD'];
   var LOGOS = {
     strength: '/tv/logos/strength.png',
@@ -1437,17 +1504,31 @@
     day: {},                  // date -> { status, data, message, missing_env, statusCode }
     rangeData: {},            // 'from|to' -> { status, days, ... }
     summaryOpen: false, moveFilter: '', typeFilter: '',
+    recordsUi: true,          // 하단 기록 탭(4탭 바) 표시 여부 — WOD 기록 버튼으로 켜고 끈다(저장값 dot_wod_records_ui)
     board: {},
     me: { status: 'idle' }
   };
 
-  var addState = { unit: 'kg', classType: '', moves: [], date: '', last: null, pr: null };
+  var addState = { unit: 'kg', classType: '', moves: [], date: '', last: null, pr: null, wodOpen: false };
 
   /* ───────────────────────── 시즌 포인트 (/tv 시즌 캘린더 연동) ───────────────────────── */
 
   function seasonById(id) {
     for (var i = 0; i < SEASONS.length; i++) if (SEASONS[i].id === id) return SEASONS[i];
     return null;
+  }
+
+  // 시즌 테마 OFF 저장 — 시즌 ID별 키(dot_season_off:<id>)라 새 시즌이 오면 저절로 다시 켜진다. /tv·/edit 과 같은 키를 쓴다.
+  function isSeasonOff(id) {
+    if (!id) return false;
+    try { return localStorage.getItem('dot_season_off:' + id) === '1'; } catch (e) { return false; }
+  }
+  function setSeasonOff(id, off) {
+    if (!id) return;
+    try {
+      if (off) localStorage.setItem('dot_season_off:' + id, '1');
+      else localStorage.removeItem('dot_season_off:' + id);
+    } catch (e) {}
   }
 
   // 보이는 날짜(앵커)가 시즌 기간이면 그 시즌, 아니면 보이는 범위가 시즌과 겹칠 때만 그 시즌(월간 12월 → 크리스마스 등).
@@ -1470,16 +1551,45 @@
     return { anchor: state.dayDate, from: state.dayDate, to: state.dayDate };
   }
 
+  var lastSeasonRange = null;
   function applySeasonFor(anchor, from, to) {
+    lastSeasonRange = { anchor: anchor, from: from, to: to };
     var id = seasonForRange(anchor, from, to);
-    if (document.documentElement.getAttribute('data-season') !== id) {
-      document.documentElement.setAttribute('data-season', id);
-    }
     var chip = $('seasonChip'), label = $('seasonLabel');
-    if (!chip || !label) return;
     var s = seasonById(id);
-    if (s && s.label) { label.textContent = s.label; chip.hidden = false; }
-    else { label.textContent = ''; chip.hidden = true; }
+    var hasSeason = !!(s && s.label);
+    var off = hasSeason && isSeasonOff(id);
+    var themeId = (hasSeason && !off) ? id : '';
+    if (document.documentElement.getAttribute('data-season') !== themeId) {
+      document.documentElement.setAttribute('data-season', themeId);
+    }
+    if (!chip || !label) return;
+    if (hasSeason) {
+      label.textContent = s.label;
+      chip.hidden = false;
+      chip.setAttribute('data-season-id', id);
+      chip.setAttribute('aria-pressed', off ? 'false' : 'true');
+      chip.setAttribute('aria-label', s.label + ' 테마 ' + (off ? '켜기' : '끄기'));
+      chip.title = s.label + ' 테마 ' + (off ? '켜기' : '끄기');
+      chip.classList.toggle('is-off', off);
+    } else {
+      label.textContent = '';
+      chip.hidden = true;
+      chip.classList.remove('is-off');
+      chip.removeAttribute('data-season-id');
+      chip.setAttribute('aria-pressed', 'true');
+      chip.removeAttribute('aria-label');
+      chip.removeAttribute('title');
+    }
+  }
+
+  function toggleSeasonTheme() {
+    var chip = $('seasonChip');
+    var id = chip && chip.getAttribute('data-season-id');
+    if (!id) return;
+    setSeasonOff(id, !isSeasonOff(id));
+    if (lastSeasonRange) applySeasonFor(lastSeasonRange.anchor, lastSeasonRange.from, lastSeasonRange.to);
+    else applySeason();
   }
 
   function applySeason() {
@@ -2715,7 +2825,7 @@
     var moves = [];
     names.forEach(function (name) {
       if (!MOV) return;
-      if (MOV.isErgName(name) || MOV.isBurpeeFamilyName(name)) return;
+      if (MOV.isErgName(name) || name === 'Erg' || MOV.isBurpeeFamilyName(name)) return;
       var arr = data.idx.byMovement[name] || [];
       var dates = {};
       arr.forEach(function (o) { dates[o.date] = true; });
@@ -2989,7 +3099,7 @@
     if (!acts) return;
     clear(acts);
     var entry = currentDayEntry();
-    var show = state.withRecords && state.range === 'day' && entry.status === 'ok';
+    var show = state.withRecords && state.recordsUi && state.range === 'day' && entry.status === 'ok';
     acts.hidden = !show;
     if (!show) return;
     var date = state.dayDate;
@@ -3098,6 +3208,51 @@
   }
 
   /* ═════════════════════ 기록 탭 (단일 로그인 · 서버 세션) ═════════════════════ */
+
+  // 오른쪽 위 `WOD 기록` 버튼 = 하단 4탭 바 표시 토글 (순수 화면 표시만 — 로그인 세션·API 권한은 건드리지 않는다)
+  function readRecordsUi() {
+    try { return localStorage.getItem(RECORDS_UI_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function saveRecordsUi() {
+    try { localStorage.setItem(RECORDS_UI_KEY, state.recordsUi ? '1' : '0'); } catch (e) {}
+  }
+  function applyRecordsUi() {
+    var on = !!(state.withRecords && state.recordsUi);
+    var bar = $('tabbar');
+    var btn = $('recordsToggle');
+    if (bar) bar.hidden = !on;
+    document.body.classList.toggle('no-tabs', !!(state.withRecords && !on));
+    if (btn) {
+      if (!state.withRecords) {
+        // 코치·TV 읽기 전용(기록 탭이 원래 없는 세션) — API 권한은 그대로(기록 401)이고
+        // 버튼은 회원 로그인 입구로 동작한다(은은한 OFF 모양 · 누르면 #wodGate 로그인).
+        btn.disabled = false;
+        btn.textContent = 'WOD 기록';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', '회원 로그인하고 기록 보기');
+        btn.title = '회원 로그인하고 기록 보기';
+        btn.classList.add('is-off');
+        return;
+      }
+      btn.disabled = false;
+      btn.textContent = 'WOD 기록';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.classList.toggle('is-off', !on);
+      btn.title = on ? '기록 탭 숨기기' : '기록 탭 보기';
+    }
+    if (state.withRecords && !on && state.tab !== 'wod') setTab('wod');
+  }
+  function toggleRecordsUi() {
+    if (!state.withRecords) {
+      // 코치·TV 쿠키만 있는 세션 — 회원 로그인 게이트를 띄우고, 닫기 × 로 와드 보기로 돌아온다
+      if (appStarted) showGate('', true);
+      return;
+    }
+    state.recordsUi = !state.recordsUi;
+    saveRecordsUi();
+    applyRecordsUi();
+    if (state.tab === 'wod') refreshUI();
+  }
 
   function setTab(tab) {
     if (TABS.indexOf(tab) < 0) tab = 'wod';
@@ -3220,7 +3375,6 @@
     });
     var val = $('addValue');
     if (u === '시간') val.setAttribute('inputmode', 'text');
-    else if (u === '회' || u === '라운드' || u === 'm') val.setAttribute('inputmode', 'numeric');
     else val.setAttribute('inputmode', 'decimal');
     if (!keepPlaceholder) updateAddHint();
   }
@@ -3237,15 +3391,13 @@
     if (nick) nick.hidden = !!(state.supportsPrivacy && pub && !pub.checked);
   }
 
-  /** 선택한 동작으로 기본 단위를 고른다 (kg / 회 / m / 라운드 / 시간) */
+  /** 선택한 동작으로 기본 단위를 고른다 — 칩은 kg · 시간 2개뿐 (기본 kg, 시간 종목만 필요 시 시간) */
   function inferUnit(exercise) {
     var n = String(exercise || '').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!n) return 'kg';
-    // M3: 에르그·러닝 이름과 정확히 일치할 때만 거리(m)로 본다 — Dumbbell Row · Upright Row 같은 웨이트 로우는 kg.
-    if (DISTANCE_MOVES[n]) return 'm';
-    if (/(squat|deadlift|press|clean|snatch|jerk|thruster|curl|swing|lunge|ohp|rdl|gto|extension|pull-over|good ?morning|hip thrust|carry|\bdl\b|\brow\b)/i.test(n) && !/(air squat|bodyweight only)/i.test(n)) return 'kg';
-    if (/(wod|round|amrap)/i.test(n)) return '라운드';
-    return '회';
+    // AMRAP · For Time · EMOM · WOD · 시간 표기만 시간, 나머지(에르그 · 횟수 포함)는 kg
+    if (/(amrap|for\s*time|emom|time\s*cap|e\d+mom|\bwod\b|시간|\d\s*(?:분|초)|:\d{1,2})/i.test(n)) return '시간';
+    return 'kg';
   }
 
   function meRecords() {
@@ -3285,8 +3437,6 @@
     // placeholder — 직전 기록값 힌트 (없으면 단위별 예시)
     if (found.last) val.placeholder = '지난 기록 ' + found.last.value;
     else if (unit === '시간') val.placeholder = '예: 12:30';
-    else if (unit === 'm') val.placeholder = '예: 2000';
-    else if (unit === '회' || unit === '라운드') val.placeholder = '예: 5';
     else val.placeholder = '예: 100';
     // 한 줄: 지난 최고(PR) + 직전이 다르면 최근 기록까지
     var bits = [];
@@ -3309,20 +3459,95 @@
     updateAddHint();
   }
 
+  /** 기록 추가 화면 상단 접힘 카드의 제목 — 오늘이면 '오늘 WOD 보기', 다른 날이면 '1/2 (토) WOD 보기' */
+  function addDayWodLabel(date) {
+    if (!isDateStr(date)) return 'WOD 보기';
+    if (date === todayKst()) return '오늘 WOD 보기';
+    return shortMD(date) + ' (' + DOW_KO[dowOf(date)] + ') WOD 보기';
+  }
+
+  /** 기록 추가 탭 — 선택 날짜의 WOD 를 state.day[date] 재사용으로 접힘/펼침 렌더한다 */
+  function renderAddDayWod(date) {
+    var body = $('addDayWodBody');
+    if (!body) return;
+    clear(body);
+    if (!isDateStr(date)) return;
+    var entry = state.day[date];
+    if (!entry || entry.status === 'loading') { body.appendChild(h('div', 'add-wod-empty', 'WOD를 불러오는 중…')); return; }
+    if (entry.status === 'setup') { body.appendChild(h('div', 'add-wod-empty', entry.message || 'WOD 설정 대기 중')); return; }
+    if (entry.status === 'error') { body.appendChild(h('div', 'add-wod-empty', 'WOD를 불러오지 못했어요.')); return; }
+    if (entry.status === 'empty') { body.appendChild(h('div', 'add-wod-empty', '등록된 WOD가 없어요.')); return; }
+
+    var data = entry.data || {};
+    var ct = String(data.classType || '').trim();
+    var lines = Array.isArray(data.lines) ? data.lines.slice() : [];
+    if (!lines.length && data.body) lines = [{ kind: 'paragraph', text: String(data.body) }];
+    if (!showNote) {
+      lines = lines.filter(function (l) { return l && l.kind !== 'note'; });
+      while (lines.length && lines[lines.length - 1] && lines[lines.length - 1].kind === 'blank') lines.pop();
+      while (lines.length && lines[0] && lines[0].kind === 'blank') lines.shift();
+    }
+
+    if (ct) {
+      var head = h('div', 'add-wod-head');
+      head.appendChild(h('span', 'add-wod-class', ct));
+      body.appendChild(head);
+    }
+
+    var hasText = lines.some(function (l) { return l && l.kind !== 'blank' && String(l.text || '').trim(); });
+    if (!hasText) {
+      body.appendChild(h('div', 'add-wod-empty', holidayCenterLabel(data) || '등록된 WOD가 없어요.'));
+      return;
+    }
+
+    var linesEl = h('div', 'wod-lines add-wod-lines');
+    var inHead = true;
+    lines.forEach(function (line) {
+      var kind = line && line.kind;
+      if (kind === 'numbered' || kind === 'lettered' || kind === 'bulleted') inHead = false;
+      var el = renderLine(line);
+      if ((line && line.fmt) || (inHead && kind === 'paragraph' && /(\d\s*min|AMRAP|EMOM|E\d+MOM|For Time|Team of|ON\s*\/)/i.test(line.text || ''))) el.className += ' ln-format';
+      linesEl.appendChild(el);
+    });
+    body.appendChild(linesEl);
+    relaxWideChunks(linesEl);
+  }
+
+  /** 접힘 카드 상태(제목·화살표·펼침 여부)를 현재 날짜에 맞춰 동기화 — 날짜를 바꾸거나 데이터가 도착할 때마다 호출 */
+  function syncAddDayWod() {
+    var toggle = $('addDayWodToggle'), title = $('addDayWodTitle'), body = $('addDayWodBody');
+    if (!toggle || !body) return;
+    var date = $('addDate') ? $('addDate').value : addState.date;
+    var open = !!addState.wodOpen;
+    if (title) title.textContent = addDayWodLabel(date);
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var caret = toggle.querySelector('.day-wod-caret');
+    if (caret) caret.textContent = open ? '▾' : '▸';
+    body.hidden = !open;
+    if (open) renderAddDayWod(date); else clear(body);
+  }
+
+  function toggleAddDayWod() {
+    addState.wodOpen = !addState.wodOpen;
+    syncAddDayWod();
+  }
+
   /** 기록 추가 화면: 선택 날짜의 WOD 를 불러와 수업 종류(저장용)·동작 칩·힌트를 채운다 */
   function loadAddDay(force) {
     var date = $('addDate').value;
     addState.date = date;
-    if (!isDateStr(date)) { addState.moves = []; addState.classType = ''; renderExerciseChips(); return; }
+    if (!isDateStr(date)) { addState.moves = []; addState.classType = ''; renderExerciseChips(); syncAddDayWod(); return; }
     var cached = state.day[date];
     function apply(d) {
       addState.classType = String((d && d.classType) || '');
       addState.moves = extractMoves(d);
       renderExerciseChips();
       onExerciseChanged();
+      syncAddDayWod();
     }
     if (cached && cached.status === 'ok' && !force) { apply(cached.data); return; }
     if (cached && cached.status === 'empty' && !force) { apply(null); return; }
+    syncAddDayWod();   // 펼쳐져 있으면 짧은 로딩(또는 이전 데이터)을 바로 보여 준다
     request('GET', '/api/wod', { date: date }).then(function (out) {
       if ($('addDate').value !== date) return;
       var d = out.data || {};
@@ -3330,8 +3555,10 @@
         state.day[date] = { status: 'ok', data: d };
         apply(d);
       } else {
-        if (out.status === 404 || d.error === 'no_wod') state.day[date] = { status: 'empty', data: d };
-        apply(null);
+        if (out.status === 404 || d.error === 'no_wod') { state.day[date] = { status: 'empty', data: d }; apply(null); }
+        else if (out.status === 503 && (d.error === 'missing_env' || d.error === 'bad_env')) state.day[date] = { status: 'setup', missing_env: d.missing_env || 'RECORDS_SCRIPT_URL', message: d.message || '' };
+        else state.day[date] = { status: 'error', statusCode: out.status, message: d.message || '' };
+        syncAddDayWod();
       }
     });
   }
@@ -3759,17 +3986,14 @@
   }
 
   function startApp() {
+    appStarted = true;
     // 회원 세션(dot_wod_member)이 있을 때만 기록 탭을 연다 — 코치·TV 읽기 쿠키는 와드 보기만
     state.withRecords = !!(DEMO || auth.member);
+    state.recordsUi = readRecordsUi();
     if (!state.withRecords) {
-      ['screen-add', 'screen-me', 'screen-board', 'tabbar'].forEach(function (id) {
-        var el = $(id);
-        if (el && el.parentNode) el.parentNode.removeChild(el);
-      });
       document.body.classList.add('member');
-      var tag = document.querySelector('.top-tag');
-      if (tag) tag.textContent = 'WOD';
     }
+    applyRecordsUi();
     var sw0 = $('screen-wod');
     if (sw0) sw0.hidden = false;
     var drEl = $('demoReal');
@@ -3794,6 +4018,12 @@
 
     // 테마: 브랜드 로고 클릭/탭
     bindThemeLogo($('brandLogo'));
+
+    // 시즌 배지 탭 → 시즌 테마 OFF/ON · 오른쪽 위 WOD 기록 탭 → 하단 기록 탭 OFF/ON
+    var seasonChipEl = $('seasonChip');
+    if (seasonChipEl) seasonChipEl.addEventListener('click', function (ev) { ev.preventDefault(); toggleSeasonTheme(); });
+    var recordsToggleEl = $('recordsToggle');
+    if (recordsToggleEl) recordsToggleEl.addEventListener('click', function (ev) { ev.preventDefault(); toggleRecordsUi(); });
 
     // 주소 옵션: ?date= ?range= ?view=  (예전 ?range=week 는 월간으로 잇는다)
     var dparam = params.get('date');
@@ -3851,6 +4081,7 @@
       var tparam = params.get('tab');
       var hash = (location.hash || '').replace('#', '');
       var initialTab = TABS.indexOf(tparam) >= 0 ? tparam : (TABS.indexOf(hash) >= 0 ? hash : 'wod');
+      if (!state.recordsUi) initialTab = 'wod';   // 기록 탭 OFF 면 와드 화면만
       if (isDateStr(dparam)) $('addDate').value = dparam; else $('addDate').value = todayKst();
       state.boardDate = state.dayDate;
 
@@ -3871,6 +4102,8 @@
 
       // 기록 추가
       $('addForm').addEventListener('submit', handleAddSubmit);
+      var addDayWodT = $('addDayWodToggle');
+      if (addDayWodT) addDayWodT.addEventListener('click', function () { toggleAddDayWod(); });
       $('addExercise').addEventListener('input', function () { $('addMsg').hidden = true; syncExerciseChips(); updateAddHint(); });
       $('addExercise').addEventListener('change', onExerciseChanged);
       $('addDate').addEventListener('change', function () { $('addMsg').hidden = true; loadAddDay(true); });
@@ -3900,6 +4133,8 @@
    * 하나를 확인하고, 통과한 팀에만 startApp() 으로 WOD·기록 화면을 초기화한다(통과 전엔 /api/wod 데이터 호출 없음).
    * 로그인 성공 1회로 56일(8주) HttpOnly 쿠키가 발급된다. */
   var auth = { member: false, coach: false, read: false };
+  var appStarted = false;     // startApp() 이 한 번이라도 실행됐는지 — 코치 세션에서 회원 로그인 추가 성공 시 새로고침 판단
+  var gateCancelable = false; // 코치/TV 세션에서 토글로 연 로그인 게이트인지 (닫기 × · Esc 허용)
 
   function formatPhoneInput(v) {
     var d = String(v || '').replace(/\D/g, '').slice(0, 11);
@@ -3916,10 +4151,13 @@
     el.hidden = !text;
   }
 
-  function showGate(msg) {
+  function showGate(msg, cancelable) {
+    gateCancelable = !!cancelable;
     document.documentElement.setAttribute('data-wod-lock', '1');
     var g = $('wodGate');
     if (g) g.hidden = false;
+    var cl = $('wodGateClose');
+    if (cl) cl.hidden = !gateCancelable;
     gateMsg(msg || '');
     var nm = $('wodGateName');
     if (nm) { try { nm.focus(); } catch (e) {} }
@@ -3931,6 +4169,18 @@
     document.documentElement.removeAttribute('data-wod-lock');
     var bar = $('memberBar');
     if (bar) bar.hidden = !(auth.member && !DEMO);
+  }
+
+  function closeGateFromToggle() {
+    if (!gateCancelable) return;
+    gateCancelable = false;
+    var cl = $('wodGateClose');
+    if (cl) cl.hidden = true;
+    gateMsg('');
+    var nm = $('wodGateName'), ph = $('wodGatePhone');
+    if (nm) nm.value = '';
+    if (ph) ph.value = '';
+    hideGate();
   }
 
   function submitGateLogin() {
@@ -3948,8 +4198,14 @@
       btn.textContent = '확인';
       var d = (r && r.data) || {};
       if (r && r.status === 200 && d.ok && d.authenticated) {
-        auth = { member: true, coach: false, read: false };
         phoneEl.value = '';
+        if (appStarted) {
+          // 코치·TV 쿠키만 있던 세션에서 회원 로그인을 추가 — 새로고침으로 dot_wod_member 포함 4탭 화면을 연다
+          // (기존 dot_coach_session · dot_team_read 쿠키는 건드리지 않는다)
+          try { location.reload(); } catch (e) {}
+          return;
+        }
+        auth = { member: true, coach: false, read: false };
         hideGate();
         startApp();
         return;
@@ -3963,6 +4219,16 @@
     if (form) {
       form.addEventListener('submit', function (ev) { ev.preventDefault(); submitGateLogin(); });
     }
+    var gclose = $('wodGateClose');
+    if (gclose) {
+      gclose.addEventListener('click', function (ev) { ev.preventDefault(); closeGateFromToggle(); });
+    }
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && gateCancelable && $('wodGate') && !$('wodGate').hidden) {
+        ev.preventDefault();
+        closeGateFromToggle();
+      }
+    });
     var ph = $('wodGatePhone');
     if (ph) {
       ph.addEventListener('input', function () {

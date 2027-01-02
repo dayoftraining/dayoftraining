@@ -21,13 +21,48 @@
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
+<script>
+  /* 시즌 게이트 — 첫 페인트 전에 정한다. /wod 와 같은 시즌 캘린더:
+     크리스마스 2026-12-24~12-31 · 새해 2027-01-01~01-10 · 설날 2027-02-02~02-11 · 삼일절 2027-02-24~03-05.
+     ?season=xmas|newyear|lunar|samil|off 로 미리보기. 시즌 배지를 눌러 끈 상태(dot_season_off:<id>)면 첫 페인트부터 끈다. */
+  (function () {
+    var SEASONS = [
+      { id: 'xmas',    from: '2026-12-24', to: '2026-12-31', label: '크리스마스' },
+      { id: 'newyear', from: '2027-01-01', to: '2027-01-10', label: '새해' },
+      { id: 'lunar',   from: '2027-02-02', to: '2027-02-11', label: '설날' },
+      { id: 'samil',   from: '2027-02-24', to: '2027-03-05', label: '삼일절' }
+    ];
+    function byId(v) { for (var i = 0; i < SEASONS.length; i++) if (SEASONS[i].id === v) return SEASONS[i]; return null; }
+    function byDate(d) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return '';
+      for (var i = 0; i < SEASONS.length; i++) if (d >= SEASONS[i].from && d <= SEASONS[i].to) return SEASONS[i].id;
+      return '';
+    }
+    var q = new URLSearchParams(location.search);
+    var s = (q.get('season') || '').trim().toLowerCase();
+    var ny = (q.get('newyear') || '').trim().toLowerCase();
+    var xm = (q.get('xmas') || '').trim().toLowerCase();
+    var id;
+    if (s === 'off' || s === '0' || s === 'none') id = '';
+    else if (byId(s)) id = s;
+    else if (ny === '1') id = 'newyear';
+    else if (ny === '0') id = '';
+    else if (xm === '1') id = 'xmas';
+    else if (xm === '0') id = '';
+    else id = byDate(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10));
+    var off = false;
+    if (id) { try { off = localStorage.getItem('dot_season_off:' + id) === '1'; } catch (e) {} }
+    document.documentElement.setAttribute('data-season', (id && !off) ? id : '');
+    window.EDIT_SEASON = { id: id, label: id ? byId(id).label : '', off: off };
+  })();
+</script>
 <title>WOD 편집 · 데이오브 트레이닝 모란점</title>
 <meta name="description" content="데이오브 트레이닝 모란점 코치 전용 WOD 편집 페이지">
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/edit/styles.css?v=1.10.0">
+<link rel="stylesheet" href="/edit/styles.css?v=1.11.0">
 </head>
 <body>
 <div class="shell">
@@ -36,6 +71,7 @@
       <img src="/images/logo-light.png" alt="DAY OF [TRAINING]®" width="140" height="21">
     </button>
     <div class="top-right">
+      <button type="button" class="season-chip" id="seasonChip" hidden aria-pressed="true" title="시즌 테마 켜기/끄기"><span class="season-dot" aria-hidden="true"></span><span id="seasonLabel"></span></button>
       <span class="top-tag">WOD EDIT</span>
       <button type="button" id="lockNowBtn" class="lock-now" hidden>잠금</button>
     </div>
@@ -295,6 +331,6 @@
 <div id="themeToast" role="status" aria-live="polite"></div>
 
 <script src="/edit/movements.js?v=1.10.0"></script>
-<script src="/edit/app.js?v=1.10.0"></script>
+<script src="/edit/app.js?v=1.11.0"></script>
 </body>
 </html>

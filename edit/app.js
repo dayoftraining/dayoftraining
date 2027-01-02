@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  /* 코치 WOD 편집 v1.10.0 — WOD 표기 통일 7규칙+SMDLHP(표기 정리 1탭 제안·메모 ※ 누락 경고 배지) + WOD 구조/용어 자동완성 · 오타 1탭 제안 + 임시 자동 저장(초안 · localStorage · 게시 분리) + 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
+  /* 코치 WOD 편집 v1.11.0 — WOD 표기 통일 7규칙+SMDLHP(표기 정리 1탭 제안·메모 ※ 누락 경고 배지) + WOD 구조/용어 자동완성 · 오타 1탭 제안 + 임시 자동 저장(초안 · localStorage · 게시 분리) + 월간 보기 (스페셜 1줄 배지·전체 집계 · 1주/4주/8주 · 플로팅 팝업 3종(날짜·전체 동작·표기 규칙 · 스와이프 다운 닫기) · 늦은 응답 가드 · 한글 검색 · 요약 접기 · 접근성 · 히스토리 뒤로가기 · 에르그·버피 제외 기본 · 장비 세팅 색 띠/배지·단독 경고 · 저장 시 or Rest 안내 자동 삽입)
    *   + 집계·검색·이력 묶김(Heavy·Synchro·Alt·Single·Dual·Deficit·One-Leg·Cross·Speed/Burpee 계열·복합 분리) · 인라인 나머지 더보기 제거(전체 동작 보기 팝업만 유지) */
 
   // 예전 평문 PIN 저장 키 — 더 이상 쓰지 않고 불러올 때·로그인할 때 지운다 (v1.8.0 쿠키 인증 전환)
@@ -14,6 +14,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = {
     brandLogo: $('brandLogo'), themeToast: $('themeToast'),
+    seasonChip: $('seasonChip'), seasonLabel: $('seasonLabel'),
     lockScreen: $('lockScreen'), lockForm: $('lockForm'), pinInput: $('pinInput'),
     lockBtn: $('lockBtn'), lockError: $('lockError'), lockNowBtn: $('lockNowBtn'),
     editorScreen: $('editorScreen'),
@@ -125,6 +126,54 @@
     });
   }
   bindThemeLogo(el.brandLogo);
+
+  /* ── 시즌 배지(● 새해) 누르면 시즌 테마 OFF/ON (로고 탭의 다크·화이트 전환과 별개) ──
+   * 끈 상태는 localStorage(dot_season_off:<시즌ID>)에 기억 — /wod·/tv 와 같은 키라 한 곳에서 끄면 같이 꺼진다.
+   * 시즌 기간이 아니면 배지는 숨고, 꺼 둔 동안에도 다시 켤 수 있게 은은한 모양으로 남는다. */
+  var EDIT_SEASON = window.EDIT_SEASON || { id: '', label: '', off: false };
+  function isSeasonOff(id) {
+    if (!id) return false;
+    try { return localStorage.getItem('dot_season_off:' + id) === '1'; } catch (e) { return false; }
+  }
+  function setSeasonOff(id, off) {
+    if (!id) return;
+    try {
+      if (off) localStorage.setItem('dot_season_off:' + id, '1');
+      else localStorage.removeItem('dot_season_off:' + id);
+    } catch (e) {}
+  }
+  function applySeasonUi() {
+    var id = EDIT_SEASON.id || '';
+    var chip = el.seasonChip, label = el.seasonLabel;
+    if (!id) {
+      document.documentElement.setAttribute('data-season', '');
+      if (chip) { chip.hidden = true; chip.classList.remove('is-off'); chip.removeAttribute('data-season-id'); }
+      return;
+    }
+    var off = isSeasonOff(id);
+    document.documentElement.setAttribute('data-season', off ? '' : id);
+    if (!chip) return;
+    chip.hidden = false;
+    if (label) label.textContent = EDIT_SEASON.label || id;
+    chip.setAttribute('data-season-id', id);
+    chip.setAttribute('aria-pressed', off ? 'false' : 'true');
+    chip.setAttribute('aria-label', (EDIT_SEASON.label || '시즌') + ' 테마 ' + (off ? '켜기' : '끄기'));
+    chip.title = (EDIT_SEASON.label || '시즌') + ' 테마 ' + (off ? '켜기' : '끄기');
+    chip.classList.toggle('is-off', off);
+  }
+  function toggleSeasonTheme() {
+    var id = EDIT_SEASON.id;
+    if (!id) return;
+    setSeasonOff(id, !isSeasonOff(id));
+    applySeasonUi();
+  }
+  if (el.seasonChip) {
+    el.seasonChip.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      toggleSeasonTheme();
+    });
+  }
+  applySeasonUi();
 
   /* ── 날짜 도우미 (한국시간 기준) ── */
   function kstToday() {

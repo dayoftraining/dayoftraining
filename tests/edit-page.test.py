@@ -560,6 +560,64 @@ def main():
         check('empty date shows friendly message', '등록된 WOD가 없어요' in p3.inner_text('#loadMsg'), p3.inner_text('#loadMsg'))
         ctx3.close()
 
+        # ── 7-b) 시즌 배지(● 새해) 탭 → 시즌 테마 OFF/ON + 새로고침 유지 + 로고 다크/화이트 유지 ──
+        ctxS = browser.new_context(viewport={'width': 390, 'height': 844})
+        ctxS.add_cookies([{'name': 'dot_coach_session', 'value': 'mock-session', 'url': base}])
+        ps = ctxS.new_page()
+        ps.on('pageerror', lambda e: errors.append(str(e)))
+        ps.route('**/*', route)
+        ps.goto(base + '/edit?date=2027-01-06&season=newyear', wait_until='domcontentloaded')
+        ps.wait_for_timeout(1200)
+        ps.wait_for_selector('#editorScreen:not([hidden])', timeout=5000)
+        ps.wait_for_selector('#seasonChip:not([hidden])', timeout=5000)
+        e0 = ps.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            tag: c.tagName, type: c.getAttribute('type'), hidden: c.hidden, text: c.textContent.trim(),
+            pressed: c.getAttribute('aria-pressed'), season: document.documentElement.getAttribute('data-season'),
+            theme: document.documentElement.getAttribute('data-theme'),
+            ribbon: getComputedStyle(document.body, '::before').height }; }""")
+        check('season badge on /edit is a real <button type=button> labelled 새해 with aria-pressed=true + ribbon',
+              e0['tag'] == 'BUTTON' and e0['type'] == 'button' and not e0['hidden'] and e0['text'] == '새해'
+              and e0['pressed'] == 'true' and e0['season'] == 'newyear' and e0['ribbon'] == '3px', e0)
+        ps.click('#seasonChip')
+        ps.wait_for_timeout(150)
+        e1 = ps.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            hidden: c.hidden, visible: !!c.getBoundingClientRect().width, pressed: c.getAttribute('aria-pressed'),
+            off: c.classList.contains('is-off'), season: document.documentElement.getAttribute('data-season'),
+            ribbon: getComputedStyle(document.body, '::before').content,
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('tapping ● 새해 on /edit turns the season theme OFF and keeps the badge faintly visible',
+              e1['season'] == '' and e1['pressed'] == 'false' and e1['off'] and e1['visible'] and not e1['hidden']
+              and e1['ribbon'] == 'none' and e1['stored'] == '1', e1)
+        ps.reload(wait_until='domcontentloaded')
+        ps.wait_for_timeout(1200)
+        ps.wait_for_selector('#editorScreen:not([hidden])', timeout=5000)
+        e2 = ps.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            hidden: c.hidden, pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+            season: document.documentElement.getAttribute('data-season'),
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('season OFF persists across /edit reload (faint badge, aria-pressed=false)',
+              e2['season'] == '' and e2['pressed'] == 'false' and e2['off'] and not e2['hidden'] and e2['stored'] == '1', e2)
+        ps.click('#seasonChip')
+        ps.wait_for_timeout(150)
+        e3 = ps.evaluate("""() => { const c = document.getElementById('seasonChip'); return {
+            pressed: c.getAttribute('aria-pressed'), off: c.classList.contains('is-off'),
+            season: document.documentElement.getAttribute('data-season'),
+            stored: (() => { try { return localStorage.getItem('dot_season_off:newyear'); } catch (e) { return 'ERR'; } })() }; }""")
+        check('tapping the faint badge again turns the /edit season theme back ON (storage cleared)',
+              e3['season'] == 'newyear' and e3['pressed'] == 'true' and not e3['off'] and e3['stored'] is None, e3)
+        # 로고 탭 = 다크/화이트 전환은 그대로 (시즌 테마와 별개 · 화이트 테마에서도 시즌 포인트 유지)
+        ps.click('#brandLogo')
+        ps.wait_for_timeout(150)
+        e4 = ps.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), season: document.documentElement.getAttribute('data-season'), pressed: document.getElementById('seasonChip').getAttribute('aria-pressed') })""")
+        check('logo tap still toggles dark→white on /edit while season theme stays ON',
+              e4['theme'] == 'white' and e4['season'] == 'newyear' and e4['pressed'] == 'true', e4)
+        ps.click('#brandLogo')
+        ps.wait_for_timeout(150)
+        e5 = ps.evaluate("""() => ({ theme: document.documentElement.getAttribute('data-theme'), season: document.documentElement.getAttribute('data-season') })""")
+        check('logo tap toggles white→dark on /edit and season theme is untouched',
+              e5['theme'] == 'dark' and e5['season'] == 'newyear', e5)
+        ctxS.close()
+
         # ── 8) 번호 매기기: 표기 정리와 분리된 배너 · 변경 전/후 미리보기 · 적용/되돌리기 ──
         ctxN = browser.new_context(viewport={'width': 390, 'height': 844})
         ctxN.add_init_script("try{localStorage.setItem('dot_edit_pin','1234');sessionStorage.setItem('dotCoachEditPin','1234');}catch(e){}")

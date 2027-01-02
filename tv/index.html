@@ -32,16 +32,21 @@
     var q = new URLSearchParams(location.search);
     var season = (q.get('season') || '').trim().toLowerCase();
     var raw = (q.get('newyear') || '').trim().toLowerCase();
-    var on;
-    if (season === 'newyear' || season === 'ny') on = true;
-    else if (season === 'off' || season === '0' || season === 'none' || season === 'xmas' || season === 'lunar' || season === 'samil') on = false;
-    else if (raw === '1') on = true;
-    else if (raw === '0') on = false;
+    var want;
+    if (season === 'newyear' || season === 'ny') want = true;
+    else if (season === 'off' || season === '0' || season === 'none' || season === 'xmas' || season === 'lunar' || season === 'samil') want = false;
+    else if (raw === '1') want = true;
+    else if (raw === '0') want = false;
     else {
       var today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-      on = today >= '2027-01-01' && today <= '2027-01-10';
+      want = today >= '2027-01-01' && today <= '2027-01-10';
     }
-    document.documentElement.setAttribute('data-newyear', on ? '1' : '0');
+    // 시즌 배지(● 새해)를 눌러 끈 상태(dot_season_off:newyear)는 첫 페인트부터 끈다. 새 시즌이 오면 키가 달라 다시 켜진다.
+    var off = false;
+    if (want) { try { off = localStorage.getItem('dot_season_off:newyear') === '1'; } catch (e) {} }
+    document.documentElement.setAttribute('data-newyear', (want && !off) ? '1' : '0');
+    document.documentElement.classList.toggle('season-chip-on', !!want);
+    window.DOT_TV_SEASON = { id: 'newyear', label: '새해', want: want };
   })();
 </script>
 <script>
@@ -143,11 +148,41 @@
   }
 
   #logoWrap {
+    position: relative;
     flex: 0 0 auto; margin: 0 0 calc(18px * var(--k, 1));
     padding: 0 0 calc(14px * var(--k, 1));
     border-bottom: calc(2px * var(--k, 1)) solid var(--rule);
   }
   #logoWrap[hidden] { display: none; }
+
+  /* ── 시즌 배지(● 새해) — 누르면 새해 테마 OFF/ON (localStorage dot_season_off:newyear) ──
+     평소(세로 규격)에는 로고줄 오른쪽 끝에 절대 배치, 가로 분할에서는 .logo-right 안에 그대로 앉는다. */
+  .season-chip {
+    pointer-events: auto; position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; gap: calc(6px * var(--k, 1));
+    font-family: inherit; font-size: calc(14px * var(--k, 1)); font-weight: 900; line-height: 1;
+    letter-spacing: 0.01em; color: #dbe6f7; background: rgba(120, 160, 220, 0.14);
+    border: 1px solid rgba(140, 175, 230, 0.55); border-width: max(1px, calc(1px * var(--k, 1)));
+    padding: calc(7px * var(--k, 1)) calc(13px * var(--k, 1)) calc(7px * var(--k, 1)) calc(10px * var(--k, 1));
+    border-radius: 999px; white-space: nowrap; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .season-chip[hidden] { display: none; }
+  .season-chip .season-dot {
+    flex: 0 0 auto; width: calc(8px * var(--k, 1)); height: calc(8px * var(--k, 1));
+    border-radius: 50%; background: #e0434b;
+  }
+  .season-chip:active { transform: translateY(-50%) scale(0.96); }
+  .season-chip:focus-visible { outline: calc(2px * var(--k, 1)) solid var(--accent); outline-offset: calc(2px * var(--k, 1)); }
+  /* 시즌 테마 OFF — 다시 켤 수 있게 숨기지 않고 은은한 비활성 모양으로 남긴다 */
+  .season-chip.is-off { color: var(--muted); background: transparent; border-color: var(--rule); opacity: 0.8; }
+  .season-chip.is-off .season-dot { background: var(--muted); opacity: 0.5; }
+  /* 새해 테마는 다크 전용(CSS 가 white 를 제외) — 화이트에서는 배지도 숨긴다 */
+  html[data-theme="white"] .season-chip { display: none; }
+  /* 시즌 배지가 보이는 동안(다크) 세로 규격 헤더에서는 로고 오른쪽에 배지 자리를 비워 겹치지 않게 한다 */
+  html.season-chip-on:not([data-theme="white"]) #screen:not(.is-landscape) #logoWrap { padding-right: calc(86px * var(--k, 1)); }
+  #screen.is-landscape .season-chip { position: static; transform: none; }
+  #screen.is-landscape .season-chip:active { transform: scale(0.96); }
   #logo {
     display: block; width: 100%; height: auto;
     max-height: calc(170px * var(--k, 1));
@@ -1572,7 +1607,7 @@
     <div id="nyBadge" aria-hidden="true">
       <span class="ny-badge-num">2027</span><span class="ny-badge-sep">·</span><span>NEW YEAR</span>
     </div>
-    <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"><div class="logo-right"><span id="landDate" aria-live="off"></span><span id="teamTimerBadge" class="team-timer-badge" aria-live="off" hidden></span></div></header>
+    <header id="logoWrap" hidden><img id="logo" alt="" decoding="async"><div class="logo-right"><button type="button" class="season-chip" id="seasonChip" hidden aria-pressed="true" title="새해 테마 켜기/끄기"><span class="season-dot" aria-hidden="true"></span><span id="seasonLabel">새해</span></button><span id="landDate" aria-live="off"></span><span id="teamTimerBadge" class="team-timer-badge" aria-live="off" hidden></span></div></header>
     <section id="content" aria-live="polite"></section>
     <section id="info" hidden aria-label="수업 시간표 및 프로그램 안내"></section>
     <section id="timerBar" hidden aria-label="타이머">
@@ -1875,6 +1910,47 @@
     });
   }
   bindThemeLogo(brandLogoEl);
+
+  /* ───── 시즌 배지(● 새해) 탭 → 새해 테마 OFF/ON (로고 탭의 다크·화이트 전환과 별개) ─────
+   * 끈 상태는 localStorage(dot_season_off:newyear)에 기억되고, 배지는 다시 켤 수 있게 은은하게 남는다. */
+  var seasonChipEl = document.getElementById('seasonChip');
+  var seasonLabelEl = document.getElementById('seasonLabel');
+  function seasonWanted() { return !!(window.DOT_TV_SEASON && window.DOT_TV_SEASON.want); }
+  function isSeasonOff(id) { try { return localStorage.getItem('dot_season_off:' + id) === '1'; } catch (e) { return false; } }
+  function setSeasonOff(id, off) {
+    try {
+      if (off) localStorage.setItem('dot_season_off:' + id, '1');
+      else localStorage.removeItem('dot_season_off:' + id);
+    } catch (e) {}
+  }
+  function applySeasonUi() {
+    var want = seasonWanted();
+    var off = want && isSeasonOff('newyear');
+    document.documentElement.setAttribute('data-newyear', (want && !off) ? '1' : '0');
+    document.documentElement.classList.toggle('season-chip-on', !!want);
+    if (!seasonChipEl) return;
+    if (!want) { seasonChipEl.hidden = true; seasonChipEl.classList.remove('is-off'); return; }
+    seasonChipEl.hidden = false;
+    if (seasonLabelEl) seasonLabelEl.textContent = '새해';
+    seasonChipEl.classList.toggle('is-off', off);
+    seasonChipEl.setAttribute('aria-pressed', off ? 'false' : 'true');
+    seasonChipEl.setAttribute('aria-label', '새해 테마 ' + (off ? '켜기' : '끄기'));
+    seasonChipEl.title = '새해 테마 ' + (off ? '켜기' : '끄기');
+  }
+  function toggleSeasonTheme() {
+    if (!seasonWanted()) return;
+    setSeasonOff('newyear', !isSeasonOff('newyear'));
+    applySeasonUi();
+  }
+  if (seasonChipEl) {
+    seasonChipEl.addEventListener('click', function (ev) {
+      // 팀 화면의 '아무 곳이나 클릭 → WOD 복귀' 핸들러로 번지지 않게 막는다 (PR #84)
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleSeasonTheme();
+    });
+  }
+  applySeasonUi();
 
   // 코치용 프로그램 제목(예: '[2번] BCL 워터폴 (8m ON / 1m OFF × 4R)', '[1-A번] …')은 회원 화면에 내보내지 않는다.
   // 'Team of 3 · 8min on / 1min off x 4' 같은 실제 운동 형식 줄과 '크리스마스 휴강' 같은 안내는 그대로 둔다.
