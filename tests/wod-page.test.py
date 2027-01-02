@@ -36,6 +36,8 @@ DAYS = {
     '2027-01-01': {'classType': '휴강', 'body': '신정 휴강', 'holiday': True},
     '2027-01-02': {'classType': '하이브리드', 'body': 'Team of 3 | 16min ON / 1min OFF × 2R | 선 유산소 → 후 근력\n2000/1800/1600m Row/Ski\nRemain Time: AMRAP\n6 BB/DB Clean & Jerk\nRemain Time: Max DB Thruster\n12 KB Sumo Deadlift'},
     '2027-01-05': {'classType': '컨디셔닝', 'body': 'Team of 3 · 5 Rounds\n10 Burpee\n20 Wall Ball'},
+    '2027-01-06': {'classType': '컨디셔닝', 'body': '컨디셔닝 · Team of 3 | 16min ON / 1min OFF × 2R\n10 Burpee'},
+    '2027-01-07': {'classType': '스트렝스', 'body': '컨디셔닝 후 스트렝스\nBack Squat 5-5-5'},
     '2027-01-18': {'classType': '스트렝스', 'body': 'Back Squat 5-5-5\n5 Deadlift'},
     '2027-01-19': {'classType': '컨디셔닝', 'body': 'AMRAP 15min\n10 Row\n10 Burpee'},
     '2027-01-20': {'classType': '하이브리드', 'body': 'Team of 2 | 10min ON / 1min OFF × 3R\n10 BB Thruster\n10 Pull-up'},
@@ -223,6 +225,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.records_posts.append(p)
             action = str(p.get('action') or 'add')
             if action == 'add':
+                fail_ex = getattr(self.server, 'fail_add_exercise', None)
+                if fail_ex and p.get('exercise') == fail_ex:
+                    return self._json(500, {'ok': False, 'error': 'upstream_error', 'field': 'value', 'message': '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'})
                 rec = {
                     'id': 'new1', 'date': p.get('date'), 'classType': p.get('classType', ''), 'name': '김도윤',
                     'nickname': p.get('nickname', ''), 'exercise': p.get('exercise'), 'value': str(p.get('value')),
@@ -258,6 +263,7 @@ def main():
     server.me_records = []
     server.nick = '데드왕'
     server.supports_privacy = True
+    server.fail_add_exercise = None
     th = threading.Thread(target=server.serve_forever, daemon=True)
     th.start()
     base = 'http://127.0.0.1:%d' % port
@@ -303,7 +309,7 @@ def main():
                 page.wait_for_selector('#tabbar', state='visible', timeout=8000)
                 check('gate hidden after valid login', not page.locator('#wodGate').is_visible())
                 tabs = page.locator('#tabbar .tab-btn span').all_inner_texts()
-                check('4 record tabs visible without ?records=1', len(tabs) == 4 and tabs == ['오늘 WOD', '기록 추가', '내 기록', '보드'], tabs)
+                check('4 record tabs visible without ?records=1 (order: 오늘 WOD · 기록 추가 · 보드 · 내 기록)', len(tabs) == 4 and tabs == ['오늘 WOD', '기록 추가', '보드', '내 기록'], tabs)
                 segs = page.locator('#viewSeg .view-btn').all_inner_texts()
                 check('view segment has only 일간/월간 (주간 removed)', segs == ['일간', '월간'], segs)
 
@@ -361,7 +367,7 @@ def main():
                 chips = page.locator('#addExerciseChips .chip').all_inner_texts()
                 check('movement chips auto-extracted from today WOD', any('Row' == c or 'Row/Ski' in c or c.startswith('Row') for c in chips) or len(chips) >= 3, chips)
                 unit_chips = page.locator('#addUnitChips .chip').all_inner_texts()
-                check('unit chips are simplified to kg · 시간 only (no lb/회/라운드/m)', unit_chips == ['kg', '시간'], unit_chips)
+                check('unit chips are kg · 시간 · cal (no lb/회/라운드/m)', unit_chips == ['kg', '시간', 'cal'], unit_chips)
                 check('board-public checkbox default checked', page.is_checked('#addPublic'))
                 check('nickname line visible when 공개 checked', page.locator('#addNickname').is_visible())
                 page.uncheck('#addPublic')
@@ -369,14 +375,15 @@ def main():
                 page.check('#addPublic')
                 check('re-checking shows nickname line again', page.locator('#addNickname').is_visible())
                 check('nickname prefilled from me (데드왕)', page.input_value('#addNickname') == '데드왕', page.input_value('#addNickname'))
-                # Row 칩 선택 → 단위는 kg (m 단위 없음 · 예전 m 기록과는 단위가 달라 지난 기록 힌트 없음)
+                # Row 칩 선택 → 단위는 cal (예전 m 기록과는 단위가 달라 지난 기록 힌트 없음 · 빠른 무게 프리셋 숨김)
                 page.locator('#addExerciseChips .chip', has_text='Row').first.click()
                 page.wait_for_timeout(150)
                 check('chip click fills exercise input', 'Row' in page.input_value('#addExercise'), page.input_value('#addExercise'))
                 act_unit = page.locator('#addUnitChips .chip.active').all_inner_texts()
-                check('unit auto-selected is kg for Row (only kg/시간 exist now)', act_unit == ['kg'], act_unit)
-                check('old m-unit record does not match kg hint (placeholder falls back to 예: 100)',
+                check('unit auto-selected is cal for Row (erg → cal)', act_unit == ['cal'], act_unit)
+                check('old m-unit record does not match cal hint (placeholder falls back to 예: 100)',
                       page.get_attribute('#addValue', 'placeholder') == '예: 100' and not page.locator('#addPrevHint').is_visible(), page.get_attribute('#addValue', 'placeholder'))
+                check('quick weight presets hidden when unit is cal', page.locator('#addPresets').is_hidden())
                 # 강도 동작도 kg · 지난 최고 1줄은 같은 단위(kg) 기록에서 나온다
                 page.fill('#addExercise', 'Back Squat')
                 page.dispatch_event('#addExercise', 'change')
@@ -385,12 +392,15 @@ def main():
                 check('placeholder shows last kg record value (95)', '95' in page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'placeholder'))
                 hint = page.inner_text('#addPrevHint')
                 check('PR line above input: 지난 최고 100kg (12/28) · 최근 95kg (12/29)', '지난 최고: 100kg (12/28)' in hint and '95kg (12/29)' in hint, hint)
+                check('quick weight presets visible for kg (Back Squat → 20·40·60·80·100)',
+                      page.locator('#addPresets .preset-chip').all_inner_texts() == ['20', '40', '60', '80', '100'], page.locator('#addPresets .preset-chip').all_inner_texts())
                 # 시간 종목(AMRAP)은 시간 단위로
                 page.fill('#addExercise', 'AMRAP 20min')
                 page.dispatch_event('#addExercise', 'change')
                 page.wait_for_timeout(150)
                 check('time-type movement selects 시간 unit', page.locator('#addUnitChips .chip.active').all_inner_texts() == ['시간'], page.locator('#addUnitChips .chip.active').all_inner_texts())
-                check('시간 placeholder example is 12:30', page.get_attribute('#addValue', 'placeholder') == '예: 12:30', page.get_attribute('#addValue', 'placeholder'))
+                check('시간 placeholder is 00:00 and inputmode numeric', page.get_attribute('#addValue', 'placeholder') == '00:00' and page.get_attribute('#addValue', 'inputmode') == 'numeric', (page.get_attribute('#addValue', 'placeholder'), page.get_attribute('#addValue', 'inputmode')))
+                check('quick weight presets hidden when unit is 시간', page.locator('#addPresets').is_hidden())
                 # Back Squat 110 kg → PR(100) 갱신
                 page.fill('#addExercise', 'Back Squat')
                 page.dispatch_event('#addExercise', 'change')
@@ -495,8 +505,10 @@ def main():
                 m3_cases = [
                     ('Dumbbell Row', ['kg']), ('Single Arm Row', ['kg']), ('Upright Row', ['kg']), ('Cable Row', ['kg']),
                     ('Seated Row', ['kg']), ('Barbell Row', ['kg']), ('Bent Over Row', ['kg']), ('Pendlay Row', ['kg']), ('DB Row', ['kg']),
-                    ('Row', ['kg']), ('Ski', ['kg']), ('Bike', ['kg']), ('Bike Erg', ['kg']), ('Assault Bike', ['kg']), ('Echo Bike', ['kg']),
-                    ('Run', ['kg']), ('Running', ['kg']), ('Erg', ['kg']), ('RowErg', ['kg']), ('SkiErg', ['kg']),
+                    ('KB Sumo Row', ['kg']), ('Ring Row', ['kg']),
+                    ('Row', ['cal']), ('Ski', ['cal']), ('Bike', ['cal']), ('Bike Erg', ['cal']), ('Assault Bike', ['cal']), ('Echo Bike', ['cal']),
+                    ('Erg', ['cal']), ('RowErg', ['cal']), ('SkiErg', ['cal']), ('10cal Bike', ['cal']), ('200 cal Ski', ['cal']),
+                    ('Run', ['kg']), ('Running', ['kg']),
                     ('Back Squat', ['kg']), ('KB Sumo Deadlift', ['kg']), ('Wall Ball', ['kg']), ('Double Under', ['kg']),
                     ('WOD', ['시간']), ('AMRAP 20min', ['시간']), ('For Time', ['시간']), ('EMOM 10', ['시간']),
                     ('Time Cap 30', ['시간']), ('12:30', ['시간']), ('20분', ['시간']),
@@ -506,7 +518,7 @@ def main():
                     got = unit_for(nm)
                     if got != want:
                         m3_bad.append((nm, got, want))
-                check('inferUnit returns only kg or 시간 (non-time movements → kg, time-type → 시간)', not m3_bad, m3_bad)
+                check('inferUnit: erg/calorie → cal, time context → 시간, weighted rows & default → kg', not m3_bad, m3_bad)
 
                 # 10-d) L6: 1일이 일요일인 달(2027-08) 월간은 그 달 첫 월요일(8/2)부터 — 지난달 한 주가 통째로 나오지 않는다
                 page.goto(base + '/wod?date=2027-08-15&range=month', wait_until='domcontentloaded')
@@ -602,9 +614,9 @@ def main():
                       r1['tabbarHidden'] and r1['wodVisible'] and r1['addHidden'] and r1['hash'] == '#wod'
                       and r1['pressed'] == 'false' and r1['off'] and r1['text'] == 'WOD 기록' and r1['stored'] == '0', r1)
                 page.wait_for_timeout(300)
-                r1b = page.evaluate("""() => ({ actionsHidden: document.getElementById('wodActions').hidden, memberBarVisible: !document.getElementById('memberBar').hidden })""")
-                check('records-OFF keeps the member session intact (member bar) and hides day record action buttons',
-                      r1b['memberBarVisible'] and r1b['actionsHidden'], r1b)
+                r1b = page.evaluate("""() => ({ actionsHidden: document.getElementById('wodActions').hidden, logoutInMe: !!document.querySelector('#screen-me #wodLogout'), memberBarGone: !document.getElementById('memberBar') })""")
+                check('records-OFF keeps the member session intact (logout still in 내 기록) and hides day record action buttons',
+                      r1b['logoutInMe'] and r1b['memberBarGone'] and r1b['actionsHidden'], r1b)
                 page.reload(wait_until='domcontentloaded')
                 page.wait_for_timeout(300)
                 r2 = page.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
@@ -695,6 +707,223 @@ def main():
                 check('a date with no WOD shows the empty state (등록된 WOD가 없어요)',
                       d6['title'] == '3/1 (월) WOD 보기' and '등록된 WOD가 없어요' in d6['text'], d6)
 
+                # 10-h2) PR #97 — 시간 00:00 마스크·차단 · 빠른 무게 프리셋 · + 동작 추가 다중 저장·부분 실패 · 날짜 변경 초기화 · 접힘 카드 중복 제거 · 로그아웃 위치
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.wait_for_selector('#wodBody .wod-card', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+
+                r0 = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    delHidden: document.querySelector('#addRows .add-row-del').hidden,
+                    addBtn: document.getElementById('addRowBtn').textContent.trim(),
+                    activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')) })""")
+                check('PR97: add form starts with 1 row, × delete hidden, + 동작 추가 button',
+                      r0['rows'] == 1 and r0['delHidden'] and r0['addBtn'] == '+ 동작 추가' and r0['activeIdx'] == 0, r0)
+
+                # 시간 마스크: 1234→12:34 · 840→8:40 · 5→5 · 12345→12:34 · 백스페이스 자연 편집
+                page.fill('#addExercise', 'AMRAP 20min')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addValue', '1234')
+                page.wait_for_timeout(50)
+                t1 = page.input_value('#addValue')
+                page.fill('#addValue', '840')
+                page.wait_for_timeout(50)
+                t2 = page.input_value('#addValue')
+                page.fill('#addValue', '5')
+                page.wait_for_timeout(50)
+                t3 = page.input_value('#addValue')
+                page.fill('#addValue', '12345')
+                page.wait_for_timeout(50)
+                t4 = page.input_value('#addValue')
+                check('PR97: 시간 mask 1234→12:34, 840→8:40, 5→5, 12345→12:34', (t1, t2, t3, t4) == ('12:34', '8:40', '5', '12:34'), (t1, t2, t3, t4))
+                page.fill('#addValue', '0000')
+                page.wait_for_timeout(50)
+                val0000 = page.input_value('#addValue')
+                page.click('#addSubmit')
+                page.wait_for_timeout(150)
+                m1 = page.inner_text('#addMsg')
+                vis1 = page.locator('#addMsg').is_visible()
+                check('PR97: 시간 00:00 blocked with inline message',
+                      val0000 == '00:00' and vis1 and '시간은 00:00 형식으로 입력해 주세요. 예: 18:40' in m1, (val0000, m1, vis1))
+                page.fill('#addValue', '1260')
+                page.wait_for_timeout(50)
+                check('PR97: 시간 mask shows 1260 as 12:60 (invalid minute)', page.input_value('#addValue') == '12:60', page.input_value('#addValue'))
+                page.click('#addSubmit')
+                page.wait_for_timeout(100)
+                check('PR97: 시간 12:60 blocked with inline message',
+                      page.locator('#addMsg').is_visible() and '시간은 00:00 형식으로 입력해 주세요. 예: 18:40' in page.inner_text('#addMsg'), page.inner_text('#addMsg'))
+                page.fill('#addValue', '123')
+                page.wait_for_timeout(50)
+                check('PR97: 시간 mask shows 123 as 1:23', page.input_value('#addValue') == '1:23', page.input_value('#addValue'))
+                page.fill('#addValue', '12:34')
+                page.focus('#addValue')
+                page.keyboard.press('Backspace')
+                bs1 = page.input_value('#addValue')
+                page.keyboard.type('5')
+                bs2 = page.input_value('#addValue')
+                check('PR97: 시간 backspace edits naturally (12:34 → 12:3 → +5 = 12:35)', bs1 == '12:3' and bs2 == '12:35', (bs1, bs2))
+
+                # 빠른 무게 프리셋 (kg) — 바벨 계열 / DB 계열 · 1탭 채움 + is-on · 직접 수정
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addValue', '')
+                presets_bb = page.locator('#addPresets .preset-chip').all_inner_texts()
+                page.locator('#addPresets .preset-chip', has_text='80').click()
+                page.wait_for_timeout(60)
+                pv = page.input_value('#addValue')
+                pon = page.locator('#addPresets .preset-chip.is-on').all_inner_texts()
+                check('PR97: barbell presets 20·40·60·80·100; tapping 80 fills value and marks is-on',
+                      presets_bb == ['20', '40', '60', '80', '100'] and pv == '80' and pon == ['80'], (presets_bb, pv, pon))
+                page.fill('#addValue', '85')
+                page.wait_for_timeout(50)
+                check('PR97: typing a custom value clears preset is-on', page.locator('#addPresets .preset-chip.is-on').count() == 0)
+                page.fill('#addExercise', 'DB Thruster')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                presets_db = page.locator('#addPresets .preset-chip').all_inner_texts()
+                check('PR97: DB presets 8·12·16·20·24·28·32', presets_db == ['8', '12', '16', '20', '24', '28', '32'], presets_db)
+
+                # + 동작 추가: 2줄 동시 저장 (순차 POST) + 전체 성공 토스트 + 1줄 초기화
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addValue', '130')
+                page.click('#addRowBtn')
+                page.wait_for_timeout(150)
+                r2 = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    delsHidden: [...document.querySelectorAll('#addRows .add-row-del')].map(b => b.hidden),
+                    activeIdx: [...document.querySelectorAll('#addRows .add-rec-row')].findIndex(e => e.classList.contains('is-active')) })""")
+                check('PR97: + 동작 추가 adds a 2nd row, shows both × buttons, makes row 2 active',
+                      r2['rows'] == 2 and r2['delsHidden'] == [False, False] and r2['activeIdx'] == 1, r2)
+                page.locator('#addExerciseChips .chip', has_text='Row').first.click()
+                page.wait_for_timeout(120)
+                row2_ex = page.evaluate("() => document.querySelectorAll('#addRows .add-row-ex')[1].value")
+                row1_ex = page.input_value('#addExercise')
+                check('PR97: top movement chip fills the active row (row 2) without changing row 1',
+                      row2_ex == 'Row' and row1_ex == 'Back Squat', (row1_ex, row2_ex))
+                page.evaluate("() => { const el = document.querySelectorAll('#addRows .add-row-val')[1]; el.value = '120'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+                n_before = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_timeout(600)
+                posted = [p for p in server.records_posts[n_before:] if p.get('action') == 'add']
+                toast_txt = page.inner_text('#toast')
+                state_after = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    ex: document.getElementById('addExercise').value, val: document.getElementById('addValue').value,
+                    formHidden: document.getElementById('addForm').hidden })""")
+                check('PR97: 2 rows submit sequentially → 2 add POSTs (Back Squat kg 130, Row cal 120)',
+                      len(posted) == 2 and posted[0]['exercise'] == 'Back Squat' and posted[0]['unit'] == 'kg' and posted[0]['value'] == '130'
+                      and posted[1]['exercise'] == 'Row' and posted[1]['unit'] == 'cal' and posted[1]['value'] == '120', posted)
+                check('PR97: multi success shows "2개 기록 저장 완료" toast and resets to 1 blank row',
+                      '2개 기록 저장 완료' in toast_txt and state_after['rows'] == 1 and state_after['ex'] == '' and state_after['val'] == '' and not state_after['formHidden'], (toast_txt, state_after))
+
+                # 부분 실패 안전 처리: 1번째 성공 · 2번째 실패 → 성공한 줄 제거·실패한 줄만 남김 · 재시도 시 실패한 줄만 POST
+                server.fail_add_exercise = 'PartialFail'
+                page.fill('#addExercise', 'Deadlift')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addValue', '160')
+                page.click('#addRowBtn')
+                page.wait_for_timeout(120)
+                page.fill('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'PartialFail')
+                page.dispatch_event('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addRows .add-rec-row:nth-child(2) .add-row-val', '99')
+                n_before2 = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_function("() => !document.getElementById('addMsg').hidden", timeout=8000)
+                page.wait_for_timeout(200)
+                posted2 = [p for p in server.records_posts[n_before2:] if p.get('action') == 'add']
+                rem = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    ex: [...document.querySelectorAll('#addRows .add-row-ex')].map(i => i.value),
+                    val: [...document.querySelectorAll('#addRows .add-row-val')].map(i => i.value),
+                    msg: document.getElementById('addMsg').textContent })""")
+                check('PR97 partial failure: 2 POSTs tried; succeeded row removed, failed row kept with its values',
+                      len(posted2) == 2 and rem['rows'] == 1 and rem['ex'] == ['PartialFail'] and rem['val'] == ['99'], (posted2, rem))
+                check('PR97 partial failure: inline message shows 1 saved + error',
+                      '1개 저장 완료' in rem['msg'] and '저장하지 못했어요' in rem['msg'], rem['msg'])
+                server.fail_add_exercise = None
+                n_before3 = len(server.records_posts)
+                page.click('#addSubmit')
+                page.wait_for_timeout(600)
+                posted3 = [p for p in server.records_posts[n_before3:] if p.get('action') == 'add']
+                check('PR97 partial failure retry: only the failed row is posted (no duplicate save)',
+                      len(posted3) == 1 and posted3[0]['exercise'] == 'PartialFail' and posted3[0]['value'] == '99', posted3)
+
+                # 날짜 변경 초기화: 2줄 + 메모 → 날짜 변경 시 1줄 기본 · 값/메모/힌트/프리셋 초기화
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(200)
+                page.fill('#addExercise', 'Back Squat')
+                page.dispatch_event('#addExercise', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addValue', '80')
+                page.wait_for_timeout(60)
+                page.click('#addRowBtn')
+                page.wait_for_timeout(120)
+                page.fill('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'Row')
+                page.dispatch_event('#addRows .add-rec-row:nth-child(2) .add-row-ex', 'change')
+                page.wait_for_timeout(60)
+                page.fill('#addNote', '메모 테스트')
+                pre = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    presetOn: document.querySelectorAll('#addPresets .preset-chip.is-on').length })""")
+                page.fill('#addDate', '2027-01-05')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                post_reset = page.evaluate("""() => ({ rows: document.querySelectorAll('#addRows .add-rec-row').length,
+                    ex: document.getElementById('addExercise').value, val: document.getElementById('addValue').value,
+                    note: document.getElementById('addNote').value, msgHidden: document.getElementById('addMsg').hidden,
+                    hintHidden: document.getElementById('addPrevHint').hidden,
+                    presetOn: document.querySelectorAll('#addPresets .preset-chip.is-on').length,
+                    title: document.getElementById('addDayWodTitle').textContent,
+                    chips: [...document.querySelectorAll('#addExerciseChips .chip')].map(b => b.textContent) })""")
+                check('PR97 date change: resets to 1 blank row (exercise/value/note/hint/preset cleared)',
+                      pre['rows'] == 2 and post_reset['rows'] == 1 and post_reset['ex'] == '' and post_reset['val'] == ''
+                      and post_reset['note'] == '' and post_reset['msgHidden'] and post_reset['hintHidden'] and post_reset['presetOn'] == 0, (pre, post_reset))
+                check('PR97 date change: collapsed WOD title and movement chips update to the new date (1/5)',
+                      post_reset['title'] == '1/5 (화) WOD 보기' and len(post_reset['chips']) >= 2
+                      and any(('Burpee' in c or 'Wall' in c or 'WBS' in c) for c in post_reset['chips']), (post_reset['title'], post_reset['chips']))
+
+                # 접힌 WOD 카드 본문 첫 줄 수업 종류 중복 제거 (1/6: 배지 컨디셔닝 + 본문 '컨디셔닝 · Team of 3' → 'Team of 3')
+                page.fill('#addDate', '2027-01-06')
+                page.dispatch_event('#addDate', 'change')
+                page.wait_for_timeout(500)
+                page.click('#addDayWodToggle')
+                page.wait_for_timeout(250)
+                dup = page.evaluate(r"""() => { const b = document.getElementById('addDayWodBody'); return {
+                    cls: b.querySelector('.add-wod-class') ? b.querySelector('.add-wod-class').textContent : '',
+                    lines: [...b.querySelectorAll('.wod-lines .ln')].map(e => e.innerText.replace(/[\u00a0\s]+/g, ' ').trim()),
+                    text: b.innerText.replace(/[\u00a0\s]+/g, ' ') }; }""")
+                check('PR97 collapsed WOD: badge 컨디셔닝 + first body line drops duplicate class prefix (Team of 3 | 16min...)',
+                      dup['cls'] == '컨디셔닝' and any(l.startswith('Team of 3') for l in dup['lines'])
+                      and '컨디셔닝 ·' not in dup['text'] and dup['text'].count('컨디셔닝') == 1, dup)
+
+                # 로그아웃 위치: 기록 추가/기록 저장 아래엔 없고 내 기록 닉네임 수정 옆에 조용히
+                page.goto(base + '/wod', wait_until='domcontentloaded')
+                page.wait_for_selector('#tabbar', state='visible', timeout=8000)
+                page.click('#tab-add')
+                page.wait_for_selector('#addRows .add-rec-row', timeout=8000)
+                page.wait_for_timeout(150)
+                logout_add = page.evaluate("""() => ({ inAdd: !!document.querySelector('#screen-add #wodLogout'),
+                    inForm: !!document.querySelector('#addForm #wodLogout'), count: document.querySelectorAll('#wodLogout').length,
+                    memberBar: !!document.getElementById('memberBar') })""")
+                page.click('#tab-me')
+                page.wait_for_selector('#wodLogout', state='visible', timeout=8000)
+                page.wait_for_timeout(200)
+                logout_me = page.evaluate("""() => { const b = document.getElementById('wodLogout'); const edit = document.getElementById('meNickEdit');
+                    const sameTop = b.closest('.who-top') === edit.closest('.who-top');
+                    const cs = getComputedStyle(b); return { visible: !!b.getBoundingClientRect().width, text: b.textContent.trim(),
+                    inMe: !!b.closest('#screen-me'), sameTop, muted: cs.color !== getComputedStyle(edit).color }; }""")
+                check('PR97 logout removed from 기록 추가 below 기록 저장 (no memberBar)',
+                      not logout_add['inAdd'] and not logout_add['inForm'] and logout_add['count'] == 1 and not logout_add['memberBar'], logout_add)
+                check('PR97 logout sits quietly next to 수정 in 내 기록 who-top',
+                      logout_me['visible'] and logout_me['text'] == '로그아웃' and logout_me['inMe'] and logout_me['sameTop'] and logout_me['muted'], logout_me)
+
                 check('no page errors on mobile session', len(errs) == 0, errs[:3])
                 ctx.close()
 
@@ -710,11 +939,11 @@ def main():
                 c0 = cp.evaluate("""() => { const b = document.getElementById('recordsToggle'); return {
                     text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, off: b.classList.contains('is-off'),
                     visible: !!b.getBoundingClientRect().width, tabbarHidden: document.getElementById('tabbar').hidden,
-                    lock: document.documentElement.getAttribute('data-wod-lock'), memberBar: document.getElementById('memberBar').hidden,
+                    lock: document.documentElement.getAttribute('data-wod-lock'), memberBarGone: !document.getElementById('memberBar'),
                     gateHidden: document.getElementById('wodGate').hidden }; }""")
                 check('coach-only /wod: WOD 기록 is a clickable faint OFF toggle (not disabled), tab bar hidden, no gate yet',
                       c0['visible'] and c0['text'] == 'WOD 기록' and c0['pressed'] == 'false' and c0['off'] and not c0['disabled']
-                      and c0['tabbarHidden'] and c0['lock'] is None and c0['memberBar'] and c0['gateHidden'], c0)
+                      and c0['tabbarHidden'] and c0['lock'] is None and c0['memberBarGone'] and c0['gateHidden'], c0)
                 cp.click('#recordsToggle')
                 cp.wait_for_selector('#wodGate:not([hidden])', timeout=5000)
                 c1 = cp.evaluate("""() => { const c = document.getElementById('wodGateClose'); return {
@@ -742,14 +971,16 @@ def main():
                 c3 = cp.evaluate("""() => ({ tabs: [...document.querySelectorAll('#tabbar .tab-btn span')].map(s => s.textContent),
                     gateHidden: document.getElementById('wodGate').hidden, pressed: document.getElementById('recordsToggle').getAttribute('aria-pressed'),
                     text: document.getElementById('recordsToggle').textContent.trim(), off: document.getElementById('recordsToggle').classList.contains('is-off'),
-                    memberBarVisible: !document.getElementById('memberBar').hidden })""")
-                check('member login from coach-only mode reloads into the 4-tab member view (button ON, member bar visible)',
-                      c3['tabs'] == ['오늘 WOD', '기록 추가', '내 기록', '보드'] and c3['gateHidden'] and c3['pressed'] == 'true'
-                      and c3['text'] == 'WOD 기록' and not c3['off'] and c3['memberBarVisible'], c3)
+                    logoutInMe: !!document.querySelector('#screen-me #wodLogout'), memberBarGone: !document.getElementById('memberBar') })""")
+                check('member login from coach-only mode reloads into the 4-tab member view (button ON, logout only in 내 기록)',
+                      c3['tabs'] == ['오늘 WOD', '기록 추가', '보드', '내 기록'] and c3['gateHidden'] and c3['pressed'] == 'true'
+                      and c3['text'] == 'WOD 기록' and not c3['off'] and c3['logoutInMe'] and c3['memberBarGone'], c3)
                 ck = {c['name']: c['value'] for c in cctx.cookies()}
                 check('coach cookie is preserved alongside the new member cookie after login',
                       ck.get('dot_coach_session') == 'mock-coach-cookie' and ck.get('dot_wod_member') == 'mock-member-cookie', ck)
-                # 로그아웃은 dot_wod_member 만 지운다 — 코치 쿠키는 남아 와드 보기는 계속된다
+                # 로그아웃은 내 기록 탭 상단(닉네임 수정 옆)에 있고 dot_wod_member 만 지운다 — 코치 쿠키는 남아 와드 보기는 계속된다
+                cp.click('#tab-me')
+                cp.wait_for_selector('#wodLogout', state='visible', timeout=8000)
                 cp.click('#wodLogout')
                 cp.wait_for_timeout(600)
                 cp.wait_for_selector('#wodBody .wod-card', timeout=8000)

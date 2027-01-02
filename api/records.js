@@ -31,7 +31,7 @@
  *   v25 미만(v24)에서는 public:false 저장을 거절(409 privacy_unavailable)해 비공개로 알고 쓴 기록이 공개로 새는 것을 막는다.
  */
 
-const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간', 'm'];
+const RECORDS_UNITS = ['kg', 'lb', '회', '라운드', '시간', 'cal', 'm'];
 const DEFAULT_UNIT = 'kg';
 const MAX_NICKNAME_CHARS = 16;
 const PRIVACY_MIN_VERSION = '1.15.0';
@@ -631,9 +631,13 @@ function validateAdd(input, session) {
   let unit = cleanText(input.unit);
   if (!unit) unit = DEFAULT_UNIT;
   if (charLen(unit) > 10) return failField('unit', '단위는 10자 이하로 입력해 주세요.');
-  // L7: 허용 단위를 RECORDS_UNITS(kg·lb·회·라운드·시간·m)와 일치시킨다
+  // L7: 허용 단위를 RECORDS_UNITS(kg·lb·회·라운드·시간·cal·m)와 일치시킨다
   if (RECORDS_UNITS.indexOf(unit) < 0) {
     return failField('unit', '단위는 ' + RECORDS_UNITS.join(', ') + ' 중 하나여야 합니다.');
+  }
+  // 시간 단위는 새 기록 저장 시 00:00(mm:ss) 형식만 허용한다 (과거 GET 조회 데이터는 그대로 반환)
+  if (unit === '시간' && (!/^\d{1,2}:[0-5]\d$/.test(value) || /^0{1,2}:00$/.test(value))) {
+    return failField('value', '시간은 00:00 형식으로 입력해 주세요. 예: 18:40');
   }
 
   const note = cleanText(input.note);

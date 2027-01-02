@@ -248,6 +248,29 @@
     var rBadUnit = await call('POST', '/api/records', { headers: { cookie: cookieHeader() }, body: { action: 'add', date: '2027-01-02', exercise: 'Row', value: '2000', unit: 'km' } });
     ok(rBadUnit.status === 400 && rBadUnit.json.field === 'unit', 'L7: POST add with km → 400 field=unit');
 
+    /* 10-b) PR #97: 단위 cal 추가 · 시간 단위 00:00 형식 검증 */
+    ok(iv.RECORDS_UNITS.indexOf('cal') >= 0, 'PR97: RECORDS_UNITS includes cal', JSON.stringify(iv.RECORDS_UNITS));
+    ['kg', 'lb', '회', '라운드', '시간', 'cal', 'm'].forEach(function (u) {
+      ok(iv.RECORDS_UNITS.indexOf(u) >= 0, 'PR97: legacy+new unit kept in RECORDS_UNITS — ' + u);
+    });
+    var vCal = iv.validateAdd({ date: '2027-01-02', exercise: 'Row', value: '120', unit: 'cal' }, sess);
+    ok(vCal.ok === true && vCal.data.unit === 'cal', 'PR97: validateAdd accepts cal', JSON.stringify(vCal));
+    ['18:40', '0:45', '08:30', '99:59'].forEach(function (v) {
+      var r = iv.validateAdd({ date: '2027-01-02', exercise: 'WOD', value: v, unit: '시간' }, sess);
+      ok(r.ok === true && r.data.value === v, 'PR97: validateAdd accepts 시간 ' + v, JSON.stringify(r));
+    });
+    ['00:00', '0:00', '12:60', '123', '5', '15:3', '12:3:45', 'ab:cd'].forEach(function (v) {
+      var r = iv.validateAdd({ date: '2027-01-02', exercise: 'WOD', value: v, unit: '시간' }, sess);
+      ok(r.ok === false && r.field === 'value' && r.message === '시간은 00:00 형식으로 입력해 주세요. 예: 18:40',
+        'PR97: validateAdd rejects 시간 ' + v + ' with inline message', JSON.stringify(r));
+    });
+    var rTimeBad = await call('POST', '/api/records', { headers: { cookie: cookieHeader() }, body: { action: 'add', date: '2027-01-02', exercise: 'WOD', value: '12:60', unit: '시간' } });
+    ok(rTimeBad.status === 400 && rTimeBad.json.field === 'value', 'PR97: POST add 시간 12:60 → 400 field=value', rTimeBad.raw);
+    var rTimeGood = await call('POST', '/api/records', { headers: { cookie: cookieHeader() }, body: { action: 'add', date: '2027-01-02', exercise: 'WOD', value: '18:40', unit: '시간' } });
+    ok(rTimeGood.status === 201 && rTimeGood.json.ok === true, 'PR97: POST add 시간 18:40 → 201', rTimeGood.raw);
+    var rCalGood = await call('POST', '/api/records', { headers: { cookie: cookieHeader() }, body: { action: 'add', date: '2027-01-02', exercise: 'Row', value: '120', unit: 'cal' } });
+    ok(rCalGood.status === 201 && rCalGood.json.ok === true, 'PR97: POST add cal 120 → 201', rCalGood.raw);
+
     /* 11) 내부 함수 */
     ok(iv.parsePublicFlag(false) === false && iv.parsePublicFlag('N') === false && iv.parsePublicFlag('false') === false && iv.parsePublicFlag(undefined) === true && iv.parsePublicFlag(true) === true, 'parsePublicFlag: only explicit false/N/no/0/off hide from board');
     ok(iv.verifyMemberToken(memberToken(), SESSION_SECRET).name === '김회원' && iv.verifyMemberToken(memberToken(), SESSION_SECRET).last4 === '4821', 'verifyMemberToken decrypts session');

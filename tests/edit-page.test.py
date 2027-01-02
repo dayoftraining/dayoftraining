@@ -1726,14 +1726,25 @@ def main():
         wn_pref = pw2.input_value('#bodyInput')
         check('v1.10.0 tapping memo chip inserts ※ at that line start only and clears the warning',
               wn_pref == wn_expected.replace('\n수업 전', '\n※ 수업 전') and pw2.evaluate("() => document.getElementById('memoWarn').hidden"), repr(wn_pref[-70:]))
-        # 예외: × 3 Parts · DB Reverse Fly · 완료된 ※ 메모 → 배너·경고 없음 · 본문 그대로
-        wn_ex_body = 'Team of 2 or 3 | 12min × 3 Parts\n3. 12 DB Reverse Fly\n※ 메모 완료'
+        # 예외: × 3 Reps · DB Reverse Fly · 완료된 ※ 메모 → 배너·경고 없음 · 본문 그대로
+        wn_ex_body = 'Team of 2 or 3 | 12min × 3 Reps\n3. 12 DB Reverse Fly\n※ 메모 완료'
         pw2.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", wn_ex_body)
         pw2.wait_for_timeout(200)
         wn_ex = pw2.evaluate("""() => ({ body: document.getElementById('bodyInput').value, normHidden: document.getElementById('normalizeBanner').hidden,
             memoHidden: document.getElementById('memoWarn').hidden })""")
-        check('v1.10.0 exceptions: × 3 Parts · DB Reverse Fly · complete ※ note → no normalize banner · no memo warning · body unchanged',
+        check('v1.10.0 exceptions: × 3 Reps · DB Reverse Fly · complete ※ note → no normalize banner · no memo warning · body unchanged',
               wn_ex['normHidden'] and wn_ex['memoHidden'] and wn_ex['body'] == wn_ex_body, wn_ex)
+        # v1.11.0: × 3 Parts → × 3R (Part A · Partner 등은 그대로)
+        wn_r_body = 'Team of 2 or 3 | 12min × 3 Parts\nPart A: 10 Burpee\nPartner\n3 Rounds of: 5 Squat'
+        pw2.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""", wn_r_body)
+        pw2.wait_for_timeout(200)
+        wn_r0 = pw2.evaluate("""() => ({ normHidden: document.getElementById('normalizeBanner').hidden, summary: document.getElementById('normSummary').textContent })""")
+        pw2.click('#normApplyBtn')
+        pw2.wait_for_timeout(200)
+        wn_r1 = pw2.input_value('#bodyInput')
+        check('v1.11.0: × 3 Parts · 3 Rounds of: → × 3R · 3R of:, while Part A: / Partner stay',
+              (not wn_r0['normHidden']) and '2곳' in wn_r0['summary']
+              and wn_r1 == 'Team of 2 or 3 | 12min × 3R\nPart A: 10 Burpee\nPartner\n3R of: 5 Squat', (wn_r0, repr(wn_r1)))
         # 320px 무넘침
         pw2.evaluate("""(v) => { const ta = document.getElementById('bodyInput'); ta.value = v; ta.focus(); ta.dispatchEvent(new Event('input', {bubbles:true})); }""",
                      '1. 10 Burpee\n---\n수업 전 각자 스트레칭 필수, 첫 라운드 = 웜업 라운드')
